@@ -31,7 +31,6 @@ dependencies:
   
   # Static mail HTML/CSS and table rendering (no WebView).
   flutter_html: ^3.0.0
-  flutter_html_table: ^3.0.0
   # flutter_html 3.0.0 uses the selector API removed in html 0.15.7.
   html: 0.15.6
 

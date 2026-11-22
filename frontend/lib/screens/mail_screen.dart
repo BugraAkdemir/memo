@@ -12,7 +12,8 @@ import '../models/mail.dart';
 import '../widgets/mail_connect_dialogs.dart';
 import '../widgets/mail_security_dialog.dart';
 import '../widgets/twin_dialog.dart';
-import '../widgets/mail_body.dart';
+import '../widgets/mail/mail_list_pane.dart';
+import '../widgets/mail/mail_reader_pane.dart';
 import '../widgets/mail_reply_draft.dart';
 import '../providers/chat_provider.dart';
 import '../providers/auth_gate_provider.dart';
@@ -147,14 +148,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
   Widget _replyActivity(String? accountId) {
     final settings = _activity?['settings'];
     final model = _activity?['reply_model'];
-    final actions = (_activity?['actions'] as List? ?? const [])
-        .whereType<Map>()
-        .where(
-          (a) =>
-              a['channel'] == 'mail' &&
-              (accountId == null || a['account'] == accountId),
-        )
-        .toList();
+    final actions = _accountActions(accountId);
     final rawSender = _selectedDetail?.from.trim().toLowerCase() ?? '';
     final bracketAddress = RegExp(
       r'<([^<>]+)>',
@@ -195,87 +189,112 @@ class _MailScreenState extends ConsumerState<MailScreen>
               (model['model'] ?? '') == ''
         ? 'mail_auto_no_model'
         : 'mail_auto_ready';
-    return Card(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 170),
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.auto_awesome, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(L10n.t(status))),
-                    TextButton(
-                      onPressed: () => _openReplySettings(),
-                      child: Text(L10n.t('mail_auto_settings')),
-                    ),
-                  ],
-                ),
-                if (!_activityFailed && (contactBlocked || contactManual))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          L10n.t(
-                            contactBlocked
-                                ? 'mail_contact_never'
-                                : 'mail_contact_manual',
-                          ),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => _openReplySettings(
-                            contactId: selectedContact?['id'] as String?,
-                          ),
-                          icon: const Icon(Icons.person_outline, size: 18),
-                          label: Text(L10n.t('mail_contact_edit')),
-                        ),
-                      ],
-                    ),
-                  ),
-                for (final a in visible) ...[
-                  if (a['state'] == 'preparing')
-                    const LinearProgressIndicator(),
-                  Text(
-                    L10n.t('mail_auto_activity', {
-                      'recipient': '${a['recipient'] ?? ''}',
-                      'status': L10n.t(
-                        a['state'] == 'preparing'
-                            ? 'mail_auto_stage_${a['stage'] ?? 'analyzing'}'
-                            : 'auto_state_${a['state']}',
-                      ),
-                    }),
-                  ),
-                  if (a['state'] == 'preparing')
-                    Text(L10n.t('mail_auto_interrupted')),
-                  if (a['draft_saved'] == true) Text(L10n.t('auto_saved')),
-                  if (a['mode'] == 'grace_period_auto')
-                    Text(L10n.t('auto_candidate')),
-                  if (!const [
-                    'preparing',
-                    'pending',
-                    'sent',
-                    'sending',
-                    'send_uncertain',
-                  ].contains(a['state']))
-                    Text(
-                      L10n.t(autonomyReasonKey(a['reason'])),
-                    ),
-                ],
-              ],
+    final c = MemoTheme.of(context);
+    final ready = status == 'mail_auto_ready';
+    final statusColor = ready
+        ? MemoTheme.green
+        : _activityFailed
+        ? MemoTheme.red
+        : c.textDim;
+    final details = <Widget>[
+      if (!_activityFailed && (contactBlocked || contactManual))
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              L10n.t(
+                contactBlocked ? 'mail_contact_never' : 'mail_contact_manual',
+              ),
+              style: const TextStyle(fontSize: 12, color: MemoTheme.red),
             ),
-          ),
+            TextButton.icon(
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: () => _openReplySettings(
+                contactId: selectedContact?['id'] as String?,
+              ),
+              icon: const Icon(Icons.person_outline, size: 16),
+              label: Text(L10n.t('mail_contact_edit')),
+            ),
+          ],
         ),
+      for (final a in visible) ...[
+        if (a['state'] == 'preparing')
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 4),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 2,
+          children: [
+            for (final part in [
+              L10n.t('mail_auto_activity', {
+                'recipient': '${a['recipient'] ?? ''}',
+                'status': L10n.t(
+                  a['state'] == 'preparing'
+                      ? 'mail_auto_stage_${a['stage'] ?? 'analyzing'}'
+                      : 'auto_state_${a['state']}',
+                ),
+              }),
+              if (a['state'] == 'preparing') L10n.t('mail_auto_interrupted'),
+              if (a['draft_saved'] == true) L10n.t('auto_saved'),
+              if (a['mode'] == 'grace_period_auto') L10n.t('auto_candidate'),
+              if (!const [
+                'preparing',
+                'pending',
+                'sent',
+                'sending',
+                'send_uncertain',
+              ].contains(a['state']))
+                L10n.t(autonomyReasonKey(a['reason'])),
+            ])
+              Text(part, style: TextStyle(fontSize: 12, color: c.textDim)),
+          ],
+        ),
+      ],
+    ];
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: c.bgPanel,
+        borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+        border: Border.all(color: c.borderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome, size: 16, color: statusColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  L10n.t(status),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => _openReplySettings(),
+                child: Text(L10n.t('mail_auto_settings')),
+              ),
+            ],
+          ),
+          if (details.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 8, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: details,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -520,16 +539,35 @@ class _MailScreenState extends ConsumerState<MailScreen>
       });
     }
 
+    final accounts = accountsAsync.valueOrNull ?? const <MailAccount>[];
+    final currentId =
+        activeAccountId ?? (accounts.isNotEmpty ? accounts.first.id : null);
+    final narrow = MediaQuery.sizeOf(context).width < 650;
+    final readingOnPhone = narrow && _section == 0 && _selectedSeqNum != null;
+
     return Container(
       color: c.bgApp,
-      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 650 ? 12 : 20),
+      padding: EdgeInsets.fromLTRB(
+        narrow ? 12 : 22,
+        narrow ? 12 : 18,
+        narrow ? 12 : 22,
+        narrow ? 12 : 18,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(c, statsAsync.valueOrNull, activeAccountId),
-          if (_section == 0) _replyActivity(activeAccountId),
-          const SizedBox(height: 12),
-          _mailSections(activeAccountId),
+          _buildHeader(c, accounts, currentId, narrow),
+          // On phones an open mail gets the whole height; the back button in
+          // the reader returns to the list with its stats and tabs.
+          if (!readingOnPhone) ...[
+            if (statsAsync.valueOrNull case final stats?)
+              _buildStatsLine(c, stats),
+            if (accounts.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _mailSections(currentId, narrow),
+            ],
+            if (_section == 0) _replyActivity(currentId),
+          ],
           const SizedBox(height: 12),
           Expanded(
             child: accountsAsync.when(
@@ -545,25 +583,10 @@ class _MailScreenState extends ConsumerState<MailScreen>
                 ),
               ),
               data: (acctList) {
-                if (acctList.isEmpty) {
-                  return _buildEmptyAccountsState(c);
-                }
-                final currentId = activeAccountId ?? acctList.first.id;
-                if (_section == 1) {
-                  return Column(
-                    children: [
-                      _buildAccountBarAndSearch(
-                        c,
-                        acctList,
-                        currentId,
-                        showSearch: false,
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(child: _buildReplyList(currentId)),
-                    ],
-                  );
-                }
-                return _buildWorkspace(c, acctList, currentId);
+                if (acctList.isEmpty) return _buildEmptyAccountsState(c);
+                final id = currentId ?? acctList.first.id;
+                if (_section == 1) return _buildReplyList(id);
+                return _buildWorkspace(c, id);
               },
             ),
           ),
@@ -583,26 +606,49 @@ class _MailScreenState extends ConsumerState<MailScreen>
           .map((a) => Map<String, dynamic>.from(a))
           .toList();
 
-  Widget _mailSections(String? accountId) {
+  Widget _mailSections(String? accountId, bool narrow) {
     final pending = _accountActions(
       accountId,
     ).where((a) => a['state'] == 'pending').length;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        ChoiceChip(
-          selected: _section == 0,
-          avatar: const Icon(Icons.inbox_outlined, size: 18),
+    final tabs = SegmentedButton<int>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+      segments: [
+        ButtonSegment(
+          value: 0,
+          icon: const Icon(Icons.inbox_outlined, size: 18),
           label: Text(L10n.t('mail_inbox_tab')),
-          onSelected: (_) => setState(() => _section = 0),
         ),
-        ChoiceChip(
-          selected: _section == 1,
-          avatar: const Icon(Icons.drafts_outlined, size: 18),
+        ButtonSegment(
+          value: 1,
+          icon: Badge(
+            isLabelVisible: pending > 0,
+            label: Text('$pending'),
+            child: const Icon(Icons.drafts_outlined, size: 18),
+          ),
           label: Text(L10n.t('mail_replies_tab', {'n': '$pending'})),
-          onSelected: (_) => setState(() => _section = 1),
         ),
+      ],
+      selected: {_section},
+      onSelectionChanged: (v) => setState(() => _section = v.first),
+    );
+    if (_section != 0 || accountId == null) return Row(children: [tabs]);
+    final search = _buildSearchField(accountId);
+    if (narrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(alignment: Alignment.centerLeft, child: tabs),
+          const SizedBox(height: 10),
+          search,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        tabs,
+        const Spacer(),
+        SizedBox(width: 320, child: search),
       ],
     );
   }
@@ -743,160 +789,290 @@ class _MailScreenState extends ConsumerState<MailScreen>
 
   Widget _buildHeader(
     ThemeColors c,
-    MailWatcherStats? stats,
+    List<MailAccount> accounts,
     String? activeAccountId,
+    bool narrow,
   ) {
+    final hasAccount = activeAccountId != null && activeAccountId.isNotEmpty;
+    final switcher = accounts.isEmpty
+        ? null
+        : _buildAccountSwitcher(c, accounts, activeAccountId);
+    final row = Row(
+      children: [
+        Text(
+          L10n.t('mail_title'),
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: c.textMain,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: switcher != null && !narrow
+              ? Align(alignment: Alignment.centerLeft, child: switcher)
+              : const SizedBox.shrink(),
+        ),
+        IconButton(
+          tooltip: L10n.t(_syncing ? 'mail_syncing' : 'mail_sync_now'),
+          onPressed: _syncing ? null : () => _triggerSync(activeAccountId),
+          icon: _syncing
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.sync),
+        ),
+        PopupMenuButton<String>(
+          tooltip: L10n.t('mail_more_settings'),
+          icon: const Icon(Icons.more_horiz),
+          onSelected: (value) {
+            if (value == 'replies') {
+              _openReplySettings();
+            } else if (value == 'contacts') {
+              showDialog<void>(
+                context: context,
+                builder: (_) => const TwinDialog(),
+              );
+            } else {
+              showDialog<void>(
+                context: context,
+                builder: (_) => const MailSecurityDialog(),
+              );
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'replies',
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.auto_awesome, size: 18),
+                title: Text(L10n.t('mail_auto_settings')),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'contacts',
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.contacts_outlined, size: 18),
+                title: Text(L10n.t('twin_contacts_tab')),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'security',
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.shield_outlined, size: 18),
+                title: Text(L10n.t('mail_security_title')),
+              ),
+            ),
+          ],
+        ),
+        if (hasAccount) ...[
+          const SizedBox(width: 6),
+          if (narrow)
+            IconButton.filled(
+              tooltip: L10n.t('mail_compose'),
+              onPressed: () => _openComposeDialog(accountId: activeAccountId),
+              icon: const Icon(Icons.edit_outlined),
+            )
+          else
+            FilledButton.icon(
+              onPressed: () => _openComposeDialog(accountId: activeAccountId),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: Text(L10n.t('mail_compose')),
+            ),
+        ],
+      ],
+    );
+    if (switcher == null || !narrow) return row;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    L10n.t('mail_title'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: c.textMain,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    L10n.t('mail_subtitle'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: c.textDim),
-                  ),
-                ],
+        row,
+        const SizedBox(height: 8),
+        Align(alignment: Alignment.centerLeft, child: switcher),
+      ],
+    );
+  }
+
+  /// Active account as a pill; the menu switches, adds or removes accounts.
+  Widget _buildAccountSwitcher(
+    ThemeColors c,
+    List<MailAccount> accounts,
+    String? activeAccountId,
+  ) {
+    final active = accounts.firstWhere(
+      (a) => a.id == activeAccountId,
+      orElse: () => accounts.first,
+    );
+    return PopupMenuButton<String>(
+      tooltip: L10n.t('mail_connected_accounts'),
+      position: PopupMenuPosition.under,
+      onSelected: (value) {
+        if (value == '__add') {
+          _addAccount();
+        } else if (value == '__remove') {
+          _confirmRemoveAccount(active);
+        } else {
+          ref.read(activeMailAccountIdProvider.notifier).state = value;
+        }
+      },
+      itemBuilder: (_) => [
+        for (final acct in accounts)
+          PopupMenuItem(
+            value: acct.id,
+            child: ListTile(
+              dense: true,
+              leading: Icon(
+                acct.id == active.id
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                size: 18,
+                color: acct.id == active.id ? MemoTheme.accent : null,
               ),
-            ),
-            IconButton(
-              tooltip: L10n.t(_syncing ? 'mail_syncing' : 'mail_sync_now'),
-              onPressed: _syncing ? null : () => _triggerSync(activeAccountId),
-              icon: _syncing
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.sync),
-            ),
-            IconButton(
-              tooltip: L10n.t('mail_add_account'),
-              onPressed: _addAccount,
-              icon: const Icon(Icons.person_add_outlined),
-            ),
-            PopupMenuButton<String>(
-              tooltip: L10n.t('mail_more_settings'),
-              icon: const Icon(Icons.more_horiz),
-              onSelected: (value) {
-                if (value == 'replies') {
-                  _openReplySettings();
-                } else if (value == 'contacts') {
-                  showDialog<void>(
-                    context: context,
-                    builder: (_) => const TwinDialog(),
-                  );
-                } else {
-                  showDialog<void>(
-                    context: context,
-                    builder: (_) => const MailSecurityDialog(),
-                  );
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'replies',
-                  child: Text(L10n.t('mail_auto_settings')),
-                ),
-                PopupMenuItem(
-                  value: 'contacts',
-                  child: Text(L10n.t('twin_contacts_tab')),
-                ),
-                PopupMenuItem(
-                  value: 'security',
-                  child: Text(L10n.t('mail_security_title')),
-                ),
-              ],
-            ),
-            if (activeAccountId != null && activeAccountId.isNotEmpty)
-              if (MediaQuery.sizeOf(context).width < 650)
-                IconButton.filled(
-                  tooltip: L10n.t('mail_compose'),
-                  onPressed: () =>
-                      _openComposeDialog(accountId: activeAccountId),
-                  icon: const Icon(Icons.edit_outlined),
-                )
-              else
-                FilledButton.icon(
-                  onPressed: () =>
-                      _openComposeDialog(accountId: activeAccountId),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: Text(L10n.t('mail_compose')),
-                ),
-          ],
-        ),
-        if (stats != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _StatBadge(
-                    icon: Icons.fact_check_outlined,
-                    label: L10n.t('mail_stats_evaluated', {
-                      'n': '${stats.totalEvaluated}',
-                    }),
-                    color: c.textSecondary,
-                  ),
-                  const SizedBox(width: 8),
-                  _StatBadge(
-                    icon: Icons.shield_outlined,
-                    label: L10n.t('mail_stats_blocked', {
-                      'n': '${stats.droppedMarketing}',
-                    }),
-                    color: MemoTheme.warningOrange,
-                  ),
-                  const SizedBox(width: 8),
-                  _StatBadge(
-                    icon: Icons.psychology_outlined,
-                    label: L10n.t('mail_stats_indexed', {
-                      'n': '${stats.indexedInRag}',
-                    }),
-                    color: MemoTheme.green,
-                  ),
-                  const SizedBox(width: 8),
-                  _StatBadge(
-                    icon: Icons.event_available_outlined,
-                    label: L10n.t('mail_stats_calendar', {
-                      'n': '${stats.calendarExtracted}',
-                    }),
-                    color: MemoTheme.accent,
-                  ),
-                  if (stats.securityBlocked > 0) ...[
-                    const SizedBox(width: 8),
-                    Tooltip(
-                      message: mailSecurityReason(stats.lastSecurityReason),
-                      child: _StatBadge(
-                        icon: Icons.gpp_bad_outlined,
-                        label: L10n.t('mail_stats_security', {
-                          'n': '${stats.securityBlocked}',
-                        }),
-                        color: MemoTheme.warningOrange,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+              title: Text(acct.email, overflow: TextOverflow.ellipsis),
             ),
           ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: '__add',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.person_add_outlined, size: 18),
+            title: Text(L10n.t('mail_add_account')),
+          ),
+        ),
+        PopupMenuItem(
+          value: '__remove',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(
+              Icons.person_remove_outlined,
+              size: 18,
+              color: MemoTheme.red,
+            ),
+            title: Text(L10n.t('mail_remove_account')),
+          ),
+        ),
       ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: c.bgPanel,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: c.borderSoft),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: const BoxDecoration(
+                color: MemoTheme.green,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                active.email,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, color: c.textSecondary),
+              ),
+            ),
+            if (accounts.length > 1) ...[
+              const SizedBox(width: 6),
+              Text(
+                '+${accounts.length - 1}',
+                style: TextStyle(fontSize: 11, color: c.textDim),
+              ),
+            ],
+            const SizedBox(width: 4),
+            Icon(Icons.expand_more, size: 18, color: c.textDim),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// What Memo did with incoming mail, as one quiet line of counters.
+  Widget _buildStatsLine(ThemeColors c, MailWatcherStats stats) {
+    Widget item(IconData icon, String label, Color color, {String? tip}) {
+      final row = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
+          Text(label, style: TextStyle(fontSize: 12, color: c.textDim)),
+        ],
+      );
+      return tip == null ? row : Tooltip(message: tip, child: row);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 4,
+        children: [
+          item(
+            Icons.fact_check_outlined,
+            L10n.t('mail_stats_evaluated', {'n': '${stats.totalEvaluated}'}),
+            c.textDim,
+          ),
+          item(
+            Icons.filter_alt_outlined,
+            L10n.t('mail_stats_blocked', {'n': '${stats.droppedMarketing}'}),
+            MemoTheme.warningOrange,
+          ),
+          item(
+            Icons.psychology_outlined,
+            L10n.t('mail_stats_indexed', {'n': '${stats.indexedInRag}'}),
+            MemoTheme.green,
+          ),
+          item(
+            Icons.event_available_outlined,
+            L10n.t('mail_stats_calendar', {'n': '${stats.calendarExtracted}'}),
+            MemoTheme.accent,
+          ),
+          if (stats.securityBlocked > 0)
+            item(
+              Icons.gpp_bad_outlined,
+              L10n.t('mail_stats_security', {'n': '${stats.securityBlocked}'}),
+              MemoTheme.red,
+              tip: mailSecurityReason(stats.lastSecurityReason),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField(String accountId) {
+    final c = MemoTheme.of(context);
+    return TextField(
+      controller: _searchController,
+      style: TextStyle(fontSize: 13, color: c.textMain),
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: L10n.t('mail_search_hint'),
+        prefixIcon: const Icon(Icons.search, size: 18),
+        suffixIcon: _isSearchActive
+            ? IconButton(
+                tooltip: L10n.t('mail_clear_search'),
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () {
+                  _searchController.clear();
+                  _loadInbox(accountId);
+                },
+              )
+            : null,
+      ),
+      onSubmitted: (_) => _runSearch(accountId),
     );
   }
 
@@ -969,513 +1145,53 @@ class _MailScreenState extends ConsumerState<MailScreen>
     );
   }
 
-  Widget _buildWorkspace(
-    ThemeColors c,
-    List<MailAccount> accounts,
-    String activeAccountId,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildAccountBarAndSearch(c, accounts, activeAccountId),
-        const SizedBox(height: 12),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 850) {
-                if (_selectedSeqNum == null) {
-                  return _buildInboxListPane(c, activeAccountId);
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () => setState(() {
-                          _selectedSeqNum = null;
-                          _selectedDetail = null;
-                        }),
-                        icon: const Icon(Icons.arrow_back, size: 18),
-                        label: Text(L10n.t('mail_back_to_inbox')),
-                      ),
-                    ),
-                    Expanded(
-                      child: _buildMessageDetailPane(c, activeAccountId),
-                    ),
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: (constraints.maxWidth * .32).clamp(280.0, 360.0),
-                    child: _buildInboxListPane(c, activeAccountId),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: _buildMessageDetailPane(c, activeAccountId)),
-                ],
-              );
-            },
-          ),
-        ),
-      ],
+  Widget _buildWorkspace(ThemeColors c, String activeAccountId) {
+    void reply(MailMessageDetail detail) => _openComposeDialog(
+      accountId: activeAccountId,
+      initialTo: detail.from,
+      initialSubject: detail.subject.trim().toLowerCase().startsWith('re:')
+          ? detail.subject.trim()
+          : 'Re: ${detail.subject.trim()}',
+      inReplyTo: detail.messageId,
     );
-  }
-
-  Widget _buildAccountBarAndSearch(
-    ThemeColors c,
-    List<MailAccount> accounts,
-    String activeAccountId, {
-    bool showSearch = true,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: c.bgPanel,
-        borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-        border: Border.all(color: c.borderSoft),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 650;
-          final search = SizedBox(
-            width: compact ? double.infinity : 260,
-            child: TextField(
-              controller: _searchController,
-              style: TextStyle(fontSize: 13, color: c.textMain),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: L10n.t("mail_search_hint"),
-                suffixIcon: IconButton(
-                  tooltip: L10n.t(
-                    _isSearchActive
-                        ? "mail_clear_search"
-                        : "mail_search_button",
-                  ),
-                  icon: Icon(
-                    _isSearchActive ? Icons.clear : Icons.search,
-                    size: 18,
-                  ),
-                  onPressed: () {
-                    if (_isSearchActive) {
-                      _searchController.clear();
-                      _loadInbox(activeAccountId);
-                    } else {
-                      _runSearch(activeAccountId);
-                    }
-                  },
-                ),
-              ),
-              onSubmitted: (_) => _runSearch(activeAccountId),
+    final list = MailListPane(
+      messages: _messages,
+      selectedSeqNum: _selectedSeqNum,
+      loading: _loadingInbox,
+      error: _inboxError,
+      onSelect: (seq) => _selectMessage(activeAccountId, seq),
+      onRetry: () => _loadInbox(activeAccountId),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 850;
+        final reader = MailReaderPane(
+          detail: _selectedDetail,
+          loading: _loadingDetail,
+          error: _detailError,
+          onReply: () {
+            if (_selectedDetail != null) reply(_selectedDetail!);
+          },
+          onBack: compact
+              ? () => setState(() {
+                  _selectedSeqNum = null;
+                  _selectedDetail = null;
+                })
+              : null,
+        );
+        if (compact) return _selectedSeqNum == null ? list : reader;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: (constraints.maxWidth * .34).clamp(300.0, 400.0),
+              child: list,
             ),
-          );
-          final accountRow = Row(
-            children: [
-              Text(
-                L10n.t('mail_connected_accounts'),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: c.textDim,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: accounts.map((acct) {
-                      final selected = acct.id == activeAccountId;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: InputChip(
-                          selected: selected,
-                          selectedColor: MemoTheme.accentMuted,
-                          label: Text(
-                            acct.email,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: selected ? MemoTheme.accent : c.textMain,
-                            ),
-                          ),
-                          onSelected: (_) {
-                            ref
-                                    .read(activeMailAccountIdProvider.notifier)
-                                    .state =
-                                acct.id;
-                          },
-                          onDeleted: () => _confirmRemoveAccount(acct),
-                          deleteButtonTooltipMessage: L10n.t(
-                            'mail_remove_account',
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-              ),
-              if (!compact && showSearch) ...[
-                const SizedBox(width: 12),
-                search,
-              ],
-            ],
-          );
-          return compact && showSearch
-              ? Column(
-                  children: [accountRow, const SizedBox(height: 8), search],
-                )
-              : accountRow;
-        },
-      ),
-    );
-  }
-
-  Widget _buildInboxListPane(ThemeColors c, String activeAccountId) {
-    return Container(
-      decoration: BoxDecoration(
-        color: c.bgPanel,
-        borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-        border: Border.all(color: c.borderSoft),
-      ),
-      child: _loadingInbox
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : _inboxError != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      L10n.t('mail_error_prefix', {'err': _inboxError!}),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: MemoTheme.red,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    OutlinedButton(
-                      onPressed: () => _loadInbox(activeAccountId),
-                      child: Text(L10n.t('retry')),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          : _messages.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  L10n.t('mail_inbox_empty'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: c.textDim),
-                ),
-              ),
-            )
-          : ListView.separated(
-              itemCount: _messages.length,
-              separatorBuilder: (_, _) =>
-                  Divider(height: 1, color: c.borderSoft),
-              itemBuilder: (context, idx) {
-                final msg = _messages[idx];
-                final selected = msg.seqNum == _selectedSeqNum;
-                return InkWell(
-                  onTap: () => _selectMessage(activeAccountId, msg.seqNum),
-                  child: Container(
-                    color: selected
-                        ? MemoTheme.accentMuted
-                        : Colors.transparent,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            if (!msg.seen)
-                              Container(
-                                width: 8,
-                                height: 8,
-                                margin: const EdgeInsets.only(right: 6),
-                                decoration: const BoxDecoration(
-                                  color: MemoTheme.accent,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            Expanded(
-                              child: Text(
-                                msg.from,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: msg.seen
-                                      ? FontWeight.w500
-                                      : FontWeight.w700,
-                                  color: c.textMain,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                msg.date,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: c.textDim,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          msg.subject,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: msg.seen
-                                ? FontWeight.w400
-                                : FontWeight.w600,
-                            color: c.textMain,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            if (msg.hasCalendarInvite)
-                              _MiniTag(
-                                label: L10n.t('mail_badge_calendar'),
-                                color: MemoTheme.green,
-                              ),
-                            if (msg.hasListUnsub)
-                              _MiniTag(
-                                label: L10n.t('mail_badge_bulk'),
-                                color: MemoTheme.warningOrange,
-                              ),
-                            if (msg.isAutoSubmitted)
-                              _MiniTag(
-                                label: L10n.t('mail_badge_auto'),
-                                color: c.textDim,
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-    );
-  }
-
-  Widget _buildMessageDetailPane(ThemeColors c, String activeAccountId) {
-    return Container(
-      decoration: BoxDecoration(
-        color: c.bgPanel,
-        borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-        border: Border.all(color: c.borderSoft),
-      ),
-      child: _loadingDetail
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : _detailError != null
-          ? Center(
-              child: Text(
-                L10n.t('mail_error_prefix', {'err': _detailError!}),
-                style: const TextStyle(color: MemoTheme.red, fontSize: 13),
-              ),
-            )
-          : _selectedDetail == null
-          ? Center(
-              child: Text(
-                L10n.t('mail_select_message_prompt'),
-                style: TextStyle(fontSize: 13, color: c.textDim),
-              ),
-            )
-          : _buildMessageDetailContent(c, activeAccountId, _selectedDetail!),
-    );
-  }
-
-  Widget _buildMessageDetailContent(
-    ThemeColors c,
-    String activeAccountId,
-    MailMessageDetail detail,
-  ) {
-    final structured = detail.structured;
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  detail.subject,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: c.textMain,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                onPressed: () => _openComposeDialog(
-                  accountId: activeAccountId,
-                  initialTo: detail.from,
-                  initialSubject:
-                      detail.subject.trim().toLowerCase().startsWith('re:')
-                      ? detail.subject.trim()
-                      : 'Re: ${detail.subject.trim()}',
-                  inReplyTo: detail.messageId,
-                ),
-                icon: const Icon(Icons.reply, size: 16),
-                label: Text(L10n.t('mail_reply')),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _MetaLine(label: L10n.t('mail_from'), value: detail.from),
-          if (detail.to.isNotEmpty)
-            _MetaLine(label: L10n.t('mail_to'), value: detail.to),
-          if (detail.cc.isNotEmpty)
-            _MetaLine(label: L10n.t('mail_cc'), value: detail.cc),
-          if (detail.date.isNotEmpty)
-            _MetaLine(label: L10n.t('mail_date'), value: detail.date),
-          const SizedBox(height: 12),
-          if (structured.calendarInvites.isNotEmpty ||
-              structured.flights.isNotEmpty ||
-              structured.invoices.isNotEmpty ||
-              structured.otpCode.isNotEmpty) ...[
-            _buildStructuredCards(c, structured),
-            const SizedBox(height: 12),
+            const SizedBox(width: 12),
+            Expanded(child: reader),
           ],
-          if (detail.attachments.isNotEmpty) ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: detail.attachments.map((att) {
-                return Chip(
-                  avatar: const Icon(Icons.attach_file, size: 14),
-                  label: Text(
-                    att.filename,
-                    style: TextStyle(fontSize: 11, color: c.textMain),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 12),
-          ],
-          Divider(height: 1, color: c.borderSoft),
-          const SizedBox(height: 12),
-          Expanded(
-            child: SingleChildScrollView(
-              child: MailBody(
-                key: ValueKey('${detail.messageId}:${detail.uid}'),
-                textBody: detail.textBody,
-                htmlBody: detail.htmlBody,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStructuredCards(
-    ThemeColors c,
-    MailStructuredExtraction structured,
-  ) {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        for (final inv in structured.calendarInvites)
-          _StructuredBadgeCard(
-            icon: Icons.event_available,
-            title: L10n.t('mail_structured_calendar'),
-            value: '${inv.summary} (${inv.startTime})',
-            color: MemoTheme.green,
-          ),
-        for (final fl in structured.flights)
-          _StructuredBadgeCard(
-            icon: Icons.flight_takeoff,
-            title: L10n.t('mail_structured_flight'),
-            value:
-                '${fl.flightNumber} ${fl.departureAirport} → ${fl.arrivalAirport}',
-            color: MemoTheme.accent,
-          ),
-        for (final bill in structured.invoices)
-          _StructuredBadgeCard(
-            icon: Icons.receipt_long,
-            title: L10n.t('mail_structured_invoice'),
-            value: '${bill.providerName} ${bill.totalAmount} ${bill.currency}',
-            color: MemoTheme.warningOrange,
-          ),
-        if (structured.otpCode.isNotEmpty)
-          _StructuredBadgeCard(
-            icon: Icons.key,
-            title: L10n.t('mail_structured_otp'),
-            value: structured.otpCode,
-            color: MemoTheme.accent,
-          ),
-      ],
-    );
-  }
-}
-
-class _StatBadge extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  const _StatBadge({
-    required this.icon,
-    required this.label,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = MemoTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: c.bgPanel,
-        borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-        border: Border.all(color: c.borderSoft),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: c.textMain,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -1544,117 +1260,6 @@ class _ProviderConnectCard extends StatelessWidget {
             Icon(Icons.chevron_right, size: 18, color: c.textDim),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _MiniTag extends StatelessWidget {
-  final String label;
-  final Color color;
-
-  const _MiniTag({required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _MetaLine extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _MetaLine({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = MemoTheme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 72,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: c.textDim,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: TextStyle(fontSize: 12, color: c.textSecondary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StructuredBadgeCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String value;
-  final Color color;
-
-  const _StructuredBadgeCard({
-    required this.icon,
-    required this.title,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = MemoTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                ),
-              ),
-              Text(value, style: TextStyle(fontSize: 12, color: c.textMain)),
-            ],
-          ),
-        ],
       ),
     );
   }

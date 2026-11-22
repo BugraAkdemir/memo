@@ -77,7 +77,57 @@ void main() {
     expect(prepareMailHtmlDetailed('<p>x</p>').hasRemoteImages, isFalse);
   });
 
-  testWidgets('show images button loads remote images; always is remembered', (
+  test('legacy align/valign become CSS; table align stays an attribute', () {
+    final doc = prepareMailHtml(
+      '<table align="center"><tr><td align="center" valign="middle" '
+      'style="color:red">x</td><td align="javascript:x" valign="baseline">y'
+      '</td></tr></table>',
+    );
+    final cells = doc.querySelectorAll('td');
+    expect(
+      cells.first.attributes['style'],
+      'text-align: center; vertical-align: middle; color:red',
+    );
+    expect(cells.last.attributes['style'], isNull);
+    expect(doc.querySelector('table')!.attributes['align'], 'center');
+    expect(doc.querySelector('table')!.attributes['style'], isNull);
+    // Percentage sizes collapse flutter_html boxes to zero width.
+    final sized = prepareMailHtml(
+      '<style>.w{width:100%;color:#123456}</style>'
+      '<div class="w" style="max-width:100%; width:100% ;height:50%;'
+      'width:600px;color:red">x</div>',
+    );
+    expect(
+      sized.querySelector('div')!.attributes['style']!.replaceAll(' ', ''),
+      'width:600px;color:red',
+    );
+    expect(sized.querySelector('style')!.text, '.w{color:#123456}');
+  });
+
+  testWidgets('malformed inline image shows alt text instead of crashing', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MailBody(
+              textBody: '',
+              htmlBody:
+                  '<p>x</p><img src="data:image/png;base64,%%%not-base64" alt="Bozuk">',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('Bozuk'), findsOneWidget);
+  });
+
+  testWidgets('remote images load by default and can be blocked', (
     tester,
   ) async {
     L10n.setLocale(MemoLocale.tr);
@@ -97,38 +147,23 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(Image), findsNothing);
-    expect(find.text(L10n.t('mail_body_show_images')), findsOneWidget);
-    await tester.tap(find.text(L10n.t('mail_body_show_images')));
-    await tester.pump();
     expect(find.byType(Image), findsOneWidget);
     // Scaled to the 320px pane with the declared 3:1 ratio, no overflow.
     final size = tester.getSize(find.byType(AspectRatio));
     expect(size.width, lessThanOrEqualTo(320));
     expect(size.width / size.height, closeTo(3, 0.01));
-    expect(find.text(L10n.t('mail_body_images_loaded')), findsOneWidget);
 
-    // Next mail starts blocked again until "always" is chosen.
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: MailBody(textBody: '', htmlBody: '$html<p>2</p>'),
-          ),
-        ),
-      ),
-    );
+    await tester.tap(find.text(L10n.t('mail_body_block_images')));
     await tester.pumpAndSettle();
     expect(find.byType(Image), findsNothing);
-    await tester.tap(find.text(L10n.t('mail_body_always_images')));
-    await tester.pump();
-    expect(find.byType(Image), findsOneWidget);
+    expect(find.textContaining('A', findRichText: true), findsWidgets);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool(mailAlwaysLoadImagesPrefKey), isTrue);
-    await tester.tap(find.text(L10n.t('mail_body_block_images')));
-    await tester.pump();
-    expect(find.byType(Image), findsNothing);
-    expect(prefs.getBool(mailAlwaysLoadImagesPrefKey), isFalse);
+    expect(prefs.getBool(mailBlockRemoteImagesPrefKey), isTrue);
+
+    await tester.tap(find.textContaining(L10n.t('mail_body_show_images')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsOneWidget);
+    expect(prefs.getBool(mailBlockRemoteImagesPrefKey), isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -165,7 +200,7 @@ void main() {
         findsWidgets,
       );
       expect(find.textContaining('125 TL', findRichText: true), findsWidgets);
-      expect(find.byType(Image), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
       bool redBold = false;
       void visit(InlineSpan span) {
         if (span is TextSpan) {

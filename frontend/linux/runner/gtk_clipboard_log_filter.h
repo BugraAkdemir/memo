@@ -52,16 +52,50 @@ inline void gtk_clipboard_warning_log_handler(const gchar* log_domain,
   g_log_default_handler(log_domain, log_level, message, nullptr);
 }
 
+// Distro GTK3 builds (e.g. Arch/CachyOS gtk3 3.24.x) compile libgdk/libgtk with
+// G_LOG_USE_STRUCTURED, so their g_warning() goes through
+// g_log_structured_standard() straight to the log *writer* and never reaches
+// handlers installed with g_log_set_handler(). Filter at the writer level as
+// well; everything else is forwarded to g_log_writer_default() unchanged.
+inline GLogWriterOutput gtk_clipboard_warning_log_writer(
+    GLogLevelFlags log_level,
+    const GLogField* fields,
+    gsize n_fields,
+    gpointer user_data) {
+  if ((log_level & G_LOG_LEVEL_MASK) == G_LOG_LEVEL_WARNING) {
+    const gchar* domain = nullptr;
+    const gchar* message = nullptr;
+    for (gsize i = 0; i < n_fields; i++) {
+      if (fields[i].length < 0) {
+        // length == -1 marks a NUL-terminated string value.
+        if (g_strcmp0(fields[i].key, "GLIB_DOMAIN") == 0) {
+          domain = static_cast<const gchar*>(fields[i].value);
+        } else if (g_strcmp0(fields[i].key, "MESSAGE") == 0) {
+          message = static_cast<const gchar*>(fields[i].value);
+        }
+      }
+    }
+    if (is_benign_gtk_clipboard_warning(domain, message)) {
+      return G_LOG_WRITER_HANDLED;
+    }
+  }
+  return g_log_writer_default(log_level, fields, n_fields, user_data);
+}
+
 inline void install_gtk_clipboard_log_filter() {
   static gboolean installed = FALSE;
   if (installed) {
     return;
   }
   installed = TRUE;
+  // Non-structured g_log() callers.
   g_log_set_handler("Gtk", G_LOG_LEVEL_WARNING,
                     gtk_clipboard_warning_log_handler, nullptr);
   g_log_set_handler("Gdk", G_LOG_LEVEL_WARNING,
                     gtk_clipboard_warning_log_handler, nullptr);
+  // Structured g_log_structured*() callers. GLib allows a single writer per
+  // process; it must be set before anything else installs one.
+  g_log_set_writer_func(gtk_clipboard_warning_log_writer, nullptr, nullptr);
 }
 
 #endif  // FLUTTER_GTK_CLIPBOARD_LOG_FILTER_H_

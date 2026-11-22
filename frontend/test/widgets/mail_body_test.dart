@@ -3,6 +3,7 @@ import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/widgets/mail_body.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test(
@@ -34,11 +35,109 @@ void main() {
     },
   );
 
+  test('remote images only with consent; inline images and bgcolor kept', () {
+    const source = '''
+<table><tr><td bgcolor="1a2b3c" style="color:#ffffff">Beyaz yazı</td>
+<td bgcolor="red;background:url(x)">X</td></tr></table>
+<img src="https://cdn.example/banner.png" width="600" height="200" alt="Banner" onerror="x()" srcset="https://t.example/2">
+<img src="//cdn.example/logo.png" alt="Logo">
+<img src="data:image/png;base64,iVBORw0KGgo=" alt="Inline">
+<img src="cid:part1" alt="Cid">
+<img src="javascript:alert(1)" alt="Bad">
+''';
+    final blocked = prepareMailHtmlDetailed(source);
+    expect(blocked.hasRemoteImages, isTrue);
+    final blockedImgs = blocked.document.querySelectorAll('img');
+    expect(blockedImgs.map((e) => e.attributes['src']), [
+      'data:image/png;base64,iVBORw0KGgo=',
+    ]);
+    expect(blocked.document.body!.text, contains('Banner'));
+    final cells = blocked.document.querySelectorAll('td');
+    expect(
+      cells.first.attributes['style'],
+      startsWith('background-color: #1a2b3c;'),
+    );
+    expect(cells.last.attributes['style'], isNull);
+
+    final allowed = prepareMailHtmlDetailed(source, allowRemoteImages: true);
+    final imgs = allowed.document.querySelectorAll('img');
+    expect(imgs.map((e) => e.attributes['src']), [
+      'https://cdn.example/banner.png',
+      'https://cdn.example/logo.png',
+      'data:image/png;base64,iVBORw0KGgo=',
+    ]);
+    expect(imgs.first.attributes.keys.toSet(), {
+      'src',
+      'alt',
+      'width',
+      'height',
+    });
+    expect(allowed.document.body!.text, contains('Cid'));
+    expect(allowed.document.body!.text, contains('Bad'));
+    expect(prepareMailHtmlDetailed('<p>x</p>').hasRemoteImages, isFalse);
+  });
+
+  testWidgets('show images button loads remote images; always is remembered', (
+    tester,
+  ) async {
+    L10n.setLocale(MemoLocale.tr);
+    SharedPreferences.setMockInitialValues({});
+    const html =
+        '<p>Bülten</p><img src="https://cdn.example/a.png" width="600" height="200" alt="A">';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: MailBody(textBody: '', htmlBody: html),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+    expect(find.text(L10n.t('mail_body_show_images')), findsOneWidget);
+    await tester.tap(find.text(L10n.t('mail_body_show_images')));
+    await tester.pump();
+    expect(find.byType(Image), findsOneWidget);
+    // Scaled to the 320px pane with the declared 3:1 ratio, no overflow.
+    final size = tester.getSize(find.byType(AspectRatio));
+    expect(size.width, lessThanOrEqualTo(320));
+    expect(size.width / size.height, closeTo(3, 0.01));
+    expect(find.text(L10n.t('mail_body_images_loaded')), findsOneWidget);
+
+    // Next mail starts blocked again until "always" is chosen.
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MailBody(textBody: '', htmlBody: '$html<p>2</p>'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+    await tester.tap(find.text(L10n.t('mail_body_always_images')));
+    await tester.pump();
+    expect(find.byType(Image), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(mailAlwaysLoadImagesPrefKey), isTrue);
+    await tester.tap(find.text(L10n.t('mail_body_block_images')));
+    await tester.pump();
+    expect(find.byType(Image), findsNothing);
+    expect(prefs.getBool(mailAlwaysLoadImagesPrefKey), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final lang in [MemoLocale.tr, MemoLocale.en]) {
     testWidgets('styled Turkish HTML, table and plain toggle ($lang)', (
       tester,
     ) async {
       L10n.setLocale(lang);
+      SharedPreferences.setMockInitialValues({});
       final semantics = tester.ensureSemantics();
 
       await tester.pumpWidget(
@@ -96,10 +195,19 @@ void main() {
       await tester.tap(find.text(L10n.t('mail_body_formatted')));
       await tester.pumpAndSettle();
       expect(find.textContaining('125 TL', findRichText: true), findsWidgets);
-      await tester.pumpWidget(const MaterialApp(home: MailBody(
-        textBody: 'Next message', htmlBody: '<p>Another mail</p>')));
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MailBody(
+            textBody: 'Next message',
+            htmlBody: '<p>Another mail</p>',
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.textContaining('Another mail', findRichText: true), findsWidgets);
+      expect(
+        find.textContaining('Another mail', findRichText: true),
+        findsWidgets,
+      );
       expect(tester.takeException(), isNull);
       semantics.dispose();
     });

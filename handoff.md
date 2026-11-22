@@ -64,9 +64,25 @@
 ---
 
 # Son oturum — 22 Kasım — mail görselleri ve GDK pano uyarısı
-- **Mail gövdesi boş beyaz kutu (`5ef6b1b8`)**: `frontend/lib/widgets/mail_body.dart` tüm `<img>`'leri alt metinle değiştiriyordu, `bgcolor` da işlenmiyordu; bu yüzden görsel ağırlıklı bültenler (Kariyer.net) boş görünüyordu. Uzak http(s) görseller varsayılan olarak hâlâ engelli. Mail başına "Görselleri göster" ve kalıcı "Her zaman göster" (`SharedPreferences` `mail_always_load_remote_images`, "Görselleri engelle" ile kapanır) eklendi. `data:image/*` her zaman gösteriliyor; `cid:` görselleri desteklenmiyor, alt metin gösteriliyor. Görseller oranı korunarak panele sığdırılıyor, doğrulanmış `bgcolor` değerleri `background-color` olarak uygulanıyor. Mail testleri 5/5, tam `flutter test` `+1059 ~1`, `flutter analyze lib/` 0 sorun.
+- **Mail gövdesi boş beyaz kutu (`5ef6b1b8`, sonra `42f819c6` ile değişti)**: İlk düzeltme görselleri tıklamayla açıyordu. Kullanıcı canlıda yüzlerce `RenderBox was not laid out` / `_RenderLayoutBuilder.computeDryLayout` hatası ve hiç görsel görmedi.
+  - **Gerçek neden**: `flutter_html_table`, her tabloyu `LayoutBuilder` ve intrinsic `LayoutGrid` ile diziyor; iç içe bülten tabloları bunu patlatıyor.
+  - **Tablo motoru**: `frontend/lib/widgets/mail_table_extension.dart` (MIT kaynaklı uyarlama) tabloyu Column/Row/Expanded olarak, intrinsic ölçüm olmadan diziyor. `flutter_html_table` bağımlılığı kaldırıldı.
+  - **Sanitizer**: yüzdelik `width`/`height` siliniyor (flutter_html kutuyu 0 genişliğe çökertiyor); `align`/`valign` CSS'e çevriliyor, `bgcolor` arka plan oluyor.
+  - **Görseller**: dış görseller ve CSS artık varsayılan olarak otomatik yükleniyor. Kalıcı "Dış görselleri engelle" seçeneği var (`SharedPreferences` `mail_block_remote_images`). Bozuk `data:` görseli alt metin gösteriyor.
+  - **Regresyon testi**: `test/widgets/mail_newsletter_test.dart` + `test/fixtures/newsletter_html.dart`; 900 ve 360 px'te 352 hata → 0.
+- **Mail ekranı yeniden tasarımı (`fdad2323`)**: `ecc:frontend-design-direction` ve `ecc:flutter-dart-code-review` ile yapıldı. Yeni dosyalar: `widgets/mail/{mail_format,mail_list_pane,mail_reader_pane}.dart`.
+  - Üst bar: hesap seçici pill, tek satır sayaçlar, Gelen kutusu/Yanıtlar segmenti ve yanında arama, ince yanıt durumu şeridi.
+  - Liste: avatar, yerel saat, konu, özet ve etiketler.
+  - Okuma: tek sayfa kaydırma, gönderen bloğu, olgu çipleri, ekler ve açık zemin üzerinde gövde. Telefonda açık mail tüm yüksekliği kullanıyor.
+  - Doğrulama: sahte API + gerçek Inter fontu ile 1440/1000/420 px ekran görüntüsü alındı. 420 px'te bir header taşması bulunup düzeltildi; geçici render testi silindi.
+  - Testler: tam `flutter test` `+1066 ~1`, `flutter analyze lib/` 0 sorun, `flutter build linux --release` tamam.
 - **GDK `Error converting selection from UTF8_STRING` spam'i (`9ffc41bd`)**: CachyOS `gtk3 3.24.52` structured logging (`g_log_structured_standard`) kullandığından `5fa4cad5`'teki `g_log_set_handler` filtresi uyarıları hiç görmüyordu. `gtk_clipboard_log_filter.h`'a `g_log_set_writer_func` eklendi. Xvfb'de ayrı bir Xlib sahibinin geçersiz UTF-8 sunduğu gerçek `gtk_clipboard_request_text` denemesi: filtresiz 5 uyarı, filtreli 0; ilgisiz uyarılar ve critical kayıtlar geçiyor. Release paketi izole açılışta çökmedi.
-- Açık: kullanıcının gerçek Gmail bülteniyle görsel kabulü yok; web derlemesi (`internal/webserver/webapp`) yeniden üretilmedi.
+- Açık: kullanıcının gerçek Gmail bülteniyle canlı kabul yok; backend gerçek veriyle başlatılmadı (full_auto/izleyici yan etkisi riski). Bilinen sınırlar:
+  - içeriği kadar daralan tablolar tam genişlik çiziliyor;
+  - `rowspan` yok sayılıyor;
+  - farklı yükseklikteki hücrelerin arka planı satır boyunca uzamıyor;
+  - `cid:` görselleri desteklenmiyor.
+  Web derlemesi (`internal/webserver/webapp`) yeniden üretilmedi.
 
 # Önceki oturum — 20 Kasım (oturum 2) — `v5.1.0` yayını, `ModelConfigDialog` overflow, Linux GTK uyarı filtresi ve `gosearch/browser v0.4.0`
 - **ModelConfigDialog taşma düzeltmesi (`c7b8af6f`)**: `frontend/lib/widgets/model_config_dialog.dart` içindeki gömme modeli yok uyarısında sabit `height: 40` + `Row` içi çıplak `Text` (TR'de 91px sağa taşma) `Expanded` + `minHeight: 40` ve dikey dolgu ile sarmalandı; aynı diyalogdaki gömme başlığı, boş seçim `DropdownMenuItem`, `_ContextSizeSlider` başlık satırı ve alt butonlar dar ekranlar için taşma korumasına alındı (`model_config_dialog_test.dart` 3/3 PASS).

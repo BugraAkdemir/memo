@@ -522,6 +522,17 @@ Memo is **AGPL-3.0** and contributions are welcome.
 
 ---
 
+## Support Memo
+
+Memo is free, has no paid tier and is built by one developer. If it is useful to you, these keep it going:
+
+- 💛 [Sponsor the project on GitHub](https://github.com/sponsors/BugraAkdemir)
+- ⭐ Star the repository so other people can find it
+- 🧪 Test a release on your own hardware and [report what you see](https://github.com/BugraAkdemir/memo/issues); Windows, macOS and discrete-GPU machines are the ones least covered today
+- 🤝 Hardware, infrastructure or funding partnership: open a thread in [Discussions](https://github.com/BugraAkdemir/memo/discussions)
+
+---
+
 <div align="center">
   <br/>
   <h3>Your mind. Your data. Your machine.</h3>

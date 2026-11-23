@@ -12,6 +12,9 @@
 **Motorları kurulumda indirme (tag sürümleri) — 17 Kasım**
 - Plan `docs/plans/PLAN_engine_on_demand.md` (`db8e55e8`), kararlar planda. Henüz kod yok, sıradaki Adım 1 (Whisper modelini motor klasöründen ayırmak). Beta değişmez; R2'ye her yazımdan önce kullanıcıya sor.
 
+**AMD Lemonade Developer Challenge başvurusu — 23 Kasım**
+- Başvuru metni hazır (git dışı): `build_output/marketing/lemonade-challenge/submission-{en,tr}.md`; bağlantılar 200 döndü. Metin Lemonade desteğini "geliştiriliyor" diye anlatır: depoda Lemonade kodu YOK, Lemonade bu makinede kurulu değil, bağlantı hiç denenmedi. Lemonade `v2026.47.1` belgelerine göre OpenAI uyumlu adres `http://localhost:13305/v1`. Sıradaki (kullanıcı onayıyla): sağlayıcı ön ayarı + canlı deneme, sonra metindeki "Status" paragrafını güncelle. Lisans notu: yarışma MIT'e bağlantı veriyor, Memo AGPL-3.0.
+
 **Tanıtım filmi / Reels**
 - 4 Python/Rust Reels ve paket: build_output/marketing/python-rust-reels/; son kareler/altyazı/ZIP doğrulandı, kullanıcı geri bildirimi bekleniyor. Plan docs/plans/PLAN_python_rust_reels.md; önceki oturum ayrıntısı arşivde.
 - Memo tanıtım planı 5a6f35ba + tarih süzgeci e68c0482 önceki kayıtta push edilmemiş; bu oturumda kontrol yok. Telefon bölümü çizim, gerçek kayıt kullanıcıda (§6); Whisper/SRT açık.

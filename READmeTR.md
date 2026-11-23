@@ -532,6 +532,17 @@ Memo **AGPL-3.0** lisanslıdır ve katkılara açıktır.
 
 ---
 
+## Memo'ya Destek Ol
+
+Memo ücretsizdir, ücretli katmanı yoktur ve tek bir geliştirici tarafından yazılır. İşine yarıyorsa şunlar projeyi ayakta tutar:
+
+- 💛 [Projeye GitHub üzerinden sponsor ol](https://github.com/sponsors/BugraAkdemir)
+- ⭐ Başkaları da bulabilsin diye depoya yıldız ver
+- 🧪 Bir sürümü kendi donanımında dene ve [gördüğünü bildir](https://github.com/BugraAkdemir/memo/issues); bugün en az denenenler Windows, macOS ve ayrık GPU'lu makineler
+- 🤝 Donanım, altyapı ya da fon ortaklığı için [Tartışmalar](https://github.com/BugraAkdemir/memo/discussions)'da bir başlık aç
+
+---
+
 <div align="center">
   <br/>
   <h3>Zihnin. Verin. Makinen.</h3>

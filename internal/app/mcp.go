@@ -240,7 +240,7 @@ func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) 
 		return config.MCPClient{}, "", errors.New("client name is required")
 	}
 	if !mcpserver.ValidMemoryScope(memoryScope) {
-		return config.MCPClient{}, "", fmt.Errorf("unknown memory scope %q (none or general)", memoryScope)
+		return config.MCPClient{}, "", fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)
 	}
 	if memoryScope == "" {
 		memoryScope = mcpserver.MemoryScopeNone

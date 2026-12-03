@@ -326,7 +326,10 @@ func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, gro
 func mcpConfigSnippets(exe, url, token string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Claude Code:\n  claude mcp add --transport http memo %s --header \"Authorization: Bearer %s\"\n\n", url, token)
-	fmt.Fprintf(&b, "Codex (~/.codex/config.toml):\n  [mcp_servers.memo]\n  command = %q\n  args = [\"mcp\"]\n  env = { MEMO_MCP_TOKEN = %q }\n\n", exe, token)
+	// The stdio form also pins the data directory, like install does
+	// (bridgeEnv): the agent may start the bridge from any folder.
+	env := bridgeEnv(token)
+	fmt.Fprintf(&b, "Codex (~/.codex/config.toml):\n  [mcp_servers.memo]\n  command = %q\n  args = [\"mcp\"]\n  env = { MEMO_DATA_DIR = %q, MEMO_MCP_TOKEN = %q }\n\n", exe, env["MEMO_DATA_DIR"], token)
 	fmt.Fprintf(&b, "Antigravity (~/.gemini/config/mcp_config.json):\n  {\"mcpServers\": {\"memo\": {\"serverUrl\": %q, \"headers\": {\"Authorization\": \"Bearer %s\"}}}}\n", url, token)
 	return b.String()
 }

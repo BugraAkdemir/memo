@@ -380,3 +380,33 @@ func TestLinkVault_LinksEveryPoolOnceAndLeavesOthersAlone(t *testing.T) {
 		t.Fatal("missing vault accepted")
 	}
 }
+
+func TestSync_ProjectNotesAreGitignoredOnce(t *testing.T) {
+	e := newEnv(t)
+	memoDir := filepath.Dir(e.pools[1].Dir)
+	if err := os.MkdirAll(memoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(memoDir, ".gitignore"), []byte("permissions.json\ncache/"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.save("p-memo", "Bir", "")
+	e.sync()
+	gi, _ := os.ReadFile(filepath.Join(memoDir, ".gitignore"))
+	if string(gi) != "permissions.json\ncache/\n# Memo memory notes (personal); remove this line to commit them\nmemory/\n" {
+		t.Fatalf(".gitignore:\n%s", gi)
+	}
+	// The user takes the line out to share the notes: Memo does not re-add it.
+	if err := os.WriteFile(filepath.Join(memoDir, ".gitignore"), []byte("permissions.json\ncache/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.save("p-memo", "İki", "")
+	e.sync()
+	if gi, _ := os.ReadFile(filepath.Join(memoDir, ".gitignore")); strings.Contains(string(gi), "memory/") {
+		t.Fatal("re-added after the user removed it")
+	}
+	// The general pool is not a project: nothing written next to it.
+	if _, err := os.Stat(filepath.Join(filepath.Dir(e.pools[0].Dir), ".gitignore")); !os.IsNotExist(err) {
+		t.Fatal("gitignore written for the general pool")
+	}
+}

@@ -160,6 +160,9 @@ func (f *folder) write() ([]string, error) {
 		if err := os.MkdirAll(f.pool.Dir, 0o755); err != nil {
 			return written, err
 		}
+		if f.pool.ProjectID != "" {
+			ignoreInProjectGit(f.pool.Dir)
+		}
 		path := filepath.Join(f.pool.Dir, FileName(name))
 		if err := fileutil.AtomicWrite(path, []byte(out), 0o644); err != nil {
 			return written, err
@@ -188,4 +191,38 @@ func Related(p Pool) []string {
 		}
 	}
 	return out
+}
+
+// ignoreInProjectGit keeps a project's memory notes out of its git
+// repository by default: they hold personal notes, and .memo/ itself is
+// usually committed. It adds "memory/" to <project>/.memo/.gitignore once;
+// the user may remove the line to share the notes with the repository.
+func ignoreInProjectGit(dir string) {
+	memoDir := filepath.Dir(dir)
+	if filepath.Base(memoDir) != ".memo" || filepath.Base(dir) != "memory" {
+		return
+	}
+	path := filepath.Join(memoDir, ".gitignore")
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	marker := ".memory-notes-gitignored"
+	if _, err := os.Stat(filepath.Join(memoDir, "cache", marker)); err == nil {
+		return // added once already; the user may have taken it out on purpose
+	}
+	for _, l := range strings.Split(string(data), "\n") {
+		if t := strings.TrimSpace(l); t == "memory/" || t == "memory" || t == "/memory/" {
+			return
+		}
+	}
+	out := string(data)
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	out += "# Memo memory notes (personal); remove this line to commit them\nmemory/\n"
+	if fileutil.AtomicWrite(path, []byte(out), 0o644) == nil {
+		_ = os.MkdirAll(filepath.Join(memoDir, "cache"), 0o755)
+		_ = os.WriteFile(filepath.Join(memoDir, "cache", marker), nil, 0o644)
+	}
 }

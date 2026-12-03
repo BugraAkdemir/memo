@@ -12,6 +12,9 @@
 **Motorları kurulumda indirme (tag sürümleri) — 17 Kasım**
 - Plan `docs/plans/PLAN_engine_on_demand.md` (`db8e55e8`), kararlar planda. Henüz kod yok, sıradaki Adım 1 (Whisper modelini motor klasöründen ayırmak). Beta değişmez; R2'ye her yazımdan önce kullanıcıya sor.
 
+**MCP sunucusu (Claude Code/Codex/agy/pi Memo'yu kullansın) — 3 Aralık**
+- Plan `docs/plans/PLAN_mcp_server.md` (taslak, kod yok, commit edilmedi). Çekirdek: `/mcp` + `memo mcp` stdio köprüsü → `Executor.ExecuteToolCall`; hafıza için yeni Scope'lu araçlar. MCP-only dağıtım §10: kod bu repoda, ayrı `memo-mcp` reposu yalnız npm/kurulum/vitrin; `npx -y memo-mcp` backend'i indirir+ayrık başlatır; hafıza llama'sız FTS ile başlar. §8'de açık kararlar 1,2,4–7; sonra Adım 0.
+
 **AMD Lemonade Developer Challenge başvurusu — 23 Kasım**
 - Başvuru metni hazır (git dışı): `build_output/marketing/lemonade-challenge/submission-{en,tr}.md`; bağlantılar 200 döndü. Metin Lemonade desteğini "geliştiriliyor" diye anlatır: depoda Lemonade kodu YOK, Lemonade bu makinede kurulu değil, bağlantı hiç denenmedi. Lemonade `v2026.47.1` belgelerine göre OpenAI uyumlu adres `http://localhost:13305/v1`. Sıradaki (kullanıcı onayıyla): sağlayıcı ön ayarı + canlı deneme, sonra metindeki "Status" paragrafını güncelle. Lisans notu: yarışma MIT'e bağlantı veriyor, Memo AGPL-3.0.
 

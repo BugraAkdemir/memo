@@ -338,6 +338,10 @@ Multiple AI models collaborate as a team:
 - **"Require API Key" now enforced on both gateways for any non-loopback caller** (v4.5.0 security fix) — previously, with remote access on and the key requirement left off, the OpenAI-compatible pair could be reached by anything else able to reach the port, no credential at all.
 - Optional memory integration, live request log.
 
+### MCP Server (Sidebar → Developer → MCP server, in development)
+- Lets Claude Code, Codex, Antigravity and other MCP clients use Memo's memory (project-isolated), calendar, free web search, skills (as prompts) and — opt-in — mail, messages, media and `ask_memo`. One token per agent, loopback only, off by default.
+- Sending mail or messages needs the user's approval for every single call. Setup and the full group list: [MCP.md](MCP.md).
+
 ### Memo Swarm (Beta)
 - Pool several PCs' compute (Settings → Beta Features → Swarm) to run one GGUF model too large for a single machine's RAM/VRAM — one Host holds the model file, others Join with a room code and lend compute via llama.cpp's `rpc-server`.
 - Goal is capacity, not speed. Not available on macOS yet.

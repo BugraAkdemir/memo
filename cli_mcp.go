@@ -89,13 +89,34 @@ func runMCPCommand(args []string) int {
 				code = 1
 			}
 		}
-		if st, err := c.GetMCPStatus(ictx); err == nil && !st.Enabled {
-			fmt.Println("Not: MCP sunucusu kapalı, açmak için / the MCP server is off, turn it on with: memo mcp enable")
+		// Connecting an agent to a server that is off would leave it with a
+		// tool list that fails on the first call; install says what it wants.
+		if code == 0 {
+			if st, err := c.GetMCPStatus(ictx); err == nil && !st.Enabled {
+				if err := c.SetMCPEnabled(ictx, true); err != nil {
+					fmt.Fprintln(os.Stderr, "hata / error: MCP sunucusu açılamadı / could not turn the MCP server on:", err)
+					return 1
+				}
+				fmt.Println("MCP sunucusu açıldı / MCP server enabled")
+			}
 		}
 		return code
 	}
 
-	client := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", *port))
+	// Pending approvals live only in a running backend, so those verbs never
+	// start one; everything else edits or reads Memo's settings and does.
+	var client *replcli.Client
+	switch verb {
+	case "approvals", "approve", "deny":
+		client = replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", *port))
+	default:
+		c, err := ensureBackendRunning(*port)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "hata / error:", err)
+			return 1
+		}
+		client = c
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 

@@ -752,9 +752,9 @@ func (a *App) SetMemoryDreamSettings(enabled bool, initialDelayMinutes, interval
 	a.cfg.Memory.DreamEnabled = enabled
 	a.cfg.Memory.DreamInitialDelayMinutes = initialDelayMinutes
 	a.cfg.Memory.DreamIntervalHours = intervalHours
+	err := config.Save(a.cfg)
 	a.cfgMu.Unlock()
-
-	if err := config.Save(a.cfg); err != nil {
+	if err != nil {
 		return err
 	}
 	logx.Printf("Dream settings updated: enabled=%v initial_delay=%dm interval=%dh", enabled, initialDelayMinutes, intervalHours)

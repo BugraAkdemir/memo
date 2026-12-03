@@ -47,15 +47,12 @@ func (a *App) GetOnDemandTools() bool {
 // SetOnDemandTools toggles on-demand tool loading and persists it to config.yaml.
 func (a *App) SetOnDemandTools(enabled bool) error {
 	a.cfgMu.Lock()
-	cfg := a.cfg
-	if cfg != nil {
-		cfg.AgentMode.OnDemandTools = enabled
-	}
-	a.cfgMu.Unlock()
-	if cfg == nil {
+	defer a.cfgMu.Unlock()
+	if a.cfg == nil {
 		return nil
 	}
-	return config.Save(cfg)
+	a.cfg.AgentMode.OnDemandTools = enabled
+	return config.Save(a.cfg)
 }
 
 // HandleAgentPermission records the user's policy decision for a pending permission request.

@@ -262,6 +262,16 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET` | `/api/dev-gateway/claude-code-cli` | Claude Code CLI connection helper/status |
 | `POST` | `/api/dev-gateway/token/rotate` | Rotate the gateway's API key |
 
+### 🔌 MCP server (see [MCP.md](MCP.md))
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST`/`GET`/`DELETE` | `/mcp` | MCP Streamable HTTP. Loopback and non-forwarded only; `Authorization: Bearer <client token>` on every request; 503 while the server is off |
+| `GET`/`PUT` | `/api/mcp/config` | `{enabled, clients, groups, url}` / `{enabled}`. Clients never include tokens or their hashes. PUT is admin-only |
+| `POST` | `/api/mcp/clients` | `{name, groups?, memory_scope?}` → `{client, token, url}`. The token is returned only here. Admin-only |
+| `DELETE` | `/api/mcp/clients/{id}` | Revoke a client; its token stops working at once. Admin-only |
+| `GET` | `/api/mcp/approvals` | Calls from the `actions` group waiting for the user (clients without elicitation). Admin-only |
+| `POST` | `/api/mcp/approvals/{id}` | `{approve}` — answer one waiting call. Unanswered calls are refused after 2 minutes. Admin-only |
+
 ### 🔑 Subscriptions & model selector
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |

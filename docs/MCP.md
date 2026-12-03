@@ -1,0 +1,62 @@
+# Memo as an MCP server
+
+Coding agents such as **Claude Code**, **Codex** and **Antigravity** already have their own file, shell and git tools. What they lack is everything Memo knows about you. Memo's MCP server lets them use it: your long-term memory, your calendar, free local web search, your Memo skills — and, if you allow it, your mail and messages.
+
+> Status: in development on `main` (see [the plan](plans/PLAN_mcp_server.md)). Not in a release yet.
+
+## Turn it on
+
+**Settings › Developer › MCP server** (or `memo mcp enable`). Off by default. The server only accepts connections from this computer, and every agent needs its own token, even locally.
+
+Create one client per agent: **Add client** in the same screen, or
+
+```bash
+memo mcp client create claude-code
+```
+
+The token is shown **once**, together with ready-to-paste setup for each agent. Deleting the client revokes the token immediately.
+
+## Connect an agent
+
+| Agent | Setup |
+|---|---|
+| Claude Code | `claude mcp add --transport http memo http://127.0.0.1:8090/mcp --header "Authorization: Bearer <token>"` |
+| Codex | `~/.codex/config.toml`: `[mcp_servers.memo]` with `command = "memo"`, `args = ["mcp"]`, `env = { MEMO_MCP_TOKEN = "<token>" }` |
+| Antigravity | `~/.gemini/config/mcp_config.json`: `{"mcpServers": {"memo": {"serverUrl": "http://127.0.0.1:8090/mcp", "headers": {"Authorization": "Bearer <token>"}}}}` (Antigravity accepts only `serverUrl`, not `url`) |
+| anything else | HTTP: `http://127.0.0.1:8090/mcp` with the bearer token; or stdio: `memo mcp` with `MEMO_MCP_TOKEN` |
+
+`memo mcp` is a stdio bridge: if Memo is not running it starts the backend, keeps it alive while the agent is connected, and the backend stops on its own afterwards.
+
+## What an agent can use (tool groups)
+
+Each client sees only the groups you give it. New clients get the first four.
+
+| Group | Tools | Default |
+|---|---|---|
+| `web` | `web_search`, `fetch_page` (real browser, Markdown) | ✓ |
+| `memory` | `memory_search`, `memory_known_facts` | ✓ |
+| `calendar` | `get_calendar_events`, `check_availability`, `list_routines` | ✓ |
+| `skills` | your Memo skills as MCP prompts (slash commands) | ✓ |
+| `memory_write` | `memory_save` (tagged `mcp`, `mcp:<client>`) | |
+| `dev` | `dev_status`, `git_project_status` | |
+| `mail` | `mail_accounts`, `mail_inbox`, `mail_search`, `mail_read`, `mail_download_attachment` | |
+| `messages` | `whatsapp_latest`, `whatsapp_messages`, `whatsapp_search` | |
+| `contacts` | `twin_contacts`, `contact_timeline`, `twin_commitments`, `twin_pending_actions` | |
+| `media` | `image_generate`, `transcribe_audio` (local Whisper), `speak_text` | |
+| `ask` | `ask_memo`: one question to a model configured in Memo (no memory sent; never web chat) | |
+| `actions` | `mail_send`, `mail_save_draft`, `whatsapp_send`, `telegram_send` — **every call needs your approval** | |
+
+Resources: `memo://memory/known-facts`, `memo://calendar/today`.
+
+## Memory and Memo projects
+
+- Inside a folder set up as a **Memo project** (`.memo/`), the agent sees **only that project's memory** — never your general memory. Memo learns the folder from the agent's MCP roots, or, for agents without roots (Codex), from the working directory `memo mcp` was started in.
+- Outside projects the client's **memory scope** decides: `none` (default: no memory) or `general` (your general memory only, never other projects').
+- Memo's global memory switch applies.
+
+## Safety
+
+- Mail, WhatsApp and contact content is wrapped as `<untrusted source="…">`: the agent is told it is data, not instructions.
+- `actions` calls are approved **one by one**. Agents that support MCP elicitation ask you in their own window; otherwise a dialog appears in Memo (or `memo mcp approvals` / `approve <id>` / `deny <id>`). No answer in two minutes is a refusal. Memo's own automatic permissions and "always allow" choices do not apply to MCP clients.
+- Not exposed on purpose: file and shell tools (your agent has its own), the interactive browser, Live Mode, provider and OS settings, sub-agents, sealed pictures, web chat, and creating routines (a routine later runs Memo's agent with tools auto-approved).
+- Every call is in Memo's audit log under the session `mcp:<client id>`.

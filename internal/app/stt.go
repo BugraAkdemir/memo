@@ -77,8 +77,9 @@ func (a *App) GetWhisperEnabled() bool {
 func (a *App) SetWhisperEnabled(enabled bool) error {
 	a.cfgMu.Lock()
 	a.cfg.Whisper.Enabled = enabled
+	err := config.Save(a.cfg)
 	a.cfgMu.Unlock()
-	if err := config.Save(a.cfg); err != nil {
+	if err != nil {
 		return err
 	}
 	if enabled {

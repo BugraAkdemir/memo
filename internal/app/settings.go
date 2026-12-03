@@ -34,10 +34,12 @@ func (a *App) UpdateIdentity(userName, assistantName, style string) error {
 
 // UpdateMoodConfig duygu motorunu günceller ve config.yaml'a kaydeder.
 func (a *App) UpdateMoodConfig(enabled bool) error {
-	a.cfg.Mood.Enabled = enabled
 	if a.mood != nil {
 		a.mood.SetEnabled(enabled)
 	}
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.cfg.Mood.Enabled = enabled
 	return config.Save(a.cfg)
 }
 
@@ -71,8 +73,8 @@ func (a *App) GetSelfInterestEnabled() bool {
 // UpdateWebSearchConfig web arama özelliğini günceller ve config.yaml'a kaydeder.
 func (a *App) UpdateWebSearchConfig(enabled bool) error {
 	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	a.cfg.WebSearch.Enabled = enabled
-	a.cfgMu.Unlock()
 	return config.Save(a.cfg)
 }
 
@@ -96,14 +98,14 @@ func (a *App) GetBrowserKeepAlive() bool {
 func (a *App) SetBrowserKeepAlive(keepAlive bool) error {
 	a.cfgMu.Lock()
 	a.cfg.Browser.KeepAlive = keepAlive
-	cfg := a.cfg
+	err := config.Save(a.cfg)
 	a.cfgMu.Unlock()
 	if a.browserMgr != nil {
 		if err := a.browserMgr.SetKeepAlive(keepAlive); err != nil {
 			logx.Printf("browser engine: SetKeepAlive(%v): %v", keepAlive, err)
 		}
 	}
-	return config.Save(cfg)
+	return err
 }
 
 // GetBrowserInstalled tarayıcı motorunun (Chromium ailesi) sistemde
@@ -347,11 +349,11 @@ func (a *App) GetMinimalMode() bool {
 
 // SetMinimalMode toggles minimal mode.
 func (a *App) SetMinimalMode(enabled bool) error {
-	a.cfgMu.Lock()
-	a.cfg.Identity.MinimalMode = enabled
-	a.cfgMu.Unlock()
 	a.identity.SetMinimalMode(enabled)
 	logx.Printf("Minimal mode set to %v", enabled)
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	a.cfg.Identity.MinimalMode = enabled
 	return config.Save(a.cfg)
 }
 

@@ -79,6 +79,8 @@ func (a *App) proactiveLevel() proactive.Level {
 
 // GetProactiveSettings returns the current proactive configuration.
 func (a *App) GetProactiveSettings() config.ProactiveConfig {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
 	if a.cfg == nil {
 		return config.ProactiveConfig{Level: "off"}
 	}
@@ -87,6 +89,8 @@ func (a *App) GetProactiveSettings() config.ProactiveConfig {
 
 // SetProactiveSettings updates and persists the proactive configuration.
 func (a *App) SetProactiveSettings(enabled bool, level string) error {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	if a.cfg == nil {
 		return nil
 	}

@@ -271,10 +271,7 @@ func formatItems(a MemoryAccess, items []MemoryItem, empty string) string {
 		if r := []rune(content); len(r) > 1000 {
 			content = string(r[:1000]) + "…"
 		}
-		date := it.Date
-		if len(date) > 10 {
-			date = date[:10]
-		}
+		date := localDate(it.Date)
 		fmt.Fprintf(&sb, "%d. ", i+1)
 		if date != "" {
 			fmt.Fprintf(&sb, "(%s) ", date)
@@ -421,4 +418,16 @@ func orEmpty(raw json.RawMessage) json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 	return raw
+}
+
+// localDate shows a stored (UTC, RFC3339) timestamp as the user's local
+// date — the same date their memory notes show.
+func localDate(ts string) string {
+	if t, err := time.Parse(time.RFC3339, ts); err == nil {
+		return t.Local().Format("2006-01-02")
+	}
+	if len(ts) > 10 {
+		return ts[:10]
+	}
+	return ts
 }

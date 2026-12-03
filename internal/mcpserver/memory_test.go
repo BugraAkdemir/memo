@@ -324,3 +324,23 @@ func TestMemory_SaveKindsAndSources(t *testing.T) {
 		t.Fatalf("tags = %v", tags)
 	}
 }
+
+func TestLocalDate_UsesTheLocalCalendarDay(t *testing.T) {
+	ts := "2026-12-03T22:30:00Z"
+	want := mustParse(t, ts).Local().Format("2006-01-02")
+	if got := localDate(ts); got != want {
+		t.Fatalf("localDate = %s, want %s", got, want)
+	}
+	if localDate("2026-11-09") != "2026-11-09" || localDate("") != "" {
+		t.Fatal("non-RFC3339 input")
+	}
+}
+
+func mustParse(t *testing.T, ts string) time.Time {
+	t.Helper()
+	v, err := time.Parse(time.RFC3339, ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}

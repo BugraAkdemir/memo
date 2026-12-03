@@ -6,9 +6,11 @@ import (
 	"cmp"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"memo/internal/mcpserver"
 	"memo/internal/memory"
+	"memo/internal/memory/mdmirror"
 	"memo/internal/project"
 )
 
@@ -50,13 +52,18 @@ func (b mcpBackend) searchPools(acc mcpserver.MemoryAccess, limit int, fetch fun
 		generalLimit = max(mcpOtherPoolLimit, limit/2)
 	}
 	pools = append(pools, pool{memory.ProjectScope(""), mcpserver.PoolLabel{Kind: mcpserver.PoolGeneral}, generalLimit})
+	related := b.relatedProjects(acc.ProjectID, registered)
+	// Related projects first: when only some fit, they are the useful ones.
+	slices.SortStableFunc(registered, func(x, y project.Resolved) int {
+		return cmp.Compare(boolRank(!related[x.ID]), boolRank(!related[y.ID]))
+	})
 	others := 0
 	for _, p := range registered {
 		if p.ID == acc.ProjectID || others == mcpMaxOtherPools {
 			continue
 		}
 		others++
-		pools = append(pools, pool{memory.ProjectScope(p.ID), mcpserver.PoolLabel{Kind: mcpserver.PoolOther, Name: projectDisplayName(p), Root: p.Root}, mcpOtherPoolLimit})
+		pools = append(pools, pool{memory.ProjectScope(p.ID), mcpserver.PoolLabel{Kind: mcpserver.PoolOther, Name: projectDisplayName(p), Root: p.Root, Related: related[p.ID]}, mcpOtherPoolLimit})
 	}
 
 	var out []mcpserver.MemoryItem
@@ -78,4 +85,43 @@ func projectDisplayName(p project.Resolved) string {
 		return p.Info.Name
 	}
 	return filepath.Base(p.Root)
+}
+
+func boolRank(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// relatedProjects are the projects the user linked with the current one in
+// the memory notes: listed in its hub's related list, or listing it in
+// theirs.
+func (b mcpBackend) relatedProjects(current string, registered []project.Resolved) map[string]bool {
+	out := map[string]bool{}
+	if current == "" {
+		return out
+	}
+	byName := map[string]string{}
+	var curName string
+	for _, p := range registered {
+		byName[strings.ToLower(projectDisplayName(p))] = p.ID
+		if p.ID == current {
+			curName = projectDisplayName(p)
+		}
+	}
+	for _, p := range registered {
+		pool := mdmirror.Pool{ProjectID: p.ID, Name: projectDisplayName(p), Dir: ProjectMemoryNotesDir(p.Root)}
+		for _, name := range mdmirror.Related(pool) {
+			switch {
+			case p.ID == current:
+				if id, ok := byName[strings.ToLower(name)]; ok && id != current {
+					out[id] = true
+				}
+			case strings.EqualFold(name, curName):
+				out[p.ID] = true
+			}
+		}
+	}
+	return out
 }

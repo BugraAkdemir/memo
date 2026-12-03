@@ -330,3 +330,18 @@ func TestSync_DuplicateIdsAndHubListsAreSafe(t *testing.T) {
 		t.Fatalf("not settled: %s", rep)
 	}
 }
+
+func TestRelated_ReadsTheHubInEitherLanguage(t *testing.T) {
+	e := newEnv(t)
+	e.write(2, "shop", "---\nmemo: hub\nilişkili: [\"[[memo]]\", \"[[api|API]]\"]\n---\n# shop\n")
+	if got := Related(e.pools[2]); len(got) != 2 || got[0] != "memo" || got[1] != "api" {
+		t.Fatalf("tr = %v", got)
+	}
+	e.write(1, "memo", "---\nmemo: hub\nrelated: [[shop]]\n---\n")
+	if got := Related(e.pools[1]); len(got) != 1 || got[0] != "shop" {
+		t.Fatalf("en = %v", got)
+	}
+	if got := Related(e.pools[0]); got != nil {
+		t.Fatalf("no hub = %v", got)
+	}
+}

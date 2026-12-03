@@ -170,3 +170,22 @@ func (f *folder) write() ([]string, error) {
 	f.dirty = map[string]bool{}
 	return written, nil
 }
+
+// Related returns the names a pool's hub note lists as related projects
+// ("ilişkili: [[[memo]], [[shop]]]" or "related: …"), without brackets.
+func Related(p Pool) []string {
+	f, err := readFolder(p)
+	if err != nil || f.hub == "" {
+		return nil
+	}
+	fm := f.notes[f.hub].Frontmatter()
+	var out []string
+	for _, l := range langs {
+		for _, g := range wikiRe.FindAllStringSubmatch(fm[l.Related], -1) {
+			if name := strings.TrimSpace(g[1]); name != "" {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}

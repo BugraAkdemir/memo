@@ -172,3 +172,39 @@ func TestMemoryNotes_RelatedProjectsAreLabelled(t *testing.T) {
 		t.Fatalf("reverse labels:\n%s", text)
 	}
 }
+
+func TestMemoryNotes_APIListsSyncsAndLinksAVault(t *testing.T) {
+	h, _, _ := projectHarness(t)
+	if err := h.App.SetMemoryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.App.SaveExplicitMemory("Prefers short answers", "rule"); err != nil {
+		t.Fatal(err)
+	}
+	var pools struct {
+		Pools []struct{ Name, Dir string }
+	}
+	decodeInto(t, h.getJSON("/api/memory/notes"), &pools)
+	if len(pools.Pools) == 0 || pools.Pools[0].Dir != app.GeneralMemoryNotesDir() {
+		t.Fatalf("pools = %+v", pools)
+	}
+	var rep map[string]any
+	decodeInto(t, h.postJSON("/api/memory/notes/sync", map[string]any{}), &rep)
+	if rep == nil {
+		t.Fatal("no sync report")
+	}
+	vault := t.TempDir()
+	var links struct {
+		Links []struct{ Pool, Link, Status string }
+	}
+	decodeInto(t, h.postJSON("/api/memory/notes/vault", map[string]string{"vault": vault}), &links)
+	if len(links.Links) == 0 || links.Links[0].Status != "created" {
+		t.Fatalf("links = %+v", links)
+	}
+	if !fileContains(filepath.Join(links.Links[0].Link, "General memory · Rules.md"), "Prefers short answers #rule") {
+		t.Fatal("note not reachable through the vault link")
+	}
+	if code := h.postStatus("/api/memory/notes/vault", map[string]string{"vault": "relative"}); code != http.StatusBadRequest {
+		t.Fatalf("relative vault: %d", code)
+	}
+}

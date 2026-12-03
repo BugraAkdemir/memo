@@ -35,6 +35,7 @@ type Lang struct {
 	Parent  string          // frontmatter key for a note's hub
 	Intro   string          // hub note intro, %s = general hub link
 	Comment string          // explanation at the top of a new note
+	Vault   string          // folder the notes appear under in an Obsidian vault
 }
 
 var langs = map[string]Lang{
@@ -45,6 +46,7 @@ var langs = map[string]Lang{
 		Related: "ilişkili",
 		Parent:  "üst",
 		Intro:   "Memo hafızası. Genel hafıza: %s",
+		Vault:   "Memo hafızası",
 		Comment: "<!-- Memo bu notu okur ve yazar. Her madde (- …) bir hafızadır; sondaki ^m-… kimliğidir, silme. Madde ekleyebilir, değiştirebilir, silebilirsin; birkaç saniyede aramaya yansır. Madde olmayan satırlar yalnız nottur. -->",
 	},
 	"en": {
@@ -54,6 +56,7 @@ var langs = map[string]Lang{
 		Related: "related",
 		Parent:  "parent",
 		Intro:   "Memo memory. General memory: %s",
+		Vault:   "Memo memory",
 		Comment: "<!-- Memo reads and writes this note. Each list item (- …) is one memory; the ^m-… at its end is its id, keep it. Add, change or delete items; search picks it up within seconds. Lines that are not list items are just notes. -->",
 	},
 }

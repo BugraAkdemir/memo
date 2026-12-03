@@ -535,6 +535,11 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// so only an admin session — the desktop app — may give it.
 	route("/api/mcp/approvals", s.adminOnly(s.handleMCPApprovals))
 	route("/api/mcp/approvals/", s.adminOnly(s.handleMCPApproval))
+	// Memory notes (internal/app/memory_notes.go): the pinned memory as
+	// Markdown notes; vault linking touches the user's files, so admin only.
+	route("/api/memory/notes", s.adminOnly(s.handleMemoryNotes))
+	route("/api/memory/notes/sync", s.adminOnly(s.handleMemoryNotesSync))
+	route("/api/memory/notes/vault", s.adminOnly(s.handleMemoryNotesVault))
 
 	// Mood
 	route("/api/mood/score", s.handleMoodScore)

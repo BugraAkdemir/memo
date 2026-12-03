@@ -47,3 +47,13 @@ func TestNotesCommand_ListSyncAndVault(t *testing.T) {
 		t.Fatal("unknown verb accepted")
 	}
 }
+
+func TestMCPCapableProbe(t *testing.T) {
+	h, ok := subcommandDispatch["--mcp-capable"]
+	if !ok {
+		t.Fatal("--mcp-capable is not dispatched before flag parsing")
+	}
+	if code := h(nil); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}

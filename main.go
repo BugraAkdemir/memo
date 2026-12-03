@@ -51,6 +51,11 @@ var subcommandDispatch = map[string]func([]string) int{
 	"telemetry": runTelemetryCommand, // the optional anonymous daily summary (docs/TELEMETRY.md)
 	"mcp":       runMCPCommand,       // MCP server: stdio bridge for agents + client management (cli_mcp.go)
 	"notes":     runNotesCommand,     // important memory as Markdown notes: where, sync, Obsidian vault (cli_notes.go)
+	// Capability probe for the memo-mcp npm launcher: a flag-shaped token on
+	// purpose, because a Memo without MCP support stops at flag parsing
+	// ("flag provided but not defined", exit 2) instead of starting its
+	// terminal session the way an unknown word like "mcp" does there.
+	"--mcp-capable": func([]string) int { fmt.Println("mcp 1"); return 0 },
 }
 
 func main() {

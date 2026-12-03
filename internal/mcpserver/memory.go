@@ -243,7 +243,7 @@ func memoryPrecheck(b Backend, a MemoryAccess) *mcp.CallToolResult {
 	}
 	if !a.Allowed() {
 		return textResult(true, "This client may not use Memo's general memory, and the workspace is not a Memo project. "+
-			"The user can allow general memory for this client in Memo (memory scope: general).")
+			"The user can allow it for this client in Memo: memory scope general (general memory outside projects) or all (every project, labelled).")
 	}
 	return nil
 }

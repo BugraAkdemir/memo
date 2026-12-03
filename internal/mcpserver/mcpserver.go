@@ -28,9 +28,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Tool groups a client can be granted. Only GroupWeb exists so far; the
-// remaining groups from the plan (memory, calendar, mail…) are added step by
-// step, each with its own tests.
+// Tool groups a client can be granted. GroupWeb is here; every other group
+// is declared next to its tools (memory.go, catalog.go, personal.go,
+// actions.go, settings.go) and registered in groupTools by its init.
 const (
 	GroupWeb = "web"
 )
@@ -86,8 +86,9 @@ type Client struct {
 	ID     string
 	Name   string
 	Groups []string
-	// MemoryScope applies outside Memo projects: MemoryScopeNone ("" too)
-	// or MemoryScopeGeneral.
+	// MemoryScope: MemoryScopeNone ("" too) or MemoryScopeGeneral, which
+	// apply outside Memo projects, or MemoryScopeAll (every pool, labelled
+	// by project; see memory.go).
 	MemoryScope string
 	// Workdir is the agent's working directory as the stdio bridge reported
 	// it (WorkdirHeader) when the session opened; used as the workspace when

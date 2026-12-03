@@ -18,7 +18,7 @@ func TestMCPConfigSnippets_UseEachClientsOwnFormat(t *testing.T) {
 		// Claude Code: HTTP transport with the bearer header.
 		`claude mcp add --transport http memo http://127.0.0.1:8090/mcp --header "Authorization: Bearer memo-mcp-abc"`,
 		// Codex: stdio via this binary, token through the environment.
-		`command = "/opt/memo/memo"`, `args = ["mcp"]`, `env = { MEMO_MCP_TOKEN = "memo-mcp-abc" }`,
+		`command = "/opt/memo/memo"`, `args = ["mcp"]`, `MEMO_MCP_TOKEN = "memo-mcp-abc" }`, `env = { MEMO_DATA_DIR = "/`,
 		// Antigravity only accepts serverUrl for remote servers.
 		`"serverUrl": "http://127.0.0.1:8090/mcp"`,
 	} {

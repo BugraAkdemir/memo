@@ -52,7 +52,7 @@ func untrustedSource(tool string) string {
 		return "mail"
 	case strings.HasPrefix(tool, "whatsapp_"):
 		return "whatsapp"
-	case tool == "contact_timeline" || tool == "twin_commitments" || tool == "twin_pending_actions":
+	case tool == "twin_contacts" || tool == "contact_timeline" || tool == "twin_commitments" || tool == "twin_pending_actions":
 		return "contacts"
 	}
 	return ""

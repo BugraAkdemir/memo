@@ -18,7 +18,7 @@ type mcpBridge interface {
 	MCPHandler() http.Handler
 	GetMCPStatus() (enabled bool, clients []config.MCPClient, groups []string)
 	SetMCPEnabled(enabled bool) error
-	CreateMCPClient(name string, groups []string) (config.MCPClient, string, error)
+	CreateMCPClient(name string, groups []string, memoryScope string) (config.MCPClient, string, error)
 	DeleteMCPClient(id string) error
 }
 
@@ -82,8 +82,8 @@ func (s *Server) handleMCPConfig(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleMCPClients: POST {"name", "groups"} creates a client and returns its
-// token — the only time the token is ever shown.
+// handleMCPClients: POST {"name", "groups", "memory_scope"} creates a client
+// and returns its token — the only time the token is ever shown.
 func (s *Server) handleMCPClients(w http.ResponseWriter, r *http.Request) {
 	mb, ok := s.mcp()
 	if !ok {
@@ -95,14 +95,15 @@ func (s *Server) handleMCPClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name   string   `json:"name"`
-		Groups []string `json:"groups"`
+		Name        string   `json:"name"`
+		Groups      []string `json:"groups"`
+		MemoryScope string   `json:"memory_scope"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	client, token, err := mb.CreateMCPClient(body.Name, body.Groups)
+	client, token, err := mb.CreateMCPClient(body.Name, body.Groups, body.MemoryScope)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

@@ -22,7 +22,7 @@ func startBridge(t *testing.T, b Backend, token string) (*mcp.ClientSession, err
 
 	agentSide, bridgeSide := mcp.NewInMemoryTransports()
 	done := make(chan error, 1)
-	go func() { done <- Bridge(ctx, bridgeSide, RemoteTransport(srv.URL, token)) }()
+	go func() { done <- Bridge(ctx, bridgeSide, RemoteTransport(srv.URL, token, "")) }()
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "stdio-agent", Version: "1"}, nil)
 	cs, err := client.Connect(ctx, agentSide, nil)

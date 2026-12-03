@@ -48,7 +48,8 @@ func runMCPCommand(args []string) int {
 	fs.Usage = printMCPUsage
 	port := fs.Int("port", 8090, "Backend port")
 	token := fs.String("token", "", "MCP client token for serve (default: $MEMO_MCP_TOKEN)")
-	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web)")
+	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory)")
+	memScope := fs.String("memory", "", "client create: memory outside Memo projects — none (default) or general")
 	noStart := fs.Bool("no-start", false, "serve: do not start a backend when none is running")
 	flagArgs, positional := splitFlagsAndPositional(args, map[string]bool{"no-start": true})
 	if err := fs.Parse(flagArgs); err != nil {
@@ -77,10 +78,10 @@ func runMCPCommand(args []string) int {
 		switch sub {
 		case "create":
 			if len(positional) != 1 {
-				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web]")
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory none|general]")
 				return 1
 			}
-			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups))
+			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups), *memScope)
 		case "list":
 			return mcpStatusCmd(ctx, client)
 		case "delete":
@@ -106,7 +107,8 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web]
+  memo mcp client create <name> [--groups web,memory,memory_write] [--memory none|general]
+      --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
   memo mcp client list
   memo mcp client delete <id>
 `)
@@ -169,7 +171,11 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 	}
 
 	endpoint := fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
-	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.RemoteTransport(endpoint, token))
+	// An agent starts its stdio servers in its workspace; passing that on
+	// lets Memo keep a Memo project's memory isolated even for clients
+	// without MCP roots support (Codex).
+	workdir, _ := os.Getwd()
+	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.RemoteTransport(endpoint, token, workdir))
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "memo mcp:", explainMCPError(err))
 		return 1
@@ -202,13 +208,13 @@ func mcpStatusCmd(ctx context.Context, c *replcli.Client) int {
 		fmt.Println("istemci yok / no clients")
 	}
 	for _, cl := range st.Clients {
-		fmt.Printf("  %s  %-20s  [%s]  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.CreatedAt.Local().Format("2006-01-02 15:04"))
+		fmt.Printf("  %s  %-20s  [%s]  memory:%s  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.MemoryScope, cl.CreatedAt.Local().Format("2006-01-02 15:04"))
 	}
 	return 0
 }
 
-func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, groups []string) int {
-	cl, token, url, err := c.CreateMCPClient(ctx, name, groups)
+func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, groups []string, memoryScope string) int {
+	cl, token, url, err := c.CreateMCPClient(ctx, name, groups, memoryScope)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hata / error:", err)
 		return 1
@@ -217,7 +223,7 @@ func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, gro
 	if err != nil {
 		exe = "memo"
 	}
-	fmt.Printf("İstemci / client: %s (%s) [%s]\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","))
+	fmt.Printf("İstemci / client: %s (%s) [%s] hafıza / memory: %s\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","), cl.MemoryScope)
 	fmt.Println("Token yalnız bu kez gösterilir / the token is shown only this once:")
 	fmt.Println("  " + token)
 	fmt.Println()

@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mcpserver
+
+import (
+	"context"
+	"net/http"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// connectWithRoots connects like an agent whose workspace is roots.
+func connectWithRoots(t *testing.T, url, token string, roots ...string) *mcp.ClientSession {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	client := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "1"}, nil)
+	for _, r := range roots {
+		client.AddRoots(&mcp.Root{URI: "file://" + r})
+	}
+	cs, err := client.Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:   url,
+		HTTPClient: &http.Client{Transport: bearer{token, http.DefaultTransport}},
+		MaxRetries: -1,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs
+}
+
+func call(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return res.Content[0].(*mcp.TextContent).Text, res.IsError
+}
+
+func TestMemory_GeneralScopeOutsideProjectsReadsTheGeneralPool(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-gen", "/home/u/random-repo")
+	text, isErr := call(t, cs, "memory_search", map[string]any{"query": "Turkish"})
+	if isErr || !strings.Contains(text, "user prefers Turkish") || !strings.Contains(text, "Scope: general memory") {
+		t.Fatalf("search = %q (err=%v)", text, isErr)
+	}
+	if !strings.Contains(text, "(2026-11-01)") {
+		t.Fatalf("date not shortened: %q", text)
+	}
+}
+
+func TestMemory_DefaultScopeGetsNothingOutsideProjects(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-mem", "/home/u/random-repo")
+	for _, tool := range []string{"memory_search", "memory_known_facts", "memory_save"} {
+		text, isErr := call(t, cs, tool, map[string]any{"query": "x", "content": "x"})
+		if !isErr || !strings.Contains(text, "may not use Memo's general memory") {
+			t.Fatalf("%s = %q (err=%v)", tool, text, isErr)
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.memAccess) != 0 {
+		t.Fatalf("backend memory touched: %+v", b.memAccess)
+	}
+}
+
+// The core privacy rule: inside a Memo project only that project's memory
+// is visible — even to a client allowed the general pool.
+func TestMemory_ProjectRootConfinesEvenAGeneralClient(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-gen", "/work/memo-project")
+
+	text, isErr := call(t, cs, "memory_search", map[string]any{"query": ":"})
+	if isErr || !strings.Contains(text, "project: use sqlite_fts5") || strings.Contains(text, "Turkish") {
+		t.Fatalf("project search = %q", text)
+	}
+	if !strings.Contains(text, "Scope: Memo project /work/memo-project") {
+		t.Fatalf("scope line missing: %q", text)
+	}
+	if _, isErr := call(t, cs, "memory_save", map[string]any{"content": "deploy on fridays is banned"}); isErr {
+		t.Fatal("save failed")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, a := range b.memAccess {
+		if a.ProjectID != "p1" || a.General {
+			t.Fatalf("project session reached %+v", a)
+		}
+	}
+	if got := b.memories[""]; len(got) != 1 {
+		t.Fatalf("general pool changed: %+v", got)
+	}
+}
+
+func TestMemory_DefaultScopeStillWorksInsideAProject(t *testing.T) {
+	srv := startServer(t, newFakeBackend())
+	cs := connectWithRoots(t, srv.URL, "tok-mem", "/work/memo-project")
+	text, isErr := call(t, cs, "memory_known_facts", nil)
+	if isErr || !strings.Contains(text, "sqlite_fts5") {
+		t.Fatalf("known facts = %q", text)
+	}
+}
+
+func TestMemory_SaveTagsProvenanceAndRejectsSpoofing(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-gen")
+	if text, isErr := call(t, cs, "memory_save", map[string]any{
+		"content": "User's editor is Helix",
+		"tags":    []string{"editor", "mcp:someone-else", "a,b"},
+	}); isErr {
+		t.Fatalf("save: %s", text)
+	}
+	b.mu.Lock()
+	saved := b.memories[""][len(b.memories[""])-1]
+	b.mu.Unlock()
+	tags := strings.Split(saved.Tags, ",")
+	if !slices.Equal(tags, []string{"mcp", "mcp:c4", "editor", "a b"}) {
+		t.Fatalf("tags = %q", saved.Tags)
+	}
+
+	long := strings.Repeat("x", maxSavedMemory+1)
+	if text, isErr := call(t, cs, "memory_save", map[string]any{"content": long}); !isErr || !strings.Contains(text, "too long") {
+		t.Fatalf("long save = %q", text)
+	}
+}
+
+func TestMemory_WriteNeedsItsOwnGroup(t *testing.T) {
+	srv := startServer(t, newFakeBackend())
+	cs := connectWithRoots(t, srv.URL, "tok-read")
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name == "memory_save" {
+			t.Fatal("memory_save offered without the memory_write group")
+		}
+		if !tool.Annotations.ReadOnlyHint {
+			t.Fatalf("%s not marked read-only", tool.Name)
+		}
+	}
+	if len(res.Tools) != 2 {
+		t.Fatalf("tools = %d, want memory_search + memory_known_facts", len(res.Tools))
+	}
+}
+
+func TestMemory_GlobalSwitchOffRefuses(t *testing.T) {
+	b := newFakeBackend()
+	b.memoryOff = true
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-gen")
+	if text, isErr := call(t, cs, "memory_search", map[string]any{"query": "x"}); !isErr || !strings.Contains(text, "turned off") {
+		t.Fatalf("search = %q", text)
+	}
+}
+
+func TestBridge_RelaysRootsSoProjectScopeWorksOverStdio(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	agentSide, bridgeSide := mcp.NewInMemoryTransports()
+	go func() { _ = Bridge(ctx, bridgeSide, RemoteTransport(srv.URL, "tok-gen", "")) }()
+	client := mcp.NewClient(&mcp.Implementation{Name: "stdio-agent", Version: "1"}, nil)
+	client.AddRoots(&mcp.Root{URI: "file:///work/memo-project"})
+	cs, err := client.Connect(ctx, agentSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	text, isErr := call(t, cs, "memory_search", map[string]any{"query": "sqlite"})
+	if isErr || !strings.Contains(text, "Scope: Memo project") {
+		t.Fatalf("over the bridge = %q", text)
+	}
+}
+
+func TestFileURIPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix paths")
+	}
+	if p, ok := fileURIPath("file:///home/u/my%20repo"); !ok || p != "/home/u/my repo" {
+		t.Fatalf("got %q %v", p, ok)
+	}
+	for _, bad := range []string{"https://x/y", "file://", "::"} {
+		if _, ok := fileURIPath(bad); ok {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
+// Codex does not support MCP roots: the stdio bridge's working directory is
+// what keeps a Memo project isolated for it. The fake project path has
+// non-ASCII characters to prove the header escaping round-trips.
+func TestBridge_WorkdirScopesAClientWithoutRoots(t *testing.T) {
+	b := newFakeBackend()
+	b.projects["/work/çalışma projesi"] = "p1"
+	srv := startServer(t, b)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	run := func(workdir string) string {
+		agentSide, bridgeSide := mcp.NewInMemoryTransports()
+		go func() { _ = Bridge(ctx, bridgeSide, RemoteTransport(srv.URL, "tok-gen", workdir)) }()
+		client := mcp.NewClient(&mcp.Implementation{Name: "no-roots-agent", Version: "1"}, nil) // no AddRoots
+		cs, err := client.Connect(ctx, agentSide, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cs.Close()
+		text, _ := call(t, cs, "memory_search", map[string]any{"query": ":"})
+		return text
+	}
+
+	if text := run("/work/çalışma projesi"); !strings.Contains(text, "Scope: Memo project /work/çalışma projesi") || strings.Contains(text, "Turkish") {
+		t.Fatalf("inside the project = %q", text)
+	}
+	if text := run("/home/u/elsewhere"); !strings.Contains(text, "Scope: general memory") {
+		t.Fatalf("outside the project = %q", text)
+	}
+	// A relative or garbage header is ignored, never resolved against
+	// the backend's own directory.
+	if text := run("work/çalışma projesi"); !strings.Contains(text, "Scope: general memory") {
+		t.Fatalf("relative workdir = %q", text)
+	}
+}

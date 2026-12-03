@@ -15,6 +15,7 @@ import (
 	"memo/internal/agent"
 	"memo/internal/config"
 	"memo/internal/mcpserver"
+	"memo/internal/memory"
 	"memo/internal/remoteauth"
 )
 
@@ -45,7 +46,7 @@ func (b mcpBackend) Authenticate(token string) (mcpserver.Client, bool) {
 	defer b.a.cfgMu.RUnlock()
 	for _, c := range b.a.cfg.MCP.Clients {
 		if remoteauth.VerifyTokenHash(c.TokenHash, token) {
-			return mcpserver.Client{ID: c.ID, Name: c.Name, Groups: slices.Clone(c.Groups)}, true
+			return mcpserver.Client{ID: c.ID, Name: c.Name, Groups: slices.Clone(c.Groups), MemoryScope: c.MemoryScope}, true
 		}
 	}
 	return mcpserver.Client{}, false
@@ -104,21 +105,32 @@ func (a *App) GetMCPStatus() (enabled bool, clients []config.MCPClient, groups [
 }
 
 // SetMCPEnabled turns the MCP server on or off and persists the choice.
+//
+// config.Save runs under cfgMu in all three writers here: Save normalizes
+// the very *AppConfig it is given (validate writes defaults into it), so
+// saving a.cfg after unlocking races every concurrent reader of a.cfg —
+// caught by -race against the embedding startup goroutine.
 func (a *App) SetMCPEnabled(enabled bool) error {
 	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	a.cfg.MCP.Enabled = enabled
-	cfg := a.cfg
-	a.cfgMu.Unlock()
-	return config.Save(cfg)
+	return config.Save(a.cfg)
 }
 
 // CreateMCPClient registers a new MCP client and returns its token. The
 // token is shown this once; only its hash is persisted. An empty groups
-// list means mcpserver.DefaultGroups.
-func (a *App) CreateMCPClient(name string, groups []string) (config.MCPClient, string, error) {
+// list means mcpserver.DefaultGroups; an empty memoryScope means
+// mcpserver.MemoryScopeNone.
+func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) (config.MCPClient, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return config.MCPClient{}, "", errors.New("client name is required")
+	}
+	if !mcpserver.ValidMemoryScope(memoryScope) {
+		return config.MCPClient{}, "", fmt.Errorf("unknown memory scope %q (none or general)", memoryScope)
+	}
+	if memoryScope == "" {
+		memoryScope = mcpserver.MemoryScopeNone
 	}
 	if len(groups) == 0 {
 		groups = slices.Clone(mcpserver.DefaultGroups)
@@ -130,17 +142,18 @@ func (a *App) CreateMCPClient(name string, groups []string) (config.MCPClient, s
 	}
 	token := "memo-mcp-" + strings.TrimPrefix(remoteauth.GenerateDeviceToken(), "memo-")
 	client := config.MCPClient{
-		ID:        remoteauth.GenerateDeviceID(),
-		Name:      name,
-		TokenHash: remoteauth.HashToken(token),
-		Groups:    slices.Compact(slices.Sorted(slices.Values(groups))),
-		CreatedAt: time.Now().UTC().Truncate(time.Second),
+		ID:          remoteauth.GenerateDeviceID(),
+		Name:        name,
+		TokenHash:   remoteauth.HashToken(token),
+		Groups:      slices.Compact(slices.Sorted(slices.Values(groups))),
+		MemoryScope: memoryScope,
+		CreatedAt:   time.Now().UTC().Truncate(time.Second),
 	}
 	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	a.cfg.MCP.Clients = append(a.cfg.MCP.Clients, client)
-	cfg := a.cfg
-	a.cfgMu.Unlock()
-	if err := config.Save(cfg); err != nil {
+	if err := config.Save(a.cfg); err != nil {
+		a.cfg.MCP.Clients = a.cfg.MCP.Clients[:len(a.cfg.MCP.Clients)-1]
 		return config.MCPClient{}, "", err
 	}
 	return client, token, nil
@@ -149,13 +162,104 @@ func (a *App) CreateMCPClient(name string, groups []string) (config.MCPClient, s
 // DeleteMCPClient revokes a client; its token stops working immediately.
 func (a *App) DeleteMCPClient(id string) error {
 	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	before := len(a.cfg.MCP.Clients)
 	a.cfg.MCP.Clients = slices.DeleteFunc(a.cfg.MCP.Clients, func(c config.MCPClient) bool { return c.ID == id })
-	removed := len(a.cfg.MCP.Clients) != before
-	cfg := a.cfg
-	a.cfgMu.Unlock()
-	if !removed {
+	if len(a.cfg.MCP.Clients) == before {
 		return fmt.Errorf("no MCP client with id %q", id)
 	}
-	return config.Save(cfg)
+	return config.Save(a.cfg)
+}
+
+// ── memory (mcpserver.MemoryBackend) ─────────────────────────────────────
+
+func (b mcpBackend) MemoryEnabled() bool { return b.a.GetMemoryEnabled() }
+
+// ProjectForPaths finds the Memo project containing one of the agent's
+// workspace roots. Only folders already set up with `.memo/` count:
+// project.Manager.Open on a plain folder would hand out a pending id and
+// write it to projects.json, and an agent works in many folders that were
+// never meant to become Memo projects.
+func (b mcpBackend) ProjectForPaths(paths []string) (id, root string, ok bool) {
+	pm := b.a.projectManager()
+	for _, p := range paths {
+		r, found := pm.Guard().FindRoot(p)
+		if !found {
+			continue
+		}
+		res, err := pm.Open(r)
+		if err != nil || !res.SetUp || res.ID == "" {
+			continue
+		}
+		return res.ID, res.Root, true
+	}
+	return "", "", false
+}
+
+// mcpMemoryScope maps an MCP access to the store's scope. General access is
+// the general pool alone (ProjectScope("")), never memory.AllProjects: an
+// outside agent must not read other projects' memory either.
+func mcpMemoryScope(acc mcpserver.MemoryAccess) (memory.Scope, error) {
+	switch {
+	case acc.ProjectID != "":
+		return memory.ProjectScope(acc.ProjectID), nil
+	case acc.General:
+		return memory.ProjectScope(""), nil
+	}
+	return memory.Scope{}, errors.New("no memory access")
+}
+
+func toMCPItems(rs []memory.MemoryResult, limit int) []mcpserver.MemoryItem {
+	out := make([]mcpserver.MemoryItem, 0, min(len(rs), limit))
+	for _, r := range rs {
+		if len(out) == limit {
+			break
+		}
+		out = append(out, mcpserver.MemoryItem{Content: r.Content, Date: r.Timestamp, Tags: r.Tags})
+	}
+	return out
+}
+
+func (b mcpBackend) SearchMemory(ctx context.Context, acc mcpserver.MemoryAccess, query string, limit int) ([]mcpserver.MemoryItem, error) {
+	sc, err := mcpMemoryScope(acc)
+	if err != nil {
+		return nil, err
+	}
+	// The same retrieval a chat turn uses: semantic search with the FTS5
+	// fallback when no embedding backend is up, pinned facts merged first.
+	return toMCPItems(b.a.retrieveMemory(ctx, sc, query), limit), nil
+}
+
+func (b mcpBackend) KnownFacts(ctx context.Context, acc mcpserver.MemoryAccess, limit int) ([]mcpserver.MemoryItem, error) {
+	sc, err := mcpMemoryScope(acc)
+	if err != nil {
+		return nil, err
+	}
+	b.a.storeMu.RLock()
+	defer b.a.storeMu.RUnlock()
+	if b.a.store == nil {
+		return nil, errors.New("memory store not initialized")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	facts, err := b.a.store.GetPinnedFacts(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return toMCPItems(facts, limit), nil
+}
+
+func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, content string, tags []string) error {
+	sc, err := mcpMemoryScope(acc)
+	if err != nil {
+		return err
+	}
+	b.a.storeMu.Lock()
+	defer b.a.storeMu.Unlock()
+	if b.a.store == nil {
+		return errors.New("memory store not initialized")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return b.a.store.SaveExplicit(ctx, sc, content, strings.Join(tags, ","))
 }

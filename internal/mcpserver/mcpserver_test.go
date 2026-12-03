@@ -26,6 +26,11 @@ type fakeBackend struct {
 	specs   map[string]ToolSpec
 	calls   []fakeCall
 	fail    map[string]error
+
+	memoryOff bool
+	projects  map[string]string       // root path -> project id
+	memories  map[string][]MemoryItem // pool ("" = general) -> items
+	memAccess []MemoryAccess
 }
 
 type fakeCall struct {
@@ -40,13 +45,21 @@ func newFakeBackend() *fakeBackend {
 		clients: map[string]Client{
 			"tok-web":  {ID: "c1", Name: "claude-code", Groups: []string{GroupWeb}},
 			"tok-none": {ID: "c2", Name: "nothing", Groups: nil},
+			"tok-mem":  {ID: "c3", Name: "codex", Groups: []string{GroupMemory, GroupMemoryWrite}},
+			"tok-gen":  {ID: "c4", Name: "claude", Groups: []string{GroupMemory, GroupMemoryWrite}, MemoryScope: MemoryScopeGeneral},
+			"tok-read": {ID: "c5", Name: "reader", Groups: []string{GroupMemory}, MemoryScope: MemoryScopeGeneral},
 		},
 		specs: map[string]ToolSpec{
 			"web_search":  {Name: "web_search", Description: "search", InputSchema: obj, ReadOnly: true},
 			"fetch_page":  {Name: "fetch_page", Description: "fetch", InputSchema: json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`)},
 			"run_command": {Name: "run_command", Description: "shell", InputSchema: obj},
 		},
-		fail: map[string]error{},
+		fail:     map[string]error{},
+		projects: map[string]string{"/work/memo-project": "p1"},
+		memories: map[string][]MemoryItem{
+			"":   {{Content: "general: user prefers Turkish", Date: "2026-11-01T10:00:00Z"}},
+			"p1": {{Content: "project: use sqlite_fts5 build tag"}},
+		},
 	}
 }
 
@@ -86,6 +99,60 @@ func (f *fakeBackend) CallTool(_ context.Context, session, name string, args jso
 }
 
 func (f *fakeBackend) Version() string { return "9.9.9-test" }
+
+// ── memory: the fake keeps one list per pool ("" = general) and records
+// which pool every call touched.
+
+func (f *fakeBackend) MemoryEnabled() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.memoryOff
+}
+
+func (f *fakeBackend) ProjectForPaths(paths []string) (string, string, bool) {
+	for _, p := range paths {
+		if id, ok := f.projects[p]; ok {
+			return id, p, true
+		}
+	}
+	return "", "", false
+}
+
+func (f *fakeBackend) pool(a MemoryAccess) string {
+	if a.ProjectID != "" {
+		return a.ProjectID
+	}
+	return ""
+}
+
+func (f *fakeBackend) SearchMemory(_ context.Context, a MemoryAccess, query string, limit int) ([]MemoryItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memAccess = append(f.memAccess, a)
+	var out []MemoryItem
+	for _, it := range f.memories[f.pool(a)] {
+		if strings.Contains(it.Content, query) && len(out) < limit {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeBackend) KnownFacts(_ context.Context, a MemoryAccess, limit int) ([]MemoryItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memAccess = append(f.memAccess, a)
+	items := f.memories[f.pool(a)]
+	return items[:min(len(items), limit)], nil
+}
+
+func (f *fakeBackend) SaveMemory(_ context.Context, a MemoryAccess, content string, tags []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memAccess = append(f.memAccess, a)
+	f.memories[f.pool(a)] = append(f.memories[f.pool(a)], MemoryItem{Content: content, Tags: strings.Join(tags, ",")})
+	return nil
+}
 
 // bearer adds a fixed Authorization header to every request.
 type bearer struct {

@@ -11,10 +11,11 @@ import (
 
 // MCPClientInfo is one MCP client as /api/mcp lists it (never its token).
 type MCPClientInfo struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Groups    []string  `json:"groups"`
-	CreatedAt time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Groups      []string  `json:"groups"`
+	MemoryScope string    `json:"memory_scope"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // MCPStatus is GET /api/mcp/config.
@@ -39,13 +40,14 @@ func (c *Client) SetMCPEnabled(ctx context.Context, enabled bool) error {
 
 // CreateMCPClient registers a client and returns it with its one-time token
 // and the endpoint URL.
-func (c *Client) CreateMCPClient(ctx context.Context, name string, groups []string) (MCPClientInfo, string, string, error) {
+func (c *Client) CreateMCPClient(ctx context.Context, name string, groups []string, memoryScope string) (MCPClientInfo, string, string, error) {
 	var resp struct {
 		Client MCPClientInfo `json:"client"`
 		Token  string        `json:"token"`
 		URL    string        `json:"url"`
 	}
-	err := c.doJSON(ctx, http.MethodPost, "/api/mcp/clients", map[string]any{"name": name, "groups": groups}, &resp)
+	body := map[string]any{"name": name, "groups": groups, "memory_scope": memoryScope}
+	err := c.doJSON(ctx, http.MethodPost, "/api/mcp/clients", body, &resp)
 	return resp.Client, resp.Token, resp.URL, err
 }
 

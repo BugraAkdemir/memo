@@ -612,11 +612,15 @@ type MCPConfig struct {
 // may see and call (mcpserver.Group*); a client never gets a tool outside
 // them, whatever it asks for.
 type MCPClient struct {
-	ID        string    `yaml:"id" json:"id"`
-	Name      string    `yaml:"name" json:"name"`
-	TokenHash string    `yaml:"token_hash" json:"-"`
-	Groups    []string  `yaml:"groups" json:"groups"`
-	CreatedAt time.Time `yaml:"created_at" json:"created_at"`
+	ID        string   `yaml:"id" json:"id"`
+	Name      string   `yaml:"name" json:"name"`
+	TokenHash string   `yaml:"token_hash" json:"-"`
+	Groups    []string `yaml:"groups" json:"groups"`
+	// MemoryScope is which memory the client reaches outside a Memo project
+	// folder: "none" (also ""), or "general" — the general pool, never
+	// other projects'. Inside a project only that project's memory is used.
+	MemoryScope string    `yaml:"memory_scope,omitempty" json:"memory_scope"`
+	CreatedAt   time.Time `yaml:"created_at" json:"created_at"`
 }
 
 // ClaudeCodeCLIState is internal bookkeeping for

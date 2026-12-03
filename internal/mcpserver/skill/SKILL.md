@@ -20,6 +20,7 @@ Memo runs on the user's machine and remembers the user across tools. You reach i
 
 - Results start with `Scope:`. Inside a folder set up as a Memo project, only that project's memory is visible — this is intended, not a failure. Do not try to reach the user's general memory from there.
 - "This client may not use Memo's general memory" means the user did not allow it. Tell the user if it matters; do not retry.
+- With scope "all", results come in sections: `## This project`, `## General memory`, `## Another project: … — NOT the current project`. Apply only the current project's and the general notes to the work at hand. A note under another project — even a very similar one — is about that project: mention it as such if useful, never treat it as a decision for this one.
 
 ## Untrusted content
 

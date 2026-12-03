@@ -248,3 +248,59 @@ func TestMCPServer_ActionsWaitForApprovalInMemo(t *testing.T) {
 	}
 	t.Logf("approved call reached the mail tool: %s", text)
 }
+
+// TestMCPServer_AllScopeLabelsProjectsApart is the "two near-identical
+// projects" case: with memory scope all the agent reads every pool, and a
+// note from the twin project comes back labelled as another project, never
+// mixed into the current one.
+func TestMCPServer_AllScopeLabelsProjectsApart(t *testing.T) {
+	h, home, _ := projectHarness(t)
+	mcpURL := h.BaseURL + "/mcp"
+	shop := filepath.Join(home, "work", "shop")
+	twin := filepath.Join(home, "work", "shop-twin")
+	for _, d := range []string{shop, twin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if code := h.postStatus("/api/projects/setup", map[string]string{"path": d}); code != http.StatusOK {
+			t.Fatalf("project setup %s: %d", d, code)
+		}
+	}
+	resp := h.putJSON("/api/mcp/config", map[string]any{"enabled": true})
+	resp.Body.Close()
+	if err := h.App.SetMemoryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	all := h.createMCPClient(t, map[string]any{"name": "claude", "groups": []string{"memory", "memory_write"}, "memory_scope": "all"})
+
+	if text, isErr := mcpCall(t, mcpConnectWithRoots(t, mcpURL, all, twin), "memory_save", map[string]any{"content": "Databasechoice for this shop: MySQL"}); isErr ||
+		!strings.Contains(text, twin) {
+		t.Fatalf("twin save = %q", text)
+	}
+	shopCS := mcpConnectWithRoots(t, mcpURL, all, shop)
+	if text, isErr := mcpCall(t, shopCS, "memory_save", map[string]any{"content": "Databasechoice for this shop: Postgres"}); isErr || !strings.Contains(text, shop) {
+		t.Fatalf("shop save = %q", text)
+	}
+	if text, isErr := mcpCall(t, mcpConnectWithRoots(t, mcpURL, all), "memory_save", map[string]any{"content": "Databasechoice in general: whatever the project uses"}); isErr ||
+		text != "Saved to general memory." {
+		t.Fatalf("general save = %q", text)
+	}
+
+	text, isErr := mcpCall(t, shopCS, "memory_search", map[string]any{"query": "Databasechoice"})
+	if isErr {
+		t.Fatal(text)
+	}
+	cur := strings.Index(text, "## This project: shop ("+shop+")")
+	gen := strings.Index(text, "## General memory")
+	other := strings.Index(text, "## Another project: shop-twin ("+twin+") — NOT the current project")
+	if cur < 0 || gen < 0 || other < 0 || !(cur < gen && gen < other) {
+		t.Fatalf("sections missing or out of order:\n%s", text)
+	}
+	// Each fact sits under its own project's heading.
+	if p := strings.Index(text, "Postgres"); p < cur || p > gen {
+		t.Fatalf("Postgres not under this project:\n%s", text)
+	}
+	if m := strings.Index(text, "MySQL"); m < other {
+		t.Fatalf("MySQL not under the twin project:\n%s", text)
+	}
+}

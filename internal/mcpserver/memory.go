@@ -22,34 +22,50 @@ const (
 	GroupMemoryWrite = "memory_write"
 )
 
-// Per-client memory scope outside Memo projects (MCPClient.MemoryScope).
-// Inside a folder set up as a Memo project the project's own memory is used
-// whatever this says — and the general memory is never visible there, the
-// same isolation Memo's own project chats have.
+// Per-client memory scope (MCPClient.MemoryScope).
+//
+// With none and general, a folder set up as a Memo project sees its own
+// memory only — the general memory is never visible there, the same
+// isolation Memo's own project chats have.
+//
+// all is the user's explicit choice to let the agent read everything:
+// the current project, the general memory and every other Memo project.
+// Results come grouped by where they belong and labelled, the current
+// project first, so an agent working on one project can tell a note about
+// a similar project apart instead of mixing them up. Saving still goes to
+// the current project (or the general memory outside projects).
 const (
 	MemoryScopeNone    = "none"    // default: no memory outside projects
 	MemoryScopeGeneral = "general" // the general pool, never other projects'
+	MemoryScopeAll     = "all"     // every pool, each result labelled
 )
 
 // ValidMemoryScope reports whether s is a scope a client may be given; ""
 // means the default (none).
 func ValidMemoryScope(s string) bool {
-	return s == "" || s == MemoryScopeNone || s == MemoryScopeGeneral
+	return s == "" || s == MemoryScopeNone || s == MemoryScopeGeneral || s == MemoryScopeAll
 }
 
 // MemoryAccess is which part of Memo's memory one call may touch. The zero
 // value is no access.
 type MemoryAccess struct {
-	ProjectID   string // set: this project's pool only
+	ProjectID   string // set: this project's pool (only, unless All)
 	ProjectRoot string
 	General     bool // set (and no ProjectID): the general pool only
+	// All: every pool, results labelled by pool. ProjectID, when set, is
+	// the current project — listed first and where saves go.
+	All bool
 }
 
 // Allowed reports whether the access grants anything at all.
-func (m MemoryAccess) Allowed() bool { return m.ProjectID != "" || m.General }
+func (m MemoryAccess) Allowed() bool { return m.ProjectID != "" || m.General || m.All }
 
 func (m MemoryAccess) describe() string {
 	switch {
+	case m.All && m.ProjectID != "":
+		return "all memory, grouped by where it belongs; current project: " + m.ProjectRoot
+	case m.All:
+		return "all memory, grouped by where it belongs; not inside a Memo project"
 	case m.ProjectID != "":
 		return "Memo project " + m.ProjectRoot
 	case m.General:
@@ -63,6 +79,31 @@ type MemoryItem struct {
 	Content string
 	Date    string
 	Tags    string
+	// Pool labels where the memory belongs; set only for All access.
+	Pool PoolLabel
+}
+
+// PoolLabel names one memory pool in All results.
+type PoolLabel struct {
+	Kind string // PoolCurrent, PoolGeneral or PoolOther
+	Name string // project name (PoolCurrent, PoolOther)
+	Root string // project folder (PoolCurrent, PoolOther)
+}
+
+const (
+	PoolCurrent = "current"
+	PoolGeneral = "general"
+	PoolOther   = "other"
+)
+
+func (l PoolLabel) heading() string {
+	switch l.Kind {
+	case PoolCurrent:
+		return fmt.Sprintf("## This project: %s (%s)", l.Name, l.Root)
+	case PoolOther:
+		return fmt.Sprintf("## Another project: %s (%s) — NOT the current project; do not apply these to it unless the user says so", l.Name, l.Root)
+	}
+	return "## General memory (not tied to any project)"
 }
 
 // MemoryBackend is the memory half of Backend.
@@ -140,8 +181,12 @@ func resolveMemoryAccess(ctx context.Context, b Backend, c Client, ss *mcp.Serve
 	if len(paths) == 0 && c.Workdir != "" {
 		paths = []string{c.Workdir}
 	}
+	all := c.MemoryScope == MemoryScopeAll
 	if id, root, ok := b.ProjectForPaths(paths); ok {
-		return MemoryAccess{ProjectID: id, ProjectRoot: root}
+		return MemoryAccess{ProjectID: id, ProjectRoot: root, All: all}
+	}
+	if all {
+		return MemoryAccess{All: true}
 	}
 	if c.MemoryScope == MemoryScopeGeneral {
 		return MemoryAccess{General: true}
@@ -209,7 +254,12 @@ func formatItems(a MemoryAccess, items []MemoryItem, empty string) string {
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Scope: %s\n", a.describe())
+	var pool PoolLabel
 	for i, it := range items {
+		if a.All && (i == 0 || it.Pool != pool) {
+			pool = it.Pool
+			fmt.Fprintf(&sb, "%s\n", pool.heading())
+		}
 		content := strings.TrimSpace(it.Content)
 		if r := []rune(content); len(r) > 1000 {
 			content = string(r[:1000]) + "…"
@@ -292,7 +342,14 @@ func memorySaveHandler(b Backend, c Client) mcp.ToolHandler {
 		if err := b.SaveMemory(ctx, a, strings.TrimSpace(args.Content), saveTags(c, args.Tags)); err != nil {
 			return textResult(true, "saving failed: %v", err), nil
 		}
-		return textResult(false, "Saved to %s.", a.describe()), nil
+		where := a.describe()
+		if a.All {
+			where = "general memory"
+			if a.ProjectID != "" {
+				where = "Memo project " + a.ProjectRoot
+			}
+		}
+		return textResult(false, "Saved to %s.", where), nil
 	}
 }
 

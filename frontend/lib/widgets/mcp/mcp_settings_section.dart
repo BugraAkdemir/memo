@@ -309,6 +309,7 @@ class _AddClientDialogState extends ConsumerState<_AddClientDialog> {
                 segments: [
                   ButtonSegment(value: 'none', label: Text(L10n.t('mcp_memory_none'))),
                   ButtonSegment(value: 'general', label: Text(L10n.t('mcp_memory_general'))),
+                  ButtonSegment(value: 'all', label: Text(L10n.t('mcp_memory_all'))),
                 ],
                 selected: {_memory},
                 onSelectionChanged: (s) => setState(() => _memory = s.first),

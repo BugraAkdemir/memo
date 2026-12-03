@@ -235,3 +235,55 @@ func TestBridge_WorkdirScopesAClientWithoutRoots(t *testing.T) {
 		t.Fatalf("relative workdir = %q", text)
 	}
 }
+
+// Scope "all": everything is readable, but grouped and labelled so a note
+// about a similar project is never mistaken for one about this project.
+func TestMemory_AllScopeLabelsEveryPoolCurrentProjectFirst(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-all-mem", "/work/memo-project")
+
+	text, isErr := call(t, cs, "memory_search", map[string]any{"query": "sql"})
+	if isErr {
+		t.Fatal(text)
+	}
+	cur := strings.Index(text, "## This project: p1 (/work/memo-project)\n1. project: use sqlite_fts5")
+	other := strings.Index(text, "## Another project: p2 (/work/p2) — NOT the current project")
+	if cur < 0 || other < 0 || cur > other || !strings.Contains(text, "twin project: use the mattn sqlite driver") {
+		t.Fatalf("grouped search = %q", text)
+	}
+	if !strings.Contains(text, "Scope: all memory, grouped by where it belongs; current project: /work/memo-project") {
+		t.Fatalf("scope line = %q", text)
+	}
+
+	facts, _ := call(t, cs, "memory_known_facts", nil)
+	if !strings.Contains(facts, "## General memory (not tied to any project)\n") || !strings.Contains(facts, "general: user prefers Turkish") {
+		t.Fatalf("known facts = %q", facts)
+	}
+
+	// Saving still lands in the current project, never in another one.
+	if text, isErr := call(t, cs, "memory_save", map[string]any{"content": "release from main only"}); isErr || text != "Saved to Memo project /work/memo-project." {
+		t.Fatalf("save = %q", text)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if got := b.memories["p1"]; len(got) != 2 || len(b.memories["p2"]) != 1 || len(b.memories[""]) != 1 {
+		t.Fatalf("pools after save: %+v", b.memories)
+	}
+}
+
+func TestMemory_AllScopeOutsideProjectsSavesToGeneral(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-all-mem")
+	text, _ := call(t, cs, "memory_search", map[string]any{"query": "project"})
+	if strings.Contains(text, "## This project") || !strings.Contains(text, "## Another project: p1") {
+		t.Fatalf("outside a project = %q", text)
+	}
+	if text, isErr := call(t, cs, "memory_save", map[string]any{"content": "likes short answers"}); isErr || text != "Saved to general memory." {
+		t.Fatalf("save = %q", text)
+	}
+	if !ValidMemoryScope(MemoryScopeAll) {
+		t.Fatal("all must be a valid scope")
+	}
+}

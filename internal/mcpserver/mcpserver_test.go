@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -51,15 +52,16 @@ func newFakeBackend() *fakeBackend {
 	return &fakeBackend{
 		enabled: true,
 		clients: map[string]Client{
-			"tok-web":  {ID: "c1", Name: "claude-code", Groups: []string{GroupWeb}},
-			"tok-none": {ID: "c2", Name: "nothing", Groups: nil},
-			"tok-mem":  {ID: "c3", Name: "codex", Groups: []string{GroupMemory, GroupMemoryWrite}},
-			"tok-gen":  {ID: "c4", Name: "claude", Groups: []string{GroupMemory, GroupMemoryWrite}, MemoryScope: MemoryScopeGeneral},
-			"tok-read": {ID: "c5", Name: "reader", Groups: []string{GroupMemory}, MemoryScope: MemoryScopeGeneral},
-			"tok-cat":  {ID: "c6", Name: "catalog", Groups: []string{GroupCalendar, GroupSkills, GroupMemory}, MemoryScope: MemoryScopeGeneral},
-			"tok-all":  {ID: "c7", Name: "all", Groups: []string{GroupMail, GroupMedia, GroupAsk}},
-			"tok-act":  {ID: "c8", Name: "codex", Groups: []string{GroupActions}},
-			"tok-set":  {ID: "c9", Name: "claude-code", Groups: []string{GroupSettings}},
+			"tok-web":     {ID: "c1", Name: "claude-code", Groups: []string{GroupWeb}},
+			"tok-none":    {ID: "c2", Name: "nothing", Groups: nil},
+			"tok-mem":     {ID: "c3", Name: "codex", Groups: []string{GroupMemory, GroupMemoryWrite}},
+			"tok-gen":     {ID: "c4", Name: "claude", Groups: []string{GroupMemory, GroupMemoryWrite}, MemoryScope: MemoryScopeGeneral},
+			"tok-read":    {ID: "c5", Name: "reader", Groups: []string{GroupMemory}, MemoryScope: MemoryScopeGeneral},
+			"tok-cat":     {ID: "c6", Name: "catalog", Groups: []string{GroupCalendar, GroupSkills, GroupMemory}, MemoryScope: MemoryScopeGeneral},
+			"tok-all":     {ID: "c7", Name: "all", Groups: []string{GroupMail, GroupMedia, GroupAsk}},
+			"tok-act":     {ID: "c8", Name: "codex", Groups: []string{GroupActions}},
+			"tok-set":     {ID: "c9", Name: "claude-code", Groups: []string{GroupSettings}},
+			"tok-all-mem": {ID: "c10", Name: "claude-code", Groups: []string{GroupMemory, GroupMemoryWrite}, MemoryScope: MemoryScopeAll},
 		},
 		features: []Feature{{Name: "memory", Description: "long-term memory"}, {Name: "web_search", Description: "web", Enabled: true}},
 		specs: map[string]ToolSpec{
@@ -72,6 +74,7 @@ func newFakeBackend() *fakeBackend {
 		memories: map[string][]MemoryItem{
 			"":   {{Content: "general: user prefers Turkish", Date: "2026-11-01T10:00:00Z"}},
 			"p1": {{Content: "project: use sqlite_fts5 build tag"}},
+			"p2": {{Content: "twin project: use the mattn sqlite driver"}},
 		},
 	}
 }
@@ -172,10 +175,45 @@ func (f *fakeBackend) pool(a MemoryAccess) string {
 	return ""
 }
 
+// allPools mimics the real backend's scope "all": current project first,
+// then the general pool, then every other project, each item labelled.
+func (f *fakeBackend) allPools(a MemoryAccess, keep func(MemoryItem) bool) []MemoryItem {
+	order := []string{}
+	if a.ProjectID != "" {
+		order = append(order, a.ProjectID)
+	}
+	order = append(order, "")
+	for _, id := range slices.Sorted(maps.Keys(f.memories)) {
+		if id != "" && id != a.ProjectID {
+			order = append(order, id)
+		}
+	}
+	var out []MemoryItem
+	for _, id := range order {
+		label := PoolLabel{Kind: PoolOther, Name: id, Root: "/work/" + id}
+		switch {
+		case id == "":
+			label = PoolLabel{Kind: PoolGeneral}
+		case id == a.ProjectID:
+			label = PoolLabel{Kind: PoolCurrent, Name: id, Root: a.ProjectRoot}
+		}
+		for _, it := range f.memories[id] {
+			if keep(it) {
+				it.Pool = label
+				out = append(out, it)
+			}
+		}
+	}
+	return out
+}
+
 func (f *fakeBackend) SearchMemory(_ context.Context, a MemoryAccess, query string, limit int) ([]MemoryItem, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.memAccess = append(f.memAccess, a)
+	if a.All {
+		return f.allPools(a, func(it MemoryItem) bool { return strings.Contains(it.Content, query) }), nil
+	}
 	var out []MemoryItem
 	for _, it := range f.memories[f.pool(a)] {
 		if strings.Contains(it.Content, query) && len(out) < limit {
@@ -189,6 +227,9 @@ func (f *fakeBackend) KnownFacts(_ context.Context, a MemoryAccess, limit int) (
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.memAccess = append(f.memAccess, a)
+	if a.All {
+		return f.allPools(a, func(MemoryItem) bool { return true }), nil
+	}
 	items := f.memories[f.pool(a)]
 	return items[:min(len(items), limit)], nil
 }

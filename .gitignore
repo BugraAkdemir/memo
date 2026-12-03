@@ -158,3 +158,7 @@ data/model-routing-capabilities.json
 binaries-staged/
 fakeprovider.jsonl
 promt.txt
+
+# Memo memory notes linked into the Obsidian vault (personal, links to data/)
+obsidian-doc/Memo/Memo memory/
+obsidian-doc/Memo/Memo hafızası/

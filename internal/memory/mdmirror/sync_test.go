@@ -53,7 +53,9 @@ func (e *env) sync() Report {
 	return rep
 }
 
-func (e *env) path(pool int, note string) string { return filepath.Join(e.pools[pool].Dir, FileName(note)) }
+func (e *env) path(pool int, note string) string {
+	return filepath.Join(e.pools[pool].Dir, FileName(note))
+}
 
 func (e *env) read(pool int, note string) string {
 	e.t.Helper()

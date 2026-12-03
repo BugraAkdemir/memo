@@ -28,7 +28,7 @@ var Kinds = []Kind{KindRule, KindDecision, KindFact, KindAI, KindSource}
 // Lang holds the words Memo writes. Parsing accepts every language, so a
 // user switching Memo's language keeps working notes.
 type Lang struct {
-	General string        // name of the general pool's hub note
+	General string // name of the general pool's hub note
 	Titles  map[Kind]string
 	Tags    map[Kind]string // hashtag without '#'
 	Related string          // frontmatter key for related projects

@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package webserver
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"memo/internal/config"
+)
+
+// mcpBridge is the optional slice of the app the MCP endpoints need
+// (internal/app/mcp.go). An optional interface, type-asserted on s.bridge,
+// rather than new FullBridge methods, so the many test fakes implementing
+// FullBridge stay untouched.
+type mcpBridge interface {
+	MCPHandler() http.Handler
+	GetMCPStatus() (enabled bool, clients []config.MCPClient, groups []string)
+	SetMCPEnabled(enabled bool) error
+	CreateMCPClient(name string, groups []string) (config.MCPClient, string, error)
+	DeleteMCPClient(id string) error
+}
+
+func (s *Server) mcp() (mcpBridge, bool) {
+	mb, ok := s.bridge.(mcpBridge)
+	return mb, ok
+}
+
+// handleMCP serves the MCP Streamable HTTP endpoint. Loopback only for now
+// (PLAN_mcp_server.md §8.5): a request from another machine, or one coming
+// through a local reverse proxy/tunnel (isForwardedRequest), is refused even
+// with a valid client token — remote MCP is a separate, explicit decision.
+// Unlike the rest of the loopback API, being local is not enough either:
+// mcpserver.NewHandler requires a client token on every request.
+func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
+	mb, ok := s.mcp()
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if !isLoopbackIP(requestIP(r)) || isForwardedRequest(r) {
+		http.Error(w, "forbidden: Memo's MCP server only accepts connections from this machine", http.StatusForbidden)
+		return
+	}
+	mb.MCPHandler().ServeHTTP(w, r)
+}
+
+// handleMCPConfig: GET returns the switch, the clients (no token hashes),
+// the available groups and the endpoint URL; PUT {"enabled": bool} flips
+// the switch.
+func (s *Server) handleMCPConfig(w http.ResponseWriter, r *http.Request) {
+	mb, ok := s.mcp()
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		enabled, clients, groups := mb.GetMCPStatus()
+		writeJSON(w, map[string]any{
+			"enabled": enabled,
+			"clients": clients,
+			"groups":  groups,
+			"url":     s.mcpURL(),
+		})
+	case http.MethodPut:
+		var body struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		if err := mb.SetMCPEnabled(body.Enabled); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	default:
+		http.Error(w, "GET or PUT only", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleMCPClients: POST {"name", "groups"} creates a client and returns its
+// token — the only time the token is ever shown.
+func (s *Server) handleMCPClients(w http.ResponseWriter, r *http.Request) {
+	mb, ok := s.mcp()
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Name   string   `json:"name"`
+		Groups []string `json:"groups"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	client, token, err := mb.CreateMCPClient(body.Name, body.Groups)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"client": client, "token": token, "url": s.mcpURL()})
+}
+
+// handleMCPClient: DELETE /api/mcp/clients/{id} revokes a client.
+func (s *Server) handleMCPClient(w http.ResponseWriter, r *http.Request) {
+	mb, ok := s.mcp()
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodDelete {
+		http.Error(w, "DELETE only", http.StatusMethodNotAllowed)
+		return
+	}
+	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	if id == "" {
+		http.Error(w, "missing client id", http.StatusBadRequest)
+		return
+	}
+	if err := mb.DeleteMCPClient(id); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+func (s *Server) mcpURL() string {
+	return "http://127.0.0.1:" + strconv.Itoa(s.GetPort()) + "/mcp"
+}

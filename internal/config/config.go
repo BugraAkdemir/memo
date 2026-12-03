@@ -141,6 +141,7 @@ type AppConfig struct {
 	AgentMode      AgentModeConfig    `yaml:"agent_mode" json:"agent_mode"`
 	Browser        BrowserConfig      `yaml:"browser" json:"browser"`
 	DevGateway     DevGatewayConfig   `yaml:"dev_gateway" json:"dev_gateway"`
+	MCP            MCPConfig          `yaml:"mcp" json:"mcp"`
 	Swarm          SwarmConfig        `yaml:"swarm" json:"swarm"`
 	Onboarding     OnboardingConfig   `yaml:"onboarding" json:"onboarding"`
 	LiveMode       LiveModeConfig     `yaml:"live_mode" json:"live_mode"`
@@ -590,6 +591,32 @@ type DevGatewayConfig struct {
 	// gateway, and what was there before, so disconnecting restores it
 	// exactly instead of just deleting the keys.
 	ClaudeCodeCLI ClaudeCodeCLIState `yaml:"claude_code_cli" json:"claude_code_cli"`
+}
+
+// MCPConfig controls Memo's MCP server (docs/plans/PLAN_mcp_server.md):
+// the /mcp endpoint other agents (Claude Code, Codex, Antigravity…) connect
+// to so they can use Memo's own capabilities — web search, memory, calendar.
+// Off by default: turning it on is an explicit "let other programs on this
+// machine call Memo's tools" decision, and even then every client needs its
+// own token (Clients) — unlike the rest of the loopback API, /mcp never
+// trusts a caller just for being local.
+type MCPConfig struct {
+	Enabled bool        `yaml:"enabled" json:"enabled"`
+	Clients []MCPClient `yaml:"clients" json:"clients"`
+}
+
+// MCPClient is one agent allowed to use the MCP server. The token itself is
+// shown once at creation and only its hash is stored (same scheme as remote
+// access device tokens, remoteauth.HashToken), so a leaked config.yaml does
+// not hand out working credentials. Groups names the tool groups this client
+// may see and call (mcpserver.Group*); a client never gets a tool outside
+// them, whatever it asks for.
+type MCPClient struct {
+	ID        string    `yaml:"id" json:"id"`
+	Name      string    `yaml:"name" json:"name"`
+	TokenHash string    `yaml:"token_hash" json:"-"`
+	Groups    []string  `yaml:"groups" json:"groups"`
+	CreatedAt time.Time `yaml:"created_at" json:"created_at"`
 }
 
 // ClaudeCodeCLIState is internal bookkeeping for

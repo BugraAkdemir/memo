@@ -524,6 +524,14 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	mux.HandleFunc("/v1/chat/completions", s.handleOpenAIChatCompletions)
 	mux.HandleFunc("/v1/models", s.handleOpenAIModels)
 
+	// MCP server (docs/plans/PLAN_mcp_server.md): other agents use Memo's
+	// tools through /mcp with their own client token. Managing clients
+	// hands out credentials, so it is admin-only, like the gateway token.
+	mux.HandleFunc("/mcp", s.handleMCP)
+	route("/api/mcp/config", s.adminWrites(s.handleMCPConfig))
+	route("/api/mcp/clients", s.adminOnly(s.handleMCPClients))
+	route("/api/mcp/clients/", s.adminOnly(s.handleMCPClient))
+
 	// Mood
 	route("/api/mood/score", s.handleMoodScore)
 	route("/api/mood/settings", s.handleMoodSettings)

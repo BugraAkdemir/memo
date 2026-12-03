@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// fakeBackend is a scripted Backend: two clients, the two web tools plus one
+// tool no group grants, and a record of every call.
+type fakeBackend struct {
+	mu      sync.Mutex
+	enabled bool
+	clients map[string]Client // token -> client
+	specs   map[string]ToolSpec
+	calls   []fakeCall
+	fail    map[string]error
+}
+
+type fakeCall struct {
+	session, name string
+	args          map[string]any
+}
+
+func newFakeBackend() *fakeBackend {
+	obj := json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`)
+	return &fakeBackend{
+		enabled: true,
+		clients: map[string]Client{
+			"tok-web":  {ID: "c1", Name: "claude-code", Groups: []string{GroupWeb}},
+			"tok-none": {ID: "c2", Name: "nothing", Groups: nil},
+		},
+		specs: map[string]ToolSpec{
+			"web_search":  {Name: "web_search", Description: "search", InputSchema: obj, ReadOnly: true},
+			"fetch_page":  {Name: "fetch_page", Description: "fetch", InputSchema: json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`)},
+			"run_command": {Name: "run_command", Description: "shell", InputSchema: obj},
+		},
+		fail: map[string]error{},
+	}
+}
+
+func (f *fakeBackend) Enabled() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.enabled
+}
+
+func (f *fakeBackend) setEnabled(v bool) {
+	f.mu.Lock()
+	f.enabled = v
+	f.mu.Unlock()
+}
+
+func (f *fakeBackend) Authenticate(token string) (Client, bool) {
+	c, ok := f.clients[token]
+	return c, ok
+}
+
+func (f *fakeBackend) ToolSpec(name string) (ToolSpec, bool) {
+	s, ok := f.specs[name]
+	return s, ok
+}
+
+func (f *fakeBackend) CallTool(_ context.Context, session, name string, args json.RawMessage) (string, error) {
+	var m map[string]any
+	_ = json.Unmarshal(args, &m)
+	f.mu.Lock()
+	f.calls = append(f.calls, fakeCall{session, name, m})
+	err := f.fail[name]
+	f.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	return "result of " + name, nil
+}
+
+func (f *fakeBackend) Version() string { return "9.9.9-test" }
+
+// bearer adds a fixed Authorization header to every request.
+type bearer struct {
+	token string
+	base  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	return b.base.RoundTrip(r)
+}
+
+func connect(t *testing.T, url, token string) (*mcp.ClientSession, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil)
+	transport := &mcp.StreamableClientTransport{
+		Endpoint:   url,
+		HTTPClient: &http.Client{Transport: bearer{token, http.DefaultTransport}},
+		MaxRetries: -1,
+	}
+	cs, err := client.Connect(ctx, transport, nil)
+	if err == nil {
+		t.Cleanup(func() { _ = cs.Close() })
+	}
+	return cs, err
+}
+
+func startServer(t *testing.T, b Backend) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(NewHandler(b))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func rawPost(t *testing.T, url, token string) int {
+	t.Helper()
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}`
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestHandler_RejectsMissingAndUnknownTokens(t *testing.T) {
+	srv := startServer(t, newFakeBackend())
+	if got := rawPost(t, srv.URL, ""); got != http.StatusUnauthorized {
+		t.Fatalf("no token: status %d, want 401", got)
+	}
+	if got := rawPost(t, srv.URL, "not-a-token"); got != http.StatusUnauthorized {
+		t.Fatalf("unknown token: status %d, want 401", got)
+	}
+	if got := rawPost(t, srv.URL, "tok-web"); got != http.StatusOK {
+		t.Fatalf("valid token: status %d, want 200", got)
+	}
+}
+
+func TestHandler_DisabledServerRefusesEvenValidTokens(t *testing.T) {
+	b := newFakeBackend()
+	b.setEnabled(false)
+	srv := startServer(t, b)
+	if got := rawPost(t, srv.URL, "tok-web"); got != http.StatusServiceUnavailable {
+		t.Fatalf("disabled: status %d, want 503", got)
+	}
+	b.setEnabled(true)
+	if got := rawPost(t, srv.URL, "tok-web"); got != http.StatusOK {
+		t.Fatalf("re-enabled: status %d, want 200 (toggle must apply without restart)", got)
+	}
+}
+
+func TestServer_InitializeCarriesInstructionsAndVersion(t *testing.T) {
+	srv := startServer(t, newFakeBackend())
+	cs, err := connect(t, srv.URL, "tok-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	init := cs.InitializeResult()
+	if init.Instructions != Instructions {
+		t.Fatalf("instructions = %q", init.Instructions)
+	}
+	if init.ServerInfo.Name != "memo" || init.ServerInfo.Version != "9.9.9-test" {
+		t.Fatalf("server info = %+v", init.ServerInfo)
+	}
+}
+
+func TestServer_ListsOnlyTheClientsGroupTools(t *testing.T) {
+	srv := startServer(t, newFakeBackend())
+
+	cs, err := connect(t, srv.URL, "tok-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+		// Read-only tools carry the hint clients use to skip their own
+		// approval prompt; anything else must not claim it.
+		ro := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+		if want := tool.Name == "web_search"; ro != want {
+			t.Fatalf("%s readOnlyHint = %v, want %v", tool.Name, ro, want)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"fetch_page", "web_search"}) {
+		t.Fatalf("web client tools = %v, want [fetch_page web_search]", names)
+	}
+
+	none, err := connect(t, srv.URL, "tok-none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = none.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Tools) != 0 {
+		t.Fatalf("group-less client sees %d tools, want 0", len(res.Tools))
+	}
+}
+
+func TestServer_ToolOutsideGroupsIsNotCallable(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs, err := connect(t, srv.URL, "tok-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "run_command", Arguments: map[string]any{"query": "rm -rf /"}})
+	if err == nil && (res == nil || !res.IsError) {
+		t.Fatalf("run_command was callable: %+v", res)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.calls) != 0 {
+		t.Fatalf("backend received %v", b.calls)
+	}
+}
+
+func TestServer_CallToolRunsUnderClientSession(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs, err := connect(t, srv.URL, "tok-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "web_search", Arguments: map[string]any{"query": "memo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("unexpected tool error: %+v", res.Content)
+	}
+	if text := res.Content[0].(*mcp.TextContent).Text; text != "result of web_search" {
+		t.Fatalf("text = %q", text)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.calls) != 1 {
+		t.Fatalf("calls = %v", b.calls)
+	}
+	c := b.calls[0]
+	if c.session != "mcp:c1" || c.name != "web_search" || c.args["query"] != "memo" {
+		t.Fatalf("call = %+v", c)
+	}
+}
+
+func TestServer_ToolFailureIsAnInBandError(t *testing.T) {
+	b := newFakeBackend()
+	b.fail["fetch_page"] = errors.New("domain budget exhausted")
+	srv := startServer(t, b)
+	cs, err := connect(t, srv.URL, "tok-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "fetch_page", Arguments: map[string]any{"url": "https://example.com"}})
+	if err != nil {
+		t.Fatalf("protocol error for a tool failure: %v", err)
+	}
+	if !res.IsError || res.Content[0].(*mcp.TextContent).Text != "domain budget exhausted" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestServer_BrokenSchemaSkipsToolInsteadOfPanicking(t *testing.T) {
+	b := newFakeBackend()
+	b.specs["web_search"] = ToolSpec{Name: "web_search", Description: "x", InputSchema: json.RawMessage(`{"type":"string"}`)}
+	srv := startServer(t, b)
+	cs, err := connect(t, srv.URL, "tok-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Tools) != 1 || res.Tools[0].Name != "fetch_page" {
+		t.Fatalf("tools = %+v, want only fetch_page", res.Tools)
+	}
+}
+
+func TestServer_SessionCannotBeReusedWithAnotherClientsToken(t *testing.T) {
+	srv := startServer(t, newFakeBackend())
+	cs, err := connect(t, srv.URL, "tok-web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{}}`
+	req, _ := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Session-Id", cs.ID())
+	req.Header.Set("Authorization", "Bearer tok-none")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 400 {
+		t.Fatalf("hijacked session answered with %d", resp.StatusCode)
+	}
+}
+
+func TestToolsFor_DedupesAndIgnoresUnknownGroups(t *testing.T) {
+	got := ToolsFor([]string{GroupWeb, "nope", GroupWeb})
+	if !slices.Equal(got, []string{"web_search", "fetch_page"}) {
+		t.Fatalf("ToolsFor = %v", got)
+	}
+	if KnownGroup("nope") || !KnownGroup(GroupWeb) {
+		t.Fatal("KnownGroup wrong")
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"memo/internal/logx"
 	"memo/internal/project"
 	"memo/internal/webchat"
+	"net/http"
 	"os"
 	"runtime/debug"
 	"strconv"
@@ -306,6 +307,10 @@ type App struct {
 	agentExecutor *agent.Executor
 	agentEnabled  bool
 	agentMu       sync.RWMutex
+
+	// mcpHandler serves /mcp (mcp.go), built once on first use.
+	mcpOnce    sync.Once
+	mcpHandler http.Handler
 
 	// webSearchExecutor is a single-tool (web_search only) agent executor
 	// used by routeStream's non-agent "web search mode" — see

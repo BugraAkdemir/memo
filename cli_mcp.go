@@ -49,7 +49,7 @@ func runMCPCommand(args []string) int {
 	port := fs.Int("port", 8090, "Backend port")
 	token := fs.String("token", "", "MCP client token for serve (default: $MEMO_MCP_TOKEN)")
 	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory,calendar,skills)")
-	memScope := fs.String("memory", "", "client create: memory outside Memo projects — none (default) or general")
+	memScope := fs.String("memory", "", "client create/install: memory — none (default), general (outside projects) or all (every project, labelled)")
 	noStart := fs.Bool("no-start", false, "serve: do not start a backend when none is running")
 	noSkill := fs.Bool("no-skill", false, "install: do not write the 'using Memo' agent skill")
 	yes := fs.Bool("yes", false, "setup: accept every default without asking")
@@ -65,7 +65,7 @@ func runMCPCommand(args []string) int {
 		return mcpSetup(*port, *yes, os.Stdin, os.Stdout)
 	case "install", "uninstall":
 		if verb == "install" && len(positional) == 0 {
-			fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general] [--no-skill]")
+			fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general|all] [--no-skill]")
 			return 1
 		}
 		c, err := ensureBackendRunning(*port)
@@ -158,7 +158,7 @@ func runMCPCommand(args []string) int {
 		switch sub {
 		case "create":
 			if len(positional) != 1 {
-				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory none|general]")
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory none|general|all]")
 				return 1
 			}
 			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups), *memScope)
@@ -187,13 +187,13 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory none|general]
+  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory none|general|all]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
   memo mcp client list
   memo mcp client delete <id>
   memo mcp setup [--yes]
       ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
-  memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general] [--no-skill]
+  memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general|all] [--no-skill]
   memo mcp uninstall [agent...]
       yalnız install'un yazdıklarını geri alır / undoes only what install wrote
   memo mcp approvals | approve <id> | deny <id>

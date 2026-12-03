@@ -53,6 +53,7 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 
 - Inside a folder set up as a **Memo project** (`.memo/`), the agent sees **only that project's memory** — never your general memory. Memo learns the folder from the agent's MCP roots, or, for agents without roots (Codex), from the working directory `memo mcp` was started in.
 - Outside projects the client's **memory scope** decides: `none` (default: no memory) or `general` (your general memory only, never other projects').
+- Memory scope **`all`** is the exception you can choose on purpose: the agent reads everything — the current project, your general memory and every other Memo project — but results come in sections, current project first, each headed with the project it belongs to ("Another project: … — NOT the current project"). Two near-identical projects therefore do not get mixed up. Saves still go to the current project (or the general memory outside projects).
 - Memo's global memory switch applies.
 
 ## Safety

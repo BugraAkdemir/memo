@@ -316,7 +316,9 @@ func mcpMemoryScope(acc mcpserver.MemoryAccess) (memory.Scope, error) {
 	switch {
 	case acc.ProjectID != "":
 		return memory.ProjectScope(acc.ProjectID), nil
-	case acc.General:
+	case acc.General, acc.All:
+		// All reads every pool (mcpMemoryPools), but a save outside a
+		// project goes to the general pool, like a plain Memo chat.
 		return memory.ProjectScope(""), nil
 	}
 	return memory.Scope{}, errors.New("no memory access")
@@ -334,6 +336,11 @@ func toMCPItems(rs []memory.MemoryResult, limit int) []mcpserver.MemoryItem {
 }
 
 func (b mcpBackend) SearchMemory(ctx context.Context, acc mcpserver.MemoryAccess, query string, limit int) ([]mcpserver.MemoryItem, error) {
+	if acc.All {
+		return b.searchPools(acc, limit, func(sc memory.Scope) ([]memory.MemoryResult, error) {
+			return b.a.retrieveMemory(ctx, sc, query), nil
+		})
+	}
 	sc, err := mcpMemoryScope(acc)
 	if err != nil {
 		return nil, err
@@ -344,10 +351,23 @@ func (b mcpBackend) SearchMemory(ctx context.Context, acc mcpserver.MemoryAccess
 }
 
 func (b mcpBackend) KnownFacts(ctx context.Context, acc mcpserver.MemoryAccess, limit int) ([]mcpserver.MemoryItem, error) {
+	if acc.All {
+		return b.searchPools(acc, limit, func(sc memory.Scope) ([]memory.MemoryResult, error) {
+			return b.pinnedFacts(ctx, sc)
+		})
+	}
 	sc, err := mcpMemoryScope(acc)
 	if err != nil {
 		return nil, err
 	}
+	facts, err := b.pinnedFacts(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return toMCPItems(facts, limit), nil
+}
+
+func (b mcpBackend) pinnedFacts(ctx context.Context, sc memory.Scope) ([]memory.MemoryResult, error) {
 	b.a.storeMu.RLock()
 	defer b.a.storeMu.RUnlock()
 	if b.a.store == nil {
@@ -355,11 +375,7 @@ func (b mcpBackend) KnownFacts(ctx context.Context, acc mcpserver.MemoryAccess, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	facts, err := b.a.store.GetPinnedFacts(ctx, sc)
-	if err != nil {
-		return nil, err
-	}
-	return toMCPItems(facts, limit), nil
+	return b.a.store.GetPinnedFacts(ctx, sc)
 }
 
 func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, content string, tags []string) error {

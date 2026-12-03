@@ -410,3 +410,23 @@ func TestSync_ProjectNotesAreGitignoredOnce(t *testing.T) {
 		t.Fatal("gitignore written for the general pool")
 	}
 }
+
+func TestSync_HubDropsLinksToDeletedNotesOnly(t *testing.T) {
+	e := newEnv(t)
+	e.write(0, "Genel · Test", "- bir not\n")
+	e.sync()
+	hub := e.read(0, "Genel hafıza")
+	if !strings.Contains(hub, "- [[Genel · Test]]") {
+		t.Fatalf("hub:\n%s", hub)
+	}
+	// The user also links a note that does not exist yet, in their own words.
+	e.write(0, "Genel hafıza", hub+"Plan: [[Gelecek not]]\n- [[Gelecek not|takma ad]]\n")
+	if err := os.Remove(e.path(0, "Genel · Test")); err != nil {
+		t.Fatal(err)
+	}
+	e.sync()
+	hub = e.read(0, "Genel hafıza")
+	if strings.Contains(hub, "[[Genel · Test]]") || !strings.Contains(hub, "Plan: [[Gelecek not]]") || !strings.Contains(hub, "- [[Gelecek not|takma ad]]") {
+		t.Fatalf("hub after delete:\n%s", hub)
+	}
+}

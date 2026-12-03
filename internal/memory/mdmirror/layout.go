@@ -136,6 +136,17 @@ func (f *folder) ensureHub(l Lang, general string) {
 		f.sort()
 	}
 	hub := f.notes[f.hub]
+	// Drop the "- [[name]]" lines Memo wrote for notes that are gone. Only
+	// that exact form is touched; links the user wrote elsewhere stay.
+	kept := hub.Lines[:0]
+	for _, l := range hub.Lines {
+		if name, ok := hubLink(l.Raw); ok && f.notes[name] == nil && name != f.hub {
+			f.dirty[f.hub] = true
+			continue
+		}
+		kept = append(kept, l)
+	}
+	hub.Lines = kept
 	content := hub.Format()
 	for _, name := range f.order {
 		if name == f.hub || strings.Contains(content, "[["+name+"]]") {
@@ -225,4 +236,16 @@ func ignoreInProjectGit(dir string) {
 		_ = os.MkdirAll(filepath.Join(memoDir, "cache"), 0o755)
 		_ = os.WriteFile(filepath.Join(memoDir, "cache", marker), nil, 0o644)
 	}
+}
+
+// hubLink reads a hub line Memo writes, "- [[name]]".
+func hubLink(raw string) (string, bool) {
+	if !strings.HasPrefix(raw, "- [[") || !strings.HasSuffix(raw, "]]") {
+		return "", false
+	}
+	name := strings.TrimSuffix(strings.TrimPrefix(raw, "- [["), "]]")
+	if strings.ContainsAny(name, "[]|#") {
+		return "", false
+	}
+	return name, true
 }

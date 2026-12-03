@@ -345,3 +345,38 @@ func TestRelated_ReadsTheHubInEitherLanguage(t *testing.T) {
 		t.Fatalf("no hub = %v", got)
 	}
 }
+
+func TestLinkVault_LinksEveryPoolOnceAndLeavesOthersAlone(t *testing.T) {
+	e := newEnv(t)
+	vault := t.TempDir()
+	links, err := LinkVault(vault, "Memo hafızası", e.pools)
+	if err != nil || len(links) != 3 {
+		t.Fatalf("%+v %v", links, err)
+	}
+	for _, l := range links {
+		if l.Status != "created" {
+			t.Fatalf("%+v", l)
+		}
+	}
+	// A note written through the link is in the pool's folder.
+	if err := os.WriteFile(filepath.Join(vault, "Memo hafızası", "memo", "x.md"), []byte("- a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(e.pools[1].Dir, "x.md")); err != nil {
+		t.Fatal("link does not reach the pool folder")
+	}
+	// Second run: nothing new; a foreign folder with a pool's name is kept.
+	if err := os.RemoveAll(filepath.Join(vault, "Memo hafızası", "shop")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(vault, "Memo hafızası", "shop"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	links, _ = LinkVault(vault, "Memo hafızası", e.pools)
+	if links[0].Status != "exists" || links[1].Status != "exists" || !strings.Contains(links[2].Status, "left alone") {
+		t.Fatalf("second run: %+v", links)
+	}
+	if _, err := LinkVault(filepath.Join(vault, "missing"), "x", e.pools); err == nil {
+		t.Fatal("missing vault accepted")
+	}
+}

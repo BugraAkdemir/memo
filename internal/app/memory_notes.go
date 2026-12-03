@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"time"
 
 	"memo/internal/config"
 	"memo/internal/logx"
@@ -145,4 +146,42 @@ func (s notesStore) SetPinnedMirror(ctx context.Context, rowID int64, mdID, mdHa
 
 func (s notesStore) RetirePinned(ctx context.Context, rowIDs []int64) error {
 	return s.with(func(st *memory.Store) error { return st.RetirePinned(ctx, rowIDs) })
+}
+
+// MemoryNotesPools lists the note folders (for the API and the CLI).
+func (a *App) MemoryNotesPools() any {
+	type pool struct {
+		Name      string `json:"name"`
+		ProjectID string `json:"project_id"`
+		Dir       string `json:"dir"`
+	}
+	var out []pool
+	for _, p := range a.memoryNotePools() {
+		out = append(out, pool{p.Name, p.ProjectID, p.Dir})
+	}
+	return out
+}
+
+// SyncMemoryNotesNow runs one sync and returns what it did.
+func (a *App) SyncMemoryNotesNow() (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	rep, err := a.SyncMemoryNotes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"imported": rep.Imported, "updated": rep.Updated, "moved": rep.Moved, "retired": rep.Retired,
+		"exported": rep.Exported, "removed": rep.Removed, "files": rep.Written,
+	}, nil
+}
+
+// LinkMemoryNotesVault makes the note folders appear in an Obsidian vault.
+func (a *App) LinkMemoryNotesVault(vault string) (any, error) {
+	if !filepath.IsAbs(vault) {
+		return nil, errors.New("vault must be an absolute path")
+	}
+	// The general folder may not exist before the first sync.
+	_, _ = a.SyncMemoryNotes(context.Background())
+	return mdmirror.LinkVault(vault, mdmirror.LangFor(a.uiLanguage()).Vault, a.memoryNotePools())
 }

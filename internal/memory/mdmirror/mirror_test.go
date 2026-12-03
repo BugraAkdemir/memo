@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mdmirror
+
+import (
+	"context"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func startMirror(t *testing.T, e *env, ready *atomic.Bool, reports chan Report) *Mirror {
+	t.Helper()
+	m := New(Config{
+		Store: e.st, Pools: func() []Pool { return e.pools }, Lang: func() Lang { return LangFor("tr") },
+		BasePath: e.base, Ready: ready.Load,
+		OnSync: func(r Report) { reports <- r },
+		Poll:   20 * time.Millisecond, Quiet: 60 * time.Millisecond, Debounce: 10 * time.Millisecond, Sweep: time.Hour,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return m
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestMirror_PicksUpNoteEditsAndMemoWrites(t *testing.T) {
+	e := newEnv(t)
+	e.save("p-memo", "Deploy cuma yapılmaz", "rule")
+	var ready atomic.Bool
+	ready.Store(true)
+	reports := make(chan Report, 32)
+	m := startMirror(t, e, &ready, reports)
+
+	waitFor(t, "startup export", func() bool { return e.pinned("p-memo")["Deploy cuma yapılmaz"].MDID != "" })
+
+	// The user edits the note: picked up by polling within seconds.
+	e.edit(1, "memo · Kurallar", "Deploy cuma yapılmaz", "Deploy hiçbir gün yapılmaz")
+	waitFor(t, "note edit", func() bool { _, ok := e.pinned("p-memo")["Deploy hiçbir gün yapılmaz"]; return ok })
+
+	// Memo writes a fact and notifies: exported to the notes.
+	e.save("p-memo", "Node 22 kullanılır", "")
+	m.Notify()
+	waitFor(t, "export after notify", func() bool {
+		data, err := os.ReadFile(e.path(1, "memo · Bilgiler"))
+		return err == nil && strings.Contains(string(data), "Node 22 kullanılır")
+	})
+
+	// Its own writes do not trigger another round.
+	time.Sleep(200 * time.Millisecond)
+	for len(reports) > 0 {
+		<-reports
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := len(reports); n != 0 {
+		t.Fatalf("%d syncs after Memo's own write settled", n)
+	}
+}
+
+func TestMirror_NotReadyDoesNothing(t *testing.T) {
+	e := newEnv(t)
+	e.save("", "Editörüm Helix", "")
+	var ready atomic.Bool // memory off
+	m := startMirror(t, e, &ready, make(chan Report, 8))
+	if _, err := m.SyncNow(context.Background()); err != ErrNotReady {
+		t.Fatalf("SyncNow while off = %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if e.pinned("")["Editörüm Helix"].MDID != "" {
+		t.Fatal("synced while memory was off")
+	}
+	ready.Store(true)
+	m.Notify()
+	waitFor(t, "sync once ready", func() bool { return e.pinned("")["Editörüm Helix"].MDID != "" })
+}

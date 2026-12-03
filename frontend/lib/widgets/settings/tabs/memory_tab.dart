@@ -8,6 +8,7 @@ import '../../../providers/settings_provider.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../core/friendly_error.dart';
 import '../section_tab_bar.dart';
+import '../../memory/memory_notes_card.dart';
 
 String _formatCompactCount(int n) {
   if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
@@ -896,6 +897,8 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const MemoryNotesCard(),
+        const SizedBox(height: 18),
         Row(
           children: [
             Expanded(

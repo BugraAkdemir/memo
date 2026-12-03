@@ -48,6 +48,7 @@ data/claudesub/
 
 # Config (user-specific, never commit)
 config/config.yaml
+config/mcp-installs.json
 .env
 
 # Embedded binaries (large, platform-specific)

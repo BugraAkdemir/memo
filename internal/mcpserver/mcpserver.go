@@ -126,6 +126,7 @@ type Backend interface {
 	CatalogBackend
 	MediaBackend
 	ApprovalBackend
+	SettingsBackend
 }
 
 // SessionID is the agent session ID every call from client c runs under, so

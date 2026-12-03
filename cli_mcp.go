@@ -187,7 +187,7 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions] [--memory none|general]
+  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory none|general]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
   memo mcp client list
   memo mcp client delete <id>

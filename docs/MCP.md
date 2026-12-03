@@ -45,6 +45,7 @@ Each client sees only the groups you give it. New clients get the first four.
 | `media` | `image_generate`, `transcribe_audio` (local Whisper), `speak_text` | |
 | `ask` | `ask_memo`: one question to a model configured in Memo (no memory sent; never web chat) | |
 | `actions` | `mail_send`, `mail_save_draft`, `whatsapp_send`, `telegram_send` — **every call needs your approval** | |
+| `settings` | `memo_settings`, `memo_set_feature`: read and switch Memo features — memory, memory dreams, web search, speech-to-text, mood, proactive suggestions, minimal mode, on-demand tools, browser keep-alive. No security setting is on the list (permissions and auto-approval, remote access, sync, telemetry, the MCP server itself); granting the group is your consent, so switches need no per-call approval | |
 
 Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 

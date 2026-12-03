@@ -45,6 +45,7 @@ Her istemci yalnız verdiğin grupları görür. Yeni istemcilere ilk dördü ve
 | `media` | `image_generate`, `transcribe_audio` (yerel Whisper), `speak_text` | |
 | `ask` | `ask_memo`: Memo'daki bir modele tek soru (hafıza gönderilmez; web chat asla) | |
 | `actions` | `mail_send`, `mail_save_draft`, `whatsapp_send`, `telegram_send` — **her çağrı onayını ister** | |
+| `settings` | `memo_settings`, `memo_set_feature`: Memo özelliklerini görme ve açıp kapatma — hafıza, hafıza düzenleme (dream), web arama, konuşmayı yazıya çevirme, ruh hali, proaktif öneriler, minimal mod, isteğe bağlı araçlar, tarayıcıyı açık tutma. Listede hiçbir güvenlik ayarı yok (izinler ve otomatik onay, uzaktan erişim, senkron, telemetri, MCP sunucusunun kendisi); grubu vermek onayın sayılır, açıp kapatma tek tek onay istemez | |
 
 Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 

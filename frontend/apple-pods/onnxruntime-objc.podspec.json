@@ -1,0 +1,31 @@
+{
+  "name": "onnxruntime-objc",
+  "version": "1.22.0",
+  "summary": "Stand-in for onnxruntime-objc 1.22.0 (C API only)",
+  "description": "The vad plugin pins onnxruntime-objc 1.22.0 but only uses ONNX Runtime's C API through FFI. Microsoft's download host no longer serves the 1.22.0 archives, so this stand-in satisfies the pin and brings in onnxruntime-c 1.24.2 instead. See README.md in this folder.",
+  "homepage": "https://github.com/microsoft/onnxruntime",
+  "license": {
+    "type": "MIT",
+    "file": "LICENSE"
+  },
+  "authors": {
+    "ONNX Runtime": "onnxruntime@microsoft.com"
+  },
+  "source": {
+    "http": "https://huggingface.co/hoangbkit/onnxruntime/resolve/main/pod-archive-onnxruntime-c-1.24.2.zip",
+    "sha256": "f7100a992d2a8135168c8afd831e6a58b465349101982aa58b3e11d36e600b54"
+  },
+  "platforms": {
+    "ios": "15.1",
+    "osx": "14.0"
+  },
+  "preserve_paths": [
+    "LICENSE"
+  ],
+  "static_framework": true,
+  "dependencies": {
+    "onnxruntime-c": [
+      "1.24.2"
+    ]
+  }
+}

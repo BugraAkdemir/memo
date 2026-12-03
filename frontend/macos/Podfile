@@ -1,4 +1,4 @@
-platform :osx, '13.3'
+platform :osx, '14.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -29,6 +29,11 @@ flutter_macos_podfile_setup
 target 'Runner' do
   use_frameworks!
 
+  # ONNX Runtime from a checksum-pinned archive: Microsoft no longer serves
+  # the 1.22.0 one vad asks for. See ../apple-pods/README.md.
+  pod 'onnxruntime-c', :podspec => File.join(__dir__, '..', 'apple-pods', 'onnxruntime-c.podspec.json')
+  pod 'onnxruntime-objc', :podspec => File.join(__dir__, '..', 'apple-pods', 'onnxruntime-objc.podspec.json')
+
   flutter_install_all_macos_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do
     inherit! :search_paths
@@ -39,11 +44,11 @@ post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_macos_build_settings(target)
 
-    # vad's own podspec requires 13.3; keep every pod's target in lockstep
-    # with Runner.xcodeproj's MACOSX_DEPLOYMENT_TARGET so CocoaPods dependency
-    # resolution and the actual Xcode build agree.
+    # ONNX Runtime 1.24.2 (apple-pods/) requires 14.0; keep every pod's
+    # target in lockstep with Runner.xcodeproj's MACOSX_DEPLOYMENT_TARGET so
+    # CocoaPods dependency resolution and the actual Xcode build agree.
     target.build_configurations.each do |config|
-      config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '13.3'
+      config.build_settings['MACOSX_DEPLOYMENT_TARGET'] = '14.0'
     end
   end
 end

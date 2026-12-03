@@ -215,6 +215,12 @@ func (s *Store) initSchema() error {
 		{"source", "TEXT NOT NULL DEFAULT 'conversation'"},
 		{"retrieve_count", "INTEGER NOT NULL DEFAULT 0"},
 		{"pending_deletion", "INTEGER NOT NULL DEFAULT 0"},
+		// Markdown mirror of the pinned set (pinned_md.go): the entry's
+		// ^m-id in the notes, the hash of its text when last synced, and
+		// the note it sits in.
+		{"md_id", "TEXT NOT NULL DEFAULT ''"},
+		{"md_hash", "TEXT NOT NULL DEFAULT ''"},
+		{"md_note", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		var count int
 		_ = s.db.QueryRowContext(ctx,

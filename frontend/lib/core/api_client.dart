@@ -26,6 +26,7 @@ import '../models/provider_models.dart';
 import '../models/subscriptions.dart';
 import '../models/server_browse_entry.dart';
 import '../models/dev_gateway.dart';
+import '../models/mcp.dart';
 import '../models/dream.dart';
 import '../models/swarm.dart';
 import '../models/task_list.dart';
@@ -1179,6 +1180,46 @@ class MemoApiClient {
         'system_prompt': systemPrompt,
       },
     );
+  }
+
+  // ── MCP server (Settings › Developer › MCP) ─────────────────────────────
+
+  Future<McpStatus> getMcpStatus() async {
+    final res = await _dio.get('/api/mcp/config');
+    return McpStatus.fromJson(_guard<Map<String, dynamic>>(res.data));
+  }
+
+  Future<void> setMcpEnabled(bool enabled) async {
+    await _dio.put('/api/mcp/config', data: {'enabled': enabled});
+  }
+
+  /// Creates a client; the returned token is shown once and never again.
+  Future<McpCreatedClient> createMcpClient({
+    required String name,
+    required List<String> groups,
+    required String memoryScope,
+  }) async {
+    final res = await _dio.post(
+      '/api/mcp/clients',
+      data: {'name': name, 'groups': groups, 'memory_scope': memoryScope},
+    );
+    return McpCreatedClient.fromJson(_guard<Map<String, dynamic>>(res.data));
+  }
+
+  Future<void> deleteMcpClient(String id) async {
+    await _dio.delete('/api/mcp/clients/${Uri.encodeComponent(id)}');
+  }
+
+  /// MCP calls (actions group) waiting for the user's answer.
+  Future<List<McpApproval>> getMcpApprovals() async {
+    final res = await _dio.get('/api/mcp/approvals');
+    final list = _guard<Map<String, dynamic>>(res.data)['approvals'];
+    if (list is! List) return const [];
+    return list.map((e) => McpApproval.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<void> resolveMcpApproval(String id, {required bool approve}) async {
+    await _dio.post('/api/mcp/approvals/${Uri.encodeComponent(id)}', data: {'approve': approve});
   }
 
   /// Generates a fresh dev-gateway API key, invalidating the previous one

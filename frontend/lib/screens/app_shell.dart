@@ -51,6 +51,7 @@ import 'developer_screen.dart';
 import 'swarm_screen.dart';
 import 'mail_screen.dart';
 import '../core/app_restart.dart';
+import '../widgets/mcp/mcp_approval_watcher.dart';
 
 /// Tracks which main tab is currently selected
 /// (0=chat 1=agent 2=models 3=calendar 4=routines 5=developer 6=swarm).
@@ -355,7 +356,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     // the single most obviously-broken-feeling thing about a phone build.
     // Handle the two things back should mean here (close the drawer, then
     // return to chat) and only let it exit from chat itself with nothing open.
-    return PopScope(
+    return McpApprovalWatcher(
+      // MCP calls from the actions group that wait for the user's answer.
+      child: PopScope(
       canPop: !isMobilePlatform,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || !isMobilePlatform) return;
@@ -464,7 +467,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           ),
         ),
       ),
-    );
+    ));
   }
 
   void _showBackendDeadDialog() {

@@ -10,6 +10,7 @@ import '../providers/chat_provider.dart';
 import '../providers/settings_provider.dart';
 import '../core/friendly_error.dart';
 import '../widgets/error_retry.dart';
+import '../widgets/mcp/mcp_settings_section.dart';
 
 /// Developer screen (NavRail): the local Anthropic-compatible API gateway's
 /// status/reference/model list, plus a live log of requests passing through
@@ -34,6 +35,7 @@ class _DeveloperScreenState extends ConsumerState<DeveloperScreen> {
   final _modelsKey = GlobalKey();
   final _settingsKey = GlobalKey();
   final _logKey = GlobalKey();
+  final _mcpKey = GlobalKey();
 
   void _scrollTo(GlobalKey key) {
     final ctx = key.currentContext;
@@ -67,6 +69,7 @@ class _DeveloperScreenState extends ConsumerState<DeveloperScreen> {
                       onTapModels: () => _scrollTo(_modelsKey),
                       onTapSettings: () => _scrollTo(_settingsKey),
                       onTapLog: () => _scrollTo(_logKey),
+                      onTapMcp: () => _scrollTo(_mcpKey),
                     ),
                     VerticalDivider(width: 1, color: theme.borderSoft),
                   ],
@@ -89,6 +92,8 @@ class _DeveloperScreenState extends ConsumerState<DeveloperScreen> {
                             data: (config) => _SettingsPanel(config: config),
                           ),
                         ),
+                        const SizedBox(height: 32),
+                        KeyedSubtree(key: _mcpKey, child: const McpSettingsSection()),
                         const SizedBox(height: 32),
                         KeyedSubtree(key: _logKey, child: const _LogSection()),
                       ],
@@ -286,11 +291,13 @@ class _NavSidebar extends StatelessWidget {
   final VoidCallback onTapModels;
   final VoidCallback onTapSettings;
   final VoidCallback onTapLog;
+  final VoidCallback onTapMcp;
   const _NavSidebar({
     required this.onTapReference,
     required this.onTapModels,
     required this.onTapSettings,
     required this.onTapLog,
+    required this.onTapMcp,
   });
 
   @override
@@ -317,6 +324,9 @@ class _NavSidebar extends StatelessWidget {
           _navSubItem(context, label: L10n.t('dev_gateway_require_key_label'), onTap: onTapSettings),
           _navSubItem(context, label: L10n.t('dev_gateway_use_memory_label'), onTap: onTapSettings),
           _navSubItem(context, label: L10n.t('dev_gateway_system_prompt_label'), onTap: onTapSettings),
+          const SizedBox(height: 10),
+          _navSectionLabel(context, L10n.t('mcp_section_title')),
+          _navSubItem(context, label: L10n.t('mcp_nav_item'), onTap: onTapMcp),
           const SizedBox(height: 10),
           _navSectionLabel(context, L10n.t('dev_gateway_logs_title')),
           _navSubItem(context, label: L10n.t('dev_gateway_logs_title'), onTap: onTapLog),

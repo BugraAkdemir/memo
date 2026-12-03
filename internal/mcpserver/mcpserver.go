@@ -124,6 +124,7 @@ type Backend interface {
 
 	MemoryBackend
 	CatalogBackend
+	MediaBackend
 }
 
 // SessionID is the agent session ID every call from client c runs under, so
@@ -225,6 +226,9 @@ func toolHandler(b Backend, sessionID, name string) mcp.ToolHandler {
 				IsError: true,
 				Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}},
 			}, nil
+		}
+		if src := untrustedSource(name); src != "" {
+			out = fenceUntrusted(src, out)
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil
 	}

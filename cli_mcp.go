@@ -48,7 +48,7 @@ func runMCPCommand(args []string) int {
 	fs.Usage = printMCPUsage
 	port := fs.Int("port", 8090, "Backend port")
 	token := fs.String("token", "", "MCP client token for serve (default: $MEMO_MCP_TOKEN)")
-	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory)")
+	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory,calendar,skills)")
 	memScope := fs.String("memory", "", "client create: memory outside Memo projects — none (default) or general")
 	noStart := fs.Bool("no-start", false, "serve: do not start a backend when none is running")
 	flagArgs, positional := splitFlagsAndPositional(args, map[string]bool{"no-start": true})
@@ -107,7 +107,7 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web,memory,memory_write] [--memory none|general]
+  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask] [--memory none|general]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
   memo mcp client list
   memo mcp client delete <id>

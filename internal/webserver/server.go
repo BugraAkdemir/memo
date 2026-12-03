@@ -531,6 +531,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/mcp/config", s.adminWrites(s.handleMCPConfig))
 	route("/api/mcp/clients", s.adminOnly(s.handleMCPClients))
 	route("/api/mcp/clients/", s.adminOnly(s.handleMCPClient))
+	// Approving an MCP action (send mail, message) is the user's answer,
+	// so only an admin session — the desktop app — may give it.
+	route("/api/mcp/approvals", s.adminOnly(s.handleMCPApprovals))
+	route("/api/mcp/approvals/", s.adminOnly(s.handleMCPApproval))
 
 	// Mood
 	route("/api/mood/score", s.handleMoodScore)

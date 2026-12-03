@@ -125,6 +125,7 @@ type Backend interface {
 	MemoryBackend
 	CatalogBackend
 	MediaBackend
+	ApprovalBackend
 }
 
 // SessionID is the agent session ID every call from client c runs under, so
@@ -181,7 +182,6 @@ func clientFromRequest(r *http.Request) (Client, bool) {
 func NewServer(b Backend, c Client) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "memo", Title: "Memo", Version: b.Version()},
 		&mcp.ServerOptions{Instructions: Instructions})
-	sessionID := SessionID(c)
 	for _, name := range ToolsFor(c.Groups) {
 		if nt, ok := nativeTools[name]; ok {
 			tool := nt.tool
@@ -206,17 +206,28 @@ func NewServer(b Backend, c Client) *mcp.Server {
 			notDestructive := false
 			tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &notDestructive}
 		}
-		srv.AddTool(tool, toolHandler(b, sessionID, spec.Name))
+		srv.AddTool(tool, toolHandler(b, c, spec.Name))
 	}
 	addCatalog(srv, b, c)
 	return srv
 }
 
-func toolHandler(b Backend, sessionID, name string) mcp.ToolHandler {
+func toolHandler(b Backend, c Client, name string) mcp.ToolHandler {
+	sessionID := SessionID(c)
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := req.Params.Arguments
 		if len(args) == 0 {
 			args = json.RawMessage(`{}`)
+		}
+		if needsApproval(name) {
+			ok, err := approve(ctx, b, c, req.Session, name, args)
+			if err != nil {
+				return textResult(true, "could not ask the user for approval: %v", err), nil
+			}
+			if !ok {
+				return textResult(true, "The user did not approve %s. Do not retry it unless the user asks again.", name), nil
+			}
+			ctx = withApproved(ctx)
 		}
 		out, err := b.CallTool(ctx, sessionID, name, args)
 		if err != nil {

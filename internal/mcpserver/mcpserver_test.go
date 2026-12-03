@@ -31,6 +31,10 @@ type fakeBackend struct {
 	projects  map[string]string       // root path -> project id
 	memories  map[string][]MemoryItem // pool ("" = general) -> items
 	memAccess []MemoryAccess
+
+	approveAnswer bool
+	approvalAsks  []string
+	approvedCalls []bool // per CallTool: did ctx carry the approval?
 }
 
 type fakeCall struct {
@@ -50,6 +54,7 @@ func newFakeBackend() *fakeBackend {
 			"tok-read": {ID: "c5", Name: "reader", Groups: []string{GroupMemory}, MemoryScope: MemoryScopeGeneral},
 			"tok-cat":  {ID: "c6", Name: "catalog", Groups: []string{GroupCalendar, GroupSkills, GroupMemory}, MemoryScope: MemoryScopeGeneral},
 			"tok-all":  {ID: "c7", Name: "all", Groups: []string{GroupMail, GroupMedia, GroupAsk}},
+			"tok-act":  {ID: "c8", Name: "codex", Groups: []string{GroupActions}},
 		},
 		specs: map[string]ToolSpec{
 			"web_search":  {Name: "web_search", Description: "search", InputSchema: obj, ReadOnly: true},
@@ -87,11 +92,12 @@ func (f *fakeBackend) ToolSpec(name string) (ToolSpec, bool) {
 	return s, ok
 }
 
-func (f *fakeBackend) CallTool(_ context.Context, session, name string, args json.RawMessage) (string, error) {
+func (f *fakeBackend) CallTool(ctx context.Context, session, name string, args json.RawMessage) (string, error) {
 	var m map[string]any
 	_ = json.Unmarshal(args, &m)
 	f.mu.Lock()
 	f.calls = append(f.calls, fakeCall{session, name, m})
+	f.approvedCalls = append(f.approvedCalls, Approved(ctx))
 	err := f.fail[name]
 	f.mu.Unlock()
 	if err != nil {
@@ -118,6 +124,13 @@ func (f *fakeBackend) AskModels() []string { return []string{"local/qwen", "open
 
 func (f *fakeBackend) Ask(_ context.Context, model, q string) (string, error) {
 	return "answer to " + q, nil
+}
+
+func (f *fakeBackend) RequestApproval(_ context.Context, c Client, tool string, args json.RawMessage) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.approvalAsks = append(f.approvalAsks, tool)
+	return f.approveAnswer, nil
 }
 
 func (f *fakeBackend) SkillPrompts() []SkillPrompt {

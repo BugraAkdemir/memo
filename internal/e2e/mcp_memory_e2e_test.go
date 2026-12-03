@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -182,4 +183,68 @@ func TestMCPServer_AskMemoNeverCarriesMemory(t *testing.T) {
 	if text, _ := mcpCall(t, cs, "mail_accounts", map[string]any{}); !strings.HasPrefix(text, `<untrusted source="mail">`) {
 		t.Fatalf("mail_accounts not fenced: %q", text)
 	}
+}
+
+// TestMCPServer_ActionsWaitForApprovalInMemo: a write tool from the actions
+// group waits in Memo's approval queue — even with Memo's own automatic
+// permission switched on — and runs only once the user answers.
+func TestMCPServer_ActionsWaitForApprovalInMemo(t *testing.T) {
+	h := NewHarness(t)
+	h.SetAutoPermission(true) // must not let MCP calls through
+	resp := h.putJSON("/api/mcp/config", map[string]any{"enabled": true})
+	resp.Body.Close()
+	tok := h.createMCPClient(t, map[string]any{"name": "codex", "groups": []string{"actions"}})
+	cs := mcpConnectWithRoots(t, h.BaseURL+"/mcp", tok)
+
+	answer := func(approve bool) <-chan string {
+		done := make(chan string, 1)
+		go func() {
+			deadline := time.Now().Add(10 * time.Second)
+			for time.Now().Before(deadline) {
+				var list struct {
+					Approvals []struct {
+						ID      string `json:"id"`
+						Tool    string `json:"tool"`
+						Message string `json:"message"`
+					} `json:"approvals"`
+				}
+				r := h.getJSON("/api/mcp/approvals")
+				_ = json.NewDecoder(r.Body).Decode(&list)
+				r.Body.Close()
+				if len(list.Approvals) > 0 {
+					ap := list.Approvals[0]
+					rr := h.postJSON("/api/mcp/approvals/"+ap.ID, map[string]any{"approve": approve})
+					rr.Body.Close()
+					done <- ap.Tool + "|" + ap.Message
+					return
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			done <- ""
+		}()
+		return done
+	}
+
+	draft := map[string]any{"account_id": "nope", "to": []string{"x@example.com"}, "subject": "s", "body": "b"}
+
+	seen := answer(false)
+	text, isErr := mcpCall(t, cs, "mail_save_draft", draft)
+	if got := <-seen; !strings.HasPrefix(got, "mail_save_draft|") || !strings.Contains(got, "x@example.com") {
+		t.Fatalf("approval queue showed %q", got)
+	}
+	if !isErr || !strings.Contains(text, "did not approve") {
+		t.Fatalf("denied = %q", text)
+	}
+
+	seen = answer(true)
+	text, isErr = mcpCall(t, cs, "mail_save_draft", draft)
+	if got := <-seen; got == "" {
+		t.Fatal("second call did not wait for approval")
+	}
+	// Approved: it reached the real mail tool, which fails only because
+	// the account does not exist.
+	if strings.Contains(text, "did not approve") || strings.Contains(text, "approval") || !strings.Contains(text, "nope") {
+		t.Fatalf("approved call = %q (err=%v)", text, isErr)
+	}
+	t.Logf("approved call reached the mail tool: %s", text)
 }

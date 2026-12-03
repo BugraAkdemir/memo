@@ -74,6 +74,30 @@ func runMCPCommand(args []string) int {
 		}
 		fmt.Printf("MCP sunucusu %s / MCP server %sd\n", map[bool]string{true: "açık", false: "kapalı"}[verb == "enable"], verb)
 		return 0
+	case "approvals":
+		list, err := client.ListMCPApprovals(ctx)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "hata / error:", err)
+			return 1
+		}
+		if len(list) == 0 {
+			fmt.Println("bekleyen onay yok / no pending approvals")
+		}
+		for _, ap := range list {
+			fmt.Printf("── %s  (%s)\n%s\n\n", ap.ID, ap.CreatedAt.Local().Format("15:04:05"), ap.Message)
+		}
+		return 0
+	case "approve", "deny":
+		if len(positional) != 1 {
+			fmt.Fprintf(os.Stderr, "kullanım / usage: memo mcp %s <id>\n", verb)
+			return 1
+		}
+		if err := client.ResolveMCPApproval(ctx, positional[0], verb == "approve"); err != nil {
+			fmt.Fprintln(os.Stderr, "hata / error:", err)
+			return 1
+		}
+		fmt.Println(map[bool]string{true: "Onaylandı / approved", false: "Reddedildi / denied"}[verb == "approve"])
+		return 0
 	case "client":
 		switch sub {
 		case "create":
@@ -107,10 +131,12 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask] [--memory none|general]
+  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions] [--memory none|general]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
   memo mcp client list
   memo mcp client delete <id>
+  memo mcp approvals | approve <id> | deny <id>
+      actions grubundaki çağrılar için onay / approve calls from the actions group
 `)
 }
 

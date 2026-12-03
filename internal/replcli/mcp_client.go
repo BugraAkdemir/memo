@@ -55,3 +55,26 @@ func (c *Client) CreateMCPClient(ctx context.Context, name string, groups []stri
 func (c *Client) DeleteMCPClient(ctx context.Context, id string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/api/mcp/clients/"+url.PathEscape(id), nil, nil)
 }
+
+// MCPApproval is an MCP call waiting for the user's answer.
+type MCPApproval struct {
+	ID        string    `json:"id"`
+	Client    string    `json:"client"`
+	Tool      string    `json:"tool"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ListMCPApprovals returns the calls waiting for an answer.
+func (c *Client) ListMCPApprovals(ctx context.Context) ([]MCPApproval, error) {
+	var resp struct {
+		Approvals []MCPApproval `json:"approvals"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/api/mcp/approvals", nil, &resp)
+	return resp.Approvals, err
+}
+
+// ResolveMCPApproval approves or refuses a waiting call.
+func (c *Client) ResolveMCPApproval(ctx context.Context, id string, approve bool) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/mcp/approvals/"+url.PathEscape(id), map[string]bool{"approve": approve}, nil)
+}

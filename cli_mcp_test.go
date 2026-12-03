@@ -63,8 +63,9 @@ func TestMCPServe_RefusesToStartWithoutAToken(t *testing.T) {
 
 func TestMCPClientCreate_SendsNameAndGroups(t *testing.T) {
 	var got struct {
-		Name   string   `json:"name"`
-		Groups []string `json:"groups"`
+		Name        string   `json:"name"`
+		Groups      []string `json:"groups"`
+		MemoryScope string   `json:"memory_scope"`
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -81,10 +82,10 @@ func TestMCPClientCreate_SendsNameAndGroups(t *testing.T) {
 	addr := srv.Listener.Addr().String()
 	port := addr[strings.LastIndex(addr, ":")+1:]
 
-	if code := runMCPCommand([]string{"client", "create", "codex", "--groups", "web", "--port", port}); code != 0 {
+	if code := runMCPCommand([]string{"client", "create", "codex", "--groups", "web", "--memory", "general", "--port", port}); code != 0 {
 		t.Fatalf("exit code %d", code)
 	}
-	if got.Name != "codex" || !slices.Equal(got.Groups, []string{"web"}) {
+	if got.Name != "codex" || !slices.Equal(got.Groups, []string{"web"}) || got.MemoryScope != "general" {
 		t.Fatalf("request = %+v", got)
 	}
 }

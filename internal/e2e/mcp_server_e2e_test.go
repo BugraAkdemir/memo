@@ -79,8 +79,8 @@ func TestMCPServer_EndToEnd(t *testing.T) {
 	if !strings.HasPrefix(created.Token, "memo-mcp-") || created.Client.ID == "" {
 		t.Fatalf("created = %+v", created)
 	}
-	if !slices.Equal(created.Client.Groups, []string{"web"}) {
-		t.Fatalf("default groups = %v, want [web]", created.Client.Groups)
+	if !slices.Equal(created.Client.Groups, []string{"memory", "web"}) {
+		t.Fatalf("default groups = %v, want [memory web]", created.Client.Groups)
 	}
 	if created.URL != mcpURL {
 		t.Fatalf("url = %q, want %q", created.URL, mcpURL)
@@ -120,7 +120,7 @@ func TestMCPServer_EndToEnd(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"fetch_page", "web_search"}) {
+	if !slices.Equal(names, []string{"fetch_page", "memory_known_facts", "memory_search", "web_search"}) {
 		t.Fatalf("tools = %v", names)
 	}
 

@@ -547,13 +547,20 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	a.store = nil
 	a.storeMu.Unlock()
 
+	// Read the memory settings under cfgMu: this runs on the embedding
+	// startup goroutine, and config.Save (any settings write) normalizes
+	// a.cfg in place while holding cfgMu — reading unlocked raced it.
+	a.cfgMu.RLock()
+	memCfg := a.cfg.Memory
+	a.cfgMu.RUnlock()
+
 	embeddingFunc := memory.NewEmbeddingFunc(client, model)
 	newStore, err := memory.NewStore(memory.StoreConfig{
-		Dir:                 a.cfg.Memory.PersistDir,
-		Dimension:           a.cfg.Memory.EmbeddingDimension,
+		Dir:                 memCfg.PersistDir,
+		Dimension:           memCfg.EmbeddingDimension,
 		EmbeddingFunc:       embeddingFunc,
 		DreamSettings:       a.dreamSettings,
-		RecencyHalfLifeDays: a.cfg.Memory.RecencyHalfLifeDays,
+		RecencyHalfLifeDays: memCfg.RecencyHalfLifeDays,
 		SnapshotDir:         config.DataPath("backups"),
 	})
 	if err != nil {

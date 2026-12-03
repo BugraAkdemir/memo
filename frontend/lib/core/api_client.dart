@@ -1210,6 +1210,29 @@ class MemoApiClient {
     await _dio.delete('/api/mcp/clients/${Uri.encodeComponent(id)}');
   }
 
+  /// Memory notes: the folders holding Memo's important memory as
+  /// Markdown (general + one per Memo project).
+  Future<List<Map<String, dynamic>>> getMemoryNotesPools() async {
+    final res = await _dio.get('/api/memory/notes');
+    final list = _guard<Map<String, dynamic>>(res.data)['pools'];
+    if (list is! List) return const [];
+    return list.whereType<Map<String, dynamic>>().toList();
+  }
+
+  /// Syncs the notes and the memory now; returns the counts.
+  Future<Map<String, dynamic>> syncMemoryNotes() async {
+    final res = await _dio.post('/api/memory/notes/sync', data: {});
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
+  /// Shows the note folders inside an Obsidian vault (links, no copies).
+  Future<List<Map<String, dynamic>>> linkMemoryNotesVault(String vault) async {
+    final res = await _dio.post('/api/memory/notes/vault', data: {'vault': vault});
+    final list = _guard<Map<String, dynamic>>(res.data)['links'];
+    if (list is! List) return const [];
+    return list.whereType<Map<String, dynamic>>().toList();
+  }
+
   /// MCP calls (actions group) waiting for the user's answer.
   Future<List<McpApproval>> getMcpApprovals() async {
     final res = await _dio.get('/api/mcp/approvals');

@@ -88,6 +88,9 @@ type PoolLabel struct {
 	Kind string // PoolCurrent, PoolGeneral or PoolOther
 	Name string // project name (PoolCurrent, PoolOther)
 	Root string // project folder (PoolCurrent, PoolOther)
+	// Related: the user linked this project and the current one in their
+	// memory notes (a hub's "related"/"ilişkili" list, either direction).
+	Related bool
 }
 
 const (
@@ -101,6 +104,9 @@ func (l PoolLabel) heading() string {
 	case PoolCurrent:
 		return fmt.Sprintf("## This project: %s (%s)", l.Name, l.Root)
 	case PoolOther:
+		if l.Related {
+			return fmt.Sprintf("## Related project: %s (%s) — linked to the current project by the user, but NOT the current project; its notes are about %s", l.Name, l.Root, l.Name)
+		}
 		return fmt.Sprintf("## Another project: %s (%s) — NOT the current project; do not apply these to it unless the user says so", l.Name, l.Root)
 	}
 	return "## General memory (not tied to any project)"

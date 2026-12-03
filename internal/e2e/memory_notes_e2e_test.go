@@ -123,3 +123,52 @@ func TestMemoryNotes_EndToEnd(t *testing.T) {
 		t.Fatalf("not settled: %s %v", rep, err)
 	}
 }
+
+// TestMemoryNotes_RelatedProjectsAreLabelled: a project linked in the
+// memory notes comes back as "Related project", an unlinked one as
+// "Another project", both apart from the current one.
+func TestMemoryNotes_RelatedProjectsAreLabelled(t *testing.T) {
+	h, home, _ := projectHarness(t)
+	if err := h.App.SetMemoryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	resp := h.putJSON("/api/mcp/config", map[string]any{"enabled": true})
+	resp.Body.Close()
+	all := h.createMCPClient(t, map[string]any{"name": "claude", "groups": []string{"memory", "memory_write"}, "memory_scope": "all"})
+	dirs := map[string]string{}
+	for _, name := range []string{"web", "api", "legacy"} {
+		d := filepath.Join(home, "work", name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if code := h.postStatus("/api/projects/setup", map[string]string{"path": d}); code != http.StatusOK {
+			t.Fatalf("setup %s: %d", name, code)
+		}
+		dirs[name] = d
+		if text, isErr := mcpCall(t, mcpConnectWithRoots(t, h.BaseURL+"/mcp", all, d), "memory_save",
+			map[string]any{"content": "Authprovider of " + name + " is Keycloak"}); isErr {
+			t.Fatal(text)
+		}
+	}
+	// The user links web → api in web's hub note.
+	hub := filepath.Join(dirs["web"], ".memo", "memory", "web.md")
+	waitUntil(t, "web hub", 10*time.Second, func() bool { return fileContains(hub, "memo: hub") })
+	data, _ := os.ReadFile(hub)
+	if err := os.WriteFile(hub, []byte(strings.Replace(string(data), "related: []", `related: ["[[api]]"]`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	text, isErr := mcpCall(t, mcpConnectWithRoots(t, h.BaseURL+"/mcp", all, dirs["web"]), "memory_search", map[string]any{"query": "Authprovider"})
+	if isErr {
+		t.Fatal(text)
+	}
+	if !strings.Contains(text, "## This project: web") || !strings.Contains(text, "## Related project: api") ||
+		!strings.Contains(text, "## Another project: legacy") {
+		t.Fatalf("labels:\n%s", text)
+	}
+	// From api's side the link counts too.
+	text, _ = mcpCall(t, mcpConnectWithRoots(t, h.BaseURL+"/mcp", all, dirs["api"]), "memory_search", map[string]any{"query": "Authprovider"})
+	if !strings.Contains(text, "## Related project: web") || !strings.Contains(text, "## Another project: legacy") {
+		t.Fatalf("reverse labels:\n%s", text)
+	}
+}

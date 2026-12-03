@@ -18,6 +18,12 @@
 - `~/Documents/memo-mcp` yerel repo (2 commit, GitHub'a açılmadı): npm başlatıcısı (indirme yapmaz, `private: true`), skill kopyası, örnekler, Registry taslağı.
 - Ayrı görev önerisi: `agent.go`, `claudecodecli.go`, `settings.go`'daki 6 kilit-dışı `config.Save` yarışı (devgateway/mcp/reinitMemoryStore düzeltildi).
 
+**Hafıza notları (önemli hafıza Markdown'da) + MCP eklemeleri — 3–4 Aralık**
+- Plan `docs/plans/PLAN_memory_markdown.md` uygulandı (P0–P5, P4b; P6 git geçmişi yok, §13 sapmalar). Kod: `internal/memory/pinned_md.go`, `internal/memory/mdmirror/` (not okuma/yazma, üç yönlü senkron `data/memory/mirror-state.json`, 2 sn polling, vault symlink), `internal/app/memory_notes.go`, `cli_notes.go` (`memo notes [sync|vault <dir>]`), `/api/memory/notes{,/sync,/vault}`, Ayarlar › Hafıza › Bilgiler kartı. Belge: `docs/MEMORY_NOTES.md` + `docs/tr/`.
+- Aynı oturumda MCP: `settings` grubu (`memo_settings`/`memo_set_feature`), hafıza kapsamı `all` (proje etiketli, ilişkili proje "Related project"), `memory_save` `kind`/`url`, `agent:<ad>` etiketi, install'da `MEMO_DATA_DIR` sabitleme, ayar setter'ları cfgMu altında kaydediyor.
+- Canlı kabul (repo `data/`): 5 gerçek sabitlenmiş bilgi `data/memory/notes/General memory · AI notes.md`'ye aktarıldı; notta ekleme/düzenleme/silme birkaç saniyede bilinen bilgilere yansıdı (test satırı silindi, kayıt `pending_deletion=1` duruyor). Claude Code MCP canlı: settings + memory araçları gerçek istekle çalıştı. Bu oturumun MCP köprüsü backend yeniden başlatılınca koptu; yeni MCP araçları için Claude Code'u yeniden başlat.
+- Açık: "Memo ilişkili proje önersin" ve sohbet ajanına ayrı "kaynağı kaydet" aracı yapılmadı; `memo mcp setup` sihirbazı yalnız none/general soruyor; Windows'ta junction ve fiziksel Obsidian kabulü yok; hiçbir şey push edilmedi. `~/Documents/memo-mcp` belgeleri (EN/TR, `5a727c2`, `1b563cc`) güncel, push yok.
+
 **AMD Lemonade Developer Challenge başvurusu — 23 Kasım**
 - Başvuru metni hazır (git dışı): `build_output/marketing/lemonade-challenge/submission-{en,tr}.md`; bağlantılar 200 döndü. Metin Lemonade desteğini "geliştiriliyor" diye anlatır: depoda Lemonade kodu YOK, Lemonade bu makinede kurulu değil, bağlantı hiç denenmedi. Lemonade `v2026.47.1` belgelerine göre OpenAI uyumlu adres `http://localhost:13305/v1`. Sıradaki (kullanıcı onayıyla): sağlayıcı ön ayarı + canlı deneme, sonra metindeki "Status" paragrafını güncelle. Lisans notu: yarışma MIT'e bağlantı veriyor, Memo AGPL-3.0.
 

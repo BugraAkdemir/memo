@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.1.0 is out** (November 20, 2026). Read the [release notes](versinNote/v5.1.0.md) or jump to [what's new](#whats-new-in-v51).
+> **v5.2.0 is out** (December 4, 2026). Read the [release notes](versinNote/v5.2.0.md) or jump to [what's new](#whats-new-in-v52).
 
 ---
 
@@ -98,29 +98,29 @@ It runs entirely on **your** machine. It remembers conversations from weeks ago.
 
 ---
 
-## What's new in v5.1
+## What's new in v5.2
 
 <table>
 <tr>
 <td width="33%" valign="top">
 
-**🧰 Hybrid on-demand tools**<br/>
-Core everyday tools stay pinned while specialized groups load via <code>load_tools</code> (~90% less starting schema), plus a compact profile for 4k–8k local models.<br/>
-<sub><a href="versinNote/v5.1.0.md">Notes →</a></sub>
+**🔌 Memo for your coding agents (MCP)**<br/>
+Claude Code, Codex and Antigravity use Memo's memory, calendar, free web search and skills: one token per agent, read-only by default, sending needs your approval. <code>npx -y memocpp-mcp setup</code><br/>
+<sub><a href="docs/MCP.md">Docs →</a></sub>
 
 </td>
 <td width="33%" valign="top">
 
-**🖥️ Faster desktop & native tray**<br/>
-Owned process supervision across Windows/macOS/Linux, native Windows system tray with Explorer recovery, offline bundled fonts and lazy tabs.<br/>
-<sub><a href="versinNote/v5.1.0.md">Notes →</a></sub>
+**📝 Memory notes in Markdown**<br/>
+Rules, decisions, facts and sources live as linked notes per project. Edit them in Obsidian or any editor; search follows within seconds.<br/>
+<sub><a href="docs/MEMORY_NOTES.md">Docs →</a></sub>
 
 </td>
 <td width="33%" valign="top">
 
-**⚡ Smarter local models**<br/>
-Automatic <code>mmproj</code> downloads for vision GGUFs, GPU-to-CPU fallback on load failure, llama.cpp <code>b12359</code> (v1.0.0 stable), Effort control and accurate <code>t/s</code>.<br/>
-<sub><a href="versinNote/v5.1.0.md">Notes →</a></sub>
+**✉️ Redesigned mail screen**<br/>
+A new mail view; newsletters render without layout breaks, and images load as you choose.<br/>
+<sub><a href="versinNote/v5.2.0.md">Notes →</a></sub>
 
 </td>
 </tr>
@@ -505,7 +505,7 @@ flowchart TB
 | ✨ [Features catalog](docs/FEATURES.md) · [UI features](docs/UI_FEATURES.md) | 🔌 [API reference](docs/API_REFERENCE.md) |
 | ✉️ [Mail & Digital Twin](docs/DIGITAL_TWIN_AND_MAIL.md) · [Setup wizard](docs/SETUP_WIZARD.md) | 🔒 [Mail security](docs/MAIL_SECURITY.md) · [Telemetry](docs/TELEMETRY.md) |
 | 📁 [Project folders](docs/PROJECT_FOLDER.md) · [Sub-agents](docs/CHAT_SUBAGENTS.md) · [MCP server](docs/MCP.md) · [Memory notes](docs/MEMORY_NOTES.md) | 🔄 [Auto-update](docs/AUTO_UPDATE.md) · [Self-hosting](docs/SELF_HOSTED.md) |
-| 🛣 [Roadmap](docs/ROADMAP.md) · [Known issues](docs/KNOWN_ISSUES.md) | 🎨 [Design system](frontend/DESIGN.md) · [Release notes](versinNote/v5.1.0.md) |
+| 🛣 [Roadmap](docs/ROADMAP.md) · [Known issues](docs/KNOWN_ISSUES.md) | 🎨 [Design system](frontend/DESIGN.md) · [Release notes](versinNote/v5.2.0.md) |
 
 Prefer a browsable knowledge base? Open **`obsidian-doc-en/Memo`** (English) or **`obsidian-doc/Memo`** (Türkçe) as an [Obsidian](https://obsidian.md) vault. Full guide: [memocpp.com/guide](https://memocpp.com/guide).
 

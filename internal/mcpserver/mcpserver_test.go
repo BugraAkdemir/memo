@@ -48,6 +48,7 @@ func newFakeBackend() *fakeBackend {
 			"tok-mem":  {ID: "c3", Name: "codex", Groups: []string{GroupMemory, GroupMemoryWrite}},
 			"tok-gen":  {ID: "c4", Name: "claude", Groups: []string{GroupMemory, GroupMemoryWrite}, MemoryScope: MemoryScopeGeneral},
 			"tok-read": {ID: "c5", Name: "reader", Groups: []string{GroupMemory}, MemoryScope: MemoryScopeGeneral},
+			"tok-cat":  {ID: "c6", Name: "catalog", Groups: []string{GroupCalendar, GroupSkills, GroupMemory}, MemoryScope: MemoryScopeGeneral},
 		},
 		specs: map[string]ToolSpec{
 			"web_search":  {Name: "web_search", Description: "search", InputSchema: obj, ReadOnly: true},
@@ -99,6 +100,14 @@ func (f *fakeBackend) CallTool(_ context.Context, session, name string, args jso
 }
 
 func (f *fakeBackend) Version() string { return "9.9.9-test" }
+
+func (f *fakeBackend) SkillPrompts() []SkillPrompt {
+	return []SkillPrompt{
+		{Name: "commit-style", Description: "How the user writes commits", Instructions: "Use Conventional Commits."},
+		{Name: "Türkçe özet!", Description: "summary", Instructions: "Summarize in Turkish."},
+		{Name: "empty", Description: "no body", Instructions: "  "},
+	}
+}
 
 // ── memory: the fake keeps one list per pool ("" = general) and records
 // which pool every call touched.

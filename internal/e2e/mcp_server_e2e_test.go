@@ -79,8 +79,8 @@ func TestMCPServer_EndToEnd(t *testing.T) {
 	if !strings.HasPrefix(created.Token, "memo-mcp-") || created.Client.ID == "" {
 		t.Fatalf("created = %+v", created)
 	}
-	if !slices.Equal(created.Client.Groups, []string{"memory", "web"}) {
-		t.Fatalf("default groups = %v, want [memory web]", created.Client.Groups)
+	if !slices.Equal(created.Client.Groups, []string{"calendar", "memory", "skills", "web"}) {
+		t.Fatalf("default groups = %v, want [calendar memory skills web]", created.Client.Groups)
 	}
 	if created.URL != mcpURL {
 		t.Fatalf("url = %q, want %q", created.URL, mcpURL)
@@ -120,8 +120,29 @@ func TestMCPServer_EndToEnd(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"fetch_page", "memory_known_facts", "memory_search", "web_search"}) {
+	if !slices.Equal(names, []string{"check_availability", "fetch_page", "get_calendar_events", "list_routines", "memory_known_facts", "memory_search", "web_search"}) {
 		t.Fatalf("tools = %v", names)
+	}
+
+	// The calendar tools reach Memo's real services. check_availability is
+	// one of the twin tools that read through the CommunicationService a
+	// chat turn carries — without it in the MCP call context it answers
+	// "communication access denied" or fails on a nil service.
+	for _, call := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"get_calendar_events", map[string]any{}},
+		{"list_routines", map[string]any{}},
+		{"check_availability", map[string]any{"from": time.Now().Format(time.RFC3339), "to": time.Now().Add(48 * time.Hour).Format(time.RFC3339)}},
+	} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: call.name, Arguments: call.args})
+		if err != nil {
+			t.Fatalf("%s: %v", call.name, err)
+		}
+		if res.IsError {
+			t.Fatalf("%s failed: %s", call.name, res.Content[0].(*mcp.TextContent).Text)
+		}
 	}
 
 	// Reaches the real web_search implementation (its own argument check),

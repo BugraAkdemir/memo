@@ -34,6 +34,7 @@ import (
 	"memo/internal/llama"
 	"memo/internal/mail"
 	"memo/internal/memory"
+	"memo/internal/memory/mdmirror"
 	"memo/internal/modelstore"
 	moodpkg "memo/internal/mood"
 	"memo/internal/ngrok"
@@ -314,6 +315,11 @@ type App struct {
 	// mcpApprovals are MCP calls waiting for the user's answer in Memo.
 	mcpApprovalsMu sync.Mutex
 	mcpApprovals   map[string]*MCPApproval
+
+	// Markdown notes of the pinned memory (memory_notes.go).
+	memNotesMu     sync.Mutex
+	memNotes       *mdmirror.Mirror
+	memNotesCancel context.CancelFunc
 
 	// webSearchExecutor is a single-tool (web_search only) agent executor
 	// used by routeStream's non-agent "web search mode" — see
@@ -618,6 +624,7 @@ func (a *App) Startup(ctx context.Context) {
 		a.store = store
 		a.storeMu.Unlock()
 		logx.Info("Memory store ready")
+		a.startMemoryNotes()
 	}()
 
 	a.identity = identity.New(cfg.Identity.UserName, cfg.Identity.AssistantName, cfg.Identity.Style, cfg.Identity.SystemRole, cfg.Identity.MinimalMode)
@@ -1107,6 +1114,7 @@ func (a *App) shutdownSync(ctx context.Context) {
 	}
 	a.embeddingMu.Unlock()
 
+	a.stopMemoryNotes()
 	a.storeMu.Lock()
 	if a.store != nil {
 		if err := a.store.Close(); err != nil {

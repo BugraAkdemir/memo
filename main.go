@@ -42,13 +42,14 @@ import (
 // self-hosted install otherwise had no CLI path at all, only a raw curl
 // against the REST API.
 var subcommandDispatch = map[string]func([]string) int{
-	"config":   runConfigCommand,
-	"remote":   runRemoteCommand,
-	"service":  runServiceCommand,
-	"provider": runProviderCommand,
-	"agent":    runAgentCommand,
-	"model":    runModelCommand,
+	"config":    runConfigCommand,
+	"remote":    runRemoteCommand,
+	"service":   runServiceCommand,
+	"provider":  runProviderCommand,
+	"agent":     runAgentCommand,
+	"model":     runModelCommand,
 	"telemetry": runTelemetryCommand, // the optional anonymous daily summary (docs/TELEMETRY.md)
+	"mcp":       runMCPCommand,       // MCP server: stdio bridge for agents + client management (cli_mcp.go)
 }
 
 func main() {

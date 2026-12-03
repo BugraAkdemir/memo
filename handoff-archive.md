@@ -1,3 +1,35 @@
+# Önceki oturum — 22 Kasım — mail görselleri ve GDK pano uyarısı
+- **Mail gövdesi boş beyaz kutu (`5ef6b1b8`, sonra `42f819c6` ile değişti)**: İlk düzeltme görselleri tıklamayla açıyordu. Kullanıcı canlıda yüzlerce `RenderBox was not laid out` / `_RenderLayoutBuilder.computeDryLayout` hatası ve hiç görsel görmedi.
+  - **Gerçek neden**: `flutter_html_table`, her tabloyu `LayoutBuilder` ve intrinsic `LayoutGrid` ile diziyor; iç içe bülten tabloları bunu patlatıyor.
+  - **Tablo motoru**: `frontend/lib/widgets/mail_table_extension.dart` (MIT kaynaklı uyarlama) tabloyu Column/Row/Expanded olarak, intrinsic ölçüm olmadan diziyor. `flutter_html_table` bağımlılığı kaldırıldı.
+  - **Sanitizer**: yüzdelik `width`/`height` siliniyor (flutter_html kutuyu 0 genişliğe çökertiyor); `align`/`valign` CSS'e çevriliyor, `bgcolor` arka plan oluyor.
+  - **Görseller**: dış görseller ve CSS artık varsayılan olarak otomatik yükleniyor. Kalıcı "Dış görselleri engelle" seçeneği var (`SharedPreferences` `mail_block_remote_images`). Bozuk `data:` görseli alt metin gösteriyor.
+  - **Regresyon testi**: `test/widgets/mail_newsletter_test.dart` + `test/fixtures/newsletter_html.dart`; 900 ve 360 px'te 352 hata → 0.
+- **Mail ekranı yeniden tasarımı (`fdad2323`)**: `ecc:frontend-design-direction` ve `ecc:flutter-dart-code-review` ile yapıldı. Yeni dosyalar: `widgets/mail/{mail_format,mail_list_pane,mail_reader_pane}.dart`.
+  - Üst bar: hesap seçici pill, tek satır sayaçlar, Gelen kutusu/Yanıtlar segmenti ve yanında arama, ince yanıt durumu şeridi.
+  - Liste: avatar, yerel saat, konu, özet ve etiketler.
+  - Okuma: tek sayfa kaydırma, gönderen bloğu, olgu çipleri, ekler ve açık zemin üzerinde gövde. Telefonda açık mail tüm yüksekliği kullanıyor.
+  - Doğrulama: sahte API + gerçek Inter fontu ile 1440/1000/420 px ekran görüntüsü alındı. 420 px'te bir header taşması bulunup düzeltildi; geçici render testi silindi.
+  - Testler: tam `flutter test` `+1066 ~1`, `flutter analyze lib/` 0 sorun, `flutter build linux --release` tamam.
+- **GDK `Error converting selection from UTF8_STRING` spam'i (`9ffc41bd`)**: CachyOS `gtk3 3.24.52` structured logging (`g_log_structured_standard`) kullandığından `5fa4cad5`'teki `g_log_set_handler` filtresi uyarıları hiç görmüyordu. `gtk_clipboard_log_filter.h`'a `g_log_set_writer_func` eklendi. Xvfb'de ayrı bir Xlib sahibinin geçersiz UTF-8 sunduğu gerçek `gtk_clipboard_request_text` denemesi: filtresiz 5 uyarı, filtreli 0; ilgisiz uyarılar ve critical kayıtlar geçiyor. Release paketi izole açılışta çökmedi.
+- Açık: kullanıcının gerçek Gmail bülteniyle canlı kabul yok; backend gerçek veriyle başlatılmadı (full_auto/izleyici yan etkisi riski). Bilinen sınırlar:
+  - içeriği kadar daralan tablolar tam genişlik çiziliyor;
+  - `rowspan` yok sayılıyor;
+  - farklı yükseklikteki hücrelerin arka planı satır boyunca uzamıyor;
+  - `cid:` görselleri desteklenmiyor.
+  Web derlemesi (`internal/webserver/webapp`) yeniden üretilmedi.
+
+# Önceki oturum — 20 Kasım (oturum 2) — `v5.1.0` yayını, `ModelConfigDialog` overflow, Linux GTK uyarı filtresi ve `gosearch/browser v0.4.0`
+- **ModelConfigDialog taşma düzeltmesi (`c7b8af6f`)**: `frontend/lib/widgets/model_config_dialog.dart` içindeki gömme modeli yok uyarısında sabit `height: 40` + `Row` içi çıplak `Text` (TR'de 91px sağa taşma) `Expanded` + `minHeight: 40` ve dikey dolgu ile sarmalandı; aynı diyalogdaki gömme başlığı, boş seçim `DropdownMenuItem`, `_ContextSizeSlider` başlık satırı ve alt butonlar dar ekranlar için taşma korumasına alındı (`model_config_dialog_test.dart` 3/3 PASS).
+- **Linux GTK/GDK pano UTF-8 uyarı spam'i (`5fa4cad5`)**: `frontend/linux/runner/gtk_clipboard_log_filter.h` + `my_application.cc` (`install_gtk_clipboard_log_filter()`) ile `libflutter_linux_gtk.so` `gtk_clipboard_request_text()` kaynaklı `"Gtk"`/`"Gdk"` `G_LOG_LEVEL_WARNING` pano karakter dönüştürme uyarıları dar biçimde filtrelendi; diğer tüm uyarı/critical/error kayıtları `g_log_default_handler`'a olduğu gibi iletiliyor.
+- **`gosearch/browser v0.4.0` yükseltmesi (`ca14eca4`)**: `go.mod`/`go.sum` `github.com/BugraAkdemir/gosearch/browser v0.3.0` → `v0.4.0`; `internal/browserengine/browserengine.go` `newEngine` içinde `browser.WithMarkdown()` açıldı ve gerçek Chromium + `httptest` ile `TestManager_Real_FetchReturnsMarkdown` (0.34s PASS) eklendi.
+- **`v5.1.0` yayını (`5ad1ce09`, tag `v5.1.0`, beacon `ec8ade5`)**:
+  - Sürüm notları (`versinNote/{v5.1.0.md,tr/v5.1.0.md}`), `README.md`, `READmeTR.md`, `docs/{DOCS,FEATURES,ROADMAP,architecture}.md` ve `docs/tr/{FEATURES,ROADMAP}.md` 20 Kasım 2026 `v5.1.0` için güncellendi; `version`/`installer.iss`/README dosyalarında `5.0.0` kalıntısı 0.
+  - Tüm `v5.1.0` CI iş akışları yeşil geçti: Build Linux (`44759744911`), Build Windows (`44759745022`), Build macOS (`44759744811`), Build Android (`44759744905`), Build iOS (`44759744806`), Build Docker (`44759744954`); ayrıca `main` üzerinde `CI` (`44759741440`) ve `Desktop Tray Verification` (`44759741104`) yeşil.
+  - GitHub Release `v5.1.0` (8 dosya, pre-release değil), R2 `Last-Modified` tazelik kontrolleri (`memo.tar.gz`, `memo.AppImage`, `memo_arm.zip`, `memo.exe`, `memo-mac.zip`, `memo.apk`, `memo.ipa`) ve `scripts/verify_update_manifest.sh` (3 platformun Ed25519 imzalı manifesti) PASS.
+  - `/home/bugra/Documents/version/version.json` `V5.1.0` (bileşenler: `llama: b12359`, `whisper: 1.9.5`, `cliproxy: v8.0.79`) olarak push edildi (`ec8ade5`) ve `version-zeta.vercel.app/version.json` doğrulandı.
+- **Doğrulama**: `CGO_ENABLED=1 go build/vet/test -tags "sqlite_fts5" ./...` (67/67 paket PASS), `-race` ile `browserengine`/`websearch`/`agent`/`agent/tools`, `flutter analyze lib/` (0 issue), `flutter test` (`+1057 ~1`), L10n grep (0 hit), `flutter build linux --release`, C++14 GLib filtre testi (`ALL PASS`), canlı izole açılış/API/kapanış, `--owned` pipe-EOF (0.01s), bağlı `--desktop-session` Xvfb (467ms ilk kare, 0 hata/overflow/GTK spam) ve UI `SIGKILL` kurtarma testi (29ms temiz kapanış, 0 yetim süreç) PASS.
+
 # Son oturum — 20 Kasım — Hakkında & Ayarlar düzeni, sistem promptu temizliği ve motor güncellemeleri (CLIProxyAPI v8.0.79 + llama.cpp b12359)
 - **Frontend Hakkında & Ayarlar düzeni (`df397b4d`)**: `frontend/lib/core/l10n.dart` içinde Hakkında TR/EN metinleri güncel Memo özelliklerine ve `Go 1.26` / `AGPL-3.0` / `FTS5` / `whisper.cpp` yığınına göre yenilendi (eski MIT ve 3 İngilizce TR sekme etiketi düzeltildi). `settings_dialog.dart` yan menüsü 6 karışık gruptan 8 tutarlı gruba ayrıldı (`0..29` indeksleri korundu); `settings_dialog_test.dart` regresyon testi eklendi.
 - **Sistem promptu & `.gitignore` (`e2aca2eb`, `fa0f0fe3`)**: `internal/identity/identity.go` içindeki `buildOriginBlock` kaldırıldı (`identity_test.go` güncellendi); tüm sistem promptları orijinal + Türkçe çeviriyle yerel `promt.txt` dosyasına yazıldı; `binaries-staged/`, `data/model-routing-capabilities.json`, `fakeprovider.jsonl` ve `promt.txt` `.gitignore`'a eklendi.

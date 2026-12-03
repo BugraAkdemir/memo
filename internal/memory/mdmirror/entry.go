@@ -185,7 +185,7 @@ func originTags(tags string) []string {
 	var out []string
 	for _, t := range splitTags(tags) {
 		if t == "auto-extracted" || t == "imported" || t == "explicit" || t == "dream" || t == "ai" ||
-			t == "mcp" || strings.HasPrefix(t, "mcp:") || strings.HasPrefix(t, "source:") {
+			t == "mcp" || strings.HasPrefix(t, "mcp:") || strings.HasPrefix(t, "agent:") || strings.HasPrefix(t, "source:") {
 			out = append(out, t)
 		}
 	}
@@ -239,11 +239,13 @@ func KindFromStore(tags string) (Kind, bool) {
 	return kind, ai
 }
 
-// agentFromStore is the MCP client a row came from, "" otherwise.
+// agentFromStore is the name of the agent a row came from ("agent:<name>",
+// written by the MCP server), "" otherwise. The "mcp:<id>" tag is a client
+// id, not something to show.
 func agentFromStore(tags string) string {
 	for _, t := range splitTags(tags) {
-		if strings.HasPrefix(t, "mcp:") {
-			return strings.TrimPrefix(t, "mcp:")
+		if strings.HasPrefix(t, "agent:") {
+			return strings.TrimPrefix(t, "agent:")
 		}
 	}
 	return ""

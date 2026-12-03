@@ -154,9 +154,10 @@ var nativeTools = map[string]nativeTool{
 	"memory_save": {
 		tool: mcp.Tool{
 			Name: "memory_save",
-			Description: "Save a lasting fact or decision to Memo's memory so the user's other assistants know it too. " +
-				"Only stable preferences and decisions the user stated; never secrets, tokens, passwords or temporary task details.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"content":{"type":"string","description":"The fact, one or two sentences"},"tags":{"type":"array","items":{"type":"string"}}},"required":["content"]}`),
+			Description: "Save a lasting fact, rule, decision or important source to Memo's memory so the user's other assistants know it too. " +
+				"It appears in the user's memory notes (Markdown) under its kind. Only stable preferences, rules and decisions the user stated, " +
+				"or a source worth keeping (summary + url); never secrets, tokens, passwords or temporary task details.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"content":{"type":"string","description":"The fact, one or two sentences; for a source, a short summary of what it says"},"kind":{"type":"string","enum":["fact","rule","decision","source"],"description":"fact (default), rule (how things must be done), decision (what was chosen), source (a page worth keeping; needs url)"},"url":{"type":"string","description":"The source's address (kind=source only)"},"tags":{"type":"array","items":{"type":"string"}}},"required":["content"]}`),
 		},
 		handler: memorySaveHandler,
 	},
@@ -333,6 +334,8 @@ func memorySaveHandler(b Backend, c Client) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var args struct {
 			Content string   `json:"content"`
+			Kind    string   `json:"kind"`
+			URL     string   `json:"url"`
 			Tags    []string `json:"tags"`
 		}
 		if err := json.Unmarshal(orEmpty(req.Params.Arguments), &args); err != nil || strings.TrimSpace(args.Content) == "" {
@@ -341,11 +344,19 @@ func memorySaveHandler(b Backend, c Client) mcp.ToolHandler {
 		if len([]rune(args.Content)) > maxSavedMemory {
 			return textResult(true, "content is too long (max %d characters); save a short fact instead", maxSavedMemory), nil
 		}
+		content, kindTag, msg := memoryKind(strings.TrimSpace(args.Content), args.Kind, args.URL)
+		if msg != "" {
+			return textResult(true, "%s", msg), nil
+		}
 		a := resolveMemoryAccess(ctx, b, c, req.Session)
 		if r := memoryPrecheck(b, a); r != nil {
 			return r, nil
 		}
-		if err := b.SaveMemory(ctx, a, strings.TrimSpace(args.Content), saveTags(c, args.Tags)); err != nil {
+		tags := saveTags(c, args.Tags)
+		if kindTag != "" {
+			tags = append(tags, kindTag)
+		}
+		if err := b.SaveMemory(ctx, a, content, tags); err != nil {
 			return textResult(true, "saving failed: %v", err), nil
 		}
 		where := a.describe()
@@ -359,15 +370,46 @@ func memorySaveHandler(b Backend, c Client) mcp.ToolHandler {
 	}
 }
 
+// maxSourceSummary caps a source's summary: a note line, not the page.
+const maxSourceSummary = 400
+
+// memoryKind validates kind/url and returns the content to save and the
+// kind tag the memory notes file it under ("" for a plain fact); msg is set
+// when the arguments are wrong.
+func memoryKind(content, kind, rawURL string) (string, string, string) {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "", "fact":
+		return content, "", ""
+	case "rule":
+		return content, "rule", ""
+	case "decision":
+		return content, "decision", ""
+	case "source":
+		u, err := url.Parse(strings.TrimSpace(rawURL))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return "", "", "kind=source needs url (http or https)"
+		}
+		if len([]rune(content)) > maxSourceSummary {
+			return "", "", fmt.Sprintf("a source summary is at most %d characters; keep the gist, not the page", maxSourceSummary)
+		}
+		return content + " — " + u.String(), "source", ""
+	}
+	return "", "", "kind must be fact, rule, decision or source"
+}
+
 // saveTags marks every MCP save with where it came from, so the user can
 // find (and bulk-remove) what other agents wrote: "mcp" plus
 // "mcp:<client id>". Caller tags are kept, minus commas (the store's
 // separator) and anything posing as the provenance tag.
 func saveTags(c Client, tags []string) []string {
 	out := []string{"mcp", "mcp:" + c.ID}
+	// The client's name, for the "(ai: claude-code · …)" mark in the notes.
+	if name := strings.TrimSpace(strings.NewReplacer(",", " ", ")", " ", "·", " ").Replace(c.Name)); name != "" {
+		out = append(out, "agent:"+name)
+	}
 	for _, t := range tags {
 		t = strings.TrimSpace(strings.ReplaceAll(t, ",", " "))
-		if t != "" && !strings.HasPrefix(t, "mcp") && len(out) < 10 {
+		if t != "" && !strings.HasPrefix(t, "mcp") && !strings.HasPrefix(t, "agent:") && len(out) < 10 {
 			out = append(out, t)
 		}
 	}

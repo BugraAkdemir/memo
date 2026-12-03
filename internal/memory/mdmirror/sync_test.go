@@ -110,7 +110,7 @@ func TestSync_FirstRunExportsByKindAndIsIdempotent(t *testing.T) {
 	e.save("", "Editörüm Helix", "")
 	e.save("", "Cevaplar kısa olsun", "rule")
 	e.save("p-memo", "Kullanıcı tablo seviyor", "auto-extracted")
-	e.save("p-memo", "Codex roots göndermiyor", "mcp,mcp:claude-code")
+	e.save("p-memo", "Codex roots göndermiyor", "mcp,mcp:c1a2,agent:claude-code")
 
 	rep := e.sync()
 	if rep.Exported != 4 {

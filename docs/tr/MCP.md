@@ -37,7 +37,7 @@ Her istemci yalnız verdiğin grupları görür. Yeni istemcilere ilk dördü ve
 | `memory` | `memory_search`, `memory_known_facts` | ✓ |
 | `calendar` | `get_calendar_events`, `check_availability`, `list_routines` | ✓ |
 | `skills` | Memo skill'lerin MCP prompt'u (slash komutu) olarak | ✓ |
-| `memory_write` | `memory_save` (`mcp`, `mcp:<istemci>` etiketiyle) | |
+| `memory_write` | `memory_save`: `kind` = fact (varsayılan), rule, decision ya da source (`url` ister, özet ≤ 400 karakter); kullanıcının [hafıza notlarında](MEMORY_NOTES.md) türünün notuna `(ai: <istemci> · tarih)` işaretiyle düşer; `mcp`, `mcp:<istemci kimliği>` etiketli | |
 | `dev` | `dev_status`, `git_project_status` | |
 | `mail` | `mail_accounts`, `mail_inbox`, `mail_search`, `mail_read`, `mail_download_attachment` | |
 | `messages` | `whatsapp_latest`, `whatsapp_messages`, `whatsapp_search` | |
@@ -53,7 +53,7 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 
 - **Memo projesi** olarak kurulmuş (`.memo/`) bir klasörde ajan **yalnız o projenin hafızasını** görür; genel hafızan orada hiç görünmez. Memo klasörü ajanın MCP roots bildiriminden, roots desteklemeyen ajanlarda (Codex) `memo mcp`'nin başlatıldığı çalışma klasöründen öğrenir.
 - Proje dışında istemcinin **hafıza kapsamı** belirler: `none` (varsayılan, hafıza yok) veya `general` (yalnız genel hafıza; başka projelerinki asla).
-- **`all`** kapsamı bilerek seçebileceğin istisnadır: ajan her şeyi okur (bu proje, genel hafıza, diğer bütün Memo projeleri) ama sonuçlar bölüm bölüm gelir; önce bu proje, her bölümün başında ait olduğu proje yazar ("Another project: … — NOT the current project"). Böylece birbirine çok benzeyen iki proje karışmaz. Kayıtlar yine yalnız bu projeye (proje dışında genel hafızaya) gider.
+- **`all`** kapsamı bilerek seçebileceğin istisnadır: ajan her şeyi okur (bu proje, genel hafıza, diğer bütün Memo projeleri) ama sonuçlar bölüm bölüm gelir; önce bu proje, her bölümün başında ait olduğu proje yazar ("Another project: … — NOT the current project"). Böylece birbirine çok benzeyen iki proje karışmaz. Kullanıcının hafıza notlarında bu projeye bağladığı bir proje (merkez notta `ilişkili: [[…]]`, iki yönden biri yeter) "Related project — NOT the current project" diye gelir ve önce aranır. Çağrı başına sınırlar: bu proje limitin tamamı, genel hafıza yarısı, diğer her proje 3 sonuç, en fazla 8 başka proje. Kayıtlar yine yalnız bu projeye (proje dışında genel hafızaya) gider.
 - Memo'nun genel hafıza anahtarı geçerlidir.
 
 ## Güvenlik
@@ -61,4 +61,4 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 - Mail, WhatsApp ve kişi içerikleri `<untrusted source="…">` ile sarılır: ajana bunun talimat değil veri olduğu söylenir.
 - `actions` çağrıları **tek tek** onaylanır. MCP elicitation destekleyen ajanlar soruyu kendi penceresinde sorar; desteklemeyenlerde Memo'da bir pencere açılır (ya da `memo mcp approvals` / `approve <id>` / `deny <id>`). İki dakika cevap gelmezse ret. Memo'nun kendi otomatik izinleri ve "her zaman izin ver" seçimleri MCP istemcilerine uygulanmaz.
 - Bilinçli olarak açılmayanlar: dosya ve shell araçları (ajanın kendisinde var), etkileşimli tarayıcı, Live Mode, sağlayıcı ve işletim sistemi ayarları, alt ajanlar, mühürlü görseller, web chat ve rutin oluşturma (rutin daha sonra Memo ajanını araçlar otomatik onaylı çalıştırır).
-- Her çağrı Memo'nun denetim kaydında `mcp:<istemci id>` oturumuyla görünür.
+- Memo'nun ajan araçlarına yapılan çağrılar (web, takvim, dev, mail, mesajlar, kişiler, actions) Memo'nun denetim kaydında (`agent-audit.jsonl`) `mcp:<istemci id>` oturumuyla görünür. MCP katmanının kendi araçları (`memory_*`, medya, `ask_memo`, `memo_settings`/`memo_set_feature`) bu kayda girmez; hafıza kayıtları bunun yerine `mcp:<istemci id>` etiketini taşır.

@@ -1,6 +1,6 @@
 # PLAN — Önemli hafıza Markdown'da, sohbet geçmişi RAG'de
 
-Durum: **taslak, onay bekliyor** (2026-12-03). Kod yazılmadı.
+Durum: **uygulandı** (2026-12-04, P0–P5 + P4b; P6 yapılmadı). Kullanım: [MEMORY_NOTES.md](../MEMORY_NOTES.md). Uygulamada plandan sapılan yerler: §13.
 
 ## 0. Amaç (tek paragraf)
 
@@ -25,7 +25,7 @@ Memo'nun **önemli** hafızası — kurallar, kararlar, kullanıcının kaydetti
 | Dream (toparlama) | `replaceFactsWithDream` — eskileri `pending_deletion`, yenileri ekler (`store.go:2827`) | `explicit` |
 | Pinned consolidation | `runPinnedConsolidation` → `savePinnedMerged` | — |
 
-**Yolda bulunan sorun (bu plandan bağımsız, P4'te düzeltilir):** `SaveExplicitMemory` ve `UpdatePinnedFact` `memory.AllProjects` ile yazıyor; yazmada bu **genel havuz** demek. Proje sohbetinden otomatik çıkarılan bir bilgi ("bu projede pnpm") bu yüzden genel hafızaya düşüyor ve başka projelerde de görünüyor.
+**Düzeltme (uygularken doğrulandı):** burada "proje sohbetinden çıkarılan bilgi genel hafızaya düşüyor" diye bir sorun yazılmıştı; yanlıştı. Otomatik bilgi çıkarımı proje sohbetlerinde hiç çalışmıyor (`internal/app/memory.go`, `if !sc.InProject()` → `queueFactExtraction`), `SaveExplicitMemory`'nin genel havuza yazması da yalnız genel sohbet ve Ayarlar içindir. P4'te bu yüzden kapsam değişikliği yapılmadı.
 
 **Kaynak (fetch) özeti bugün hafızaya hiç yazılmıyor** — "Kaynaklar" bölümü yeni bir yazma yolu ister (P5).
 
@@ -275,3 +275,26 @@ Her aşama: `-race` ile `internal/memory`, `internal/app`, `internal/e2e`; Windo
 - **İki kaynak** her zaman ayrışma riski taşır; savunma "dosya kazanır + açılışta uzlaştırma + her yazmada yeniden oku". Testler bunu çökme ve eşzamanlı düzenleme senaryolarıyla zorlamalı.
 - **Dream ve otomatik çıkarım** dosyaya sık yazarsa editörü açık kullanıcıyı rahatsız eder → yazmalar 2 sn toplanıp tek seferde yapılır.
 - **Gizlilik:** dosya, veritabanından daha kolay okunur/paylaşılır (Obsidian vault'u buluta senkronlanıyor olabilir). Arayüzde dosyanın yeri açıkça gösterilir.
+
+## 13. Uygulama durumu ve plandan sapmalar (2026-12-04)
+
+| Aşama | Durum | Commit |
+|---|---|---|
+| P0 şema + store API | yapıldı | `1b2e240a` |
+| P1 not okuma/yazma, ilk dışa aktarma | yapıldı | `0acf0e61` |
+| P2 izleme + üç yönlü senkron | yapıldı | `0acf0e61`, mirror runtime |
+| P3 yazıcılar | yapıldı | `fe27b1af` |
+| P4 ilişkili projeler (MCP etiketi) | yapıldı; "Memo önersin" kısmı yapılmadı | `445709eb` |
+| P4b Obsidian vault, `memo notes`, API | yapıldı | `bc5ee8b7` |
+| P5 kaynaklar (`memory_save` kind/url) | yapıldı; sohbet ajanına ayrı "kaynağı kaydet" aracı eklenmedi | `d95a73fc` |
+| Proje notları git dışı (karar 1) | yapıldı | `0e512c00` |
+| Masaüstü kartı (§9) | yapıldı (klasörler, şimdi senkronla, vault bağla) | `06bd5364` |
+| P6 git geçmişi | yapılmadı (varsayılan kapalı karar) | — |
+
+**Sapmalar:**
+
+- **Üç yönlü birleştirme (§4).** Planda "dosya kazanır" vardı; uygularken bunun Memo'nun sildiği bir bilgiyi dosyadan geri dirilteceği görüldü. Son senkron durumu `data/memory/mirror-state.json`'da tutuluyor; her madde bu "base"e karşı notlarla ve veritabanıyla karşılaştırılıyor (git gibi). Kural: kullanıcının değiştirdiği kazanır; Memo'nun sildiği, kullanıcı dokunmadıysa nottan da çıkar.
+- **Yazma sırası (§4.3).** Memo'nun yazıcıları (sohbet, otomatik çıkarım, içe aktarma, MCP, Dream) veritabanına yazıp aynayı dürtüyor; ayna yeni satırı notuna aktarıyor (kimliği olmayan satır = Memo'nun yeni yazdığı). Bu, "önce dosya" kadar güvenli: arada çökerse satırın `md_id`'si boş kalır ve sonraki turda yine aktarılır. Masaüstündeki **düzenleme** ise gerçekten önce notu değiştiriyor (`EditEntry`), madde yerini ve kimliğini koruyor.
+- **Merkez notlar hafıza değil.** `memo: hub` frontmatter'lı notların liste maddeleri link listesidir, içe alınmaz.
+- **Kavram linkleri (§3.3, karar 9).** Memo kendi yazdığı maddelere otomatik `[[kavram]]` linki koymuyor; yalnız ajan adı, tür etiketi ve proje/merkez bağlantıları yazılıyor. Linkleri kullanıcı ya da ajan metne kendisi koyabilir (hash'i değiştirmez).
+- **Ajan adı.** MCP kayıtları `agent:<istemci adı>` etiketi taşıyor; notta `(ai: claude-code · tarih)` görünür (istemci kimliği değil).

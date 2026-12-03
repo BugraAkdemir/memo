@@ -23,6 +23,11 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 - **Dream** (eski, ilişkili sabitlenmiş bilgileri daha temiz özetlere sıkıştıran arka plan geçişi) artık Memo'yla birlikte başlıyor; öncesinde taze bir açılışta, alakasız bir eylem onu uyandırana kadar uyuyordu.
 - "Bunu hatırla", gömme modeli olmayan yalnızca-bulut kurulum dahil her kurulumda çalışır.
 
+### Hafıza notları — önemli hafıza birbirine bağlı Markdown notlarında (yeni)
+- Kurallar, kararlar, kaydettiğin bilgiler, AI notları ve kaynaklar **birbirine bağlı Markdown notları** olarak durur: genel hafıza `data/memory/notes/`, her Memo projesi `<proje>/.memo/memory/`, klasör başına bir merkez not, istediğin kadar not. Sohbet geçmişi ve mailler yalnız aramada kalır.
+- Asıl kaynak notlardır, veritabanı arama indeksidir: herhangi bir editörde ya da Obsidian'da yaptığın değişiklik birkaç saniyede aramaya yansır (git benzeri üç yönlü senkron, yalnız değişen maddeler yeniden indekslenir). Memo'nun kaydettikleri ve sildikleri de notlara yansır.
+- Projeler bağlanabilir (`ilişkili: [[memo]]`): Obsidian grafiğinde bir kenar, MCP ajanlarına "Related project" etiketi. `memo notes vault <dir>` hepsini bir Obsidian vault'unda gösterir. Ayrıntı: [MEMORY_NOTES.md](MEMORY_NOTES.md).
+
 ### Modelden Bağımsız Motor
 - **Dahili Llama-Server**: Yüksek performanslı GGUF çıkarımı için `llama.cpp` tarafından desteklenir.
 - **Özel Embedding Sunucusu**: Hafıza indeksleme için özel çalışan ikinci bir dahili sunucu, ana sohbet performansını hiç etkilemez.

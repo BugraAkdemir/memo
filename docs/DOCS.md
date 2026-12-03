@@ -349,6 +349,7 @@ As of this writing, open items worth tracking live in `docs/ROADMAP.md`'s "Near-
 | Self-Hosting | `docs/SELF_HOSTED.md` | Running just the backend on a Pi/home server/VPS |
 | Project folders | `docs/PROJECT_FOLDER.md` | `.memo/`, project ids, project-scoped memory, project skills |
 | MCP server | `docs/MCP.md` (TR: `docs/tr/MCP.md`) | Other agents (Claude Code, Codex, Antigravity) using Memo's tools: setup, groups, memory isolation, approvals |
+| Memory notes | `docs/MEMORY_NOTES.md` (TR: `docs/tr/MEMORY_NOTES.md`) | The important memory as linked Markdown notes: folders, format, sync, related projects, Obsidian, `memo notes` |
 | Mail & Digital Twin | `docs/DIGITAL_TWIN_AND_MAIL.md` | Overview, the pipeline, live acceptance results, the daily briefing settings |
 | Mail security | `docs/MAIL_SECURITY.md` | The inbound shield and the outbound scan |
 | Digital Twin details | `docs/DIGITAL_TWIN_CONTACTS.md`, `DIGITAL_TWIN_AUTONOMY.md`, `DIGITAL_TWIN_APPROVAL.md`, `MAIL_REPLY_REVIEW.md` | Contacts and style, the decision engine, approval and undo, the review screen |

@@ -311,6 +311,9 @@ type App struct {
 	// mcpHandler serves /mcp (mcp.go), built once on first use.
 	mcpOnce    sync.Once
 	mcpHandler http.Handler
+	// mcpApprovals are MCP calls waiting for the user's answer in Memo.
+	mcpApprovalsMu sync.Mutex
+	mcpApprovals   map[string]*MCPApproval
 
 	// webSearchExecutor is a single-tool (web_search only) agent executor
 	// used by routeStream's non-agent "web search mode" — see

@@ -22,6 +22,13 @@ type mcpBridge interface {
 	DeleteMCPClient(id string) error
 }
 
+// mcpApprovalBridge answers MCP calls waiting for the user
+// (internal/app/mcp.go). Listing goes through MCPApprovalsJSON, typed as
+// any, because this package cannot import app.
+type mcpApprovalBridge interface {
+	ResolveMCPApproval(id string, approve bool) error
+}
+
 func (s *Server) mcp() (mcpBridge, bool) {
 	mb, ok := s.bridge.(mcpBridge)
 	return mb, ok
@@ -136,4 +143,45 @@ func (s *Server) handleMCPClient(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) mcpURL() string {
 	return "http://127.0.0.1:" + strconv.Itoa(s.GetPort()) + "/mcp"
+}
+
+// handleMCPApprovals: GET lists the MCP calls waiting for the user's
+// answer (actions group, clients without elicitation).
+func (s *Server) handleMCPApprovals(w http.ResponseWriter, r *http.Request) {
+	lister, ok := s.bridge.(interface{ MCPApprovalsJSON() any })
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, map[string]any{"approvals": lister.MCPApprovalsJSON()})
+}
+
+// handleMCPApproval: POST /api/mcp/approvals/{id} {"approve": bool}.
+func (s *Server) handleMCPApproval(w http.ResponseWriter, r *http.Request) {
+	ab, ok := s.bridge.(mcpApprovalBridge)
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		Approve bool `json:"approve"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	if err := ab.ResolveMCPApproval(id, body.Approve); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true})
 }

@@ -73,10 +73,11 @@ func (b mcpBackend) ToolSpec(name string) (mcpserver.ToolSpec, bool) {
 	}, true
 }
 
-// errMCPToolNotSafe guards the step-by-step rollout: until Memo-side
-// approval for MCP sessions exists (PLAN_mcp_server.md Adım 6), only tools
-// that never prompt may run, whatever the groups say.
-var errMCPToolNotSafe = errors.New("this Memo tool needs an approval flow that the MCP server does not support yet")
+// errMCPNotApproved: a tool that is not agent.Safe runs for an MCP client
+// only with the user's approval for that very call (mcpserver.approve,
+// marked by mcpserver.Approved). A second line of defence behind the
+// mcpserver handler: whatever reaches CallTool without it is refused.
+var errMCPNotApproved = errors.New("this Memo tool runs only with the user's approval for the call")
 
 func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args json.RawMessage) (string, error) {
 	ex := b.a.agentExecutor
@@ -87,14 +88,104 @@ func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args j
 	if !ok {
 		return "", fmt.Errorf("unknown tool: %s", name)
 	}
-	if def.DangerLevel != agent.Safe {
-		return "", errMCPToolNotSafe
+	approved := mcpserver.Approved(ctx)
+	if def.DangerLevel != agent.Safe && !approved {
+		return "", errMCPNotApproved
 	}
 	b.a.noteFeature("mcp_server")
 	// The same service a chat turn carries (routeStreamInner): calendar
 	// availability and the twin's dev/project tools read through it.
 	ctx = tools.WithCommunicationService(ctx, b.a)
-	return ex.ExecuteToolCall(ctx, sessionID, name, args, nil)
+	var onEvent func(agent.AgentEvent)
+	if approved {
+		// The user already approved this exact call. If the executor still
+		// asks (no stored policy), answer with that approval — once, never
+		// "always": a later call asks again. A stored "deny forever" is
+		// never reached here and still wins.
+		onEvent = func(ev agent.AgentEvent) {
+			if ev.Type == agent.EventPermissionRequest {
+				go func() { _ = ex.HandlePermissionResponse(ev.RequestID, agent.AllowOnce) }()
+			}
+		}
+	}
+	return ex.ExecuteToolCall(ctx, sessionID, name, args, onEvent)
+}
+
+// ── approvals asked in Memo (mcpserver.ApprovalBackend) ──────────────────
+
+// MCPApproval is one MCP call waiting for the user's answer in Memo.
+type MCPApproval struct {
+	ID        string    `json:"id"`
+	Client    string    `json:"client"`
+	Tool      string    `json:"tool"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"created_at"`
+	answer    chan bool
+}
+
+// RequestApproval queues the call, tells the UI ("mcp:approval_request"),
+// and waits for ResolveMCPApproval or ctx's deadline (a refusal).
+func (b mcpBackend) RequestApproval(ctx context.Context, c mcpserver.Client, tool string, args json.RawMessage) (bool, error) {
+	ap := &MCPApproval{
+		ID:        remoteauth.GenerateDeviceID(),
+		Client:    c.Name,
+		Tool:      tool,
+		Message:   mcpserver.ApprovalMessage(c.Name, tool, args),
+		CreatedAt: time.Now(),
+		answer:    make(chan bool, 1),
+	}
+	b.a.mcpApprovalsMu.Lock()
+	if b.a.mcpApprovals == nil {
+		b.a.mcpApprovals = map[string]*MCPApproval{}
+	}
+	b.a.mcpApprovals[ap.ID] = ap
+	b.a.mcpApprovalsMu.Unlock()
+	defer func() {
+		b.a.mcpApprovalsMu.Lock()
+		delete(b.a.mcpApprovals, ap.ID)
+		b.a.mcpApprovalsMu.Unlock()
+	}()
+
+	if ev, err := json.Marshal(ap); err == nil {
+		b.a.emitEvent("mcp:approval_request", string(ev))
+	}
+	select {
+	case ok := <-ap.answer:
+		return ok, nil
+	case <-ctx.Done():
+		return false, nil
+	}
+}
+
+// ListMCPApprovals returns the calls waiting for an answer, oldest first.
+func (a *App) ListMCPApprovals() []MCPApproval {
+	a.mcpApprovalsMu.Lock()
+	defer a.mcpApprovalsMu.Unlock()
+	out := make([]MCPApproval, 0, len(a.mcpApprovals))
+	for _, ap := range a.mcpApprovals {
+		out = append(out, MCPApproval{ID: ap.ID, Client: ap.Client, Tool: ap.Tool, Message: ap.Message, CreatedAt: ap.CreatedAt})
+	}
+	slices.SortFunc(out, func(x, y MCPApproval) int { return x.CreatedAt.Compare(y.CreatedAt) })
+	return out
+}
+
+// MCPApprovalsJSON is ListMCPApprovals for the webserver, which cannot
+// import this package.
+func (a *App) MCPApprovalsJSON() any { return a.ListMCPApprovals() }
+
+// ResolveMCPApproval answers a waiting call.
+func (a *App) ResolveMCPApproval(id string, approve bool) error {
+	a.mcpApprovalsMu.Lock()
+	ap, ok := a.mcpApprovals[id]
+	a.mcpApprovalsMu.Unlock()
+	if !ok {
+		return fmt.Errorf("no pending MCP approval %q (answered already, or timed out)", id)
+	}
+	select {
+	case ap.answer <- approve:
+	default: // answered twice; the first answer stands
+	}
+	return nil
 }
 
 // SkillPrompts offers the user's installed Memo skills as MCP prompts.

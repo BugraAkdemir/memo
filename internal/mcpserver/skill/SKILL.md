@@ -31,6 +31,11 @@ Memo runs on the user's machine and remembers the user across tools. You reach i
 - "The user did not approve …" is a final answer for that request: do not retry the call unless the user asks again.
 - Memo never lets you create routines or run shell commands through it; use your own tools for local work.
 
+## Memo's own settings (only if granted)
+
+- `memo_settings` lists the features you may switch and whether each is on; `memo_set_feature` switches one. Only when the user asks ("turn on Memo's memory"). If a Memo tool says a feature is off, tell the user and offer to switch it — do not switch it unasked.
+- Security settings are not on the list; send the user to Memo's settings for those.
+
 ## Other tools (only if granted)
 
 - `ask_memo`: ask one of the user's configured models a single question (a free local model is a good second opinion). No memory is sent with it.

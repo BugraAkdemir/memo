@@ -934,6 +934,8 @@ class L10n {
     'mcp_group_ask_desc': 'Memo modellerine tek soru (kota kullanabilir, hafıza gönderilmez).',
     'mcp_group_actions_title': 'Gönderme',
     'mcp_group_actions_desc': 'Mail ve mesaj gönderme; her çağrı senin onayını ister.',
+    'mcp_group_settings_title': 'Memo ayarları',
+    'mcp_group_settings_desc': 'Hafıza, web arama gibi özellikleri açıp kapatabilir; güvenlik ayarlarına dokunamaz.',
     'dev_gateway_subtitle':
         'Memo\'yu Claude Code gibi Anthropic uyumlu, veya OpenAI uyumlu herhangi bir araçla kullan — Memo\'daki yerel modeli veya tanımlı sağlayıcılardan birini arkada çalıştırır.',
     'dev_gateway_base_url_label': 'Base URL',
@@ -4160,6 +4162,8 @@ class L10n {
     'mcp_group_ask_desc': 'One question to Memo\'s models (may use quota, no memory sent).',
     'mcp_group_actions_title': 'Sending',
     'mcp_group_actions_desc': 'Send mail and messages; every call asks for your approval.',
+    'mcp_group_settings_title': 'Memo settings',
+    'mcp_group_settings_desc': 'Can switch features like memory and web search on or off; never security settings.',
     'dev_gateway_subtitle':
         'Use Memo with an Anthropic-compatible tool like Claude Code, or any OpenAI-compatible one — it runs whichever local model or configured provider you pick behind the scenes.',
     'dev_gateway_base_url_label': 'Base URL',

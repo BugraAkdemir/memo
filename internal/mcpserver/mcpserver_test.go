@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -35,6 +36,9 @@ type fakeBackend struct {
 	approveAnswer bool
 	approvalAsks  []string
 	approvedCalls []bool // per CallTool: did ctx carry the approval?
+
+	features   []Feature
+	featureSet []string // "name=on|off" per SetFeature
 }
 
 type fakeCall struct {
@@ -55,7 +59,9 @@ func newFakeBackend() *fakeBackend {
 			"tok-cat":  {ID: "c6", Name: "catalog", Groups: []string{GroupCalendar, GroupSkills, GroupMemory}, MemoryScope: MemoryScopeGeneral},
 			"tok-all":  {ID: "c7", Name: "all", Groups: []string{GroupMail, GroupMedia, GroupAsk}},
 			"tok-act":  {ID: "c8", Name: "codex", Groups: []string{GroupActions}},
+			"tok-set":  {ID: "c9", Name: "claude-code", Groups: []string{GroupSettings}},
 		},
+		features: []Feature{{Name: "memory", Description: "long-term memory"}, {Name: "web_search", Description: "web", Enabled: true}},
 		specs: map[string]ToolSpec{
 			"web_search":  {Name: "web_search", Description: "search", InputSchema: obj, ReadOnly: true},
 			"fetch_page":  {Name: "fetch_page", Description: "fetch", InputSchema: json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`)},
@@ -438,4 +444,23 @@ func TestToolsFor_DedupesAndIgnoresUnknownGroups(t *testing.T) {
 	if KnownGroup("nope") || !KnownGroup(GroupWeb) {
 		t.Fatal("KnownGroup wrong")
 	}
+}
+
+func (f *fakeBackend) Features() []Feature {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.features)
+}
+
+func (f *fakeBackend) SetFeature(_ context.Context, name string, on bool) (Feature, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.featureSet = append(f.featureSet, fmt.Sprintf("%s=%s", name, onOff(on)))
+	for i := range f.features {
+		if f.features[i].Name == name {
+			f.features[i].Enabled = on
+			return f.features[i], nil
+		}
+	}
+	return Feature{}, fmt.Errorf("unknown feature %q", name)
 }

@@ -13,7 +13,7 @@ import '../error_retry.dart';
 /// the backend's defaults (mcpserver.DefaultGroups); the rest are opt-in.
 const mcpGroupOrder = [
   'web', 'memory', 'calendar', 'skills', //
-  'memory_write', 'dev', 'mail', 'messages', 'contacts', 'media', 'ask', 'actions',
+  'memory_write', 'dev', 'mail', 'messages', 'contacts', 'media', 'ask', 'actions', 'settings',
 ];
 const mcpDefaultGroups = {'web', 'memory', 'calendar', 'skills'};
 

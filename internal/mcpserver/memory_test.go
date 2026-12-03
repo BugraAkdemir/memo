@@ -126,7 +126,7 @@ func TestMemory_SaveTagsProvenanceAndRejectsSpoofing(t *testing.T) {
 	saved := b.memories[""][len(b.memories[""])-1]
 	b.mu.Unlock()
 	tags := strings.Split(saved.Tags, ",")
-	if !slices.Equal(tags, []string{"mcp", "mcp:c4", "editor", "a b"}) {
+	if !slices.Equal(tags, []string{"mcp", "mcp:c4", "agent:claude", "editor", "a b"}) {
 		t.Fatalf("tags = %q", saved.Tags)
 	}
 
@@ -285,5 +285,42 @@ func TestMemory_AllScopeOutsideProjectsSavesToGeneral(t *testing.T) {
 	}
 	if !ValidMemoryScope(MemoryScopeAll) {
 		t.Fatal("all must be a valid scope")
+	}
+}
+
+func TestMemory_SaveKindsAndSources(t *testing.T) {
+	b := newFakeBackend()
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-mem", "/work/memo-project")
+
+	if _, isErr := call(t, cs, "memory_save", map[string]any{"content": "Never force-push main", "kind": "rule"}); isErr {
+		t.Fatal("rule save failed")
+	}
+	if _, isErr := call(t, cs, "memory_save", map[string]any{"content": "Roots are deprecated in the 2026-07-28 spec", "kind": "source", "url": "https://example.org/spec"}); isErr {
+		t.Fatal("source save failed")
+	}
+	for _, bad := range []map[string]any{
+		{"content": "x", "kind": "source"},
+		{"content": "x", "kind": "source", "url": "file:///etc/passwd"},
+		{"content": strings.Repeat("y", 401), "kind": "source", "url": "https://example.org"},
+		{"content": "x", "kind": "secret"},
+	} {
+		if text, isErr := call(t, cs, "memory_save", bad); !isErr {
+			t.Fatalf("accepted %v: %q", bad, text)
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	got := b.memories["p1"]
+	rule, src := got[len(got)-2], got[len(got)-1]
+	if !strings.Contains(rule.Tags, "rule") || !strings.Contains(rule.Tags, "agent:codex") {
+		t.Fatalf("rule tags = %q", rule.Tags)
+	}
+	if src.Content != "Roots are deprecated in the 2026-07-28 spec — https://example.org/spec" || !strings.Contains(src.Tags, "source") {
+		t.Fatalf("source = %+v", src)
+	}
+	// An agent cannot pose as another one.
+	if tags := saveTags(Client{ID: "c1", Name: "codex"}, []string{"agent:claude-code", "x"}); strings.Join(tags, ",") != "mcp,mcp:c1,agent:codex,x" {
+		t.Fatalf("tags = %v", tags)
 	}
 }

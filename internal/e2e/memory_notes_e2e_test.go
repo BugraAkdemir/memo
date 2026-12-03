@@ -208,3 +208,38 @@ func TestMemoryNotes_APIListsSyncsAndLinksAVault(t *testing.T) {
 		t.Fatalf("relative vault: %d", code)
 	}
 }
+
+func TestMemoryNotes_MCPSourcesAndRulesLandInTheirNotes(t *testing.T) {
+	h, home, _ := projectHarness(t)
+	if err := h.App.SetMemoryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	proj := filepath.Join(home, "work", "memo")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := h.postStatus("/api/projects/setup", map[string]string{"path": proj}); code != http.StatusOK {
+		t.Fatalf("setup: %d", code)
+	}
+	resp := h.putJSON("/api/mcp/config", map[string]any{"enabled": true})
+	resp.Body.Close()
+	token := h.createMCPClient(t, map[string]any{"name": "claude-code", "groups": []string{"memory", "memory_write"}})
+	cs := mcpConnectWithRoots(t, h.BaseURL+"/mcp", token, proj)
+	if text, isErr := mcpCall(t, cs, "memory_save", map[string]any{"content": "MCP roots are deprecated", "kind": "source", "url": "https://github.com/modelcontextprotocol/go-sdk/releases"}); isErr {
+		t.Fatal(text)
+	}
+	if text, isErr := mcpCall(t, cs, "memory_save", map[string]any{"content": "Commit straight to main", "kind": "rule"}); isErr {
+		t.Fatal(text)
+	}
+	dir := filepath.Join(proj, ".memo", "memory")
+	waitUntil(t, "source note", 10*time.Second, func() bool {
+		return fileContains(filepath.Join(dir, "memo · Sources.md"), "(ai: claude-code · ") &&
+			fileContains(filepath.Join(dir, "memo · Sources.md"), "MCP roots are deprecated — https://github.com/modelcontextprotocol/go-sdk/releases #source ^m-")
+	})
+	waitUntil(t, "rule note", 10*time.Second, func() bool {
+		return fileContains(filepath.Join(dir, "memo · Rules.md"), "Commit straight to main #rule ^m-")
+	})
+	if rep, err := h.App.SyncMemoryNotes(context.Background()); err != nil || rep.Changed() {
+		t.Fatalf("not settled: %s %v", rep, err)
+	}
+}

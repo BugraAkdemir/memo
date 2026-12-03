@@ -26,8 +26,16 @@ import (
 // notifyMemoryNotes, after which the mirror exports the new rows; edits in
 // the notes reach the database within a few seconds.
 
-// GeneralMemoryNotesDir is where the general pool's notes live.
-func GeneralMemoryNotesDir() string { return config.DataPath("memory", "notes") }
+// GeneralMemoryNotesDir is where the general pool's notes live, as an
+// absolute path: the data dir may be relative ("data" next to a dev
+// build), and a vault link to a relative target would point nowhere.
+func GeneralMemoryNotesDir() string {
+	dir := config.DataPath("memory", "notes")
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
+}
 
 // ProjectMemoryNotesDir is where a project's notes live.
 func ProjectMemoryNotesDir(root string) string { return filepath.Join(root, ".memo", "memory") }

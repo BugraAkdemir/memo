@@ -51,13 +51,48 @@ func runMCPCommand(args []string) int {
 	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory,calendar,skills)")
 	memScope := fs.String("memory", "", "client create: memory outside Memo projects — none (default) or general")
 	noStart := fs.Bool("no-start", false, "serve: do not start a backend when none is running")
-	flagArgs, positional := splitFlagsAndPositional(args, map[string]bool{"no-start": true})
+	noSkill := fs.Bool("no-skill", false, "install: do not write the 'using Memo' agent skill")
+	yes := fs.Bool("yes", false, "setup: accept every default without asking")
+	flagArgs, positional := splitFlagsAndPositional(args, map[string]bool{"no-start": true, "no-skill": true, "yes": true})
 	if err := fs.Parse(flagArgs); err != nil {
 		return 1
 	}
 
-	if verb == "serve" {
+	switch verb {
+	case "serve":
 		return mcpServeCmd(*port, firstNonEmpty(*token, os.Getenv("MEMO_MCP_TOKEN")), !*noStart)
+	case "setup":
+		return mcpSetup(*port, *yes, os.Stdin, os.Stdout)
+	case "install", "uninstall":
+		if verb == "install" && len(positional) == 0 {
+			fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general] [--no-skill]")
+			return 1
+		}
+		c, err := ensureBackendRunning(*port)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "hata / error:", err)
+			return 1
+		}
+		ictx, icancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer icancel()
+		if verb == "uninstall" {
+			if err := mcpUninstall(ictx, c, positional, os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, "hata / error:", err)
+				return 1
+			}
+			return 0
+		}
+		code := 0
+		for _, agent := range positional {
+			if err := mcpInstall(ictx, c, agent, *port, splitCSV(*groups), *memScope, !*noSkill, os.Stdout); err != nil {
+				fmt.Fprintf(os.Stderr, "✗ %s: %v\n", agent, err)
+				code = 1
+			}
+		}
+		if st, err := c.GetMCPStatus(ictx); err == nil && !st.Enabled {
+			fmt.Println("Not: MCP sunucusu kapalı, açmak için / the MCP server is off, turn it on with: memo mcp enable")
+		}
+		return code
 	}
 
 	client := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", *port))
@@ -135,6 +170,11 @@ func printMCPUsage() {
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
   memo mcp client list
   memo mcp client delete <id>
+  memo mcp setup [--yes]
+      ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
+  memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general] [--no-skill]
+  memo mcp uninstall [agent...]
+      yalnız install'un yazdıklarını geri alır / undoes only what install wrote
   memo mcp approvals | approve <id> | deny <id>
       actions grubundaki çağrılar için onay / approve calls from the actions group
 `)

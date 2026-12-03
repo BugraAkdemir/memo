@@ -390,7 +390,11 @@ func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return b.a.store.SaveExplicit(ctx, sc, content, strings.Join(tags, ","))
+	if err := b.a.store.SaveExplicit(ctx, sc, content, strings.Join(tags, ",")); err != nil {
+		return err
+	}
+	b.a.notifyMemoryNotes()
+	return nil
 }
 
 // ── media and ask_memo (mcpserver.MediaBackend) ──────────────────────────

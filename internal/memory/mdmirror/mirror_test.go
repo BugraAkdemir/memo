@@ -87,3 +87,37 @@ func TestMirror_NotReadyDoesNothing(t *testing.T) {
 	m.Notify()
 	waitFor(t, "sync once ready", func() bool { return e.pinned("")["Editörüm Helix"].MDID != "" })
 }
+
+func TestMirror_EditEntryGoesThroughTheNote(t *testing.T) {
+	e := newEnv(t)
+	e.save("p-memo", "Deploy cuma yapılmaz", "rule")
+	e.save("p-memo", "Kullanıcı tablo seviyor", "auto-extracted")
+	var ready atomic.Bool
+	ready.Store(true)
+	m := New(Config{Store: e.st, Pools: func() []Pool { return e.pools }, Lang: func() Lang { return LangFor("tr") }, BasePath: e.base, Ready: ready.Load})
+	if _, err := m.SyncNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ai := e.pinned("p-memo")["Kullanıcı tablo seviyor"]
+	rule := e.pinned("p-memo")["Deploy cuma yapılmaz"]
+
+	if _, err := m.EditEntry(context.Background(), ai.MDID, "Kullanıcı tabloyu düz yazıya tercih ediyor"); err != nil {
+		t.Fatal(err)
+	}
+	got := e.pinned("p-memo")["Kullanıcı tabloyu düz yazıya tercih ediyor"]
+	if got.RowID != ai.RowID || got.MDID != ai.MDID {
+		t.Fatalf("edit made a new row: %+v vs %+v", got, ai)
+	}
+	if c := e.read(1, "memo · AI notları"); !strings.Contains(c, "(ai · ") || !strings.Contains(c, "Kullanıcı tabloyu düz yazıya tercih ediyor ^"+ai.MDID) {
+		t.Fatalf("note after edit:\n%s", c)
+	}
+	if _, err := m.EditEntry(context.Background(), rule.MDID, "Deploy hafta sonu yapılmaz"); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.read(1, "memo · Kurallar"); !strings.Contains(c, "- Deploy hafta sonu yapılmaz #kural ^"+rule.MDID) {
+		t.Fatalf("rule after edit:\n%s", c)
+	}
+	if _, err := m.EditEntry(context.Background(), "m-000000", "x"); err != ErrNotInNotes {
+		t.Fatalf("unknown id = %v", err)
+	}
+}

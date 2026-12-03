@@ -11,6 +11,7 @@ import (
 	"memo/internal/api"
 	"memo/internal/config"
 	"memo/internal/memory"
+	"memo/internal/memory/mdmirror"
 	"memo/internal/models"
 	"memo/internal/truncate"
 )
@@ -875,7 +876,11 @@ func (a *App) SaveExplicitMemory(content, tags string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return a.store.SaveExplicit(ctx, memory.AllProjects, content, tags)
+	if err := a.store.SaveExplicit(ctx, memory.AllProjects, content, tags); err != nil {
+		return err
+	}
+	a.notifyMemoryNotes()
+	return nil
 }
 
 // DeleteExplicitMemory deletes memories matching the given pattern.
@@ -887,7 +892,11 @@ func (a *App) DeleteExplicitMemory(pattern string) (int, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return a.store.DeleteByContent(ctx, pattern)
+	n, err := a.store.DeleteByContent(ctx, pattern)
+	if n > 0 {
+		a.notifyMemoryNotes()
+	}
+	return n, err
 }
 
 // DeleteMemoriesByIDs is the Settings > Memory tab's checkbox-based bulk
@@ -903,7 +912,11 @@ func (a *App) DeleteMemoriesByIDs(ids []string) (int, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return a.store.DeleteByUUIDs(ctx, ids)
+	n, err := a.store.DeleteByUUIDs(ctx, ids)
+	if n > 0 {
+		a.notifyMemoryNotes()
+	}
+	return n, err
 }
 
 // ListConversationMemories returns a page of non-pinned memories for the
@@ -927,14 +940,27 @@ func (a *App) ListConversationMemories(limit, offset int) ([]memory.MemoryResult
 // just leaving a harmless stale duplicate for the user to notice and
 // clean up. oldID must be the pinned fact's own uuid (from GetKnownFacts),
 // not a pattern.
+//
+// A fact that is in the memory notes is edited there instead — in its
+// note, keeping its place, id and row — and the store follows the note.
 func (a *App) UpdatePinnedFact(oldID, content, tags string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if mdID := a.pinnedMDID(ctx, oldID); mdID != "" {
+		if m := a.memoryNotes(); m != nil {
+			if _, err := m.EditEntry(ctx, mdID, content); err == nil {
+				return nil
+			} else if !errors.Is(err, mdmirror.ErrNotInNotes) && !errors.Is(err, mdmirror.ErrNotReady) {
+				return err
+			}
+		}
+	}
 	a.storeMu.Lock()
 	defer a.storeMu.Unlock()
 	if a.store == nil {
 		return fmt.Errorf("memory store not initialized")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	defer a.notifyMemoryNotes()
 	if err := a.store.SaveExplicit(ctx, memory.AllProjects, content, tags); err != nil {
 		return err
 	}
@@ -965,7 +991,11 @@ func (a *App) ImportMemories(data []byte) (int, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	return a.store.Import(ctx, data)
+	n, err := a.store.Import(ctx, data)
+	if n > 0 {
+		a.notifyMemoryNotes()
+	}
+	return n, err
 }
 
 func (a *App) GetMemoryStats() models.MemoryStats {
@@ -1037,4 +1067,24 @@ func (a *App) CheckEmbeddingHealth(ctx context.Context) map[string]interface{} {
 	result["ok"] = true
 	logx.Printf("Embedding health: OK (model=%s, memories=%d)", a.cfg.API.EmbeddingModel, a.store.Count())
 	return result
+}
+
+// pinnedMDID is the notes id of the pinned fact with uuid, "" when it has
+// none (not exported yet, or not pinned).
+func (a *App) pinnedMDID(ctx context.Context, uuid string) string {
+	a.storeMu.RLock()
+	defer a.storeMu.RUnlock()
+	if a.store == nil {
+		return ""
+	}
+	rows, err := a.store.ListPinned(ctx, memory.AllProjects)
+	if err != nil {
+		return ""
+	}
+	for _, r := range rows {
+		if r.UUID == uuid {
+			return r.MDID
+		}
+	}
+	return ""
 }

@@ -181,3 +181,50 @@ func signature(pools []Pool) string {
 	}
 	return strings.Join(parts, "\n")
 }
+
+// ErrNotInNotes: the entry is not (or no longer) in any note.
+var ErrNotInNotes = errors.New("entry not found in the notes")
+
+// EditEntry changes one entry's text in its note — where it is, keeping
+// its AI mark and kind — and syncs, so the store follows the note. This is
+// how Memo edits a mirrored fact: through the source of truth, never by
+// rewriting the row behind the note's back.
+func (m *Mirror) EditEntry(ctx context.Context, id, plain string) (Report, error) {
+	m.mu.Lock()
+	err := m.editLocked(id, plain)
+	m.mu.Unlock()
+	if err != nil {
+		return Report{}, err
+	}
+	return m.SyncNow(ctx)
+}
+
+func (m *Mirror) editLocked(id, plain string) error {
+	if m.cfg.Ready != nil && !m.cfg.Ready() {
+		return ErrNotReady
+	}
+	l := m.cfg.Lang()
+	for _, p := range m.cfg.Pools() {
+		f, err := readFolder(p)
+		if err != nil {
+			return err
+		}
+		for _, n := range f.memoryNotes() {
+			for _, e := range n.Entries() {
+				if e.ID != id {
+					continue
+				}
+				old := Interpret(e.Text, n.Name)
+				date := ""
+				if pre := aiPrefixRe.FindStringSubmatch(strings.TrimSpace(e.Text)); pre != nil {
+					date = strings.TrimSpace(pre[2])
+				}
+				e.SetText(RenderText(l, strings.TrimSpace(plain), old.Kind, old.AI, old.Agent, date))
+				f.dirty[n.Name] = true
+				_, err := f.write()
+				return err
+			}
+		}
+	}
+	return ErrNotInNotes
+}

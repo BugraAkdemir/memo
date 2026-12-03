@@ -23,6 +23,11 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 - **Dream** (the background pass that compresses old, related pinned facts into cleaner summaries) now starts with Memo; before this it stayed dormant on a fresh launch until an unrelated action happened to wake it.
 - "Remember this" works on every setup, including a cloud-only one with no embedding model.
 
+### Memory notes — the important memory as linked Markdown (new)
+- Rules, decisions, facts you saved, AI notes and sources live as **linked Markdown notes**: `data/memory/notes/` for general memory, `<project>/.memo/memory/` per Memo project, a hub note per folder, as many notes as you like. Chat history and mail stay in search only.
+- The notes are the source of truth, the database is the search index: an edit in any editor or Obsidian reaches search within seconds (git-style three-way sync, only changed entries re-indexed). Memo's own saves and deletes land in the notes.
+- Projects can be linked (`related: [[memo]]`) — a graph edge in Obsidian, and a "Related project" label for MCP agents. `memo notes vault <dir>` shows everything inside an Obsidian vault. Details: [MEMORY_NOTES.md](MEMORY_NOTES.md).
+
 ### Model-Agnostic Engine
 - **Internal Llama-Server**: Powered by `llama.cpp` for high-performance GGUF inference.
 - **Dedicated Embedding Server**: A second internal server runs specifically for memory indexing, ensuring chat performance remains untouched.

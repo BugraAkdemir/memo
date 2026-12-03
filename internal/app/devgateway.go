@@ -35,14 +35,18 @@ func (a *App) GetDevGatewayConfig() (requireAPIKey, useMemory bool, systemPrompt
 }
 
 // SetDevGatewayConfig updates and persists the dev gateway's settings.
+//
+// The three writers in this file save while holding cfgMu: config.Save
+// normalizes the *AppConfig it is given in place, so saving a.cfg after
+// unlocking raced every concurrent reader (caught by -race with the
+// embedding startup goroutine).
 func (a *App) SetDevGatewayConfig(requireAPIKey, useMemory bool, systemPrompt string) error {
 	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	a.cfg.DevGateway.RequireAPIKey = requireAPIKey
 	a.cfg.DevGateway.UseMemory = useMemory
 	a.cfg.DevGateway.SystemPrompt = strings.TrimSpace(systemPrompt)
-	cfg := a.cfg
-	a.cfgMu.Unlock()
-	return config.Save(cfg)
+	return config.Save(a.cfg)
 }
 
 // GetDevGatewayToken returns the dev gateway's own API key (see
@@ -52,14 +56,12 @@ func (a *App) SetDevGatewayConfig(requireAPIKey, useMemory bool, systemPrompt st
 // API key" is an independent, local-or-remote check.
 func (a *App) GetDevGatewayToken() string {
 	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	if a.cfg.DevGateway.Token == "" {
 		a.cfg.DevGateway.Token = remoteauth.GenerateDeviceToken()
 	}
-	token := a.cfg.DevGateway.Token
-	cfg := a.cfg
-	a.cfgMu.Unlock()
-	config.Save(cfg)
-	return token
+	config.Save(a.cfg)
+	return a.cfg.DevGateway.Token
 }
 
 // RotateDevGatewayToken generates a fresh dev-gateway API key, persists it,
@@ -71,12 +73,10 @@ func (a *App) GetDevGatewayToken() string {
 // existing one.
 func (a *App) RotateDevGatewayToken() string {
 	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	a.cfg.DevGateway.Token = remoteauth.GenerateDeviceToken()
-	token := a.cfg.DevGateway.Token
-	cfg := a.cfg
-	a.cfgMu.Unlock()
-	config.Save(cfg)
-	return token
+	config.Save(a.cfg)
+	return a.cfg.DevGateway.Token
 }
 
 // ListGatewayModels enumerates every model currently reachable through the

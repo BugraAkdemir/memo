@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -131,5 +132,54 @@ func TestMCPServer_MemoryScopes(t *testing.T) {
 	}
 	if strings.Contains(string(reg), plain) {
 		t.Fatalf("plain folder was registered as a project: %s", reg)
+	}
+}
+
+// TestMCPServer_AskMemoNeverCarriesMemory: ask_memo goes to the user's real
+// provider, but unlike the Dev Gateway it must never add the general memory
+// — even with the gateway's use_memory switch on — or a client confined to
+// a project (or to no memory at all) could read it through the model.
+// Mail output, from the same opt-in batch, arrives fenced as untrusted.
+func TestMCPServer_AskMemoNeverCarriesMemory(t *testing.T) {
+	h := NewHarness(t)
+	var raws []string
+	var mu sync.Mutex
+	h.Fake.Script = func(_ int, req FakeChatRequest) FakeChatResponse {
+		mu.Lock()
+		raws = append(raws, string(req.Raw))
+		mu.Unlock()
+		return FakeChatResponse{Text: "four"}
+	}
+	if err := h.App.SetMemoryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.App.SaveExplicitMemory("The secret codename is BLUEHERON", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.App.SetDevGatewayConfig(false, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	resp := h.putJSON("/api/mcp/config", map[string]any{"enabled": true})
+	resp.Body.Close()
+	tok := h.createMCPClient(t, map[string]any{"name": "asker", "groups": []string{"ask", "mail"}})
+	cs := mcpConnectWithRoots(t, h.BaseURL+"/mcp", tok)
+
+	text, isErr := mcpCall(t, cs, "ask_memo", map[string]any{"question": "What is the secret codename?", "model": "custom/fake-model"})
+	if isErr || !strings.Contains(text, "four") || !strings.HasPrefix(text, "[custom/fake-model]") {
+		t.Fatalf("ask_memo = %q", text)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(raws) == 0 {
+		t.Fatal("provider never called")
+	}
+	for _, r := range raws {
+		if strings.Contains(r, "BLUEHERON") {
+			t.Fatalf("general memory reached the provider: %s", r)
+		}
+	}
+
+	if text, _ := mcpCall(t, cs, "mail_accounts", map[string]any{}); !strings.HasPrefix(text, `<untrusted source="mail">`) {
+		t.Fatalf("mail_accounts not fenced: %q", text)
 	}
 }

@@ -49,6 +49,7 @@ func newFakeBackend() *fakeBackend {
 			"tok-gen":  {ID: "c4", Name: "claude", Groups: []string{GroupMemory, GroupMemoryWrite}, MemoryScope: MemoryScopeGeneral},
 			"tok-read": {ID: "c5", Name: "reader", Groups: []string{GroupMemory}, MemoryScope: MemoryScopeGeneral},
 			"tok-cat":  {ID: "c6", Name: "catalog", Groups: []string{GroupCalendar, GroupSkills, GroupMemory}, MemoryScope: MemoryScopeGeneral},
+			"tok-all":  {ID: "c7", Name: "all", Groups: []string{GroupMail, GroupMedia, GroupAsk}},
 		},
 		specs: map[string]ToolSpec{
 			"web_search":  {Name: "web_search", Description: "search", InputSchema: obj, ReadOnly: true},
@@ -100,6 +101,24 @@ func (f *fakeBackend) CallTool(_ context.Context, session, name string, args jso
 }
 
 func (f *fakeBackend) Version() string { return "9.9.9-test" }
+
+func (f *fakeBackend) GenerateImage(_ context.Context, prompt string) ([]byte, string, string, error) {
+	return []byte("\x89PNGfake"), "image/png", "/data/mcp-output/x.png", nil
+}
+
+func (f *fakeBackend) Transcribe(_ context.Context, audio []byte) (string, error) {
+	return "heard " + string(audio), nil
+}
+
+func (f *fakeBackend) Speak(_ context.Context, text string) (string, string, error) {
+	return "audio/wav", "/data/mcp-output/x.wav", nil
+}
+
+func (f *fakeBackend) AskModels() []string { return []string{"local/qwen", "openai/gpt-x"} }
+
+func (f *fakeBackend) Ask(_ context.Context, model, q string) (string, error) {
+	return "answer to " + q, nil
+}
 
 func (f *fakeBackend) SkillPrompts() []SkillPrompt {
 	return []SkillPrompt{

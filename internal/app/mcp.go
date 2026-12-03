@@ -4,10 +4,13 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +20,7 @@ import (
 	"memo/internal/config"
 	"memo/internal/mcpserver"
 	"memo/internal/memory"
+	"memo/internal/provider"
 	"memo/internal/remoteauth"
 )
 
@@ -280,4 +284,139 @@ func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	return b.a.store.SaveExplicit(ctx, sc, content, strings.Join(tags, ","))
+}
+
+// ── media and ask_memo (mcpserver.MediaBackend) ──────────────────────────
+
+// mcpOutputPath is where MCP-made files go: plain files in Memo's data dir
+// (not the sealed picture store — the point is that the agent can use them).
+func mcpOutputPath(ext string) (string, error) {
+	dir := config.DataPath("mcp-output")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(filepath.Join(dir, time.Now().Format("20060102-150405")+"-"+remoteauth.GenerateDeviceID()[:6]+ext))
+	if err != nil {
+		return "", err
+	}
+	return abs, nil
+}
+
+func extForMIME(mime string) string {
+	switch mime {
+	case "image/jpeg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	case "audio/mpeg":
+		return ".mp3"
+	case "audio/ogg":
+		return ".ogg"
+	case "audio/wave", "audio/wav", "audio/x-wav":
+		return ".wav"
+	}
+	if strings.HasPrefix(mime, "image/") {
+		return ".png"
+	}
+	return ".bin"
+}
+
+func (b mcpBackend) GenerateImage(ctx context.Context, prompt string) ([]byte, string, string, error) {
+	target, ok := b.a.resolveImageTarget(ctx)
+	if !ok {
+		return nil, "", "", errors.New("no image model configured in Memo (Settings › Images, or an image-capable subscription)")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	resp, err := target.Gen.GenerateImage(ctx, provider.ImageRequest{Model: target.Model, Prompt: prompt, N: 1})
+	if err != nil {
+		return nil, "", "", err
+	}
+	if resp == nil || len(resp.Images) == 0 || resp.Images[0].B64JSON == "" {
+		return nil, "", "", errors.New("the image model returned no image")
+	}
+	data, err := base64.StdEncoding.DecodeString(resp.Images[0].B64JSON)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("decoding image: %w", err)
+	}
+	mime := resp.Images[0].MediaType
+	if mime == "" {
+		mime = http.DetectContentType(data)
+	}
+	path, err := mcpOutputPath(extForMIME(mime))
+	if err != nil {
+		return nil, "", "", err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return nil, "", "", err
+	}
+	b.a.noteFeature("image_gen")
+	return data, mime, path, nil
+}
+
+func (b mcpBackend) Transcribe(_ context.Context, audio []byte) (string, error) {
+	return b.a.TranscribeAudio(audio)
+}
+
+func (b mcpBackend) Speak(_ context.Context, text string) (string, string, error) {
+	audio, err := b.a.SynthesizeSpeech(text)
+	if err != nil {
+		return "", "", err
+	}
+	mime := http.DetectContentType(audio)
+	path, err := mcpOutputPath(extForMIME(mime))
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(path, audio, 0o600); err != nil {
+		return "", "", err
+	}
+	return mime, path, nil
+}
+
+// askableModel keeps web chat providers out of ask_memo: they drive the
+// user's real ChatGPT/claude.ai browser window and must never be called in
+// the background.
+func askableModel(spec string) bool {
+	return !strings.HasPrefix(strings.ToLower(spec), "web-")
+}
+
+func (b mcpBackend) AskModels() []string {
+	var out []string
+	for _, m := range b.a.ListGatewayModels() {
+		if askableModel(m.ID) {
+			out = append(out, m.ID)
+		}
+	}
+	return out
+}
+
+// Ask resolves the provider like the Dev Gateway but deliberately not
+// through DevGatewayChat: that path adds the general memory when the
+// gateway's use_memory switch is on, which would leak it to a client
+// confined to a project's memory.
+func (b mcpBackend) Ask(ctx context.Context, model, question string) (string, error) {
+	if !askableModel(model) {
+		return "", errors.New("web chat providers cannot be used from MCP")
+	}
+	typ, modelID, err := splitGatewayModelSpec(model)
+	if err != nil {
+		return "", err
+	}
+	prov, _, _, err := b.a.resolveGatewayProvider(typ, modelID)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	resp, err := prov.ChatCompletion(ctx, provider.ChatRequest{
+		Model:    modelID,
+		Messages: []provider.Message{{Role: "user", Content: question}},
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(resp.Content), nil
 }

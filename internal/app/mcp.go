@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"memo/internal/agent"
+	"memo/internal/agent/tools"
 	"memo/internal/config"
 	"memo/internal/mcpserver"
 	"memo/internal/memory"
@@ -86,7 +87,24 @@ func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args j
 		return "", errMCPToolNotSafe
 	}
 	b.a.noteFeature("mcp_server")
+	// The same service a chat turn carries (routeStreamInner): calendar
+	// availability and the twin's dev/project tools read through it.
+	ctx = tools.WithCommunicationService(ctx, b.a)
 	return ex.ExecuteToolCall(ctx, sessionID, name, args, nil)
+}
+
+// SkillPrompts offers the user's installed Memo skills as MCP prompts.
+func (b mcpBackend) SkillPrompts() []mcpserver.SkillPrompt {
+	defs := b.a.ListSkills()
+	out := make([]mcpserver.SkillPrompt, 0, len(defs))
+	for _, d := range defs {
+		instr := d.Instructions
+		if instr == "" {
+			instr = d.Manifest.Instructions
+		}
+		out = append(out, mcpserver.SkillPrompt{Name: d.Manifest.Name, Description: d.Manifest.Description, Instructions: instr})
+	}
+	return out
 }
 
 func (b mcpBackend) Version() string { return b.a.GetVersion() }

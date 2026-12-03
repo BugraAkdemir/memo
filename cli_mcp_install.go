@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,18 +143,39 @@ func writeSkill(dir string) (string, error) {
 	return path, fileutil.AtomicWrite(path, []byte(mcpserver.AgentSkill), 0o644)
 }
 
+// bridgeEnv is the environment the agent starts `memo mcp` with. Besides
+// the token it pins MEMO_DATA_DIR to the data directory this install ran
+// against, as an absolute path: the agent starts the bridge (and the
+// bridge may start the backend) from whatever folder it happens to be in,
+// and on Linux/macOS an unset MEMO_DATA_DIR means "./data" relative to
+// that folder, so every project the agent opened would get an empty
+// Memo data directory of its own. os.Executable() also resolves past the
+// ~/.local/bin/memo wrapper that normally sets the variable.
+func bridgeEnv(token string) map[string]string {
+	env := map[string]string{"MEMO_MCP_TOKEN": token}
+	if dir, err := filepath.Abs(config.DataDir()); err == nil {
+		env["MEMO_DATA_DIR"] = dir
+	}
+	return env
+}
+
 // registerWithAgent adds `memo mcp` to the agent's MCP configuration.
 func registerWithAgent(a agentKind, home, exe string, args []string, token string) (configFile string, err error) {
+	env := bridgeEnv(token)
 	switch a.name {
 	case "claude-code":
-		spec, _ := json.Marshal(map[string]any{"type": "stdio", "command": exe, "args": args, "env": map[string]string{"MEMO_MCP_TOKEN": token}})
+		spec, _ := json.Marshal(map[string]any{"type": "stdio", "command": exe, "args": args, "env": env})
 		out, err := runAgentCLI("claude", "mcp", "add-json", "--scope", "user", "memo", string(spec))
 		if err != nil {
 			return "", fmt.Errorf("claude mcp add-json: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 		return "", nil
 	case "codex":
-		cli := append([]string{"mcp", "add", "memo", "--env", "MEMO_MCP_TOKEN=" + token, "--", exe}, args...)
+		cli := []string{"mcp", "add", "memo"}
+		for _, k := range slices.Sorted(maps.Keys(env)) {
+			cli = append(cli, "--env", k+"="+env[k])
+		}
+		cli = append(append(cli, "--", exe), args...)
 		out, err := runAgentCLI("codex", cli...)
 		if err != nil {
 			return "", fmt.Errorf("codex mcp add: %v: %s", err, strings.TrimSpace(string(out)))
@@ -174,7 +196,7 @@ func registerWithAgent(a agentKind, home, exe string, args []string, token strin
 		if _, exists := servers["memo"]; exists {
 			return "", fmt.Errorf("%s already has a \"memo\" server; remove it first", path)
 		}
-		servers["memo"] = map[string]any{"command": exe, "args": args, "env": map[string]string{"MEMO_MCP_TOKEN": token}}
+		servers["memo"] = map[string]any{"command": exe, "args": args, "env": env}
 		cfg["mcpServers"] = servers
 		data, _ := json.MarshalIndent(cfg, "", "  ")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

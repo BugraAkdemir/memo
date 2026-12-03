@@ -24,6 +24,7 @@ import (
 // home, a fake backend for /api/mcp/clients and a recorder in place of the
 // real claude/codex CLIs — nothing here may touch the user's setup.
 type installEnv struct {
+	root    string
 	home    string
 	client  *replcli.Client
 	mu      sync.Mutex
@@ -39,7 +40,7 @@ func newInstallEnv(t *testing.T) *installEnv {
 	config.ResetForTests()
 	t.Cleanup(config.ResetForTests)
 
-	e := &installEnv{home: filepath.Join(root, "home")}
+	e := &installEnv{root: root, home: filepath.Join(root, "home")}
 	if err := os.MkdirAll(e.home, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,8 @@ func TestMCPInstall_ClaudeCodeRegistersStdioAndWritesTheSkill(t *testing.T) {
 	if err := json.Unmarshal([]byte(call[6]), &spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Type != "stdio" || !slices.Equal(spec.Args, []string{"mcp"}) || spec.Env["MEMO_MCP_TOKEN"] != "memo-mcp-tok-claude-code" || spec.Command == "" {
+	if spec.Type != "stdio" || !slices.Equal(spec.Args, []string{"mcp"}) || spec.Env["MEMO_MCP_TOKEN"] != "memo-mcp-tok-claude-code" || spec.Command == "" ||
+		spec.Env["MEMO_DATA_DIR"] != filepath.Join(e.root, "data") {
 		t.Fatalf("spec = %+v", spec)
 	}
 	skill := filepath.Join(e.home, ".claude", "skills", "memo", "SKILL.md")
@@ -140,7 +142,8 @@ func TestMCPInstall_CodexPassesTokenThroughEnvAndCustomPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := e.cli[0]
-	if !slices.Equal(call[:6], []string{"codex", "mcp", "add", "memo", "--env", "MEMO_MCP_TOKEN=memo-mcp-tok-codex"}) || call[6] != "--" {
+	want := []string{"codex", "mcp", "add", "memo", "--env", "MEMO_DATA_DIR=" + filepath.Join(e.root, "data"), "--env", "MEMO_MCP_TOKEN=memo-mcp-tok-codex", "--"}
+	if !slices.Equal(call[:len(want)], want) {
 		t.Fatalf("codex call = %v", call)
 	}
 	if !slices.Equal(call[len(call)-3:], []string{"mcp", "--port", "18090"}) {
@@ -200,6 +203,28 @@ func TestMCPInstall_AntigravityMergesAndUninstallKeepsOtherServers(t *testing.T)
 	data, _ = os.ReadFile(cfgPath)
 	if strings.Contains(string(data), `"memo"`) || !strings.Contains(string(data), "github") {
 		t.Fatalf("after uninstall = %s", data)
+	}
+}
+
+// The agent starts the bridge from any folder; a relative data directory
+// would then be resolved against that folder instead of the one install
+// used, so the pinned path must be absolute.
+func TestBridgeEnv_PinsAnAbsoluteDataDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("MEMO_DATA_DIR", "data")
+	config.ResetForTests()
+	t.Cleanup(config.ResetForTests)
+	env := bridgeEnv("tok")
+	if env["MEMO_MCP_TOKEN"] != "tok" {
+		t.Fatalf("env = %v", env)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(wd, "data"); env["MEMO_DATA_DIR"] != want {
+		t.Fatalf("MEMO_DATA_DIR = %q, want %q", env["MEMO_DATA_DIR"], want)
 	}
 }
 

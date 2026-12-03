@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package mdmirror
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"memo/internal/fileutil"
+)
+
+// Pool is one memory pool and the folder its notes live in.
+type Pool struct {
+	ProjectID string // "" = the general pool
+	Name      string // hub note name: the project's name, or Lang.General
+	Dir       string
+}
+
+// hubKey marks a hub note in its frontmatter; hubs are navigation only,
+// their list items are links, not memories.
+const hubKey = "memo"
+
+func isHub(n *Note) bool { return n.Frontmatter()[hubKey] == "hub" }
+
+// FileName turns a note name into a safe file name.
+func FileName(note string) string {
+	r := strings.NewReplacer("/", "-", `\`, "-", ":", "-", "*", "-", "?", "", `"`, "", "<", "", ">", "", "|", "-")
+	return strings.TrimSpace(r.Replace(note)) + ".md"
+}
+
+// TopicNote is the default note for kind in a pool: "memo · Kurallar".
+func TopicNote(l Lang, pool Pool, kind Kind) string {
+	return noteName(pool.Name + NoteSep + l.Titles[kind])
+}
+
+// noteName is the name a note gets back when its file is read: the file
+// name without ".md", so names Memo creates survive a round trip.
+func noteName(name string) string { return strings.TrimSuffix(FileName(name), ".md") }
+
+// folder is one pool's notes as read from disk.
+type folder struct {
+	pool  Pool
+	notes map[string]*Note // by note name
+	order []string         // note names, sorted
+	hub   string           // hub note name, "" if none
+	dirty map[string]bool
+	sigs  map[string]string // note name -> content as read (to skip unchanged writes)
+}
+
+// readFolder parses every .md file directly in the pool's folder. A
+// missing folder is an empty one.
+func readFolder(p Pool) (*folder, error) {
+	f := &folder{pool: p, notes: map[string]*Note{}, dirty: map[string]bool{}, sigs: map[string]string{}}
+	ents, err := os.ReadDir(p.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return f, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".md") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(p.Dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		name := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+		n := Parse(name, string(data))
+		f.notes[name] = n
+		f.sigs[name] = string(data)
+		if isHub(n) && f.hub == "" {
+			f.hub = name
+		}
+	}
+	f.sort()
+	return f, nil
+}
+
+func (f *folder) sort() {
+	f.order = f.order[:0]
+	for name := range f.notes {
+		f.order = append(f.order, name)
+	}
+	sort.Strings(f.order)
+}
+
+// memoryNotes are the notes whose list items are memories (all but hubs).
+func (f *folder) memoryNotes() []*Note {
+	var out []*Note
+	for _, name := range f.order {
+		if n := f.notes[name]; !isHub(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// note returns the named note, creating a topic note under the hub.
+func (f *folder) note(l Lang, name string) *Note {
+	if n, ok := f.notes[name]; ok {
+		return n
+	}
+	content := fmt.Sprintf("---\n%s: \"[[%s]]\"\n---\n# %s\n%s\n\n", l.Parent, f.pool.Name, name, l.Comment)
+	n := Parse(name, content)
+	f.notes[name] = n
+	f.dirty[name] = true
+	f.sort()
+	return n
+}
+
+// ensureHub creates the hub note when missing and links every note from
+// it. Existing links and anything the user wrote in the hub stay.
+func (f *folder) ensureHub(l Lang, general string) {
+	if f.hub == "" {
+		name := noteName(f.pool.Name)
+		var b strings.Builder
+		fmt.Fprintf(&b, "---\n%s: hub\n", hubKey)
+		if f.pool.ProjectID != "" {
+			fmt.Fprintf(&b, "%s: []\n", l.Related)
+		}
+		fmt.Fprintf(&b, "---\n# %s\n", name)
+		if f.pool.ProjectID != "" {
+			fmt.Fprintf(&b, l.Intro+"\n\n", "[["+general+"]]")
+		} else {
+			fmt.Fprintf(&b, "%s\n\n", l.Comment)
+		}
+		f.notes[name] = Parse(name, b.String())
+		f.hub = name
+		f.dirty[name] = true
+		f.sort()
+	}
+	hub := f.notes[f.hub]
+	content := hub.Format()
+	for _, name := range f.order {
+		if name == f.hub || strings.Contains(content, "[["+name+"]]") {
+			continue
+		}
+		// A hub's list items are links, never memories: plain raw lines.
+		hub.Lines = append(hub.Lines, Line{Raw: "- [[" + name + "]]"})
+		content += "[[" + name + "]]"
+		f.dirty[f.hub] = true
+	}
+}
+
+// write saves every changed note atomically and returns the paths written.
+func (f *folder) write() ([]string, error) {
+	var written []string
+	for name := range f.dirty {
+		n := f.notes[name]
+		out := n.Format()
+		if out == f.sigs[name] {
+			continue
+		}
+		if err := os.MkdirAll(f.pool.Dir, 0o755); err != nil {
+			return written, err
+		}
+		path := filepath.Join(f.pool.Dir, FileName(name))
+		if err := fileutil.AtomicWrite(path, []byte(out), 0o644); err != nil {
+			return written, err
+		}
+		f.sigs[name] = out
+		written = append(written, path)
+	}
+	f.dirty = map[string]bool{}
+	return written, nil
+}

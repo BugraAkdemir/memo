@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"memo/internal/logx"
+	"memo/internal/mcpserver"
+	"memo/internal/replcli"
+)
+
+// runMCPCommand implements `memo mcp …` (docs/plans/PLAN_mcp_server.md):
+//
+//	memo mcp [serve]                 stdio bridge an agent spawns (Codex, agy…)
+//	memo mcp status|enable|disable   the server switch
+//	memo mcp client create <name> [--groups web]
+//	memo mcp client list
+//	memo mcp client delete <id>
+//
+// The bridge needs a client token: --token, or MEMO_MCP_TOKEN (preferred —
+// a flag shows up in process listings).
+func runMCPCommand(args []string) int {
+	verb := "serve"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		verb, args = args[0], args[1:]
+	}
+	sub := ""
+	if verb == "client" {
+		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+			printMCPUsage()
+			return 1
+		}
+		sub, args = args[0], args[1:]
+	}
+
+	fs := flag.NewFlagSet("mcp "+verb, flag.ContinueOnError)
+	fs.Usage = printMCPUsage
+	port := fs.Int("port", 8090, "Backend port")
+	token := fs.String("token", "", "MCP client token for serve (default: $MEMO_MCP_TOKEN)")
+	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web)")
+	noStart := fs.Bool("no-start", false, "serve: do not start a backend when none is running")
+	flagArgs, positional := splitFlagsAndPositional(args, map[string]bool{"no-start": true})
+	if err := fs.Parse(flagArgs); err != nil {
+		return 1
+	}
+
+	if verb == "serve" {
+		return mcpServeCmd(*port, firstNonEmpty(*token, os.Getenv("MEMO_MCP_TOKEN")), !*noStart)
+	}
+
+	client := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", *port))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	switch verb {
+	case "status":
+		return mcpStatusCmd(ctx, client)
+	case "enable", "disable":
+		if err := client.SetMCPEnabled(ctx, verb == "enable"); err != nil {
+			fmt.Fprintln(os.Stderr, "hata / error:", err)
+			return 1
+		}
+		fmt.Printf("MCP sunucusu %s / MCP server %sd\n", map[bool]string{true: "açık", false: "kapalı"}[verb == "enable"], verb)
+		return 0
+	case "client":
+		switch sub {
+		case "create":
+			if len(positional) != 1 {
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web]")
+				return 1
+			}
+			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups))
+		case "list":
+			return mcpStatusCmd(ctx, client)
+		case "delete":
+			if len(positional) != 1 {
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client delete <id>")
+				return 1
+			}
+			if err := client.DeleteMCPClient(ctx, positional[0]); err != nil {
+				fmt.Fprintln(os.Stderr, "hata / error:", err)
+				return 1
+			}
+			fmt.Println("İstemci silindi, token artık geçersiz / client deleted, its token no longer works")
+			return 0
+		}
+	}
+	printMCPUsage()
+	return 1
+}
+
+func printMCPUsage() {
+	fmt.Fprint(os.Stderr, `kullanım / usage:
+  memo mcp [serve] [--port 8090] [--token T] [--no-start]
+      stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
+      token: --token veya / or MEMO_MCP_TOKEN
+  memo mcp status | enable | disable [--port 8090]
+  memo mcp client create <name> [--groups web]
+  memo mcp client list
+  memo mcp client delete <id>
+`)
+}
+
+// mcpServeCmd is the stdio bridge. Everything it prints goes to stderr:
+// stdout belongs to the MCP protocol the spawning agent is reading.
+func mcpServeCmd(port int, token string, autoStart bool) int {
+	logx.SetOutput(os.Stderr)
+	if token == "" {
+		fmt.Fprintln(os.Stderr, "memo mcp: token yok / no token. `memo mcp client create <name>` ile oluşturun ve MEMO_MCP_TOKEN olarak verin / create one with `memo mcp client create <name>` and pass it as MEMO_MCP_TOKEN.")
+		return 2
+	}
+
+	var client *replcli.Client
+	if autoStart {
+		c, err := ensureBackendRunning(port)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "memo mcp:", err)
+			return 1
+		}
+		client = c
+	} else {
+		client = replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		err := client.Status(ctx)
+		cancel()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "memo mcp: %d portunda Memo çalışmıyor / Memo is not running on port %d\n", port, port)
+			return 1
+		}
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Attach as a client so a backend started with --auto-shutdown (the
+	// one ensureBackendRunning spawns) stays up exactly while an agent is
+	// connected, and goes away on its own afterwards.
+	if id, err := client.RegisterClient(ctx); err == nil {
+		go func() {
+			t := time.NewTicker(30 * time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					hctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					_ = client.HeartbeatClient(hctx, id)
+					cancel()
+				}
+			}
+		}()
+		defer func() {
+			uctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = client.UnregisterClient(uctx, id)
+		}()
+	}
+
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
+	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.RemoteTransport(endpoint, token))
+	if err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintln(os.Stderr, "memo mcp:", explainMCPError(err))
+		return 1
+	}
+	return 0
+}
+
+// explainMCPError turns the two failures a user can fix into a sentence
+// that says how.
+func explainMCPError(err error) string {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "Service Unavailable") || strings.Contains(msg, "503"):
+		return "Memo'nun MCP sunucusu kapalı; `memo mcp enable` / Memo's MCP server is off; run `memo mcp enable` (" + msg + ")"
+	case strings.Contains(msg, "Unauthorized") || strings.Contains(msg, "401"):
+		return "token geçersiz veya silinmiş / the token is invalid or was revoked (" + msg + ")"
+	}
+	return msg
+}
+
+func mcpStatusCmd(ctx context.Context, c *replcli.Client) int {
+	st, err := c.GetMCPStatus(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hata / error:", err)
+		return 1
+	}
+	fmt.Printf("MCP: %s  %s\n", map[bool]string{true: "açık / on", false: "kapalı / off"}[st.Enabled], st.URL)
+	fmt.Printf("gruplar / groups: %s\n", strings.Join(st.Groups, ", "))
+	if len(st.Clients) == 0 {
+		fmt.Println("istemci yok / no clients")
+	}
+	for _, cl := range st.Clients {
+		fmt.Printf("  %s  %-20s  [%s]  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.CreatedAt.Local().Format("2006-01-02 15:04"))
+	}
+	return 0
+}
+
+func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, groups []string) int {
+	cl, token, url, err := c.CreateMCPClient(ctx, name, groups)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hata / error:", err)
+		return 1
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "memo"
+	}
+	fmt.Printf("İstemci / client: %s (%s) [%s]\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","))
+	fmt.Println("Token yalnız bu kez gösterilir / the token is shown only this once:")
+	fmt.Println("  " + token)
+	fmt.Println()
+	fmt.Print(mcpConfigSnippets(exe, url, token))
+	if st, err := c.GetMCPStatus(ctx); err == nil && !st.Enabled {
+		fmt.Println("\nNot: MCP sunucusu kapalı, açmak için / the MCP server is off, turn it on with: memo mcp enable")
+	}
+	return 0
+}
+
+// mcpConfigSnippets is the copy-paste setup for each agent
+// (PLAN_mcp_server.md §6, formats checked against each client's docs).
+func mcpConfigSnippets(exe, url, token string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Claude Code:\n  claude mcp add --transport http memo %s --header \"Authorization: Bearer %s\"\n\n", url, token)
+	fmt.Fprintf(&b, "Codex (~/.codex/config.toml):\n  [mcp_servers.memo]\n  command = %q\n  args = [\"mcp\"]\n  env = { MEMO_MCP_TOKEN = %q }\n\n", exe, token)
+	fmt.Fprintf(&b, "Antigravity (~/.gemini/config/mcp_config.json):\n  {\"mcpServers\": {\"memo\": {\"serverUrl\": %q, \"headers\": {\"Authorization\": \"Bearer %s\"}}}}\n", url, token)
+	return b.String()
+}
+
+func splitCSV(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}

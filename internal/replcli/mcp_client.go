@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package replcli
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+// MCPClientInfo is one MCP client as /api/mcp lists it (never its token).
+type MCPClientInfo struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Groups    []string  `json:"groups"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// MCPStatus is GET /api/mcp/config.
+type MCPStatus struct {
+	Enabled bool            `json:"enabled"`
+	Clients []MCPClientInfo `json:"clients"`
+	Groups  []string        `json:"groups"`
+	URL     string          `json:"url"`
+}
+
+// GetMCPStatus returns the MCP server switch, its clients and endpoint.
+func (c *Client) GetMCPStatus(ctx context.Context) (MCPStatus, error) {
+	var st MCPStatus
+	err := c.doJSON(ctx, http.MethodGet, "/api/mcp/config", nil, &st)
+	return st, err
+}
+
+// SetMCPEnabled turns the MCP server on or off.
+func (c *Client) SetMCPEnabled(ctx context.Context, enabled bool) error {
+	return c.doJSON(ctx, http.MethodPut, "/api/mcp/config", map[string]bool{"enabled": enabled}, nil)
+}
+
+// CreateMCPClient registers a client and returns it with its one-time token
+// and the endpoint URL.
+func (c *Client) CreateMCPClient(ctx context.Context, name string, groups []string) (MCPClientInfo, string, string, error) {
+	var resp struct {
+		Client MCPClientInfo `json:"client"`
+		Token  string        `json:"token"`
+		URL    string        `json:"url"`
+	}
+	err := c.doJSON(ctx, http.MethodPost, "/api/mcp/clients", map[string]any{"name": name, "groups": groups}, &resp)
+	return resp.Client, resp.Token, resp.URL, err
+}
+
+// DeleteMCPClient revokes a client.
+func (c *Client) DeleteMCPClient(ctx context.Context, id string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/mcp/clients/"+url.PathEscape(id), nil, nil)
+}

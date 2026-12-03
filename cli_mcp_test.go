@@ -74,6 +74,9 @@ func TestMCPClientCreate_SendsNameAndGroups(t *testing.T) {
 			_, _ = w.Write([]byte(`{"client":{"id":"c1","name":"codex","groups":["web"]},"token":"memo-mcp-x","url":"http://127.0.0.1:8090/mcp"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/mcp/config":
 			_, _ = w.Write([]byte(`{"enabled":true,"clients":[],"groups":["web"],"url":"http://127.0.0.1:8090/mcp"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/status":
+			// "a backend is running": client create must not spawn one.
+			_, _ = w.Write([]byte(`{}`))
 		default:
 			http.NotFound(w, r)
 		}

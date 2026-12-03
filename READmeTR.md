@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.1.0 yayında** (20 Kasım 2026). [Sürüm notlarını](versinNote/tr/v5.1.0.md) oku ya da [yeniliklere](#yenilikler) geç.
+> **v5.2.0 yayında** (4 Aralık 2026). [Sürüm notlarını](versinNote/tr/v5.2.0.md) oku ya da [yeniliklere](#yenilikler) geç.
 
 ---
 
@@ -99,29 +99,29 @@ Tamamen **senin** makinende çalışır. Haftalar önceki konuşmaları hatırla
 ---
 
 <a id="yenilikler"></a>
-## v5.1'de neler yeni
+## v5.2'de neler yeni
 
 <table>
 <tr>
 <td width="33%" valign="top">
 
-**🧰 Hibrit isteğe bağlı araçlar**<br/>
-Temel günlük araçlar sabit kalırken uzman gruplar <code>load_tools</code> ile açılır (~%90 daha az başlangıç şeması); 4k–8k yerel modeller için kompakt profil.<br/>
-<sub><a href="versinNote/tr/v5.1.0.md">Notlar →</a></sub>
+**🔌 Kod ajanların için Memo (MCP)**<br/>
+Claude Code, Codex ve Antigravity Memo'nun hafızasını, takvimini, ücretsiz web aramasını ve skill'lerini kullanır: ajan başına bir token, varsayılan yalnız okuma, gönderme senin onayınla. <code>npx -y memocpp-mcp setup</code><br/>
+<sub><a href="docs/tr/MCP.md">Belgeler →</a></sub>
 
 </td>
 <td width="33%" valign="top">
 
-**🖥️ Hızlı masaüstü ve sistem tepsisi**<br/>
-Windows/macOS/Linux'ta temiz süreç sahipliği, Explorer kurtarmalı yerel Windows tepsisi, çevrimdışı gömülü fontlar ve tembel sekme yükleme.<br/>
-<sub><a href="versinNote/tr/v5.1.0.md">Notlar →</a></sub>
+**📝 Markdown hafıza notları**<br/>
+Kurallar, kararlar, bilgiler ve kaynaklar proje başına birbirine bağlı notlar olarak durur. Obsidian'da ya da herhangi bir editörde düzenle; arama birkaç saniyede güncellenir.<br/>
+<sub><a href="docs/tr/MEMORY_NOTES.md">Belgeler →</a></sub>
 
 </td>
 <td width="33%" valign="top">
 
-**⚡ Daha akıllı yerel modeller**<br/>
-Görsel GGUF'lar için otomatik <code>mmproj</code> indirme, GPU hatasında CPU'ya geçiş, llama.cpp <code>b12359</code> (v1.0.0 stable), Effort seçimi ve doğru <code>t/s</code>.<br/>
-<sub><a href="versinNote/tr/v5.1.0.md">Notlar →</a></sub>
+**✉️ Yenilenen mail ekranı**<br/>
+Yeni mail görünümü; bültenler düzen bozulmadan açılır, görseller senin seçtiğin gibi yüklenir.<br/>
+<sub><a href="versinNote/tr/v5.2.0.md">Notlar →</a></sub>
 
 </td>
 </tr>
@@ -515,7 +515,7 @@ flowchart TB
 | ✨ [Özellik kataloğu](docs/tr/FEATURES.md) · [Arayüz özellikleri](docs/UI_FEATURES.md) | 🔌 [API referansı](docs/tr/API_REFERENCE.md) |
 | ✉️ [Mail ve Dijital İkiz](docs/DIGITAL_TWIN_AND_MAIL.md) · [Kurulum sihirbazı](docs/SETUP_WIZARD.md) | 🔒 [Mail güvenliği](docs/MAIL_SECURITY.md) · [Telemetri](docs/TELEMETRY.md) |
 | 📁 [Proje klasörleri](docs/tr/PROJECT_FOLDER.md) · [Alt ajanlar](docs/CHAT_SUBAGENTS.md) · [MCP sunucusu](docs/tr/MCP.md) · [Hafıza notları](docs/tr/MEMORY_NOTES.md) | 🔄 [Otomatik güncelleme](docs/tr/AUTO_UPDATE.md) · [Kendi sunucunda barındırma](docs/tr/SELF_HOSTED.md) |
-| 🛣 [Yol haritası](docs/tr/ROADMAP.md) · [Bilinen sorunlar](docs/tr/BILINEN_SORUNLAR.md) | 🎨 [Tasarım sistemi](frontend/DESIGN.md) · [Sürüm notları](versinNote/tr/v5.1.0.md) |
+| 🛣 [Yol haritası](docs/tr/ROADMAP.md) · [Bilinen sorunlar](docs/tr/BILINEN_SORUNLAR.md) | 🎨 [Tasarım sistemi](frontend/DESIGN.md) · [Sürüm notları](versinNote/tr/v5.2.0.md) |
 
 Gezilebilir bir bilgi tabanı mı istiyorsun? **`obsidian-doc/Memo`** (Türkçe) ya da **`obsidian-doc-en/Memo`** (English) klasörünü bir [Obsidian](https://obsidian.md) kasası olarak aç. Tam kılavuz: [memocpp.com/tr/guide](https://memocpp.com/tr/guide).
 

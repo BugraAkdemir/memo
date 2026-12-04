@@ -4,6 +4,10 @@
 
 ## Açık işler
 
+**5.2.0 yayını — 4 Aralık**
+- Tag `v5.2.0` (`7c99773f`) + GitHub release; Linux/Windows/Android ve R2 manifestleri doğrulandı (`verify_update_manifest.sh`). Beacon `version.json` V5.2.0 (`version` repo `ab48662`) canlı.
+- Açık: macOS/iOS tag derlemesi ONNX yüzünden düştü (düzeltme `dd265b7e` tag'den sonra); `update/app/5.2.0/darwin-arm64.json` yok, mac zip/ipa release'de yok. Kullanıcı "beacon şimdi, mac atla" dedi; mac kullanıcıları indirme sayfasına düşer. Tag taşıma/elle mac derlemesi kullanıcı onayı ister.
+
 **mmproj / Windows frontend & masaüstü sahipliği — 11–14 Kasım**
 - `docs/plans/PLAN_desktop_tray_lifecycle.md` Adım 1–5 `main` üzerinde tamamlandı (`9d9e3d0d`, `635a0cf6`, `d6ea5333`, `b209b35c`): Windows native tray, `StartupTiming`, normalleştirilmiş gömülü motor çözümü, çevrimdışı `Inter`/`SchibstedGrotesk` TTF fontları, `AppShell` `_visitedTabs` tembel sekme önbelleği + `CalendarReminderSync` + `--desktop-session` / `--owned` pipe-EOF oturum gözetmeni (`internal/procjob/session.go`, `EnsureSelf` `BREAKAWAY_OK` Job Object, Unix `-pgid`, `DetachedAttr`, `shutdownPreEngineTimeout`, Windows/Linux/macOS başlatıcıları `pkill`/`taskkill` olmadan).
 - Açık kabul: fiziksel Windows (cold/warm `StartupTiming`, Explorer/overflow/mascot, crash/Task-Kill) ve fiziksel macOS (Force Quit + `open_app`/updater) kabulü, artı güncel çalışma için uzak CI koşusu. Linux/mac X-to-tray varsayılanı host doğrulamasına dek eski hâlinde; kayıtlı tercihler korunur.

@@ -5,7 +5,7 @@
 ## Açık işler
 
 **5.2.0 yayını — 4 Aralık**
-- Tag `v5.2.0` (`7c99773f`) + GitHub release; Linux/Windows/Android ve R2 manifestleri doğrulandı (`verify_update_manifest.sh`). Beacon `version.json` V5.2.0 (`version` repo `ab48662`) canlı.
+- Tag `v5.2.0` (`7c99773f`) + GitHub release; Linux/Windows/Android ve R2 manifestleri doğrulandı (`verify_update_manifest.sh`). Beacon `version.json` V5.2.0 (`version` repo `ab48662`) canlı. Yayınlayan tag koşuları: Linux `47215145020`, Windows `47215145054`, Android `47215145141`, Docker `47215145049` (başarılı); macOS `47215145249`, iOS `47215144859` (başarısız). Yayın kapatıldı, yalnız mac açık.
 - Açık: macOS/iOS tag derlemesi ONNX yüzünden düştü (düzeltme `dd265b7e` tag'den sonra); `update/app/5.2.0/darwin-arm64.json` yok, mac zip/ipa release'de yok. Kullanıcı "beacon şimdi, mac atla" dedi; mac kullanıcıları indirme sayfasına düşer. Tag taşıma/elle mac derlemesi kullanıcı onayı ister.
 
 **mmproj / Windows frontend & masaüstü sahipliği — 11–14 Kasım**

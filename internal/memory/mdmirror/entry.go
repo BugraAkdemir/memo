@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,7 +41,7 @@ type Lang struct {
 
 var langs = map[string]Lang{
 	"tr": {
-		General: "Genel hafıza",
+		General: "Hafıza",
 		Titles:  map[Kind]string{KindRule: "Kurallar", KindDecision: "Kararlar", KindFact: "Bilgiler", KindAI: "AI notları", KindSource: "Kaynaklar"},
 		Tags:    map[Kind]string{KindRule: "kural", KindDecision: "karar", KindAI: "ai", KindSource: "kaynak"},
 		Related: "ilişkili",
@@ -50,7 +51,7 @@ var langs = map[string]Lang{
 		Comment: "<!-- Memo bu notu okur ve yazar. Her madde (- …) bir hafızadır; sondaki ^m-… kimliğidir, silme. Madde ekleyebilir, değiştirebilir, silebilirsin; birkaç saniyede aramaya yansır. Madde olmayan satırlar yalnız nottur. -->",
 	},
 	"en": {
-		General: "General memory",
+		General: "Memory",
 		Titles:  map[Kind]string{KindRule: "Rules", KindDecision: "Decisions", KindFact: "Facts", KindAI: "AI notes", KindSource: "Sources"},
 		Tags:    map[Kind]string{KindRule: "rule", KindDecision: "decision", KindAI: "ai", KindSource: "source"},
 		Related: "related",
@@ -61,16 +62,48 @@ var langs = map[string]Lang{
 	},
 }
 
-// LangFor returns Memo's words for a UI language code (default English).
+// LangFor returns Memo's words for a UI language code. With no code (the
+// GUI never wrote one) the system locale decides; English otherwise.
 func LangFor(code string) Lang {
-	if l, ok := langs[strings.ToLower(strings.TrimSpace(code))]; ok {
+	code = strings.ToLower(strings.TrimSpace(code))
+	if code == "" {
+		code = systemLang()
+	}
+	if l, ok := langs[code]; ok {
 		return l
+	}
+	if i := strings.IndexAny(code, "-_"); i > 0 {
+		if l, ok := langs[code[:i]]; ok {
+			return l
+		}
 	}
 	return langs["en"]
 }
 
-// NoteSep joins a pool name and a topic in note names: "memo · Kurallar".
-const NoteSep = " · "
+// systemLang is the language part of the POSIX locale ("tr" of
+// "tr_TR.UTF-8"), "" when unset.
+func systemLang() string {
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := strings.ToLower(os.Getenv(k)); v != "" && v != "c" && v != "posix" {
+			if i := strings.IndexAny(v, "_.@-"); i > 0 {
+				v = v[:i]
+			}
+			return v
+		}
+	}
+	return ""
+}
+
+// NoteSep joins a project name and a topic in note names: "memo - Kurallar".
+// The general pool's topic notes carry no prefix at all: "Kurallar".
+const NoteSep = " - "
+
+// legacyNoteSep is the separator earlier versions used ("General memory ·
+// Decisions"); such notes are still read and renamed on the next sync.
+const legacyNoteSep = " · "
+
+// legacyGeneral are the general hub names earlier versions wrote.
+var legacyGeneral = map[string]bool{"General memory": true, "Genel hafıza": true}
 
 var (
 	aiPrefixRe = regexp.MustCompile(`^\(ai(?::\s*([^·)]+?))?\s*(?:·\s*([^)]*?))?\s*\)\s*`)
@@ -101,12 +134,16 @@ var titleKinds = func() map[string]Kind {
 	return m
 }()
 
-// NoteKind is the kind a note stands for by its name ("memo · Kurallar" →
-// rule); "" for the hub and for the user's own topic notes.
+// NoteKind is the kind a note stands for by its name ("Kurallar", "memo -
+// Kurallar" or the older "memo · Kurallar" → rule); "" for the hub and for
+// the user's own topic notes.
 func NoteKind(note string) Kind {
-	_, topic, ok := strings.Cut(note, NoteSep)
-	if !ok {
-		return ""
+	topic := note
+	for _, sep := range []string{NoteSep, legacyNoteSep} {
+		if i := strings.LastIndex(note, sep); i >= 0 {
+			topic = note[i+len(sep):]
+			break
+		}
 	}
 	return titleKinds[strings.ToLower(strings.TrimSpace(topic))]
 }

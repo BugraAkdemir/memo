@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,8 +33,13 @@ func FileName(note string) string {
 	return strings.TrimSpace(r.Replace(note)) + ".md"
 }
 
-// TopicNote is the default note for kind in a pool: "memo · Kurallar".
+// TopicNote is the default note for kind in a pool: "Kurallar" in the
+// general pool, "memo - Kurallar" in a project (whose folder may be linked
+// into the same Obsidian vault as the general one).
 func TopicNote(l Lang, pool Pool, kind Kind) string {
+	if pool.ProjectID == "" {
+		return noteName(l.Titles[kind])
+	}
 	return noteName(pool.Name + NoteSep + l.Titles[kind])
 }
 
@@ -49,6 +55,9 @@ type folder struct {
 	hub   string           // hub note name, "" if none
 	dirty map[string]bool
 	sigs  map[string]string // note name -> content as read (to skip unchanged writes)
+	// gone: files of notes renamed in this sync, removed after the
+	// new files are written.
+	gone []string
 }
 
 // readFolder parses every .md file directly in the pool's folder. A
@@ -182,7 +191,104 @@ func (f *folder) write() ([]string, error) {
 		written = append(written, path)
 	}
 	f.dirty = map[string]bool{}
+	for _, old := range f.gone {
+		if f.notes[old] == nil {
+			if err := os.Remove(filepath.Join(f.pool.Dir, FileName(old))); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return written, err
+			}
+		}
+	}
+	f.gone = nil
 	return written, nil
+}
+
+// rename moves a note to a new name (and file) in memory; write() writes the
+// new file and then removes the old one.
+func (f *folder) rename(oldName, newName string, content string) {
+	delete(f.notes, oldName)
+	delete(f.sigs, oldName)
+	delete(f.dirty, oldName)
+	f.notes[newName] = Parse(newName, content)
+	f.dirty[newName] = true
+	f.gone = append(f.gone, oldName)
+	if f.hub == oldName {
+		f.hub = newName
+	}
+	f.sort()
+}
+
+// migrateNames renames notes written under older naming — "General memory",
+// "General memory · Decisions", "memo · Kurallar", or another language's
+// titles — to the current ones ("Hafıza", "Kararlar", "memo - Kurallar"),
+// and rewrites the [[links]] and headings that named them. A note whose new
+// name is already taken is left as it is. Memories keep their ids, so the
+// sync that follows sees them as moved, never as deleted and re-added.
+func migrateNames(folders []*folder, l Lang) {
+	links := map[string]string{} // old note name -> new
+	for _, f := range folders {
+		if f.pool.ProjectID == "" && f.hub != "" {
+			want := noteName(f.pool.Name)
+			if f.hub != want && legacyGeneral[f.hub] && f.notes[want] == nil {
+				links[f.hub] = want
+			}
+		}
+		for _, name := range slices.Clone(f.order) {
+			kind := NoteKind(name)
+			if kind == "" || isHub(f.notes[name]) {
+				continue
+			}
+			want := TopicNote(l, f.pool, kind)
+			if want != name && f.notes[want] == nil && isMemoTopicName(l, f.pool, name, kind) {
+				links[name] = want
+			}
+		}
+	}
+	if len(links) == 0 {
+		return
+	}
+	for _, f := range folders {
+		for _, name := range slices.Clone(f.order) {
+			content := f.notes[name].Format()
+			fixed := content
+			for old, want := range links {
+				fixed = strings.ReplaceAll(fixed, "[["+old+"]]", "[["+want+"]]")
+				fixed = strings.ReplaceAll(fixed, "[["+old+"|", "[["+want+"|")
+				fixed = strings.ReplaceAll(fixed, "[["+old+"#", "[["+want+"#")
+			}
+			want, renamed := links[name]
+			if renamed {
+				fixed = strings.Replace(fixed, "\n# "+name+"\n", "\n# "+want+"\n", 1)
+				f.rename(name, want, fixed)
+			} else if fixed != content {
+				f.notes[name] = Parse(name, fixed)
+				f.dirty[name] = true
+			}
+		}
+	}
+}
+
+// isMemoTopicName reports whether name is a topic note name Memo itself
+// wrote for kind in this pool under some naming — so a note the user named
+// on their own ("Kurallar taslak", "Go - Rules" in the general pool) is
+// never renamed.
+func isMemoTopicName(l Lang, pool Pool, name string, kind Kind) bool {
+	prefixes := []string{""}
+	if pool.ProjectID == "" {
+		for g := range legacyGeneral {
+			prefixes = append(prefixes, g+legacyNoteSep)
+		}
+		prefixes = append(prefixes, pool.Name+legacyNoteSep)
+	} else {
+		prefixes = append(prefixes, noteName(pool.Name)+legacyNoteSep, noteName(pool.Name)+NoteSep)
+	}
+	for _, other := range langs {
+		for _, p := range prefixes {
+			if name == noteName(p+other.Titles[kind]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Related returns the names a pool's hub note lists as related projects

@@ -24,20 +24,20 @@ Projenin notları projenin git deposuna girmez. Memo `.memo/memory/` klasörün�
 
 ## Birbirine bağlı notlar
 
-Her klasörde bir **merkez not** vardır. Adı projenin adıdır (`memo.md`); genel havuzda `Genel hafıza.md`. Merkez not klasördeki bütün notlara bağlanır; proje merkezi ayrıca genel hafızaya bağlanır. Memo her tür için bir nota yazar:
+Her klasörde bir **merkez not** vardır. Adı projenin adıdır (`memo.md`); genel havuzda `Hafıza.md`. Merkez not klasördeki bütün notlara bağlanır; proje merkezi ayrıca genel hafızaya bağlanır. Memo her tür için bir nota yazar; o türden ilk hafıza geldiğinde açılır. Genel havuzun notlarının adları kısadır; projeninkiler proje adını taşır, böylece aynı Obsidian kasasında çakışmazlar:
 
 ```
 data/memory/notes/
-  Genel hafıza.md                ← merkez
-  Genel hafıza · Kurallar.md
-  Genel hafıza · Bilgiler.md
-  Genel hafıza · AI notları.md
+  Hafıza.md                      ← merkez
+  Kurallar.md
+  Bilgiler.md
+  AI notları.md
 ~/work/memo/.memo/memory/
-  memo.md                        ← merkez, [[Genel hafıza]]'ya bağlı
-  memo · Kurallar.md
-  memo · Kararlar.md
-  memo · Kaynaklar.md
-  memo · MCP.md                  ← senin açtığın not
+  memo.md                        ← merkez, [[Hafıza]]'ya bağlı
+  memo - Kurallar.md
+  memo - Kararlar.md
+  memo - Kaynaklar.md
+  memo - MCP.md                  ← senin açtığın not
 ```
 
 Klasöre istediğin kadar not ekleyebilirsin; Memo içindeki her `.md`'yi okur ve yenilerini merkez nota bağlar. Yalnız **en üst düzeydeki liste maddeleri** hafızadır. Başlıklar, paragraflar, görseller ve frontmatter senin notundur; Memo onları içe almaz ve yeniden yazmaz.
@@ -55,11 +55,11 @@ Dış ajanlar Memo'yu MCP ile kullanır. Ayrıntı: docs/MCP.md
 ```
 
 - **`^m-…` maddenin kimliğidir**, silme. Kimliksiz eklediğin satıra kimliği Memo yazar.
-- **Tür:** `#kural`, `#karar`, `#kaynak` (İngilizce `#rule`, `#decision`, `#source` de olur) ya da maddenin durduğu not (`… · Kurallar`). Gerisi "bilgi"dir.
+- **Tür:** `#kural`, `#karar`, `#kaynak` (İngilizce `#rule`, `#decision`, `#source` de olur) ya da maddenin durduğu not (`Kurallar`, `memo - Kurallar`). Gerisi "bilgi"dir.
 - **`(ai · tarih)`** Memo'nun ya da bir ajanın yazdığını gösterir; `(ai: claude-code · …)` ajanın adını verir. Öneki silersen madde senin olur.
 - **Linkler ve etiketler süstür.** `[[Codex]]` ile `Codex` aynı metin sayılır; link eklemek hiçbir şeyi yeniden indekslemez.
 
-Not adları Memo'nun arayüz diline göre yazılır (İngilizcede `memo · Rules`, `#rule`). Okurken iki dil de tanınır.
+Not adları Memo'nun arayüz diline, arayüz henüz bir dil yazmadıysa sistem diline göre yazılır (İngilizcede `Rules`, `memo - Rules`, `#rule`). Okurken iki dil de tanınır. Eski usulle (`Genel hafıza · Kurallar`, `memo · Kurallar`) ya da öteki dilde adlandırılmış notlar bir sonraki eşitlemede yeniden adlandırılır, linkler ve başlıklar da; hafızalar kimliklerini korur.
 
 ### İlişkili projeler
 

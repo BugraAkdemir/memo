@@ -138,6 +138,10 @@ func Sync(ctx context.Context, st Store, l Lang, pools []Pool, basePath string, 
 		}
 	}
 
+	// Older note names (and another language's) become the current ones
+	// before anything is compared; ids carry the memories across.
+	migrateNames(folders, l)
+
 	// Collect the entries; give id-less and duplicate entries fresh ids.
 	taken := map[string]bool{}
 	for id := range b.Entries {

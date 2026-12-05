@@ -24,20 +24,20 @@ A project's notes are kept out of its git repository: the first time Memo create
 
 ## Linked notes
 
-Each folder has a **hub note** named after the project (`memo.md`), or `General memory.md` for the general pool. A hub links every note in its folder, and a project's hub also links the general memory. Memo writes into one note per kind:
+Each folder has a **hub note** named after the project (`memo.md`), or `Memory.md` for the general pool. A hub links every note in its folder, and a project's hub also links the general memory. Memo writes into one note per kind, opened the first time a memory of that kind arrives. The general pool's notes have short names; a project's carry the project name, so the folders do not clash when they sit in one Obsidian vault:
 
 ```
 data/memory/notes/
-  General memory.md              ← hub
-  General memory · Rules.md
-  General memory · Facts.md
-  General memory · AI notes.md
+  Memory.md                      ← hub
+  Rules.md
+  Facts.md
+  AI notes.md
 ~/work/memo/.memo/memory/
-  memo.md                        ← hub, links [[General memory]]
-  memo · Rules.md
-  memo · Decisions.md
-  memo · Sources.md
-  memo · MCP.md                  ← a note you added
+  memo.md                        ← hub, links [[Memory]]
+  memo - Rules.md
+  memo - Decisions.md
+  memo - Sources.md
+  memo - MCP.md                  ← a note you added
 ```
 
 Add as many notes as you like to a folder; Memo reads every `.md` in it and links new ones from the hub. Only **top-level list items** are memories. Headings, paragraphs, images and frontmatter are just your notes, and Memo never imports or rewrites them.
@@ -55,11 +55,11 @@ Other agents use Memo over MCP. Details: docs/MCP.md
 ```
 
 - **`^m-…` is the entry's id.** Keep it. A line you add without one gets an id written back.
-- **Kind:** `#rule`, `#decision`, `#source` (Turkish `#kural`, `#karar`, `#kaynak` work too), or the note it sits in (`… · Rules`). Anything else is a fact.
+- **Kind:** `#rule`, `#decision`, `#source` (Turkish `#kural`, `#karar`, `#kaynak` work too), or the note it sits in (`Rules`, `memo - Rules`). Anything else is a fact.
 - **`(ai · date)`** marks what Memo or an agent wrote; `(ai: claude-code · …)` names the agent. Delete the prefix and the entry is yours.
 - **Links and tags are decoration.** `[[Codex]]` and `Codex` are the same text, so adding links never re-indexes anything.
 
-Note names follow Memo's interface language (`memo · Kurallar`, `#kural` in Turkish). Both languages are read either way.
+Note names follow Memo's interface language, or the system language until the interface has set one (`Kurallar`, `memo - Kurallar`, `#kural` in Turkish). Both languages are read either way. Notes named the older way (`General memory · Rules`, `memo · Rules`) or in the other language are renamed on the next sync, links and headings included; the memories keep their ids.
 
 ### Related projects
 

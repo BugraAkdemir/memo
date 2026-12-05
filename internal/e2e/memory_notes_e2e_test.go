@@ -49,14 +49,14 @@ func TestMemoryNotes_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	notes := app.GeneralMemoryNotesDir()
-	facts := filepath.Join(notes, "General memory · Facts.md")
+	facts := filepath.Join(notes, "Facts.md")
 
 	// Memo saves a fact ("remember this"): it appears in the notes.
 	if err := h.App.SaveExplicitMemory("My editor is Helix", ""); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "export to the notes", 10*time.Second, func() bool { return fileContains(facts, "- My editor is Helix ^m-") })
-	if !fileContains(filepath.Join(notes, "General memory.md"), "[[General memory · Facts]]") {
+	if !fileContains(filepath.Join(notes, "Memory.md"), "[[Facts]]") {
 		t.Fatal("hub does not link the facts note")
 	}
 
@@ -101,14 +101,14 @@ func TestMemoryNotes_EndToEnd(t *testing.T) {
 	if text, isErr := mcpCall(t, cs, "memory_save", map[string]any{"content": "Deploys only from main"}); isErr {
 		t.Fatal(text)
 	}
-	projNote := filepath.Join(proj, ".memo", "memory", "shop · AI notes.md")
+	projNote := filepath.Join(proj, ".memo", "memory", "shop - AI notes.md")
 	waitUntil(t, "project export", 10*time.Second, func() bool { return fileContains(projNote, "(ai: ") && fileContains(projNote, "Deploys only from main") })
 	if fileContains(facts, "Deploys only from main") {
 		t.Fatal("project memory in the general notes")
 	}
 
 	// A rule the user types into the project's notes is searchable via MCP.
-	rules := filepath.Join(proj, ".memo", "memory", "shop · Rules.md")
+	rules := filepath.Join(proj, ".memo", "memory", "shop - Rules.md")
 	if err := os.WriteFile(rules, []byte("- Never force-push to main #rule\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestMemoryNotes_APIListsSyncsAndLinksAVault(t *testing.T) {
 	if len(links.Links) == 0 || links.Links[0].Status != "created" {
 		t.Fatalf("links = %+v", links)
 	}
-	if !fileContains(filepath.Join(links.Links[0].Link, "General memory · Rules.md"), "Prefers short answers #rule") {
+	if !fileContains(filepath.Join(links.Links[0].Link, "Rules.md"), "Prefers short answers #rule") {
 		t.Fatal("note not reachable through the vault link")
 	}
 	if code := h.postStatus("/api/memory/notes/vault", map[string]string{"vault": "relative"}); code != http.StatusBadRequest {
@@ -233,11 +233,11 @@ func TestMemoryNotes_MCPSourcesAndRulesLandInTheirNotes(t *testing.T) {
 	}
 	dir := filepath.Join(proj, ".memo", "memory")
 	waitUntil(t, "source note", 10*time.Second, func() bool {
-		return fileContains(filepath.Join(dir, "memo · Sources.md"), "(ai: claude-code · ") &&
-			fileContains(filepath.Join(dir, "memo · Sources.md"), "MCP roots are deprecated — https://github.com/modelcontextprotocol/go-sdk/releases #source ^m-")
+		return fileContains(filepath.Join(dir, "memo - Sources.md"), "(ai: claude-code · ") &&
+			fileContains(filepath.Join(dir, "memo - Sources.md"), "MCP roots are deprecated — https://github.com/modelcontextprotocol/go-sdk/releases #source ^m-")
 	})
 	waitUntil(t, "rule note", 10*time.Second, func() bool {
-		return fileContains(filepath.Join(dir, "memo · Rules.md"), "Commit straight to main #rule ^m-")
+		return fileContains(filepath.Join(dir, "memo - Rules.md"), "Commit straight to main #rule ^m-")
 	})
 	if rep, err := h.App.SyncMemoryNotes(context.Background()); err != nil || rep.Changed() {
 		t.Fatalf("not settled: %s %v", rep, err)

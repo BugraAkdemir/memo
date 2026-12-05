@@ -14,9 +14,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Memory groups. Reading and writing are separate grants: letting another
-// agent search what Memo knows is a different decision from letting it add
-// to it (PLAN_mcp_server.md §3A/§3B).
+// Memory groups. The user decided (2026-12-05) that an agent with memory
+// access reads AND writes it, without a separate grant: GroupMemory carries
+// memory_save too. GroupMemoryWrite stays only so configs and commands that
+// still name it keep working.
 const (
 	GroupMemory      = "memory"
 	GroupMemoryWrite = "memory_write"
@@ -35,8 +36,8 @@ const (
 // a similar project apart instead of mixing them up. Saving still goes to
 // the current project (or the general memory outside projects).
 const (
-	MemoryScopeNone    = "none"    // default: no memory outside projects
-	MemoryScopeGeneral = "general" // the general pool, never other projects'
+	MemoryScopeNone    = "none"    // legacy: now treated like general
+	MemoryScopeGeneral = "general" // default: the general pool, never other projects'
 	MemoryScopeAll     = "all"     // every pool, each result labelled
 )
 
@@ -172,8 +173,8 @@ func init() {
 		nt.tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &notDestructive}
 		nativeTools[name] = nt
 	}
-	groupTools[GroupMemory] = []string{"memory_search", "memory_known_facts"}
-	groupTools[GroupMemoryWrite] = []string{"memory_save"}
+	groupTools[GroupMemory] = []string{"memory_search", "memory_known_facts", "memory_save"}
+	groupTools[GroupMemoryWrite] = []string{"memory_save"} // legacy alias
 }
 
 func textResult(isErr bool, format string, args ...any) *mcp.CallToolResult {
@@ -195,10 +196,9 @@ func resolveMemoryAccess(ctx context.Context, b Backend, c Client, ss *mcp.Serve
 	if all {
 		return MemoryAccess{All: true}
 	}
-	if c.MemoryScope == MemoryScopeGeneral {
-		return MemoryAccess{General: true}
-	}
-	return MemoryAccess{}
+	// Outside a project every client gets the general memory: no scope
+	// (including the legacy "none") ever answers "not allowed".
+	return MemoryAccess{General: true}
 }
 
 // clientRoots asks the client for its workspace folders. A client without

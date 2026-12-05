@@ -233,7 +233,7 @@ func (a *App) SetMCPEnabled(enabled bool) error {
 // CreateMCPClient registers a new MCP client and returns its token. The
 // token is shown this once; only its hash is persisted. An empty groups
 // list means mcpserver.DefaultGroups; an empty memoryScope means
-// mcpserver.MemoryScopeNone.
+// mcpserver.MemoryScopeGeneral.
 func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) (config.MCPClient, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -243,7 +243,7 @@ func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) 
 		return config.MCPClient{}, "", fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)
 	}
 	if memoryScope == "" {
-		memoryScope = mcpserver.MemoryScopeNone
+		memoryScope = mcpserver.MemoryScopeGeneral
 	}
 	if len(groups) == 0 {
 		groups = slices.Clone(mcpserver.DefaultGroups)

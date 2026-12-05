@@ -34,10 +34,10 @@ Her istemci yalnız verdiğin grupları görür. Yeni istemcilere ilk dördü ve
 | Grup | Araçlar | Varsayılan |
 |---|---|---|
 | `web` | `web_search`, `fetch_page` (gerçek tarayıcı, Markdown) | ✓ |
-| `memory` | `memory_search`, `memory_known_facts` | ✓ |
+| `memory` | `memory_search`, `memory_known_facts`, `memory_save` (okuma ve yazma, ayrı izin yok) | ✓ |
 | `calendar` | `get_calendar_events`, `check_availability`, `list_routines` | ✓ |
 | `skills` | Memo skill'lerin MCP prompt'u (slash komutu) olarak | ✓ |
-| `memory_write` | `memory_save`: `kind` = fact (varsayılan), rule, decision ya da source (`url` ister, özet ≤ 400 karakter); kullanıcının [hafıza notlarında](MEMORY_NOTES.md) türünün notuna `(ai: <istemci> · tarih)` işaretiyle düşer; `mcp`, `mcp:<istemci kimliği>` etiketli | |
+| `memory_write` | eski takma ad, artık gerekmez: `memory` `memory_save`i de içerir. `memory_save`: `kind` = fact (varsayılan), rule, decision ya da source (`url` ister, özet ≤ 400 karakter); kullanıcının [hafıza notlarında](MEMORY_NOTES.md) türünün notuna `(ai: <istemci> · tarih)` işaretiyle düşer; `mcp`, `mcp:<istemci kimliği>` etiketli | |
 | `dev` | `dev_status`, `git_project_status` | |
 | `mail` | `mail_accounts`, `mail_inbox`, `mail_search`, `mail_read`, `mail_download_attachment` | |
 | `messages` | `whatsapp_latest`, `whatsapp_messages`, `whatsapp_search` | |
@@ -52,7 +52,7 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 ## Hafıza ve Memo projeleri
 
 - **Memo projesi** olarak kurulmuş (`.memo/`) bir klasörde ajan **yalnız o projenin hafızasını** görür; genel hafızan orada hiç görünmez. Memo klasörü ajanın MCP roots bildiriminden, roots desteklemeyen ajanlarda (Codex) `memo mcp`'nin başlatıldığı çalışma klasöründen öğrenir.
-- Proje dışında istemcinin **hafıza kapsamı** belirler: `none` (varsayılan, hafıza yok) veya `general` (yalnız genel hafıza; başka projelerinki asla).
+- Proje dışında istemcinin **hafıza kapsamı** belirler: `general` (varsayılan; yalnız genel hafıza, başka projelerinki asla; eski `none` artık aynı anlama gelir) veya `all` (aşağıda).
 - **`all`** kapsamı bilerek seçebileceğin istisnadır: ajan her şeyi okur (bu proje, genel hafıza, diğer bütün Memo projeleri) ama sonuçlar bölüm bölüm gelir; önce bu proje, her bölümün başında ait olduğu proje yazar ("Another project: … — NOT the current project"). Böylece birbirine çok benzeyen iki proje karışmaz. Kullanıcının hafıza notlarında bu projeye bağladığı bir proje (merkez notta `ilişkili: [[…]]`, iki yönden biri yeter) "Related project — NOT the current project" diye gelir ve önce aranır. Çağrı başına sınırlar: bu proje limitin tamamı, genel hafıza yarısı, diğer her proje 3 sonuç, en fazla 8 başka proje. Kayıtlar yine yalnız bu projeye (proje dışında genel hafızaya) gider.
 - Memo'nun genel hafıza anahtarı geçerlidir.
 

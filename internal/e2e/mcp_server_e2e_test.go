@@ -120,7 +120,7 @@ func TestMCPServer_EndToEnd(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"check_availability", "fetch_page", "get_calendar_events", "list_routines", "memory_known_facts", "memory_search", "web_search"}) {
+	if !slices.Equal(names, []string{"check_availability", "fetch_page", "get_calendar_events", "list_routines", "memory_known_facts", "memory_save", "memory_search", "web_search"}) {
 		t.Fatalf("tools = %v", names)
 	}
 

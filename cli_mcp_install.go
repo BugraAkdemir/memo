@@ -369,17 +369,10 @@ func mcpSetup(port int, assumeYes bool, in io.Reader, out io.Writer) int {
 	}
 	fmt.Fprintln(out, "✓ MCP sunucusu açık / MCP server on")
 
-	memory := mcpserver.MemoryScopeNone
-	if ask("Memo projesi dışında genel hafızan paylaşılsın mı? / Share your general memory outside Memo projects?", false) {
-		memory = mcpserver.MemoryScopeGeneral
-	}
-	// memory_write stays out of DefaultGroups (reading and writing are
-	// separate grants), so the wizard asks for it explicitly: without it an
-	// agent has no memory_save tool at all.
-	var groups []string
-	if ask("Ajanlar Memo hafızasına bilgi kaydedebilsin mi? (mcp etiketiyle) / May agents save facts to Memo's memory? (tagged mcp)", false) {
-		groups = append(slices.Clone(mcpserver.DefaultGroups), mcpserver.GroupMemoryWrite)
-	}
+	// Memory is read and written without asking (the memory group carries
+	// memory_save), and the general memory is open outside projects.
+	memory := mcpserver.MemoryScopeGeneral
+	var groups []string // nil: DefaultGroups
 	withSkill := ask("Ajanlara 'Memo kullanma' skill'i kurulsun mu? / Install the 'using Memo' skill for agents?", true)
 
 	installed, failed := 0, 0

@@ -51,7 +51,7 @@ func runMCPCommand(args []string) int {
 	token := fs.String("token", "", "MCP client token for serve (default: $MEMO_MCP_TOKEN)")
 	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory,calendar,skills)")
 	addGroups := fs.String("add-groups", "", "client update: comma-separated groups to add to the current ones (e.g. memory_write)")
-	memScope := fs.String("memory", "", "client create/install: memory — none (default), general (outside projects) or all (every project, labelled)")
+	memScope := fs.String("memory", "", "client create/install: memory outside Memo projects — general (default) or all (every project, labelled)")
 	noStart := fs.Bool("no-start", false, "serve: do not start a backend when none is running")
 	noSkill := fs.Bool("no-skill", false, "install: do not write the 'using Memo' agent skill")
 	yes := fs.Bool("yes", false, "setup: accept every default without asking")

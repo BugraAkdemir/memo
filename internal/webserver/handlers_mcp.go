@@ -20,6 +20,7 @@ type mcpBridge interface {
 	SetMCPEnabled(enabled bool) error
 	CreateMCPClient(name string, groups []string, memoryScope string) (config.MCPClient, string, error)
 	DeleteMCPClient(id string) error
+	UpdateMCPClient(id string, groups []string, memoryScope string) (config.MCPClient, error)
 }
 
 // mcpApprovalBridge answers MCP calls waiting for the user
@@ -118,20 +119,38 @@ func (s *Server) handleMCPClients(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"client": client, "token": token, "url": s.mcpURL()})
 }
 
-// handleMCPClient: DELETE /api/mcp/clients/{id} revokes a client.
+// handleMCPClient: DELETE /api/mcp/clients/{id} revokes a client; PATCH
+// {"groups"?, "memory_scope"?} changes what it may use, keeping its token.
 func (s *Server) handleMCPClient(w http.ResponseWriter, r *http.Request) {
 	mb, ok := s.mcp()
 	if !ok {
 		http.Error(w, "not available", http.StatusServiceUnavailable)
 		return
 	}
-	if r.Method != http.MethodDelete {
-		http.Error(w, "DELETE only", http.StatusMethodNotAllowed)
+	if r.Method != http.MethodDelete && r.Method != http.MethodPatch {
+		http.Error(w, "DELETE or PATCH only", http.StatusMethodNotAllowed)
 		return
 	}
 	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	if id == "" {
 		http.Error(w, "missing client id", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodPatch {
+		var body struct {
+			Groups      []string `json:"groups"` // absent: keep
+			MemoryScope string   `json:"memory_scope"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		client, err := mb.UpdateMCPClient(id, body.Groups, body.MemoryScope)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, map[string]any{"client": client})
 		return
 	}
 	if err := mb.DeleteMCPClient(id); err != nil {

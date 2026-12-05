@@ -272,6 +272,47 @@ func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) 
 	return client, token, nil
 }
 
+// UpdateMCPClient changes what an existing client may use, keeping its id
+// and token, so granting e.g. memory_write does not mean re-installing the
+// agent. A nil groups keeps the current groups; an empty memoryScope keeps
+// the current scope. The change applies from the agent's next MCP session
+// (Authenticate reads the config on every request).
+func (a *App) UpdateMCPClient(id string, groups []string, memoryScope string) (config.MCPClient, error) {
+	if !mcpserver.ValidMemoryScope(memoryScope) {
+		return config.MCPClient{}, fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)
+	}
+	if groups != nil {
+		if len(groups) == 0 {
+			return config.MCPClient{}, errors.New("a client needs at least one tool group")
+		}
+		for _, g := range groups {
+			if !mcpserver.KnownGroup(g) {
+				return config.MCPClient{}, fmt.Errorf("unknown tool group %q", g)
+			}
+		}
+	}
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	i := slices.IndexFunc(a.cfg.MCP.Clients, func(c config.MCPClient) bool { return c.ID == id })
+	if i < 0 {
+		return config.MCPClient{}, fmt.Errorf("no MCP client with id %q", id)
+	}
+	old := a.cfg.MCP.Clients[i]
+	updated := old
+	if groups != nil {
+		updated.Groups = slices.Compact(slices.Sorted(slices.Values(groups)))
+	}
+	if memoryScope != "" {
+		updated.MemoryScope = memoryScope
+	}
+	a.cfg.MCP.Clients[i] = updated
+	if err := config.Save(a.cfg); err != nil {
+		a.cfg.MCP.Clients[i] = old
+		return config.MCPClient{}, err
+	}
+	return updated, nil
+}
+
 // DeleteMCPClient revokes a client; its token stops working immediately.
 func (a *App) DeleteMCPClient(id string) error {
 	a.cfgMu.Lock()

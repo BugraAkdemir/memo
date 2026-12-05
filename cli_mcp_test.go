@@ -93,6 +93,47 @@ func TestMCPClientCreate_SendsNameAndGroups(t *testing.T) {
 	}
 }
 
+func TestMCPClientUpdate_AddsAGroupToAClientNamedByName(t *testing.T) {
+	var patched string
+	var got struct {
+		Groups      []string `json:"groups"`
+		MemoryScope string   `json:"memory_scope"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/mcp/clients/"):
+			patched = strings.TrimPrefix(r.URL.Path, "/api/mcp/clients/")
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			_, _ = w.Write([]byte(`{"client":{"id":"c1","name":"claude-code","groups":["calendar","memory","memory_write","skills","web"],"memory_scope":"general"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/mcp/config":
+			_, _ = w.Write([]byte(`{"enabled":true,"clients":[{"id":"c1","name":"claude-code","groups":["calendar","memory","skills","web"],"memory_scope":"general"}],"groups":["web"],"url":"http://127.0.0.1:8090/mcp"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/status":
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().String()
+	port := addr[strings.LastIndex(addr, ":")+1:]
+
+	if code := runMCPCommand([]string{"client", "update", "claude-code", "--add-groups", "memory_write", "--port", port}); code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	want := []string{"calendar", "memory", "skills", "web", "memory_write"}
+	if patched != "c1" || !slices.Equal(got.Groups, want) || got.MemoryScope != "" {
+		t.Fatalf("patched %q with %+v", patched, got)
+	}
+
+	// Unknown client and missing flags fail.
+	if code := runMCPCommand([]string{"client", "update", "nobody", "--add-groups", "memory_write", "--port", port}); code != 1 {
+		t.Fatalf("unknown client: %d", code)
+	}
+	if code := runMCPCommand([]string{"client", "update", "claude-code", "--port", port}); code != 1 {
+		t.Fatalf("no change requested: %d", code)
+	}
+}
+
 func TestMCPCommand_UnknownVerbPrintsUsage(t *testing.T) {
 	if code := runMCPCommand([]string{"client"}); code != 1 {
 		t.Fatalf("bare client: %d", code)

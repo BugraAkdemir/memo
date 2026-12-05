@@ -56,6 +56,20 @@ func (c *Client) DeleteMCPClient(ctx context.Context, id string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/api/mcp/clients/"+url.PathEscape(id), nil, nil)
 }
 
+// UpdateMCPClient changes a client's groups (nil keeps them) and memory
+// scope ("" keeps it); its token stays the same.
+func (c *Client) UpdateMCPClient(ctx context.Context, id string, groups []string, memoryScope string) (MCPClientInfo, error) {
+	var resp struct {
+		Client MCPClientInfo `json:"client"`
+	}
+	body := map[string]any{"memory_scope": memoryScope}
+	if groups != nil {
+		body["groups"] = groups
+	}
+	err := c.doJSON(ctx, http.MethodPatch, "/api/mcp/clients/"+url.PathEscape(id), body, &resp)
+	return resp.Client, err
+}
+
 // MCPApproval is an MCP call waiting for the user's answer.
 type MCPApproval struct {
 	ID        string    `json:"id"`

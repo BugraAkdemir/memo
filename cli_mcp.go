@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -49,6 +50,7 @@ func runMCPCommand(args []string) int {
 	port := fs.Int("port", 8090, "Backend port")
 	token := fs.String("token", "", "MCP client token for serve (default: $MEMO_MCP_TOKEN)")
 	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory,calendar,skills)")
+	addGroups := fs.String("add-groups", "", "client update: comma-separated groups to add to the current ones (e.g. memory_write)")
 	memScope := fs.String("memory", "", "client create/install: memory — none (default), general (outside projects) or all (every project, labelled)")
 	noStart := fs.Bool("no-start", false, "serve: do not start a backend when none is running")
 	noSkill := fs.Bool("no-skill", false, "install: do not write the 'using Memo' agent skill")
@@ -164,6 +166,12 @@ func runMCPCommand(args []string) int {
 			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups), *memScope)
 		case "list":
 			return mcpStatusCmd(ctx, client)
+		case "update":
+			if len(positional) == 0 || (*groups == "" && *addGroups == "" && *memScope == "") {
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client update <id|ad/name>... [--groups ...] [--add-groups memory_write] [--memory none|general|all]")
+				return 1
+			}
+			return mcpClientUpdateCmd(ctx, client, positional, splitCSV(*groups), splitCSV(*addGroups), *memScope)
 		case "delete":
 			if len(positional) != 1 {
 				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client delete <id>")
@@ -190,6 +198,9 @@ func printMCPUsage() {
   memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory none|general|all]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
   memo mcp client list
+  memo mcp client update <id|name>... [--groups ...] [--add-groups memory_write] [--memory none|general|all]
+      var olan istemcinin izinlerini değiştirir, token aynı kalır / changes an existing client's access, same token
+      (ajanı yeniden başlatınca geçerli / applies once the agent restarts)
   memo mcp client delete <id>
   memo mcp setup [--yes]
       ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
@@ -298,6 +309,52 @@ func mcpStatusCmd(ctx context.Context, c *replcli.Client) int {
 		fmt.Printf("  %s  %-20s  [%s]  memory:%s  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.MemoryScope, cl.CreatedAt.Local().Format("2006-01-02 15:04"))
 	}
 	return 0
+}
+
+// mcpClientUpdateCmd changes the groups and/or memory scope of existing
+// clients, named by id or by name. groups replaces the current groups;
+// add is merged into them. Tokens stay the same, so the agents' configs
+// need no change — only a restart, for the new tool list.
+func mcpClientUpdateCmd(ctx context.Context, c *replcli.Client, targets, groups, add []string, memoryScope string) int {
+	st, err := c.GetMCPStatus(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hata / error:", err)
+		return 1
+	}
+	code := 0
+	for _, t := range targets {
+		i := slices.IndexFunc(st.Clients, func(cl replcli.MCPClientInfo) bool { return cl.ID == t })
+		if i < 0 {
+			i = slices.IndexFunc(st.Clients, func(cl replcli.MCPClientInfo) bool { return cl.Name == t })
+		}
+		if i < 0 {
+			fmt.Fprintf(os.Stderr, "✗ %s: böyle istemci yok / no such client (memo mcp client list)\n", t)
+			code = 1
+			continue
+		}
+		cur := st.Clients[i]
+		var next []string // nil: keep the current groups
+		if len(groups) > 0 {
+			next = slices.Clone(groups)
+		}
+		if len(add) > 0 {
+			if next == nil {
+				next = slices.Clone(cur.Groups)
+			}
+			next = append(next, add...)
+		}
+		cl, err := c.UpdateMCPClient(ctx, cur.ID, next, memoryScope)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "✗ %s: %v\n", t, err)
+			code = 1
+			continue
+		}
+		fmt.Printf("✓ %s (%s) [%s] hafıza / memory: %s\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","), cl.MemoryScope)
+	}
+	if code == 0 {
+		fmt.Println("Ajanı yeniden başlat, yeni araç listesi o zaman gelir / restart the agent to get the new tool list")
+	}
+	return code
 }
 
 func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, groups []string, memoryScope string) int {

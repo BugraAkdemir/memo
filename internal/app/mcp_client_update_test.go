@@ -20,17 +20,16 @@ func newMCPUpdateTestApp(t *testing.T) *App {
 	return &App{cfg: &config.AppConfig{}}
 }
 
-// A client set up read-only (the install default) can be given
-// memory_write later without changing its token, so the agent's own config
-// stays valid.
+// A client's groups can be changed later without changing its token, so the
+// agent's own config stays valid (here: the legacy memory_write alias).
 func TestUpdateMCPClient_GrantsMemoryWriteAndKeepsTheToken(t *testing.T) {
 	a := newMCPUpdateTestApp(t)
 	created, token, err := a.CreateMCPClient("claude-code", nil, "general")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(created.Groups, mcpserver.GroupMemoryWrite) {
-		t.Fatalf("default groups must stay read-only, got %v", created.Groups)
+	if !slices.Contains(created.Groups, mcpserver.GroupMemory) {
+		t.Fatalf("default groups must include memory, got %v", created.Groups)
 	}
 
 	groups := append(slices.Clone(created.Groups), mcpserver.GroupMemoryWrite)

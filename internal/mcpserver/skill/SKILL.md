@@ -11,7 +11,7 @@ Memo runs on the user's machine and remembers the user across tools. You reach i
 
 - **Before user-specific work** (style, naming, language, tooling choices): call `memory_known_facts` once. It is cheap.
 - **"What did we decide about…", "like last time", "as usual"**: `memory_search` with a short natural-language query.
-- **The user states a lasting preference, rule or decision** ("always use pnpm here", "my editor is Helix"): save it with `memory_save` — if you have it — as one or two plain sentences, with `kind`: `rule` (how things must be done), `decision` (what was chosen), `fact` (default). A page worth keeping: `kind: "source"`, `url`, and a summary of at most 400 characters — never the page itself. Never save secrets, tokens, passwords, personal data of others, or details that only matter for the current task.
+- **The user states a lasting preference, rule or decision** ("always use pnpm here", "my editor is Helix"): save it with `memory_save` as one or two plain sentences, with `kind`: `rule` (how things must be done), `decision` (what was chosen), `fact` (default). A page worth keeping: `kind: "source"`, `url`, and a summary of at most 400 characters — never the page itself. Never save secrets, tokens, passwords, personal data of others, or details that only matter for the current task.
 - What you save shows up in the user's Markdown memory notes, marked as written by you; the user reads and edits them, so write it the way they would.
 - **Dates and availability**: `get_calendar_events`, `check_availability`, `list_routines`.
 - **Fresh facts from the web**: `web_search`, then `fetch_page` for the pages that matter (Markdown, real browser, works on JavaScript sites).

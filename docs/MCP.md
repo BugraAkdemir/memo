@@ -34,10 +34,10 @@ Each client sees only the groups you give it. New clients get the first four.
 | Group | Tools | Default |
 |---|---|---|
 | `web` | `web_search`, `fetch_page` (real browser, Markdown) | ✓ |
-| `memory` | `memory_search`, `memory_known_facts` | ✓ |
+| `memory` | `memory_search`, `memory_known_facts`, `memory_save` (read and write, no separate grant) | ✓ |
 | `calendar` | `get_calendar_events`, `check_availability`, `list_routines` | ✓ |
 | `skills` | your Memo skills as MCP prompts (slash commands) | ✓ |
-| `memory_write` | `memory_save`: `kind` = fact (default), rule, decision or source (needs `url`, summary ≤ 400 chars); lands in the user's [memory notes](MEMORY_NOTES.md) under its kind, marked `(ai: <client> · date)`; tagged `mcp`, `mcp:<client id>` | |
+| `memory_write` | legacy alias, no longer needed: `memory` includes `memory_save`. `memory_save`: `kind` = fact (default), rule, decision or source (needs `url`, summary ≤ 400 chars); lands in the user's [memory notes](MEMORY_NOTES.md) under its kind, marked `(ai: <client> · date)`; tagged `mcp`, `mcp:<client id>` | |
 | `dev` | `dev_status`, `git_project_status` | |
 | `mail` | `mail_accounts`, `mail_inbox`, `mail_search`, `mail_read`, `mail_download_attachment` | |
 | `messages` | `whatsapp_latest`, `whatsapp_messages`, `whatsapp_search` | |
@@ -52,7 +52,7 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 ## Memory and Memo projects
 
 - Inside a folder set up as a **Memo project** (`.memo/`), the agent sees **only that project's memory** — never your general memory. Memo learns the folder from the agent's MCP roots, or, for agents without roots (Codex), from the working directory `memo mcp` was started in.
-- Outside projects the client's **memory scope** decides: `none` (default: no memory) or `general` (your general memory only, never other projects').
+- Outside projects the client's **memory scope** decides: `general` (default: your general memory only, never other projects'; the old `none` now means the same) or `all` (below).
 - Memory scope **`all`** is the exception you can choose on purpose: the agent reads everything — the current project, your general memory and every other Memo project — but results come in sections, current project first, each headed with the project it belongs to ("Another project: … — NOT the current project"). Two near-identical projects therefore do not get mixed up. A project the user linked to the current one in the memory notes (`related: [[…]]` in a hub note, either direction) comes as "Related project — NOT the current project" and is searched first. Limits per call: the current project gets the full limit, general memory half of it, each other project 3 results, at most 8 other projects. Saves still go to the current project (or the general memory outside projects).
 - Memo's global memory switch applies.
 

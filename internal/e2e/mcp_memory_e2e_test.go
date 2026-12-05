@@ -115,10 +115,10 @@ func TestMCPServer_MemoryScopes(t *testing.T) {
 		t.Fatalf("project memory leaked into general: %q", text)
 	}
 
-	// The default client (memory scope none) gets nothing outside projects
-	// but its project's memory inside one.
+	// The default client reads the general memory outside projects (no
+	// scope ever refuses) but only its project's memory inside one.
 	dcs := mcpConnectWithRoots(t, mcpURL, deflt, plain)
-	if text, isErr := mcpCall(t, dcs, "memory_search", map[string]any{"query": "Helixeditor"}); !isErr || strings.Contains(text, "Helixeditor") {
+	if text, isErr := mcpCall(t, dcs, "memory_search", map[string]any{"query": "Helixeditor"}); isErr || !strings.Contains(text, "Helixeditor") {
 		t.Fatalf("default client outside projects = %q", text)
 	}
 	dpcs := mcpConnectWithRoots(t, mcpURL, deflt, proj)

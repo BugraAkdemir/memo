@@ -57,20 +57,27 @@ func TestMemory_GeneralScopeOutsideProjectsReadsTheGeneralPool(t *testing.T) {
 	}
 }
 
-func TestMemory_DefaultScopeGetsNothingOutsideProjects(t *testing.T) {
+// No scope (and the legacy "none") ever refuses: outside a project every
+// client reads and writes the general memory.
+func TestMemory_DefaultScopeUsesGeneralMemoryOutsideProjects(t *testing.T) {
 	b := newFakeBackend()
 	srv := startServer(t, b)
 	cs := connectWithRoots(t, srv.URL, "tok-mem", "/home/u/random-repo")
 	for _, tool := range []string{"memory_search", "memory_known_facts", "memory_save"} {
 		text, isErr := call(t, cs, tool, map[string]any{"query": "x", "content": "x"})
-		if !isErr || !strings.Contains(text, "may not use Memo's general memory") {
+		if isErr || strings.Contains(text, "may not use") {
 			t.Fatalf("%s = %q (err=%v)", tool, text, isErr)
 		}
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.memAccess) != 0 {
-		t.Fatalf("backend memory touched: %+v", b.memAccess)
+	for _, a := range b.memAccess {
+		if !a.General || a.ProjectID != "" || a.All {
+			t.Fatalf("expected general access only, got %+v", a)
+		}
+	}
+	if len(b.memAccess) != 3 {
+		t.Fatalf("memory calls = %d, want 3", len(b.memAccess))
 	}
 }
 
@@ -136,23 +143,24 @@ func TestMemory_SaveTagsProvenanceAndRejectsSpoofing(t *testing.T) {
 	}
 }
 
-func TestMemory_WriteNeedsItsOwnGroup(t *testing.T) {
+// The memory group alone reads and writes: no separate grant for saving.
+func TestMemory_GroupIncludesSave(t *testing.T) {
 	srv := startServer(t, newFakeBackend())
 	cs := connectWithRoots(t, srv.URL, "tok-read")
 	res, err := cs.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var names []string
 	for _, tool := range res.Tools {
-		if tool.Name == "memory_save" {
-			t.Fatal("memory_save offered without the memory_write group")
-		}
-		if !tool.Annotations.ReadOnlyHint {
+		names = append(names, tool.Name)
+		if tool.Name != "memory_save" && !tool.Annotations.ReadOnlyHint {
 			t.Fatalf("%s not marked read-only", tool.Name)
 		}
 	}
-	if len(res.Tools) != 2 {
-		t.Fatalf("tools = %d, want memory_search + memory_known_facts", len(res.Tools))
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"memory_known_facts", "memory_save", "memory_search"}) {
+		t.Fatalf("tools = %v", names)
 	}
 }
 

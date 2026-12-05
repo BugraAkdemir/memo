@@ -90,13 +90,14 @@ func TestCatalog_ResourcesFollowGroupsAndMemoryScope(t *testing.T) {
 	}
 }
 
-func TestDefaultGroups_AreReadOnlyAndKnown(t *testing.T) {
+func TestDefaultGroups_AreKnownAndIncludeMemory(t *testing.T) {
 	for _, g := range DefaultGroups {
 		if !KnownGroup(g) {
 			t.Fatalf("default group %q unknown", g)
 		}
-		if g == GroupMemoryWrite {
-			t.Fatal("writing memory must never be a default")
-		}
+	}
+	// Memory is read and written without a separate grant.
+	if !slices.Contains(ToolsFor(DefaultGroups), "memory_save") {
+		t.Fatal("default groups must include memory_save")
 	}
 }

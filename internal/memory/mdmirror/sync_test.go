@@ -37,7 +37,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(func() { st.Close() })
 	e.st = st
 	e.pools = []Pool{
-		{ProjectID: "", Name: "Genel hafıza", Dir: filepath.Join(root, "notes")},
+		{ProjectID: "", Name: "Hafıza", Dir: filepath.Join(root, "notes")},
 		{ProjectID: "p-memo", Name: "memo", Dir: filepath.Join(root, "memo", ".memo", "memory")},
 		{ProjectID: "p-shop", Name: "shop", Dir: filepath.Join(root, "shop", ".memo", "memory")},
 	}
@@ -116,21 +116,21 @@ func TestSync_FirstRunExportsByKindAndIsIdempotent(t *testing.T) {
 	if rep.Exported != 4 {
 		t.Fatalf("first run: %s", rep)
 	}
-	if c := e.read(0, "Genel hafıza · Bilgiler"); !strings.Contains(c, "- Editörüm Helix ^m-") || !strings.Contains(c, `üst: "[[Genel hafıza]]"`) {
+	if c := e.read(0, "Bilgiler"); !strings.Contains(c, "- Editörüm Helix ^m-") || !strings.Contains(c, `üst: "[[Hafıza]]"`) {
 		t.Fatalf("facts note:\n%s", c)
 	}
-	if c := e.read(0, "Genel hafıza · Kurallar"); !strings.Contains(c, "- Cevaplar kısa olsun #kural ^m-") {
+	if c := e.read(0, "Kurallar"); !strings.Contains(c, "- Cevaplar kısa olsun #kural ^m-") {
 		t.Fatalf("rules note:\n%s", c)
 	}
-	ai := e.read(1, "memo · AI notları")
+	ai := e.read(1, "memo - AI notları")
 	if !strings.Contains(ai, "(ai · ") || !strings.Contains(ai, "Kullanıcı tablo seviyor") || !strings.Contains(ai, "(ai: claude-code · ") {
 		t.Fatalf("ai note:\n%s", ai)
 	}
 	hub := e.read(1, "memo")
-	if !strings.Contains(hub, "memo: hub") || !strings.Contains(hub, "[[Genel hafıza]]") || !strings.Contains(hub, "- [[memo · AI notları]]") {
+	if !strings.Contains(hub, "memo: hub") || !strings.Contains(hub, "[[Hafıza]]") || !strings.Contains(hub, "- [[memo - AI notları]]") {
 		t.Fatalf("project hub:\n%s", hub)
 	}
-	if g := e.read(0, "Genel hafıza"); !strings.Contains(g, "- [[Genel hafıza · Kurallar]]") {
+	if g := e.read(0, "Hafıza"); !strings.Contains(g, "- [[Kurallar]]") {
 		t.Fatalf("general hub:\n%s", g)
 	}
 	// No memories in shop: no folder made for it.
@@ -154,9 +154,9 @@ func TestSync_UserEditsAddsDeletesAndMoves(t *testing.T) {
 	e.sync()
 
 	// Edit text: updated in place, searchable, the old text gone.
-	e.edit(1, "memo · Kurallar", "Deploy cuma yapılmaz", "Deploy cuma ve cumartesi yapılmaz")
+	e.edit(1, "memo - Kurallar", "Deploy cuma yapılmaz", "Deploy cuma ve cumartesi yapılmaz")
 	// New line without an id.
-	e.edit(1, "memo · Bilgiler", "- Paket yöneticisi pnpm", "- Node sürümü 22\n- Paket yöneticisi pnpm")
+	e.edit(1, "memo - Bilgiler", "- Paket yöneticisi pnpm", "- Node sürümü 22\n- Paket yöneticisi pnpm")
 	rep := e.sync()
 	if rep.Updated != 1 || rep.Imported != 1 {
 		t.Fatalf("edit+add: %s", rep)
@@ -165,10 +165,10 @@ func TestSync_UserEditsAddsDeletesAndMoves(t *testing.T) {
 	if _, ok := p["Deploy cuma ve cumartesi yapılmaz"]; !ok {
 		t.Fatalf("edit not in store: %v", p)
 	}
-	if r := p["Node sürümü 22"]; r.MDID == "" || r.ProjectID != "p-memo" || r.MDNote != "memo · Bilgiler" {
+	if r := p["Node sürümü 22"]; r.MDID == "" || r.ProjectID != "p-memo" || r.MDNote != "memo - Bilgiler" {
 		t.Fatalf("added = %+v", r)
 	}
-	if !strings.Contains(e.read(1, "memo · Bilgiler"), "- Node sürümü 22 ^m-") {
+	if !strings.Contains(e.read(1, "memo - Bilgiler"), "- Node sürümü 22 ^m-") {
 		t.Fatal("id not written back into the note")
 	}
 	lex, _ := e.st.RetrieveLexicalContext(e.ctx, memory.ProjectScope("p-memo"), "cumartesi", 5)
@@ -178,14 +178,14 @@ func TestSync_UserEditsAddsDeletesAndMoves(t *testing.T) {
 
 	// Move between notes of the same project: no re-embed.
 	rule := e.pinned("p-memo")["Deploy cuma ve cumartesi yapılmaz"]
-	c := e.read(1, "memo · Kurallar")
+	c := e.read(1, "memo - Kurallar")
 	line := ""
 	for _, l := range strings.Split(c, "\n") {
 		if strings.Contains(l, rule.MDID) {
 			line = l
 		}
 	}
-	e.write(1, "memo · Kurallar", strings.Replace(c, line+"\n", "", 1))
+	e.write(1, "memo - Kurallar", strings.Replace(c, line+"\n", "", 1))
 	e.write(1, "memo · Deploy", "# Deploy\n"+line+"\n")
 	before := e.embeds.Load()
 	rep = e.sync()
@@ -201,7 +201,7 @@ func TestSync_UserEditsAddsDeletesAndMoves(t *testing.T) {
 
 	// Move to another project's folder: the memory changes project.
 	e.write(1, "memo · Deploy", "# Deploy\n")
-	e.write(2, "shop · Kurallar", line+"\n")
+	e.write(2, "shop - Kurallar", line+"\n")
 	rep = e.sync()
 	if rep.Moved != 1 || rep.Retired != 0 {
 		t.Fatalf("move across projects: %s", rep)
@@ -211,8 +211,8 @@ func TestSync_UserEditsAddsDeletesAndMoves(t *testing.T) {
 	}
 
 	// Delete a line: soft delete in the store.
-	e.edit(1, "memo · Bilgiler", "- Node sürümü 22", "- (silindi)")
-	e.edit(1, "memo · Bilgiler", "- (silindi)", "")
+	e.edit(1, "memo - Bilgiler", "- Node sürümü 22", "- (silindi)")
+	e.edit(1, "memo - Bilgiler", "- (silindi)", "")
 	rep = e.sync()
 	if rep.Retired != 1 {
 		t.Fatalf("delete: %s", rep)
@@ -237,7 +237,7 @@ func TestSync_MemoSideChangesReachTheNotes(t *testing.T) {
 	if rep.Removed != 1 || rep.Imported != 0 {
 		t.Fatalf("memo delete: %s", rep)
 	}
-	if strings.Contains(e.read(0, "Genel hafıza · Bilgiler"), "Helix") {
+	if strings.Contains(e.read(0, "Bilgiler"), "Helix") {
 		t.Fatal("deleted fact still in the note")
 	}
 
@@ -246,7 +246,7 @@ func TestSync_MemoSideChangesReachTheNotes(t *testing.T) {
 	if rep := e.sync(); rep.Exported != 1 {
 		t.Fatalf("memo add: %s", rep)
 	}
-	if !strings.Contains(e.read(0, "Genel hafıza · AI notları"), "Kahve yerine çay") {
+	if !strings.Contains(e.read(0, "AI notları"), "Kahve yerine çay") {
 		t.Fatal("new fact not exported")
 	}
 }
@@ -259,7 +259,7 @@ func TestSync_UserEditWinsOverMemoDelete(t *testing.T) {
 	if _, err := e.st.DeleteByUUIDs(e.ctx, []string{r.UUID}); err != nil {
 		t.Fatal(err)
 	}
-	e.edit(0, "Genel hafıza · Bilgiler", "Editörüm Vim", "Editörüm Helix")
+	e.edit(0, "Bilgiler", "Editörüm Vim", "Editörüm Helix")
 	if rep := e.sync(); rep.Imported != 1 || rep.Removed != 0 {
 		t.Fatalf("edit after delete: %s", rep)
 	}
@@ -272,7 +272,7 @@ func TestSync_DecorationIsNotAnEdit(t *testing.T) {
 	e := newEnv(t)
 	e.save("p-memo", "Codex roots göndermiyor", "")
 	e.sync()
-	e.edit(1, "memo · Bilgiler", "Codex roots", "[[Codex]] roots")
+	e.edit(1, "memo - Bilgiler", "Codex roots", "[[Codex]] roots")
 	before := e.embeds.Load()
 	if rep := e.sync(); rep.Updated != 0 || e.embeds.Load() != before {
 		t.Fatalf("adding a link re-indexed: %s", rep)
@@ -294,7 +294,7 @@ func TestSync_DeletedFolderIsNotAMassDelete(t *testing.T) {
 	if len(e.pinned("p-memo")) != 2 {
 		t.Fatal("memories lost")
 	}
-	if !strings.Contains(e.read(1, "memo · Kurallar"), "İki #kural") {
+	if !strings.Contains(e.read(1, "memo - Kurallar"), "İki #kural") {
 		t.Fatal("not written back")
 	}
 }
@@ -303,7 +303,7 @@ func TestSync_DuplicateIdsAndHubListsAreSafe(t *testing.T) {
 	e := newEnv(t)
 	e.save("", "Bir", "")
 	e.sync()
-	c := e.read(0, "Genel hafıza · Bilgiler")
+	c := e.read(0, "Bilgiler")
 	var line string
 	for _, l := range strings.Split(c, "\n") {
 		if strings.HasPrefix(l, "- Bir ") {
@@ -415,18 +415,110 @@ func TestSync_HubDropsLinksToDeletedNotesOnly(t *testing.T) {
 	e := newEnv(t)
 	e.write(0, "Genel · Test", "- bir not\n")
 	e.sync()
-	hub := e.read(0, "Genel hafıza")
+	hub := e.read(0, "Hafıza")
 	if !strings.Contains(hub, "- [[Genel · Test]]") {
 		t.Fatalf("hub:\n%s", hub)
 	}
 	// The user also links a note that does not exist yet, in their own words.
-	e.write(0, "Genel hafıza", hub+"Plan: [[Gelecek not]]\n- [[Gelecek not|takma ad]]\n")
+	e.write(0, "Hafıza", hub+"Plan: [[Gelecek not]]\n- [[Gelecek not|takma ad]]\n")
 	if err := os.Remove(e.path(0, "Genel · Test")); err != nil {
 		t.Fatal(err)
 	}
 	e.sync()
-	hub = e.read(0, "Genel hafıza")
+	hub = e.read(0, "Hafıza")
 	if strings.Contains(hub, "[[Genel · Test]]") || !strings.Contains(hub, "Plan: [[Gelecek not]]") || !strings.Contains(hub, "- [[Gelecek not|takma ad]]") {
 		t.Fatalf("hub after delete:\n%s", hub)
+	}
+}
+
+// Notes written under the older naming ("General memory", "General memory ·
+// Facts", "memo · Kurallar") get the short names on the next sync: same
+// memories, same rows, links and headings follow; a note the user named
+// on their own keeps its name.
+func TestSync_RenamesOlderNoteNamesWithoutLosingMemories(t *testing.T) {
+	e := newEnv(t)
+	e.save("", "Editörüm Helix", "")
+	e.save("p-memo", "Deploy cuma yapılmaz", "rule")
+	e.write(0, "Go - Rules", "- benim kendi notum\n")
+	e.sync()
+	before := map[string]int64{"Editörüm Helix": e.pinned("")["Editörüm Helix"].RowID, "Deploy cuma yapılmaz": e.pinned("p-memo")["Deploy cuma yapılmaz"].RowID}
+
+	// Lay the folders out the way an older version (in English) wrote them.
+	legacy := func(pool int, from, to string, links map[string]string) {
+		c := e.read(pool, from)
+		c = strings.Replace(c, "\n# "+from+"\n", "\n# "+to+"\n", 1)
+		for o, n := range links {
+			c = strings.ReplaceAll(c, "[["+o+"]]", "[["+n+"]]")
+		}
+		if err := os.Remove(e.path(pool, from)); err != nil {
+			t.Fatal(err)
+		}
+		e.write(pool, to, c)
+	}
+	general := map[string]string{"Hafıza": "General memory", "Bilgiler": "General memory · Facts"}
+	legacy(0, "Bilgiler", "General memory · Facts", general)
+	legacy(0, "Hafıza", "General memory", general)
+	legacy(1, "memo - Kurallar", "memo · Kurallar", map[string]string{"memo - Kurallar": "memo · Kurallar", "Hafıza": "General memory"})
+	legacy(1, "memo", "memo", map[string]string{"memo - Kurallar": "memo · Kurallar", "Hafıza": "General memory"})
+
+	rep := e.sync()
+	if rep.Imported != 0 || rep.Retired != 0 || rep.Removed != 0 {
+		t.Fatalf("rename must not import, retire or remove: %+v", rep)
+	}
+	for c, id := range before {
+		rows := e.pinned("")
+		if _, ok := rows[c]; !ok {
+			rows = e.pinned("p-memo")
+		}
+		if rows[c].RowID != id {
+			t.Fatalf("%q: row %d, want %d", c, rows[c].RowID, id)
+		}
+	}
+	for _, gone := range []struct {
+		pool int
+		name string
+	}{{0, "General memory · Facts"}, {0, "General memory"}, {1, "memo · Kurallar"}} {
+		if _, err := os.Stat(e.path(gone.pool, gone.name)); !os.IsNotExist(err) {
+			t.Fatalf("%s still there (%v)", gone.name, err)
+		}
+	}
+	if c := e.read(0, "Bilgiler"); !strings.Contains(c, "Editörüm Helix ^m-") || !strings.Contains(c, "[[Hafıza]]") || !strings.Contains(c, "\n# Bilgiler\n") {
+		t.Fatalf("Bilgiler:\n%s", c)
+	}
+	if c := e.read(0, "Hafıza"); !strings.Contains(c, "[[Bilgiler]]") || strings.Contains(c, "General memory") {
+		t.Fatalf("hub:\n%s", c)
+	}
+	if c := e.read(1, "memo - Kurallar"); !strings.Contains(c, "Deploy cuma yapılmaz") {
+		t.Fatalf("memo - Kurallar:\n%s", c)
+	}
+	if c := e.read(1, "memo"); !strings.Contains(c, "[[memo - Kurallar]]") || !strings.Contains(c, "[[Hafıza]]") || strings.Contains(c, "·") {
+		t.Fatalf("project hub:\n%s", c)
+	}
+	if c := e.read(0, "Go - Rules"); !strings.Contains(c, "benim kendi notum") {
+		t.Fatalf("user's own note changed:\n%s", c)
+	}
+
+	// Idempotent: a second sync changes nothing.
+	if rep := e.sync(); rep.Imported+rep.Retired+rep.Removed+rep.Moved+rep.Exported != 0 {
+		t.Fatalf("second sync: %+v", rep)
+	}
+}
+
+func TestLangFor_FollowsTheUILanguageThenTheSystemLocale(t *testing.T) {
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_MESSAGES", "")
+	t.Setenv("LANG", "tr_TR.UTF-8")
+	if l := LangFor(""); l.General != "Hafıza" {
+		t.Fatalf("system tr: %q", l.General)
+	}
+	if l := LangFor("en"); l.General != "Memory" {
+		t.Fatalf("ui en: %q", l.General)
+	}
+	if l := LangFor("tr-TR"); l.Titles[KindRule] != "Kurallar" {
+		t.Fatalf("tr-TR: %q", l.Titles[KindRule])
+	}
+	t.Setenv("LANG", "C")
+	if l := LangFor(""); l.General != "Memory" {
+		t.Fatalf("C locale: %q", l.General)
 	}
 }

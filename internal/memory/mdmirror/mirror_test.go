@@ -49,14 +49,14 @@ func TestMirror_PicksUpNoteEditsAndMemoWrites(t *testing.T) {
 	waitFor(t, "startup export", func() bool { return e.pinned("p-memo")["Deploy cuma yapılmaz"].MDID != "" })
 
 	// The user edits the note: picked up by polling within seconds.
-	e.edit(1, "memo · Kurallar", "Deploy cuma yapılmaz", "Deploy hiçbir gün yapılmaz")
+	e.edit(1, "memo - Kurallar", "Deploy cuma yapılmaz", "Deploy hiçbir gün yapılmaz")
 	waitFor(t, "note edit", func() bool { _, ok := e.pinned("p-memo")["Deploy hiçbir gün yapılmaz"]; return ok })
 
 	// Memo writes a fact and notifies: exported to the notes.
 	e.save("p-memo", "Node 22 kullanılır", "")
 	m.Notify()
 	waitFor(t, "export after notify", func() bool {
-		data, err := os.ReadFile(e.path(1, "memo · Bilgiler"))
+		data, err := os.ReadFile(e.path(1, "memo - Bilgiler"))
 		return err == nil && strings.Contains(string(data), "Node 22 kullanılır")
 	})
 
@@ -108,13 +108,13 @@ func TestMirror_EditEntryGoesThroughTheNote(t *testing.T) {
 	if got.RowID != ai.RowID || got.MDID != ai.MDID {
 		t.Fatalf("edit made a new row: %+v vs %+v", got, ai)
 	}
-	if c := e.read(1, "memo · AI notları"); !strings.Contains(c, "(ai · ") || !strings.Contains(c, "Kullanıcı tabloyu düz yazıya tercih ediyor ^"+ai.MDID) {
+	if c := e.read(1, "memo - AI notları"); !strings.Contains(c, "(ai · ") || !strings.Contains(c, "Kullanıcı tabloyu düz yazıya tercih ediyor ^"+ai.MDID) {
 		t.Fatalf("note after edit:\n%s", c)
 	}
 	if _, err := m.EditEntry(context.Background(), rule.MDID, "Deploy hafta sonu yapılmaz"); err != nil {
 		t.Fatal(err)
 	}
-	if c := e.read(1, "memo · Kurallar"); !strings.Contains(c, "- Deploy hafta sonu yapılmaz #kural ^"+rule.MDID) {
+	if c := e.read(1, "memo - Kurallar"); !strings.Contains(c, "- Deploy hafta sonu yapılmaz #kural ^"+rule.MDID) {
 		t.Fatalf("rule after edit:\n%s", c)
 	}
 	if _, err := m.EditEntry(context.Background(), "m-000000", "x"); err != ErrNotInNotes {

@@ -71,6 +71,9 @@ func TestRenderText_RoundTripsThroughInterpret(t *testing.T) {
 			t.Errorf("%v/%v: %q → %+v", c.kind, c.ai, text, m)
 		}
 	}
+	if NoteKind("Kararlar") != KindDecision || NoteKind("memo - Kurallar") != KindRule || NoteKind("AI notes") != KindAI {
+		t.Fatal("short note names must carry their kind")
+	}
 	if NoteKind("memo · Kararlar") != KindDecision || NoteKind("memo") != "" || NoteKind("memo · MCP") != "" {
 		t.Fatal("NoteKind")
 	}

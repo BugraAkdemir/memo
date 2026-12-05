@@ -522,3 +522,32 @@ func TestLangFor_FollowsTheUILanguageThenTheSystemLocale(t *testing.T) {
 		t.Fatalf("C locale: %q", l.General)
 	}
 }
+
+// Switching the interface language renames Memo's own notes, the general
+// hub included.
+func TestSync_LanguageSwitchRenamesTheHubToo(t *testing.T) {
+	e := newEnv(t)
+	e.pools[0].Name = "Memory"
+	e.save("", "Editörüm Helix", "")
+	if _, err := Sync(e.ctx, e.st, LangFor("en"), e.pools, e.base, "2026-12-04"); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.read(0, "Memory"); !strings.Contains(c, "[[Facts]]") {
+		t.Fatalf("en hub:\n%s", c)
+	}
+	e.pools[0].Name = "Hafıza"
+	if rep := e.sync(); rep.Imported+rep.Retired+rep.Removed != 0 {
+		t.Fatalf("switch: %+v", rep)
+	}
+	for _, gone := range []string{"Memory", "Facts"} {
+		if _, err := os.Stat(e.path(0, gone)); !os.IsNotExist(err) {
+			t.Fatalf("%s still there (%v)", gone, err)
+		}
+	}
+	if c := e.read(0, "Hafıza"); !strings.Contains(c, "[[Bilgiler]]") || !strings.Contains(c, "\n# Hafıza\n") {
+		t.Fatalf("tr hub:\n%s", c)
+	}
+	if c := e.read(0, "Bilgiler"); !strings.Contains(c, "Editörüm Helix") || !strings.Contains(c, "[[Hafıza]]") {
+		t.Fatalf("Bilgiler:\n%s", c)
+	}
+}

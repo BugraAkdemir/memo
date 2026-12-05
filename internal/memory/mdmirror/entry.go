@@ -102,8 +102,16 @@ const NoteSep = " - "
 // Decisions"); such notes are still read and renamed on the next sync.
 const legacyNoteSep = " · "
 
-// legacyGeneral are the general hub names earlier versions wrote.
-var legacyGeneral = map[string]bool{"General memory": true, "Genel hafıza": true}
+// legacyGeneral are the general hub names Memo may have written: earlier
+// versions' and every language's current one, so switching the interface
+// language renames the hub too.
+var legacyGeneral = func() map[string]bool {
+	m := map[string]bool{"General memory": true, "Genel hafıza": true}
+	for _, l := range langs {
+		m[l.General] = true
+	}
+	return m
+}()
 
 var (
 	aiPrefixRe = regexp.MustCompile(`^\(ai(?::\s*([^·)]+?))?\s*(?:·\s*([^)]*?))?\s*\)\s*`)

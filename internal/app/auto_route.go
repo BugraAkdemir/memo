@@ -291,6 +291,9 @@ func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision,
 	if subscriptionTextRouteFromCtx(ctx) != nil || taskRunConfigFromCtx(ctx) != nil {
 		return ctx, nil
 	}
+	if staysHere(ctx) {
+		return ctx, a.ensureLocalModel(ctx) // a picture is not drawn elsewhere, so the model is needed for that too
+	}
 	auto := a.GetActiveProvider() == AutoRouteProvider
 	if !auto && (!a.localEngineAnswers() || a.localModelRunning()) {
 		return ctx, nil

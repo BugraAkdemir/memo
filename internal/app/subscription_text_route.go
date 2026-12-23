@@ -113,6 +113,9 @@ func (a *App) resolveAgentProviderForContext(ctx context.Context) (*provider.Rou
 	if route := subscriptionTextRouteFromCtx(ctx); route != nil {
 		return route.router, routeModel(route), routeEffort(route), nil
 	}
+	if staysHere(ctx) { // also when the chats use another provider by now
+		return a.localLlamaAgentRouter()
+	}
 	return a.resolveAgentProvider()
 }
 

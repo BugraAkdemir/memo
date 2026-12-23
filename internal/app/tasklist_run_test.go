@@ -13,6 +13,7 @@ import (
 
 	"memo/internal/agent"
 	"memo/internal/api"
+	"memo/internal/llama"
 	"memo/internal/orchestra"
 	"memo/internal/provider"
 	"memo/internal/taskloop"
@@ -137,6 +138,23 @@ func TestWithListProvider(t *testing.T) {
 		if _, err := a.withListProvider(context.Background(), tl); err == nil {
 			t.Errorf("%s: a message goes to the provider in use", name)
 		}
+	}
+
+	// "local" while the chats use the model on this computer too: the message goes
+	// their way, but does not follow them when they change to a provider before the
+	// model has started.
+	a.llamaServer, a.activeProviderName = llama.NewServer(1, 2048), ""
+	tl, _ := listFromTaskMd(t, a, sm, "# mod: worker\n# sağlayıcı: local\n\n- [ ] a\n")
+	ctx, err := a.withListProvider(context.Background(), tl)
+	if err != nil || !staysWithItsProvider(ctx) || subscriptionTextRouteFromCtx(ctx) != nil {
+		t.Fatalf("local: err = %v, stays = %v", err, staysWithItsProvider(ctx))
+	}
+	a.activeProviderName = "cloud"
+	if _, _, _, err := a.resolveAgentProviderForContext(ctx); err == nil || !strings.HasPrefix(err.Error(), "The local model is chosen here") {
+		t.Errorf("the answer comes from the provider the chats use by now: %v", err)
+	}
+	if got := a.callLLMForReviewWith(ctx, []api.Message{api.NewTextMessage("user", "private")}, categoryCompaction, nil); !strings.HasPrefix(got, "⚠️ The local model is chosen here") {
+		t.Errorf("the summary of its chat comes from there: %q", got)
 	}
 }
 

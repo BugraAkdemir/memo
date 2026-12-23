@@ -264,15 +264,17 @@ func (a *App) InjectTaskMessage(ctx context.Context, listID, text string) (strin
 }
 
 // withListProvider makes a message to a list answer from the provider the list
-// names for its work, like the items do. ctx comes back as it is when it names
-// none, or when the turn ends up on the local model anyway.
+// names for its work, like the items do. ctx comes back as it is when it names none.
 func (a *App) withListProvider(ctx context.Context, tl *taskloop.TaskList) (context.Context, error) {
 	if a.taskloopEngine == nil || !a.taskloopEngine.IsRunning(tl.ID) {
 		a.noteNamedProviders(tl) // the file may say something else since the last run
 	}
 	c := a.roleChoiceFor(tl.ID, "coder")
-	if c.Name == "" || isLocalChoice(c.Name) && a.localEngineAnswers() {
+	if c.Name == "" {
 		return ctx, nil
+	}
+	if isLocalChoice(c.Name) && a.localEngineAnswers() {
+		return context.WithValue(ctx, staysHereCtxKey{}, true), nil
 	}
 	rp := a.resolveOneRoleProvider(c)
 	if rp.err != nil {
@@ -582,7 +584,11 @@ func (a *App) callLLMForReviewWith(ctx context.Context, messages []api.Message, 
 		if trc := taskRunConfigFromCtx(ctx); trc != nil {
 			roleRouter = trc.exec.ActiveRouter()
 		} else {
-			roleRouter = subscriptionTextRouteFromCtx(ctx).router
+			r, _, _, err := a.resolveAgentProviderForContext(ctx)
+			if err != nil {
+				return "⚠️ " + err.Error()
+			}
+			roleRouter = r
 		}
 	}
 

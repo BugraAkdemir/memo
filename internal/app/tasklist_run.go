@@ -62,8 +62,15 @@ func staysWithItsProvider(ctx context.Context) bool {
 		return trc.named
 	}
 	route := subscriptionTextRouteFromCtx(ctx)
-	return route != nil && route.only
+	return route != nil && route.only || staysHere(ctx)
 }
+
+type staysHereCtxKey struct{}
+
+// staysHere reports whether a turn is a message to a list that says "local" while
+// the chats use the model on this computer too. It goes the way of the chats, which
+// starts the model and cares for a small window, and so has no router of its own.
+func staysHere(ctx context.Context) bool { return ctx.Value(staysHereCtxKey{}) != nil }
 
 // buildTaskRunConfig snapshots what a list works on, the provider named for it or
 // else the current global provider/model, into a task-private executor + router.

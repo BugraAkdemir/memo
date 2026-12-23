@@ -235,6 +235,69 @@ func TestTaskList_NamedRolesGetEverythingOfAPlan(t *testing.T) {
 	wantNothingAt(t, h.Fake)
 }
 
+// "local" and a model runs here: nothing leaves this computer, whether the chats use
+// that model too or another provider. The other provider is set up to draw, to find
+// dates in a message or to check an answer, and still hears nothing of the list. The
+// last one is a message to a list while the model is not started yet.
+func TestTaskList_LocalKeepsEverythingHere(t *testing.T) {
+	for _, tc := range []struct {
+		name, inUse, setUpFor string
+		started               bool
+	}{
+		{"another provider in use", "e2e-fake", "pictures", true},
+		{"the local model in use, pictures", "", "pictures", true},
+		{"the local model in use, dates", "", "dates", true},
+		{"the local model in use, checks", "", "checks", true},
+		{"the local model not started yet", "", "pictures", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := localModelHarness(t, "tiny.gguf")
+			question := "a private question about the meeting tomorrow at 15:30"
+			var err error
+			switch tc.setUpFor {
+			case "pictures":
+				h.Fake.SetImageModels("fake-image")
+				err = h.App.SetImageConfig(config.ImageConfig{AutoRoute: true, DefaultProvider: "e2e-fake", DefaultModel: "fake-image"})
+				question = "draw me a picture for " + question
+			case "dates":
+				err = h.App.UpdateDecisionSettings(true, "e2e-fake", "fake-model")
+			case "checks":
+				err = h.App.UpdateDecisionReviewSettings(false, "e2e-fake", "fake-model", true, 0, 0)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			tl := createListFromTaskMd(t, h, "# mod: worker\n# sağlayıcı: local\n\n- [ ] private meeting tomorrow at 15:30\n")
+			h.postJSON("/api/chats/code-mode", map[string]any{"id": tl.ChatID, "enabled": false}).Body.Close()
+			h.App.SetActiveProvider("")
+			if tc.started {
+				h.App.StartRememberedLocalModel()
+				for deadline := time.Now().Add(20 * time.Second); !h.App.GetLocalModelStatus().Running; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("the local model does not start")
+					}
+				}
+				h.App.SetActiveProvider(tc.inUse)
+				h.StartTaskList(tl.ID)
+				// It gives the same answer to everything, so nobody accepts the work.
+				if final := h.WaitForTaskStatus(tl.ID, 30*time.Second, "done", "failed"); !strings.Contains(final.Items[0].Note, "gave no clear verdict") {
+					t.Errorf("list = %+v", final)
+				}
+			}
+			resp := h.postJSON("/api/tasks/"+tl.ID+"/inject", map[string]string{"text": question})
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "answer from tiny.gguf") {
+				t.Errorf("message to the list: status %d, %s", resp.StatusCode, body)
+			}
+			wantNothingAt(t, h.Fake)
+			if n := len(h.Fake.ImageRequests()); n != 0 {
+				t.Errorf("%d texts of the list went to the model that draws", n)
+			}
+		})
+	}
+}
+
 // "local" and no model runs here: the list says so, and the closing message is
 // made without a model.
 func TestTaskList_LocalWithoutAModelSendsNothing(t *testing.T) {

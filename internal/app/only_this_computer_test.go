@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"memo/internal/api"
 	"memo/internal/config"
@@ -168,6 +170,60 @@ func TestOnlyThisComputer_AFailedSaveChangesNothing(t *testing.T) {
 	}
 	if !a.GetOnlyThisComputer() || !localonly.On() {
 		t.Errorf("shown = %v, in force = %v; want both still on", a.GetOnlyThisComputer(), localonly.On())
+	}
+}
+
+// A job of Claude Code runs for as long as it needs and sends files of the
+// project to its cloud model the whole time.
+func TestOnlyThisComputer_StopsRunningCLIChats(t *testing.T) {
+	t.Setenv("MEMO_DATA_DIR", t.TempDir())
+	config.ResetForTests()
+	t.Cleanup(func() { localonly.Set(false); config.ResetForTests() })
+	a, sm := newTestAppForCLI(t)
+	program := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\ntouch \"$0.started\"\nexec sleep 20\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.providerCfgMgr.Set(provider.ProviderConfig{
+		Type: provider.ProviderClaudeCodeCLI, Name: "claude-code-cli", Model: "x", BaseURL: program, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chat, other := sm.NewChat(), sm.NewChat()
+	if err := sm.SetCLIProvider(chat, "claude-code-cli"); err != nil {
+		t.Fatal(err)
+	}
+	otherCtx, _, finish := a.BeginChatTurn(context.Background(), other)
+	defer finish()
+
+	stream := a.SendCLIMessageStream(context.Background(), chat, "refactor everything")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(program + ".started"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the program did not start")
+		}
+	}
+	start := time.Now()
+	if err := a.SetOnlyThisComputer(true); err != nil {
+		t.Fatal(err)
+	}
+	var last api.StreamChunk
+	for chunk := range stream {
+		last = chunk
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("the job went on for %v after the switch was turned on", took)
+	}
+	if last.Error == "" {
+		t.Errorf("last chunk = %+v, want the job to end as stopped", last)
+	}
+	if a.IsCLIJobRunning(chat) {
+		t.Error("the chat still counts as working")
+	}
+	if otherCtx.Err() != nil {
+		t.Error("an answer in another chat was stopped, whose model is asked about the switch itself")
 	}
 }
 

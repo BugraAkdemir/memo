@@ -57,6 +57,7 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | `/api/memory/pinned/update` | `POST` | `{id, content, tags}` — tek bir sabitlenmiş bilgiyi yeniden yaz. |
 | `/api/memory/explicit/save`, `/api/memory/explicit/delete` | `POST` | Açık bir "bunu hatırla" hafızasını kaydet / kaldır (gömme modeli yapılandırılmamış olsa da çalışır). |
 | `/api/system-prompt` | `PUT` | Yapay zeka kişiliğini güncelle. |
+| `/api/config/key` | `PUT` | Yalnızca yönetici. `{key, value}` — bir `config.yaml` ayarını noktalı adıyla değiştir (`memo config set`); kaydedilen değeri döndürür. `remote_access.*` reddedilir. |
 
 ### 🏭 Modeller
 | Endpoint | Metot | Açıklama |

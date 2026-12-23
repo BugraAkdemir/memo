@@ -59,6 +59,9 @@ type FullBridge interface {
 	ResetCodeSubModePrompt(subMode string) error
 	GetUILanguage() string
 	SetUILanguage(lang string) error
+	// SetConfigKey changes one setting by its config.yaml name and returns the
+	// value that was stored; an unusable key or value is a *config.KeyError.
+	SetConfigKey(key, value string) (string, error)
 	GetMinimalMode() bool
 	SetMinimalMode(enabled bool) error
 	GetMinimalModeOverrides() (keepPersona, keepCapabilities, keepPassive, keepProactive bool)

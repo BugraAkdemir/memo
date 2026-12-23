@@ -1,143 +1,135 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"strings"
 	"testing"
 
 	"memo/internal/config"
 )
 
-func TestConfigToMap_RoundTripsThroughDefault(t *testing.T) {
-	cfg := config.Default()
-	m, err := configToMap(cfg)
+func useTempConfig(t *testing.T) {
+	t.Helper()
+	t.Setenv("MEMO_DATA_DIR", t.TempDir())
+	config.ResetForTests()
+	t.Cleanup(config.ResetForTests)
+}
+
+// startConfigBackend is a running Memo as `memo config set` sees it. It
+// returns its port and the settings it was asked to change.
+func startConfigBackend(t *testing.T, answer http.HandlerFunc) (string, *[]map[string]string) {
+	t.Helper()
+	var asked []map[string]string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	})
+	if answer != nil {
+		mux.HandleFunc("/api/config/key", func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			asked = append(asked, body)
+			answer(w, r)
+		})
+	}
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
 	if err != nil {
-		t.Fatalf("configToMap: %v", err)
+		t.Fatal(err)
 	}
-	back, err := mapToConfig(m)
+	return u.Port(), &asked
+}
+
+// The running backend has to make the change: it writes its own copy of the
+// settings over the file at the next save.
+func TestConfigSet_GoesThroughTheRunningBackend(t *testing.T) {
+	useTempConfig(t)
+	port, asked := startConfigBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"key": "llama.port", "value": "9999"})
+	})
+
+	code := 0
+	out := captureStdout(t, func() { code = runConfigCommand([]string{"set", "llama.port", "9999", "--port", port}) })
+	if code != 0 || !strings.Contains(out, "✓ llama.port = 9999") {
+		t.Errorf("exit %d, output %q", code, out)
+	}
+	if want := []map[string]string{{"key": "llama.port", "value": "9999"}}; !reflect.DeepEqual(*asked, want) {
+		t.Errorf("asked the backend for %v, want %v", *asked, want)
+	}
+	cfg, err := config.Load(config.ConfigFilePath())
 	if err != nil {
-		t.Fatalf("mapToConfig: %v", err)
+		t.Fatal(err)
 	}
-	if back.Llama.Port != cfg.Llama.Port {
-		t.Errorf("Llama.Port = %d, want %d", back.Llama.Port, cfg.Llama.Port)
-	}
-	if back.Identity.AssistantName != cfg.Identity.AssistantName {
-		t.Errorf("Identity.AssistantName = %q, want %q", back.Identity.AssistantName, cfg.Identity.AssistantName)
+	if cfg.Llama.Port == 9999 {
+		t.Error("the file was edited behind the running backend's back")
 	}
 }
 
-func TestGetConfigKey_NestedInt(t *testing.T) {
-	m, err := configToMap(config.Default())
+func TestConfigSet_ReportsWhatTheBackendRefuses(t *testing.T) {
+	useTempConfig(t)
+	port, _ := startConfigBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unknown key: llama.prot"})
+	})
+	code := 0
+	errOut := captureStderr(t, func() { code = runConfigCommand([]string{"set", "llama.prot", "1", "--port=" + port}) })
+	if code == 0 || !strings.Contains(errOut, "unknown key: llama.prot") {
+		t.Errorf("exit %d, output %q", code, errOut)
+	}
+
+	older, _ := startConfigBackend(t, nil) // a version without the endpoint
+	errOut = captureStderr(t, func() { code = runConfigCommand([]string{"set", "llama.port", "1234", "--port", older}) })
+	if code == 0 || !strings.Contains(errOut, "older version") {
+		t.Errorf("exit %d, output %q", code, errOut)
+	}
+}
+
+func TestConfigSet_EditsTheFileWhenNothingRuns(t *testing.T) {
+	useTempConfig(t)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	u, err := url.Parse(srv.URL)
 	if err != nil {
-		t.Fatalf("configToMap: %v", err)
+		t.Fatal(err)
 	}
-	val, err := getConfigKey(m, "llama.port")
-	if err != nil {
-		t.Fatalf("getConfigKey: %v", err)
+	srv.Close() // a port nobody listens on
+
+	code := 0
+	out := captureStdout(t, func() { code = runConfigCommand([]string{"set", "llama.ctx_size", "8192", "--port", u.Port()}) })
+	if code != 0 || !strings.Contains(out, "llama.ctx_size = 8192") {
+		t.Fatalf("exit %d, output %q", code, out)
 	}
-	if val != config.Default().Llama.Port {
-		t.Errorf("got %v, want %d", val, config.Default().Llama.Port)
+	config.ResetForTests()
+	got := captureStdout(t, func() { code = runConfigCommand([]string{"get", "llama.ctx_size"}) })
+	if code != 0 || strings.TrimSpace(got) != "8192" {
+		t.Errorf("get after set: exit %d, output %q", code, got)
 	}
 }
 
-func TestGetConfigKey_UnknownKeyFails(t *testing.T) {
-	m, _ := configToMap(config.Default())
-	if _, err := getConfigKey(m, "llama.nonexistent_field"); err == nil {
-		t.Fatal("expected an error for an unknown key")
-	}
-	if _, err := getConfigKey(m, "nonexistent_section.port"); err == nil {
-		t.Fatal("expected an error for an unknown section")
-	}
-}
-
-func TestGetConfigKey_SectionNotScalarFails(t *testing.T) {
-	m, _ := configToMap(config.Default())
-	if _, err := getConfigKey(m, "llama"); err == nil {
-		t.Fatal("expected an error asking for a whole section as a single value")
+func TestConfigGet_KeepsTheAccessSectionClosed(t *testing.T) {
+	useTempConfig(t)
+	code := 0
+	errOut := captureStderr(t, func() { code = runConfigCommand([]string{"get", "remote_access.accounts"}) })
+	if code == 0 || !strings.Contains(errOut, "memo remote") {
+		t.Errorf("exit %d, output %q", code, errOut)
 	}
 }
 
-func TestSetConfigKey_UpdatesIntValue(t *testing.T) {
-	m, err := configToMap(config.Default())
-	if err != nil {
-		t.Fatalf("configToMap: %v", err)
+func TestSplitConfigArgs(t *testing.T) {
+	rest, port, token, err := splitConfigArgs([]string{"set", "x.y", "-1", "--port", "9000", "--token=a=b"})
+	if err != nil || port != 9000 || token != "a=b" || !reflect.DeepEqual(rest, []string{"set", "x.y", "-1"}) {
+		t.Errorf("got %v %d %q %v", rest, port, token, err)
 	}
-	if err := setConfigKey(m, "llama.port", "9999"); err != nil {
-		t.Fatalf("setConfigKey: %v", err)
+	if _, port, _, err := splitConfigArgs([]string{"get", "x.y"}); err != nil || port != 8090 {
+		t.Errorf("default port = %d, %v", port, err)
 	}
-	cfg, err := mapToConfig(m)
-	if err != nil {
-		t.Fatalf("mapToConfig: %v", err)
-	}
-	if cfg.Llama.Port != 9999 {
-		t.Errorf("Llama.Port = %d, want 9999", cfg.Llama.Port)
-	}
-}
-
-func TestSetConfigKey_UpdatesBoolValue(t *testing.T) {
-	m, err := configToMap(config.Default())
-	if err != nil {
-		t.Fatalf("configToMap: %v", err)
-	}
-	if err := setConfigKey(m, "memory.memory_enabled", "false"); err != nil {
-		t.Fatalf("setConfigKey: %v", err)
-	}
-	cfg, err := mapToConfig(m)
-	if err != nil {
-		t.Fatalf("mapToConfig: %v", err)
-	}
-	if cfg.Memory.MemoryEnabled {
-		t.Error("expected MemoryEnabled to be set to false")
-	}
-}
-
-func TestSetConfigKey_UpdatesStringValue(t *testing.T) {
-	m, err := configToMap(config.Default())
-	if err != nil {
-		t.Fatalf("configToMap: %v", err)
-	}
-	if err := setConfigKey(m, "identity.assistant_name", "Bot"); err != nil {
-		t.Fatalf("setConfigKey: %v", err)
-	}
-	cfg, err := mapToConfig(m)
-	if err != nil {
-		t.Fatalf("mapToConfig: %v", err)
-	}
-	if cfg.Identity.AssistantName != "Bot" {
-		t.Errorf("AssistantName = %q, want %q", cfg.Identity.AssistantName, "Bot")
-	}
-}
-
-func TestSetConfigKey_RejectsUnknownKey(t *testing.T) {
-	m, _ := configToMap(config.Default())
-	if err := setConfigKey(m, "llama.not_a_real_field", "1"); err == nil {
-		t.Fatal("expected an error for an unknown key")
-	}
-}
-
-func TestSetConfigKey_RejectsSectionAsLeaf(t *testing.T) {
-	m, _ := configToMap(config.Default())
-	if err := setConfigKey(m, "llama", "1"); err == nil {
-		t.Fatal("expected an error setting a whole section as a scalar")
-	}
-}
-
-func TestSetConfigKey_RejectsTypeMismatch(t *testing.T) {
-	m, _ := configToMap(config.Default())
-	if err := setConfigKey(m, "llama.port", "not-a-number"); err == nil {
-		t.Fatal("expected an error for a non-numeric value on an int field")
-	}
-}
-
-func TestIsRemoteAccessKey(t *testing.T) {
-	cases := map[string]bool{
-		"remote_access":                true,
-		"remote_access.auth_mode":      true,
-		"remote_access.devices":        true,
-		"llama.port":                   false,
-		"remote_access_something_else": false, // must not match on a bare prefix without the dot
-	}
-	for key, want := range cases {
-		if got := isRemoteAccessKey(key); got != want {
-			t.Errorf("isRemoteAccessKey(%q) = %v, want %v", key, got, want)
+	for _, bad := range [][]string{{"set", "a", "b", "--port"}, {"--port", "abc"}, {"--port", "70000"}} {
+		if _, _, _, err := splitConfigArgs(bad); err == nil {
+			t.Errorf("splitConfigArgs(%v) accepted it", bad)
 		}
 	}
 }

@@ -147,10 +147,14 @@ ulaşılabilir:
 
 ```bash
 memo config get llama.port           # herhangi bir config.yaml anahtarını oku
-memo config set llama.ctx_size 8192  # birini yaz — bir sonraki restart'ta etkili olur
+memo config set llama.ctx_size 8192  # birini yaz, Memo çalışırken de olur
 memo remote status                   # auth modu, adresler, uyarılar
 memo service status                  # çalışıyor mu?
 ```
+
+`memo config set` değişikliği çalışan Memo'ya yaptırır (başka port için
+`--port`), böylece kaybolmaz. Yüklü bir model eski ayarıyla devam eder;
+`memo service restart` hepsini geçerli kılar.
 
 `memo config`, `remote_access.*` altındaki hiçbir şeye bilinçli olarak izin
 vermiyor — o bölümün yukarıdaki kendi komutları var, çünkü birkaç alanı

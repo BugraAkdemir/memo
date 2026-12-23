@@ -154,6 +154,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/system-prompt", s.adminWrites(s.handleSystemPrompt))
 	route("/api/system-prompt/reset", s.adminOnly(s.handleResetSystemPrompt))
 	route("/api/system-prompt/ui-language", s.adminWrites(s.handleUILanguage))
+	route("/api/config/key", s.adminOnly(s.handleConfigKey))
 	route("/api/system-prompt/minimal-mode", s.adminWrites(s.handleMinimalMode))
 	route("/api/system-prompt/minimal-mode/overrides", s.adminWrites(s.handleMinimalModeOverrides))
 	route("/api/incognito-prompt", s.adminWrites(s.handleIncognitoPrompt))

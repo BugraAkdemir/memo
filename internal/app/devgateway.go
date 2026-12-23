@@ -59,8 +59,8 @@ func (a *App) GetDevGatewayToken() string {
 	defer a.cfgMu.Unlock()
 	if a.cfg.DevGateway.Token == "" {
 		a.cfg.DevGateway.Token = remoteauth.GenerateDeviceToken()
+		config.Save(a.cfg)
 	}
-	config.Save(a.cfg)
 	return a.cfg.DevGateway.Token
 }
 

@@ -227,6 +227,7 @@ func (b *swarmStubBridge) GetIncognitoPrompt() string                        { r
 func (b *swarmStubBridge) SetIncognitoPrompt(prompt string) error            { return nil }
 func (b *swarmStubBridge) GetUILanguage() string                             { return b.uiLanguage }
 func (b *swarmStubBridge) SetUILanguage(lang string) error                   { b.uiLanguage = lang; return nil }
+func (b *swarmStubBridge) SetConfigKey(key, value string) (string, error)    { return value, nil }
 func (b *swarmStubBridge) GetMinimalMode() bool                              { return false }
 func (b *swarmStubBridge) SetMinimalMode(enabled bool) error                 { return nil }
 func (b *swarmStubBridge) GetMinimalModeOverrides() (bool, bool, bool, bool) {

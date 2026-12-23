@@ -147,6 +147,18 @@ func (c *Client) SetUILanguage(ctx context.Context, lang string) error {
 	return c.doJSON(ctx, http.MethodPut, "/api/system-prompt/ui-language", map[string]string{"language": lang}, nil)
 }
 
+// SetConfigKey changes one setting by its config.yaml name and returns the
+// value the backend stored.
+func (c *Client) SetConfigKey(ctx context.Context, key, value string) (string, error) {
+	var resp struct {
+		Value string `json:"value"`
+	}
+	if err := c.doJSON(ctx, http.MethodPut, "/api/config/key", map[string]string{"key": key, "value": value}, &resp); err != nil {
+		return "", err
+	}
+	return resp.Value, nil
+}
+
 // Version returns the connected backend's version string (e.g. "3.1.2"),
 // shown in the welcome panel's title line.
 func (c *Client) Version(ctx context.Context) (string, error) {

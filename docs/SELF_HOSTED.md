@@ -159,10 +159,14 @@ server:
 
 ```bash
 memo config get llama.port           # read any config.yaml key
-memo config set llama.ctx_size 8192  # write one — takes effect on restart
+memo config set llama.ctx_size 8192  # write one, also while Memo is running
 memo remote status                   # auth mode, addresses, warnings
 memo service status                  # is it running?
 ```
+
+`memo config set` hands the change to the running Memo (another port:
+`--port`), so it is not lost. A model that is already loaded keeps its old
+settings until it is started again; `memo service restart` applies everything.
 
 `memo config` deliberately refuses anything under `remote_access.*` — that
 section has its own commands above, because a few of its fields (the

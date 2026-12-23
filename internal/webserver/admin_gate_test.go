@@ -83,6 +83,8 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"POST", "/api/wipe"},
 		{"POST", "/api/uninstall"},
 		{"POST", "/api/shutdown"},
+		// Any setting of config.yaml by name (memo config set).
+		{"PUT", "/api/config/key"},
 		{"POST", "/api/cli/remove"},
 		{"POST", "/api/cli/reinstall"},
 		{"POST", "/api/sync/pull"},

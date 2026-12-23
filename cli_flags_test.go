@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -90,5 +92,30 @@ func TestStandaloneCommandFlags_CoversEveryDeclaredCommand(t *testing.T) {
 		if standaloneCommandFlags[name] {
 			t.Errorf("flag %q starts a session but is listed as a standalone command", name)
 		}
+	}
+}
+
+// Without the memory model Memo goes on remembering. "off, run /embedding" sent
+// people to download a model they did not need.
+func TestMemoryStatusLine_OffOnlyWhenSwitchedOff(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		on, model   bool
+		want, never string
+	}{
+		{"with the model", true, true, "açık / on", "/embedding"},
+		{"without the model", true, false, "by keyword only", "off"},
+		{"switched off", false, false, "off (Settings > Memory)", "/embedding"},
+	} {
+		answers := healthyAnswers()
+		answers["/api/memory/enabled"] = map[string]bool{"enabled": c.on}
+		answers["/api/models/embedding/status"] = map[string]any{"running": c.model}
+		got := memoryStatusLine(context.Background(), doctorServer(t, answers))
+		if !strings.Contains(got, c.want) || strings.Contains(got, c.never) {
+			t.Errorf("%s: %q, want %q and never %q", c.name, got, c.want, c.never)
+		}
+	}
+	if got := memoryStatusLine(context.Background(), doctorServer(t, nil)); got != "" {
+		t.Errorf("a backend that does not answer: %q", got)
 	}
 }

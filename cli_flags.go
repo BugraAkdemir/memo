@@ -205,14 +205,27 @@ func runStatus(port int) int {
 			fmt.Println("Model: yüklü değil / not loaded")
 		}
 	}
-	if st, err := client.EmbeddingStatus(ctx); err == nil {
-		if st.Running {
-			fmt.Println("Hafıza / memory: açık / on")
-		} else {
-			fmt.Println("Hafıza / memory: kapalı — /embedding ile aç / off — run /embedding")
-		}
+	if line := memoryStatusLine(ctx, client); line != "" {
+		fmt.Println(line)
 	}
 	return 0
+}
+
+// memoryStatusLine says whether Memo remembers. Only the switch in Settings
+// turns that off: without the memory model it goes on and finds things by
+// their words.
+func memoryStatusLine(ctx context.Context, client *replcli.Client) string {
+	on, err := client.MemoryEnabled(ctx)
+	if err != nil {
+		return ""
+	}
+	if !on {
+		return "Hafıza / memory: kapalı (Ayarlar > Hafıza) / off (Settings > Memory)"
+	}
+	if st, err := client.EmbeddingStatus(ctx); err == nil && !st.Running {
+		return "Hafıza / memory: açık, yalnız kelimeyle arıyor; anlama göre de arasın diye /embedding yaz / on, by keyword only; type /embedding to search by meaning too"
+	}
+	return "Hafıza / memory: açık / on"
 }
 
 // memoPorts returns every TCP port Memo or one of its child processes can be

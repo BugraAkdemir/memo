@@ -33,7 +33,15 @@ CREATE TABLE IF NOT EXISTS events (
     reminder_sent INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_events_start ON events(start_time);
+CREATE TABLE IF NOT EXISTS notices (
+    id         TEXT    PRIMARY KEY,
+    payload    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+);
 `
+
+// deletedKept is how long a deleted event can be brought back.
+const deletedKept = 30 * 24 * time.Hour
 
 // Store persists calendar events in a dedicated SQLite database.
 type Store struct {
@@ -71,6 +79,7 @@ func addColumns(ctx context.Context, db *database.DB) error {
 		{"time_zone", "TEXT NOT NULL DEFAULT ''"},
 		{"uid", "TEXT NOT NULL DEFAULT ''"},
 		{"reminded_until", "INTEGER NOT NULL DEFAULT 0"},
+		{"deleted_at", "INTEGER"}, // every query that reads events leaves these out
 	} {
 		var n int
 		if err := db.QueryRowContext(ctx,
@@ -190,6 +199,16 @@ func updateEvent(ctx context.Context, x execer, e Event) error {
 
 // Add inserts a new event. If e.ID is empty a UUID is generated.
 func (s *Store) Add(ctx context.Context, e Event) (Event, error) {
+	// Only a deleted event gives its id away.
+	return s.insert(ctx, e, `DELETE FROM events WHERE id = ? AND deleted_at IS NOT NULL`)
+}
+
+// Put inserts e or replaces the event with the same id.
+func (s *Store) Put(ctx context.Context, e Event) (Event, error) {
+	return s.insert(ctx, e, `DELETE FROM events WHERE id = ?`)
+}
+
+func (s *Store) insert(ctx context.Context, e Event, makeRoom string) (Event, error) {
 	if e.ID == "" {
 		e.ID = uuid.NewString()
 	}
@@ -203,7 +222,12 @@ func (s *Store) Add(ctx context.Context, e Event) (Event, error) {
 	if err := e.normalize(); err != nil {
 		return Event{}, err
 	}
-	if err := insertEvent(ctx, s.db, e); err != nil {
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, makeRoom, e.ID); err != nil {
+			return err
+		}
+		return insertEvent(ctx, tx, e)
+	}); err != nil {
 		return Event{}, fmt.Errorf("calendar: add: %w", err)
 	}
 	s.NotifyChanges()
@@ -224,7 +248,7 @@ func (s *Store) Import(ctx context.Context, events []Event) (added int, err erro
 			var n int
 			if err := tx.QueryRowContext(ctx, `
 				SELECT COUNT(*) FROM events
-				WHERE (? <> '' AND uid = ?) OR id = ? OR (title = ? AND start_time = ?)`,
+				WHERE deleted_at IS NULL AND ((? <> '' AND uid = ?) OR id = ? OR (title = ? AND start_time = ?))`,
 				e.UID, e.UID, strings.TrimSuffix(e.UID, uidSuffix), e.Title, e.StartTime.Unix()).Scan(&n); err != nil {
 				return err
 			}
@@ -247,7 +271,7 @@ func (s *Store) Import(ctx context.Context, events []Event) (added int, err erro
 
 // All returns what is stored: a series is one event here.
 func (s *Store) All(ctx context.Context) ([]Event, error) {
-	events, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+" FROM events ORDER BY start_time")
+	events, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+" FROM events WHERE deleted_at IS NULL ORDER BY start_time")
 	if err != nil {
 		return nil, fmt.Errorf("calendar: all: %w", err)
 	}
@@ -258,7 +282,7 @@ func (s *Store) All(ctx context.Context) ([]Event, error) {
 // there once for every time it happens, see Event.SeriesID.
 func (s *Store) List(ctx context.Context, from, to time.Time) ([]Event, error) {
 	stored, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+` FROM events
-		WHERE start_time <= ? AND (start_time >= ? OR repeat_rule <> '')
+		WHERE deleted_at IS NULL AND start_time <= ? AND (start_time >= ? OR repeat_rule <> '')
 		ORDER BY start_time ASC`,
 		to.Unix(), from.Unix(),
 	)
@@ -271,7 +295,7 @@ func (s *Store) List(ctx context.Context, from, to time.Time) ([]Event, error) {
 // find returns the stored event id belongs to; at is when, if id means one
 // event of a series.
 func find(ctx context.Context, q querier, id string) (stored Event, at time.Time, err error) {
-	const query = "SELECT " + eventColumns + " FROM events WHERE id = ?"
+	const query = "SELECT " + eventColumns + " FROM events WHERE deleted_at IS NULL AND id = ?"
 	found, err := queryEvents(ctx, q, query, id)
 	if err != nil {
 		return Event{}, time.Time{}, err
@@ -379,9 +403,11 @@ func moveSkipped(days []string, by int) []string {
 	return out
 }
 
-// Delete removes the event with the given ID: one event of a series, or the
-// whole series with the id of the series. No error if not found.
+// Delete takes the event with the given ID off the calendar: one event of a
+// series, or the whole series with the id of the series. It can be brought back
+// with Restore for 30 days. No error if not found.
 func (s *Store) Delete(ctx context.Context, id string) error {
+	now := time.Now()
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		stored, at, err := find(ctx, tx, id)
 		if errors.Is(err, ErrNotFound) {
@@ -394,11 +420,47 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 			stored.skip(at)
 			return updateEvent(ctx, tx, stored)
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM events WHERE id = ?`, stored.ID)
+		if _, err := tx.ExecContext(ctx, `UPDATE events SET deleted_at = ? WHERE id = ?`, now.Unix(), stored.ID); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM events WHERE deleted_at < ?`, now.Add(-deletedKept).Unix())
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("calendar: delete: %w", err)
+	}
+	s.NotifyChanges()
+	return nil
+}
+
+// Restore brings a deleted event back, or one event of a series that was taken
+// out of it. No error if there is nothing to restore.
+func (s *Store) Restore(ctx context.Context, id string) error {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		r, err := tx.ExecContext(ctx, `UPDATE events SET deleted_at = NULL WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		if n, err := r.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+		series, at, ok := splitID(id)
+		if !ok {
+			return nil
+		}
+		stored, _, err := find(ctx, tx, series)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		day := at.In(zone(stored.TimeZone)).Format(dayLayout)
+		stored.Skipped = slices.DeleteFunc(stored.Skipped, func(d string) bool { return d == day })
+		return updateEvent(ctx, tx, stored)
+	})
+	if err != nil {
+		return fmt.Errorf("calendar: restore: %w", err)
 	}
 	s.NotifyChanges()
 	return nil
@@ -409,7 +471,7 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 // cancellation lookup when the intent did not include a time reference.
 func (s *Store) ListUpcoming(ctx context.Context, from time.Time, limit int) ([]Event, error) {
 	stored, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+` FROM events
-		WHERE start_time > ? OR repeat_rule <> ''
+		WHERE deleted_at IS NULL AND (start_time > ? OR repeat_rule <> '')
 		ORDER BY start_time ASC`,
 		from.Unix(),
 	)
@@ -455,14 +517,15 @@ func (s *Store) ClaimPendingReminders(ctx context.Context, now time.Time, leadMi
 		claimed, err := queryEvents(ctx, tx,
 			`UPDATE events
 			 SET reminder_sent = 1
-			 WHERE reminder_sent = 0 AND repeat_rule = '' AND all_day = 0 AND start_time > ? AND start_time <= ?
+			 WHERE reminder_sent = 0 AND deleted_at IS NULL AND repeat_rule = '' AND all_day = 0
+			   AND start_time > ? AND start_time <= ?
 			 RETURNING `+eventColumns,
 			now.Unix(), windowEnd.Unix())
 		if err != nil {
 			return err
 		}
 		series, err := queryEvents(ctx, tx,
-			"SELECT "+eventColumns+" FROM events WHERE repeat_rule <> '' AND all_day = 0 AND start_time <= ?",
+			"SELECT "+eventColumns+" FROM events WHERE deleted_at IS NULL AND repeat_rule <> '' AND all_day = 0 AND start_time <= ?",
 			windowEnd.Unix())
 		if err != nil {
 			return err
@@ -555,7 +618,7 @@ func (s *Store) HasEvents(ctx context.Context) bool {
 		return false
 	}
 	var exists int
-	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM events LIMIT 1`).Scan(&exists)
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM events WHERE deleted_at IS NULL LIMIT 1`).Scan(&exists)
 	return err == nil && exists == 1
 }
 
@@ -563,7 +626,7 @@ func (s *Store) HasEvents(ctx context.Context) bool {
 // An event without an end conservatively occupies one hour.
 func (s *Store) ListOverlapping(ctx context.Context, from, to time.Time) ([]Event, error) {
 	stored, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+` FROM events
-		WHERE start_time < ? AND (COALESCE(end_time, start_time+3600) > ? OR repeat_rule <> '')
+		WHERE deleted_at IS NULL AND start_time < ? AND (COALESCE(end_time, start_time+3600) > ? OR repeat_rule <> '')
 		ORDER BY start_time`, to.Unix(), from.Unix())
 	if err != nil {
 		return nil, err

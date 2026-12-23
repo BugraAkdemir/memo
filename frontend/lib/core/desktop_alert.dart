@@ -38,7 +38,7 @@ class DesktopAlert {
       ..remove(source)
       ..[source] = text;
     await _toolTip(text);
-    final notified = await NotificationService.showNow(
+    final notified = await NotificationService.showOnDesktop(
       key: key,
       title: title,
       body: body,

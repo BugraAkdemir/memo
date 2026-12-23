@@ -243,11 +243,24 @@ func TestDelete_OneOfASeriesOrAllOfIt(t *testing.T) {
 	if got, want := describe(listAll(t, s)), "12-07 10:00 Piano, 12-21 10:00 Piano"; got != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
+	if err := s.Restore(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	all := "12-07 10:00 Piano, 12-14 10:00 Piano, 12-21 10:00 Piano"
+	if got := describe(listAll(t, s)); got != all {
+		t.Fatalf("one brought back: got %s", got)
+	}
 	if err := s.Delete(ctx, series.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := listAll(t, s); len(got) != 0 {
+	if got := listAll(t, s); len(got) != 0 || s.HasEvents(ctx) {
 		t.Fatalf("after deleting the series: %s", describe(got))
+	}
+	if err := s.Restore(ctx, series.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := describe(listAll(t, s)); got != all {
+		t.Fatalf("the series brought back: got %s", got)
 	}
 }
 

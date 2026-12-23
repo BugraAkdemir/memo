@@ -20,7 +20,7 @@ import 'platform_capabilities.dart';
 /// Scheduling is inert on desktop and web. [init] itself checks
 /// [notificationsSupported] and returns without doing anything, and every
 /// other method early-returns while uninitialized — so no call site needs a
-/// platform check of its own. On Linux and macOS [showNow] shows one right
+/// platform check of its own. On Linux and macOS [showOnDesktop] shows one right
 /// away while the app runs; it reports whether that worked, because it depends
 /// on the session (Linux) or on permission and signing (macOS).
 class NotificationService {
@@ -188,7 +188,7 @@ class NotificationService {
     return ids;
   }
 
-  static const int _desktopBase = 200000;
+  static const int _desktopBase = 300000;
   static bool _desktopReady = false;
   static VoidCallback? _onDesktopTap;
 
@@ -196,7 +196,7 @@ class NotificationService {
   /// [key] identifies what it is about: the same key replaces its notification.
   /// Returns false when this desktop cannot show one; the caller then has to
   /// reach the person another way.
-  static Future<bool> showNow({
+  static Future<bool> showOnDesktop({
     required String key,
     required String title,
     required String body,

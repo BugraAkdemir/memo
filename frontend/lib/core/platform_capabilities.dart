@@ -103,7 +103,7 @@ bool get notificationsSupported =>
     isMobilePlatformFor(isWeb: kIsWeb, platform: defaultTargetPlatform);
 
 /// Whether a notification can be handed to the desktop's own notification
-/// centre at once (NotificationService.showNow). Windows is out: the plugin has
+/// centre at once (NotificationService.showOnDesktop). Windows is out: the plugin has
 /// no implementation there. It can still fail at run time (no notification
 /// service on a bare Linux session, permission refused on macOS), so whoever
 /// asks for one needs a second way to be seen.

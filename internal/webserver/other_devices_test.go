@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -107,6 +108,47 @@ func TestCloseOtherDevices(t *testing.T) {
 	events <- "step_done"
 	if line, err := onScreen.ReadString('\n'); err != nil || line != "data: step_done\n" {
 		t.Errorf("the stream on this computer: %q, %v", line, err)
+	}
+}
+
+type closingBridge struct {
+	*swarmStubBridge
+	close func()
+}
+
+func (b closingBridge) SetRemoteAccess(bool, int) error { b.close(); return nil }
+func (b closingBridge) HostSwarmClose() error           { b.close(); return nil }
+
+// Whoever closes the network from another device was told that it had failed,
+// because the answer was cut off with everything else.
+func TestCloseOtherDevices_TheOneWhoAsksIsAnswered(t *testing.T) {
+	real := ConnFromThisComputer
+	ConnFromThisComputer = func(net.Conn) bool { return false }
+	t.Cleanup(func() { ConnFromThisComputer = real })
+	var s *Server
+	s = New(closingBridge{&swarmStubBridge{}, func() { s.CloseOtherDevices() }})
+
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPut, "/api/remote-access", `{"enabled":false}`},
+		{http.MethodPost, "/api/swarm/host/close", ""},
+	} {
+		if err := s.StartHTTPWithAddr(0, "0.0.0.0"); err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(c.method, fmt.Sprintf("http://127.0.0.1:%d%s", s.GetPort(), c.path), strings.NewReader(c.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := (&http.Transport{}).RoundTrip(req)
+		if err != nil {
+			t.Errorf("%s: no answer: %v", c.path, err)
+		} else {
+			if resp.StatusCode != http.StatusOK || !resp.Close {
+				t.Errorf("%s: %s, last answer on this connection: %v", c.path, resp.Status, resp.Close)
+			}
+			resp.Body.Close()
+		}
+		_ = s.Stop()
 	}
 }
 

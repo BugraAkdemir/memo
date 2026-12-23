@@ -647,6 +647,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 		Addr:    fmt.Sprintf("%s:%d", addr, port),
 		Handler: handler,
 	}
+	s.srv.ConnContext = withConn
 	s.port = port
 	s.listenAddr = addr
 

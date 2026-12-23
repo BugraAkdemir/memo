@@ -3,12 +3,16 @@
 package webserver
 
 import (
+	"context"
 	"net"
+	"net/http"
 	"sync"
 )
 
 // ConnFromThisComputer reports whether a connection was made on the computer Memo
-// runs on. A variable because in tests every connection is.
+// runs on. Only for ending connections: it goes by the address, and a tunnel or
+// proxy connects from here too. Who may do something is for fromThisComputer. A
+// variable because in tests every connection is from here.
 var ConnFromThisComputer = func(c net.Conn) bool {
 	remote, _ := c.RemoteAddr().(*net.TCPAddr)
 	local, _ := c.LocalAddr().(*net.TCPAddr)
@@ -28,6 +32,22 @@ func (s *Server) CloseOtherDevices() {
 		_ = c.TCPConn.Close()
 	}
 	s.devices.open = nil
+}
+
+// answerFirst spares the connection of r from CloseOtherDevices, for a request
+// that can close the network: whoever sends it from another device is told that
+// it worked. The connection carries nothing else and ends with the answer.
+func answerFirst(w http.ResponseWriter, r *http.Request) {
+	if c, ok := r.Context().Value(connKey{}).(*deviceConn); ok {
+		w.Header().Set("Connection", "close")
+		c.forget()
+	}
+}
+
+type connKey struct{}
+
+func withConn(ctx context.Context, c net.Conn) context.Context {
+	return context.WithValue(ctx, connKey{}, c)
 }
 
 // otherDevices are the open connections of other devices. They belong to the
@@ -70,9 +90,13 @@ type deviceConn struct {
 	devices *otherDevices
 }
 
-func (c *deviceConn) Close() error {
+func (c *deviceConn) forget() {
 	c.devices.mu.Lock()
+	defer c.devices.mu.Unlock()
 	delete(c.devices.open, c)
-	c.devices.mu.Unlock()
+}
+
+func (c *deviceConn) Close() error {
+	c.forget()
 	return c.TCPConn.Close()
 }

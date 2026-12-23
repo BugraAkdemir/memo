@@ -4,6 +4,7 @@ package app
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -505,7 +506,8 @@ func TestTurnOff_StopsTheTunnelFirst(t *testing.T) {
 }
 
 // TestTurnOff_EndsWhatOtherDevicesHaveOpen: a phone kept receiving what it had
-// opened before remote access was turned off.
+// opened before remote access was turned off. Somebody who does that from another
+// device is still told that it worked.
 func TestTurnOff_EndsWhatOtherDevicesHaveOpen(t *testing.T) {
 	var phone atomic.Bool // whether a new connection counts as one of a phone
 	real := webserver.ConnFromThisComputer
@@ -516,14 +518,14 @@ func TestTurnOff_EndsWhatOtherDevicesHaveOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A request that is running: the server waits for the end of its body.
-	running := func() (net.Conn, *bufio.Reader) {
+	running := func(body string) (net.Conn, *bufio.Reader) {
 		t.Helper()
 		conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(a.getWebServer().GetPort()))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { conn.Close() })
-		if _, err := conn.Write([]byte("PUT /api/remote-access HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n")); err != nil {
+		if _, err := fmt.Fprintf(conn, "PUT /api/remote-access HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", len(body)); err != nil {
 			t.Fatal(err)
 		}
 		answers := bufio.NewReader(conn)
@@ -532,21 +534,32 @@ func TestTurnOff_EndsWhatOtherDevicesHaveOpen(t *testing.T) {
 		}
 		return conn, answers
 	}
+	const turnOff = `{"enabled":false}`
 	phone.Store(true)
-	onPhone, _ := running()
+	onPhone, _ := running("{}")
+	tablet, toTablet := running(turnOff)
 	phone.Store(false)
-	here, answers := running()
+	here, answers := running("{}")
 
-	done := make(chan error, 1)
-	go func() { done <- a.SetRemoteAccess(false, 0) }()
+	if _, err := tablet.Write([]byte(turnOff)); err != nil {
+		t.Fatal(err)
+	}
 	// At once, and not only when the web server has been restarted.
 	_ = onPhone.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, err := onPhone.Read(make([]byte, 1))
 	if timeout, ok := err.(net.Error); err == nil || ok && timeout.Timeout() {
 		t.Errorf("the connection of the phone is still open: %v", err)
 	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	if resp, err := http.ReadResponse(toTablet, nil); err != nil || resp.StatusCode != http.StatusOK {
+		t.Errorf("no answer for the device that turned it off: %v, %v", resp, err)
+	} else if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Errorf("its answer broke off: %v", err)
+	}
+	if _, err := toTablet.ReadByte(); err != io.EOF {
+		t.Errorf("its connection goes on after the answer: %v", err)
+	}
+	if a.getWebServer().GetListenAddr() != "127.0.0.1" {
+		t.Error("the network is still open")
 	}
 
 	if _, err := here.Write([]byte("{}")); err != nil {

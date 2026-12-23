@@ -509,6 +509,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// carries its last result, which can be the summary of a private chat.
 	route("/api/routines", s.requirePermissionStrict(s.handleRoutines, hasRoutinesPerm))
 	route("/api/routines/parse", s.requirePermission(s.handleParseRoutine, hasRoutinesPerm))
+	route("/api/routines/channels", s.requirePermissionStrict(s.handleRoutineChannels, hasRoutinesPerm))
 	route("/api/routines/notices", s.requirePermissionStrict(s.handleRoutineNotices, hasRoutinesPerm))
 	route("/api/routines/", s.requirePermissionStrict(s.handleRoutine, hasRoutinesPerm))
 	route("/api/routines/sync-offset", s.requirePermission(s.handleRoutinesSyncOffset, hasRoutinesPerm))

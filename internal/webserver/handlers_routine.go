@@ -26,9 +26,10 @@ type RoutineBridge interface {
 	SyncRoutineUTCOffsets(minutes int) (int, error)
 }
 
-// RoutineRunBridge is what the app shows and does about a routine's runs.
-// *app.App implements it (asserted there).
+// RoutineRunBridge is what the app shows and does about routines beyond keeping
+// them. *app.App implements it (asserted there).
 type RoutineRunBridge interface {
+	RoutineChannels() routine.Channels
 	RunRoutineNow(id string) error
 	RoutineRunning(id string) bool
 	RoutineNoticeSeen(id string) error
@@ -129,6 +130,21 @@ func (s *Server) handleParseRoutine(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(draft)
+}
+
+// handleRoutineChannels handles GET /api/routines/channels: where a result can
+// be sent besides the app.
+func (s *Server) handleRoutineChannels(w http.ResponseWriter, r *http.Request) {
+	bridge, ok := s.bridge.(RoutineRunBridge)
+	if !ok {
+		http.Error(w, "routines not available", http.StatusNotImplemented)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, bridge.RoutineChannels())
 }
 
 // handleRoutineNotices handles GET /api/routines/notices: the routines the

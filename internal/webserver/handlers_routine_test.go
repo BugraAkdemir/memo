@@ -29,6 +29,10 @@ type routineTestBridge struct {
 	runErr  error
 }
 
+func (b *routineTestBridge) RoutineChannels() routine.Channels {
+	return routine.Channels{WhatsApp: true, WhatsAppSelfJID: "me@s.whatsapp.net"}
+}
+
 func (b *routineTestBridge) RunRoutineNow(id string) error {
 	b.started = append(b.started, id)
 	return b.runErr
@@ -312,5 +316,18 @@ func TestHandleRoutines_ListSaysWhenItRunsNextAndNoticesAreFiltered(t *testing.T
 	bridge.routines["busy"] = told
 	if got := list(s.handleRoutineNotices); len(got) != 1 || got[0]["last_error"] != "no model" {
 		t.Errorf("notices = %v, want the failed one", got)
+	}
+}
+
+func TestHandleRoutineChannels(t *testing.T) {
+	s := &Server{bridge: &routineTestBridge{}}
+	w := httptest.NewRecorder()
+	s.handleRoutineChannels(w, httptest.NewRequest(http.MethodGet, "/api/routines/channels", nil))
+	var got routine.Channels
+	if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+		t.Fatalf("status %d: %v", w.Code, err)
+	}
+	if !got.WhatsApp || got.Telegram || got.WhatsAppSelfJID != "me@s.whatsapp.net" {
+		t.Errorf("channels = %+v", got)
 	}
 }

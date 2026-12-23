@@ -70,23 +70,110 @@ func (a *App) ListRoutines() []routine.Routine {
 }
 
 // ParseRoutineText turns a free-text routine description into a Draft,
-// resolving any WhatsApp chat mention to an actual JID — the one piece of
+// resolving the WhatsApp chat to read to an actual JID — the one piece of
 // resolution the routine package itself can't do, since it doesn't depend on
-// internal/whatsapp.
+// internal/whatsapp — and leaving out channels that are not connected.
 func (a *App) ParseRoutineText(ctx context.Context, text string) (routine.Draft, error) {
 	extractor := routine.NewExtractor(a.buildRoutineDecider())
 	draft, err := extractor.Extract(ctx, text, time.Now())
 	if err != nil {
 		return routine.Draft{}, err
 	}
+	can := a.RoutineChannels()
+	if draft.DeliveryWhatsApp && !can.WhatsApp {
+		draft.DeliveryWhatsApp = false
+		draft.NotConnected = append(draft.NotConnected, "whatsapp")
+	}
+	if draft.DeliveryTelegram && !can.Telegram {
+		draft.DeliveryTelegram = false
+		draft.NotConnected = append(draft.NotConnected, "telegram")
+	}
+	if draft.ContextSourceType == string(routine.ContextWhatsApp) {
+		if chats, err := a.WhatsAppGetChats(); err == nil {
+			if chat, ok := findWhatsAppChat(chats, draft.WhatsAppChatHint); ok {
+				draft.WhatsAppSourceJID, draft.WhatsAppSourceName = chat.JID, chat.DisplayName
+			}
+		}
+	}
 	return draft, nil
+}
+
+// RoutineChannels says where a routine can send its result besides the app.
+func (a *App) RoutineChannels() routine.Channels {
+	c := routine.Channels{Telegram: a.linkedTelegramOwnerChatID() != 0}
+	if own := a.ownWhatsAppJIDs(); len(own) > 0 {
+		c.WhatsApp, c.WhatsAppSelfJID = true, own[0]
+	}
+	return c
+}
+
+// ownWhatsAppJIDs returns the forms the linked account's own chat can have, nil
+// when no account is linked.
+func (a *App) ownWhatsAppJIDs() []string {
+	if a.waClient == nil {
+		return nil
+	}
+	return a.waClient.OwnJIDs()
+}
+
+// findWhatsAppChat returns the one chat a person means by name: the chat called
+// that, or else the only one whose name contains it or is contained in it ("the
+// family group" for "Family"). Anything less certain is theirs to pick.
+func findWhatsAppChat(chats []whatsapp.ChatSummary, name string) (whatsapp.ChatSummary, bool) {
+	fold := func(s string) string {
+		return strings.ToLower(strings.NewReplacer("İ", "i", "I", "i", "ı", "i").Replace(strings.TrimSpace(s)))
+	}
+	want := fold(name)
+	if want == "" {
+		return whatsapp.ChatSummary{}, false
+	}
+	only := func(match func(have string) bool) (found whatsapp.ChatSummary, ok bool) {
+		n := 0
+		for _, c := range chats {
+			if have := fold(c.DisplayName); have != "" && match(have) {
+				found = c
+				n++
+			}
+		}
+		return found, n == 1
+	}
+	if c, ok := only(func(have string) bool { return have == want }); ok {
+		return c, true
+	}
+	return only(func(have string) bool {
+		return strings.Contains(have, want) || (len(have) >= 3 && strings.Contains(want, have))
+	})
+}
+
+// checkRoutineChats makes sure an enabled routine knows which chat it reads and
+// where its result goes, and fills in what only the backend knows. before is the
+// stored routine when r is an edit of one.
+func (a *App) checkRoutineChats(r, before *routine.Routine) error {
+	if r.ContextSource.Type == routine.ContextWhatsApp && r.ContextSource.WhatsAppJID == "" {
+		return routine.WithText(routine.ErrInvalid, a.t("Hangi WhatsApp sohbetinin okunacağını seç.", "Choose which WhatsApp chat to read."))
+	}
+	if r.DeliveryWhatsApp && r.WhatsAppTargetJID == "" {
+		return routine.WithText(routine.ErrInvalid, a.t("Sonucun hangi WhatsApp sohbetine gönderileceğini seç.", "Choose which WhatsApp chat gets the result."))
+	}
+	if r.DeliveryTelegram && r.TelegramTargetChatID == 0 {
+		if r.TelegramTargetChatID = a.linkedTelegramOwnerChatID(); r.TelegramTargetChatID == 0 {
+			return routine.WithText(routine.ErrInvalid, a.t("Telegram botu bağlı değil. Önce onu bağla ya da Telegram'ı kapat.", "No Telegram bot is linked. Link it first, or switch Telegram off."))
+		}
+	}
+	if own := a.ownWhatsAppJIDs(); len(own) > 0 {
+		r.WhatsAppTargetSelf = slices.Contains(own, r.WhatsAppTargetJID)
+	} else {
+		r.WhatsAppTargetSelf = before != nil && before.WhatsAppTargetSelf && before.WhatsAppTargetJID == r.WhatsAppTargetJID
+	}
+	return nil
 }
 
 // CreateRoutineFromDraft builds and persists a Routine from a (possibly
 // user-edited) Draft plus the explicit choices only a human should make:
-// whichever WhatsApp JID the hint resolved to, whether unattended tool
-// execution is allowed, the client's current UI language ("tr"/"en", see
-// Routine.Language's doc comment), and its current UTC offset in minutes
+// the WhatsApp chat the result is sent to (the one that is read comes with the
+// draft), whether unattended tool execution is allowed, the client's current
+// UI language ("tr"/"en", see Routine.Language's doc comment), and its
+// current UTC offset in minutes
 // (see Schedule.UTCOffsetMinutes's doc comment, BUG-M4) — the backend has no
 // locale or timezone of its own and this is the only point in the routine
 // lifecycle where a client is actually asking to have something created, so
@@ -115,11 +202,12 @@ func (a *App) CreateRoutineFromDraft(originalText string, d routine.Draft, whats
 		contextType = routine.ContextNone
 	}
 
-	telegramTargetChatID := int64(0)
-	deliveryTelegram := false
-	if d.DeliveryTelegram {
-		telegramTargetChatID = a.linkedTelegramOwnerChatID()
-		deliveryTelegram = telegramTargetChatID != 0
+	source := routine.ContextSource{Type: contextType, WebSearchQuery: d.WebSearchQuery}
+	if contextType == routine.ContextWhatsApp {
+		source.WhatsAppJID, source.WhatsAppName = d.WhatsAppSourceJID, d.WhatsAppSourceName
+	}
+	if !d.DeliveryWhatsApp {
+		whatsAppTargetJID, d.WhatsAppTargetName = "", ""
 	}
 
 	r := routine.Routine{
@@ -137,21 +225,20 @@ func (a *App) CreateRoutineFromDraft(originalText string, d routine.Draft, whats
 		// ones the extractor happened to classify as needing "real" actions.
 		// See runRoutineGenerate's doc comment for the execution side of
 		// this.
-		AgentMode:        true,
-		AutoApproveTools: autoApproveTools,
-		ContextSource: routine.ContextSource{
-			Type:           contextType,
-			WhatsAppJID:    whatsAppTargetJID,
-			WebSearchQuery: d.WebSearchQuery,
-		},
-		DeliveryWhatsApp:     d.DeliveryWhatsApp,
-		WhatsAppTargetJID:    whatsAppTargetJID,
-		DeliveryTelegram:     deliveryTelegram,
-		TelegramTargetChatID: telegramTargetChatID,
-		Language:             language,
-		Enabled:              true,
+		AgentMode:          true,
+		AutoApproveTools:   autoApproveTools,
+		ContextSource:      source,
+		DeliveryWhatsApp:   d.DeliveryWhatsApp,
+		WhatsAppTargetJID:  whatsAppTargetJID,
+		WhatsAppTargetName: d.WhatsAppTargetName,
+		DeliveryTelegram:   d.DeliveryTelegram,
+		Language:           language,
+		Enabled:            true,
 	}
 	if err := r.Validate(); err != nil {
+		return nil, err
+	}
+	if err := a.checkRoutineChats(&r, nil); err != nil {
 		return nil, err
 	}
 	return a.routineStore.Create(r)
@@ -215,6 +302,12 @@ func (a *App) CreateRoutineFromChat(ctx context.Context, text string) (string, e
 	whatsAppTargetJID, deliveryWhatsApp, deliveryTelegram := a.resolveRoutineDeliveryTarget(ctx, draft.DeliveryWhatsApp, draft.DeliveryTelegram)
 	draft.DeliveryWhatsApp = deliveryWhatsApp
 	draft.DeliveryTelegram = deliveryTelegram
+	if draft.ContextSourceType == string(routine.ContextWhatsApp) && draft.WhatsAppSourceJID == "" {
+		return "", fmt.Errorf(a.t(
+			"okunacak WhatsApp sohbeti bulunamadı (%q). Rutin oluşturulmadı; kullanıcıya sohbetin WhatsApp'taki tam adını sor",
+			"the WhatsApp chat to read was not found (%q). No routine was created; ask the user for the chat's exact name in WhatsApp"),
+			draft.WhatsAppChatHint)
+	}
 
 	const autoApproveTools = true
 
@@ -313,16 +406,16 @@ func (a *App) ListRoutinesForChat(ctx context.Context) (string, error) {
 	}
 	var b strings.Builder
 	for _, r := range routines {
-		state := "aktif"
+		state := a.t("aktif", "on")
 		if !r.Enabled {
-			state = "pasif"
+			state = a.t("pasif", "off")
 		}
-		channelStr := routineChannelSummary(r)
-		if channelStr == "" {
-			channelStr = "kanal yok"
+		fmt.Fprintf(&b, a.t("id=%s | %s | saat %s (%s) | sonuç: %s | %q", "id=%s | %s | at %s (%s) | result: %s | %q"),
+			r.ID, state, r.Schedule.TimeOfDay, a.routineScheduleDays(r), a.routineChannelSummary(r), r.Prompt)
+		if r.LastError != "" {
+			fmt.Fprintf(&b, a.t(" | son çalışma başarısız: %s", " | last run failed: %s"), r.LastError)
 		}
-		fmt.Fprintf(&b, "id=%s | %s | saat %s (%s) | %s | %q\n",
-			r.ID, state, r.Schedule.TimeOfDay, a.routineScheduleDays(r), channelStr, r.Prompt)
+		b.WriteString("\n")
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }
@@ -349,13 +442,14 @@ func (a *App) DeleteRoutineForChat(ctx context.Context, id string) (string, erro
 // since the tool's caller only supplies free text and can't otherwise see
 // how it was interpreted (time/weekdays/delivery channel).
 func (a *App) summarizeCreatedRoutine(r *routine.Routine) string {
-	channelStr := routineChannelSummary(*r)
-	if channelStr == "" {
-		channelStr = a.t("hiçbir kanal bağlı değil, bildirim gidemeyecek", "no channel connected, no notification can be sent")
+	text := fmt.Sprintf(a.t("Rutin oluşturuldu: %s saat %s. İlk çalışma: %s. Sonuç: %s. Prompt: %q",
+		"Routine created: %s at %s. First run: %s. Result: %s. Prompt: %q"),
+		a.routineScheduleDays(*r), r.Schedule.TimeOfDay, r.NextRun(time.Now()).Format("2006-01-02 15:04"),
+		a.routineChannelSummary(*r), r.Prompt)
+	if r.ContextSource.Type == routine.ContextWhatsApp {
+		text += fmt.Sprintf(a.t(" Okunan WhatsApp sohbeti: %s.", " WhatsApp chat it reads: %s."), r.ContextSource.WhatsAppName)
 	}
-	return fmt.Sprintf(a.t("Rutin oluşturuldu: %s saat %s, %s üzerinden gönderilecek. Prompt: %q",
-		"Routine created: will be sent via %s at %s, %s. Prompt: %q"),
-		a.routineScheduleDays(*r), r.Schedule.TimeOfDay, channelStr, r.Prompt)
+	return text
 }
 
 // routineScheduleDays formats a routine's weekdays for chat-facing text —
@@ -364,19 +458,21 @@ func (a *App) routineScheduleDays(r routine.Routine) string {
 	if len(r.Schedule.Weekdays) == 0 {
 		return a.t("her gün", "every day")
 	}
-	names := make([]string, len(r.Schedule.Weekdays))
-	for i, w := range r.Schedule.Weekdays {
-		names[i] = w.String()
+	days := strings.Split(a.t("Pazar,Pazartesi,Salı,Çarşamba,Perşembe,Cuma,Cumartesi",
+		"Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday"), ",")
+	names := make([]string, 0, len(r.Schedule.Weekdays))
+	for _, w := range r.Schedule.Weekdays {
+		if w >= time.Sunday && w <= time.Saturday {
+			names = append(names, days[w])
+		}
 	}
 	return strings.Join(names, ", ")
 }
 
-// routineChannelSummary formats a routine's enabled delivery channels for
-// chat-facing text, or "" if none are enabled — shared by
-// summarizeCreatedRoutine and ListRoutinesForChat, which each pick their
-// own wording for the empty case.
-func routineChannelSummary(r routine.Routine) string {
-	channels := make([]string, 0, 2)
+// routineChannelSummary says for chat-facing text where a routine's result
+// goes. It can always be read in the app.
+func (a *App) routineChannelSummary(r routine.Routine) string {
+	channels := []string{a.t("Memo'da Rutinler ekranı", "the Routines screen in Memo")}
 	if r.DeliveryWhatsApp {
 		channels = append(channels, "WhatsApp")
 	}
@@ -426,6 +522,13 @@ func (a *App) UpdateRoutine(r routine.Routine) (*routine.Routine, error) {
 	// "Could not update: routine: invalid" on its toggle (found live).
 	if r.Enabled {
 		if err := r.Validate(); err != nil {
+			return nil, err
+		}
+		before, err := a.routineStore.Get(r.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := a.checkRoutineChats(&r, before); err != nil {
 			return nil, err
 		}
 	}
@@ -487,7 +590,7 @@ func (a *App) tellRoutineFailed(ctx context.Context, r routine.Routine) {
 // isOwnRoutineChat reports whether r's WhatsApp messages go to the account's
 // own "message yourself" chat.
 func (a *App) isOwnRoutineChat(r routine.Routine) bool {
-	return r.WhatsAppTargetSelf || (a.waClient != nil && slices.Contains(a.waClient.OwnJIDs(), r.WhatsAppTargetJID))
+	return r.WhatsAppTargetSelf || slices.Contains(a.ownWhatsAppJIDs(), r.WhatsAppTargetJID)
 }
 
 // DeleteRoutine removes a routine.
@@ -506,7 +609,22 @@ func (a *App) SyncRoutineUTCOffsets(minutes int) (int, error) {
 	if a.routineStore == nil {
 		return 0, nil
 	}
+	a.noteOwnChats()
 	return a.routineStore.SyncUTCOffset(minutes)
+}
+
+// noteOwnChats fills in WhatsAppTargetSelf for routines saved before it existed.
+// It needs a linked WhatsApp, which is there by the time a client connects.
+func (a *App) noteOwnChats() {
+	own := a.ownWhatsAppJIDs()
+	for _, r := range a.routineStore.List() {
+		if !r.DeliveryWhatsApp || r.WhatsAppTargetSelf || !slices.Contains(own, r.WhatsAppTargetJID) {
+			continue
+		}
+		if _, err := a.routineStore.Modify(r.ID, func(cur *routine.Routine) { cur.WhatsAppTargetSelf = true }); err != nil {
+			logx.Printf("routine: note own chat: %v", err)
+		}
+	}
 }
 
 // runRoutineGenerate is the routine.GenerateFn wired into the RoutineLoop.

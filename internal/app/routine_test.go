@@ -774,3 +774,81 @@ func TestUpdateRoutine_CountsFromNowAfterSwitchingOnOrOtherTimes(t *testing.T) {
 		t.Errorf("after another time: EnabledAt = %v, want now", got.EnabledAt)
 	}
 }
+
+// "Summarise the family group and send it to me" used to post the summary to the
+// family group: one field was both the chat that is read and the one written to.
+func TestCreateRoutineFromDraft_ReadsOneChatAndWritesToAnother(t *testing.T) {
+	a := newRoutineTestApp(t)
+	st, err := routine.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.routineStore = st
+	draft := routine.Draft{
+		TimeOfDay: "20:00", Prompt: "summarise", ContextSourceType: "whatsapp",
+		WhatsAppSourceJID: "family@g.us", WhatsAppSourceName: "Family",
+		DeliveryWhatsApp: true, WhatsAppTargetName: "Me",
+	}
+	got, err := a.CreateRoutineFromDraft("x", draft, "me@s.whatsapp.net", false, "en", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ContextSource.WhatsAppJID != "family@g.us" || got.WhatsAppTargetJID != "me@s.whatsapp.net" {
+		t.Errorf("reads %q, writes to %q", got.ContextSource.WhatsAppJID, got.WhatsAppTargetJID)
+	}
+
+	// Without the chat to read it would run on nothing every evening.
+	unknown := draft
+	unknown.WhatsAppSourceJID = ""
+	if _, err := a.CreateRoutineFromDraft("x", unknown, "me@s.whatsapp.net", false, "en", nil); !errors.Is(err, routine.ErrInvalid) {
+		t.Errorf("without a chat to read: %v, want ErrInvalid", err)
+	}
+	// It used to be saved without Telegram, and without a word about it.
+	telegramToo := draft
+	telegramToo.DeliveryTelegram = true
+	if _, err := a.CreateRoutineFromDraft("x", telegramToo, "me@s.whatsapp.net", false, "en", nil); !errors.Is(err, routine.ErrInvalid) {
+		t.Errorf("to a Telegram bot that is not linked: %v, want ErrInvalid", err)
+	}
+	// No channel at all is fine: the result is read in the app.
+	inApp := draft
+	inApp.DeliveryWhatsApp = false
+	if got, err = a.CreateRoutineFromDraft("x", inApp, "me@s.whatsapp.net", false, "en", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got.WhatsAppTargetJID != "" || got.ContextSource.WhatsAppJID != "family@g.us" {
+		t.Errorf("in the app only: %+v", got)
+	}
+}
+
+func TestFindWhatsAppChat(t *testing.T) {
+	chats := []whatsapp.ChatSummary{
+		{JID: "1@g.us", DisplayName: "AİLE"},
+		{JID: "2@g.us", DisplayName: "İş Ekibi"},
+		{JID: "3@g.us", DisplayName: "İş Ekibi Ankara"},
+		{JID: "4@s.whatsapp.net", DisplayName: "Ali"},
+		{JID: "5@s.whatsapp.net", DisplayName: "Ali Veli"},
+		{JID: "6@s.whatsapp.net", DisplayName: ""},
+	}
+	for name, want := range map[string]string{
+		"aile":       "1@g.us",
+		"Aile grubu": "1@g.us",
+		"iş ekibi":   "2@g.us", // the exact name wins over a longer one
+		"ankara":     "3@g.us",
+		"ekibi":      "", // two of them
+		"ali":        "4@s.whatsapp.net",
+		"komşular":   "",
+		"":           "",
+	} {
+		got, ok := findWhatsAppChat(chats, name)
+		if ok != (want != "") || (ok && got.JID != want) {
+			t.Errorf("findWhatsAppChat(%q) = %q, %v, want %q", name, got.JID, ok, want)
+		}
+	}
+}
+
+func TestRoutineChannels_NothingConnected(t *testing.T) {
+	a := newRoutineTestApp(t)
+	if got := a.RoutineChannels(); got.WhatsApp || got.Telegram || got.WhatsAppSelfJID != "" {
+		t.Errorf("channels = %+v, want none", got)
+	}
+}

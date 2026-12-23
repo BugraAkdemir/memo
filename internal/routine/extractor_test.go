@@ -66,7 +66,9 @@ func TestExtractor_ParsesJSONWrappedInProseAndFences(t *testing.T) {
 	}
 }
 
-func TestExtractor_DefaultsToWhatsAppWhenUnspecified(t *testing.T) {
+// Without a channel the result is shown in the app. WhatsApp used to be the
+// default, which a person who never connected it could not even save.
+func TestExtractor_NoChannelWhenUnspecified(t *testing.T) {
 	canned := `{"time_of_day":"09:00","weekdays":[],"prompt":"x","needs_agent_mode":false,"context_source_type":"none","delivery_whatsapp":false,"delivery_telegram":false}`
 	e := NewExtractor(func(ctx context.Context, system, user string) (string, error) {
 		return canned, nil
@@ -76,18 +78,31 @@ func TestExtractor_DefaultsToWhatsAppWhenUnspecified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if !d.DeliveryWhatsApp {
-		t.Errorf("expected WhatsApp delivery to default true when nothing was specified, got whatsapp=%v telegram=%v", d.DeliveryWhatsApp, d.DeliveryTelegram)
+	if d.DeliveryWhatsApp || d.DeliveryTelegram {
+		t.Errorf("whatsapp=%v telegram=%v, want neither when nothing was said", d.DeliveryWhatsApp, d.DeliveryTelegram)
 	}
-	if d.DeliveryTelegram {
-		t.Error("expected Telegram delivery to stay false when nothing was specified — only WhatsApp is the safe/simple default")
+}
+
+// Which chat is read or written to is never the model's to decide.
+func TestExtractor_IgnoresChatIdsFromTheModel(t *testing.T) {
+	canned := `{"time_of_day":"09:00","weekdays":[],"prompt":"x","context_source_type":"whatsapp","whatsapp_chat_hint":"Aile","whatsapp_source_jid":"1@g.us","whatsapp_source_name":"Aile","whatsapp_target_name":"Aile","not_connected":["telegram"]}`
+	e := NewExtractor(func(ctx context.Context, system, user string) (string, error) {
+		return canned, nil
+	})
+	d, err := e.Extract(context.Background(), "aile grubunu özetle", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.WhatsAppSourceJID != "" || d.WhatsAppSourceName != "" || d.WhatsAppTargetName != "" || len(d.NotConnected) != 0 {
+		t.Errorf("draft = %+v, want no chat ids or names from the model", d)
+	}
+	if d.WhatsAppChatHint != "Aile" {
+		t.Errorf("hint = %q, want Aile", d.WhatsAppChatHint)
 	}
 }
 
 // TestExtractor_RespectsExplicitTelegramOnly confirms an explicit
-// delivery_telegram:true, delivery_whatsapp:false is NOT overridden by the
-// "default to WhatsApp" fallback — that fallback only applies when the LLM
-// picked neither channel.
+// delivery_telegram:true, delivery_whatsapp:false comes back as it was said.
 func TestExtractor_RespectsExplicitTelegramOnly(t *testing.T) {
 	canned := `{"time_of_day":"09:00","weekdays":[],"prompt":"x","needs_agent_mode":false,"context_source_type":"none","delivery_whatsapp":false,"delivery_telegram":true}`
 	e := NewExtractor(func(ctx context.Context, system, user string) (string, error) {

@@ -122,7 +122,7 @@ func (s Schedule) FiresOn(day time.Weekday) bool {
 // unattended.
 type ContextSource struct {
 	Type         ContextSourceType `json:"type"`
-	WhatsAppJID  string            `json:"whatsapp_jid,omitempty"`
+	WhatsAppJID  string            `json:"whatsapp_jid,omitempty"`  // the chat that is read, not the one written to
 	WhatsAppName string            `json:"whatsapp_name,omitempty"` // display only
 	// WebSearchQuery is the query internal/websearch.Search runs when Type is
 	// ContextWebSearch — extracted from the routine's own free-text
@@ -131,6 +131,14 @@ type ContextSource struct {
 	// instruction handed to the LLM alongside the results, not a search
 	// query.
 	WebSearchQuery string `json:"web_search_query,omitempty"`
+}
+
+// Channels says where a routine can send its result besides the app itself.
+type Channels struct {
+	WhatsApp bool `json:"whatsapp"`
+	// WhatsAppSelfJID is the account's own "message yourself" chat.
+	WhatsAppSelfJID string `json:"whatsapp_self_jid,omitempty"`
+	Telegram        bool   `json:"telegram"`
 }
 
 // Routine is a single user-defined scheduled automation.
@@ -162,6 +170,8 @@ type Routine struct {
 
 	DeliveryWhatsApp  bool   `json:"delivery_whatsapp"`
 	WhatsAppTargetJID string `json:"whatsapp_target_jid,omitempty"`
+	// WhatsAppTargetName is for display only.
+	WhatsAppTargetName string `json:"whatsapp_target_name,omitempty"`
 	// WhatsAppTargetSelf marks the target as the account's own "message
 	// yourself" chat: only there may Memo write about itself (a permission
 	// question, a failure), and only there does a late run still make sense.

@@ -64,6 +64,7 @@ while true; do
   sleep 1
 
   echo "Starting backend..."
+  touch backend.log && chmod 600 backend.log
   ./memo --headless --port 8090 > backend.log 2>&1 &
   BACKEND_PID=$!
 

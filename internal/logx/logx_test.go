@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -141,6 +144,42 @@ func TestSetOutput(t *testing.T) {
 
 	if !strings.Contains(buf.String(), "redirected message") {
 		t.Errorf("output missing redirected message, got: %s", buf.String())
+	}
+}
+
+// A log file of an earlier version was readable for every account on the
+// computer. It gets the right mode when it is opened, and keeps what is in it.
+func TestOpenFile_OnlyForThisAccount(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such file mode; the folder of the account protects the file")
+	}
+	dir := t.TempDir()
+	old := filepath.Join(dir, "backend.log")
+	if err := os.WriteFile(old, []byte("before\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(old, 0o644); err != nil { // whatever the umask is
+		t.Fatal(err)
+	}
+	for _, path := range []string{old, filepath.Join(dir, "repl.log")} {
+		f, err := OpenFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString("after\n"); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		st, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != 0o600 {
+			t.Errorf("%s has mode %o, want 600", filepath.Base(path), st.Mode().Perm())
+		}
+	}
+	if got, _ := os.ReadFile(old); string(got) != "before\nafter\n" {
+		t.Errorf("the log holds %q", got)
 	}
 }
 

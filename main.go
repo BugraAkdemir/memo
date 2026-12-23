@@ -228,7 +228,7 @@ func main() {
 	// straight to os.Stderr below, bypassing this redirect entirely.
 	if interactive {
 		os.MkdirAll(config.DataDir(), 0755)
-		if logFile, err := os.OpenFile(config.DataPath("repl.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); err == nil {
+		if logFile, err := logx.OpenFile(config.DataPath("repl.log")); err == nil {
 			defer logFile.Close()
 			logx.SetOutput(logFile)
 			log.SetOutput(logFile)
@@ -502,7 +502,7 @@ func spawnDetachedBackend(port int) error {
 	if err := os.MkdirAll(config.DataDir(), 0755); err != nil {
 		return fmt.Errorf("veri dizini oluşturulamadı: %w", err)
 	}
-	logFile, err := os.OpenFile(config.DataPath("backend.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	logFile, err := logx.OpenFile(config.DataPath("backend.log"))
 	if err != nil {
 		return fmt.Errorf("backend log dosyası açılamadı: %w", err)
 	}
@@ -722,7 +722,7 @@ func runDesktopSessionMain(port int, uiPath string, uiArgs []string) int {
 
 	var logOut io.Writer = io.Discard
 	_ = os.MkdirAll(config.DataDir(), 0755)
-	if logFile, lErr := os.OpenFile(config.DataPath("backend.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); lErr == nil {
+	if logFile, lErr := logx.OpenFile(config.DataPath("backend.log")); lErr == nil {
 		defer logFile.Close()
 		logOut = logFile
 	}

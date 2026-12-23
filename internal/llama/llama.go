@@ -355,7 +355,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 	}
 	s.logPath = logPath
 	s.logStartOffset = logOffset
-	if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); ferr == nil {
+	if f, ferr := logx.OpenFile(logPath); ferr == nil {
 		s.logFile = f
 		s.cmd.Stdout = f
 		s.cmd.Stderr = f

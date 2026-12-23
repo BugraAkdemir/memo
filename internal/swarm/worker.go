@@ -88,7 +88,7 @@ func (w *RPCWorker) Start(binaryPath string, threads int) error {
 		w.logFile = nil
 	}
 	logPath := config.DataPath(fmt.Sprintf("rpc-server-%d.log", w.wantPort))
-	if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); ferr == nil {
+	if f, ferr := logx.OpenFile(logPath); ferr == nil {
 		w.logFile = f
 		w.cmd.Stdout = f
 		w.cmd.Stderr = f

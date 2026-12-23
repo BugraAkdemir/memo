@@ -1,12 +1,25 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"memo/internal/config"
 )
+
+func writeTestFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestRemoveCLI(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -161,14 +174,18 @@ func TestPreserveMemoryDir(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	if err := preserveMemoryDir(dataDir); err != nil {
+	backupDir, err := preserveMemoryDir(dataDir)
+	if err != nil {
 		t.Fatalf("preserveMemoryDir() error = %v", err)
+	}
+	if filepath.Dir(backupDir) != home || !strings.HasPrefix(filepath.Base(backupDir), "memo-memory-backup-") {
+		t.Fatalf("backup went to %q, want a dated folder in the home folder", backupDir)
 	}
 
 	if _, err := os.Stat(memoryDir); !os.IsNotExist(err) {
 		t.Errorf("original memory dir should be gone, stat err = %v", err)
 	}
-	backupFile := filepath.Join(home, "memo-memory-backup", "memory.db")
+	backupFile := filepath.Join(backupDir, "memory.db")
 	if content, err := os.ReadFile(backupFile); err != nil {
 		t.Fatalf("expected backup at %s: %v", backupFile, err)
 	} else if string(content) != "data" {
@@ -181,7 +198,110 @@ func TestPreserveMemoryDir_NoMemoryDirIsNotError(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	if err := preserveMemoryDir(dataDir); err != nil {
-		t.Fatalf("preserveMemoryDir() with no memory dir should not error, got %v", err)
+	if dir, err := preserveMemoryDir(dataDir); err != nil || dir != "" {
+		t.Fatalf("preserveMemoryDir() with no memory dir = %q, %v, want nothing", dir, err)
+	}
+}
+
+func TestPreserveMemoryDir_NeverTouchesAnEarlierBackup(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	seen := map[string]bool{}
+	for _, body := range []string{"first", "second"} {
+		dataDir := t.TempDir()
+		writeTestFile(t, filepath.Join(dataDir, "memory", "memory.db"), body)
+		dir, err := preserveMemoryDir(dataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[dir] {
+			t.Fatalf("both backups went to %s", dir)
+		}
+		seen[dir] = true
+	}
+	if len(seen) != 2 {
+		t.Fatalf("backups = %v, want two folders", seen)
+	}
+	for dir := range seen {
+		if _, err := os.Stat(filepath.Join(dir, "memory.db")); err != nil {
+			t.Errorf("%s lost its memory: %v", dir, err)
+		}
+	}
+}
+
+func TestCopyDirChecked(t *testing.T) {
+	src, dst := t.TempDir(), filepath.Join(t.TempDir(), "copy")
+	writeTestFile(t, filepath.Join(src, "memory.db"), "data")
+	writeTestFile(t, filepath.Join(src, "notes", "a.md"), "note")
+	if err := copyDirChecked(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"memory.db": "data", filepath.Join("notes", "a.md"): "note"} {
+		if got, err := os.ReadFile(filepath.Join(dst, name)); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(src, "memory.db")); err != nil {
+		t.Errorf("the original must stay until the copy is checked: %v", err)
+	}
+}
+
+// "Keep memory" is on and the home folder takes no new file: the uninstall has to
+// stop before it deletes anything.
+func TestUninstallMemo_DeletesNothingWhenTheMemoryCannotBeSaved(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that refuses writes")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dataDir := filepath.Join(home, ".memo", "data")
+	t.Setenv("MEMO_DATA_DIR", dataDir)
+	config.ResetForTests()
+	t.Cleanup(config.ResetForTests)
+	memoryDB := filepath.Join(dataDir, "memory", "memory.db")
+	chat := filepath.Join(dataDir, "sessions", "chat.json")
+	writeTestFile(t, memoryDB, "data")
+	writeTestFile(t, chat, "{}")
+
+	if err := os.Chmod(home, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(home, 0o700) })
+
+	a := &App{}
+	backup, err := a.UninstallMemo(true)
+	var worded *WordedError
+	if !errors.As(err, &worded) || worded.ErrorCode() != "uninstall_backup_failed" || backup != "" {
+		t.Fatalf("UninstallMemo() = %q, %v, want the sentence about the backup", backup, err)
+	}
+	for _, f := range []string{memoryDB, chat} {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("%s is gone although the uninstall stopped: %v", f, err)
+		}
+	}
+}
+
+func TestUninstallMemo_KeepsTheMemoryAndSaysWhere(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("removes the ProgramData folders and starts the Setup uninstaller there")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dataDir := filepath.Join(home, ".memo", "data")
+	t.Setenv("MEMO_DATA_DIR", dataDir)
+	config.ResetForTests()
+	t.Cleanup(config.ResetForTests)
+	writeTestFile(t, filepath.Join(dataDir, "memory", "memory.db"), "data")
+
+	a := &App{}
+	backup, err := a.UninstallMemo(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(backup, "memory.db")); err != nil || string(got) != "data" {
+		t.Errorf("backup in %q = %q, %v", backup, got, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".memo")); !os.IsNotExist(err) {
+		t.Errorf("~/.memo should be gone, stat err = %v", err)
 	}
 }

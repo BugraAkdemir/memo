@@ -2,10 +2,13 @@ package app
 
 import (
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"memo/internal/config"
 	"memo/internal/logx"
@@ -111,61 +114,182 @@ func (a *App) ReinstallCLI() error {
 // data/config dirs and, best-effort, launches the Inno Setup uninstaller
 // (unins000.exe, always generated next to the installed exe) so Windows
 // users get a real "remove program" rather than just a data wipe.
-func (a *App) UninstallMemo(keepMemory bool) error {
+//
+// With keepMemory the memory folder is saved first and the place it was saved to
+// is returned ("" when there was none). When it cannot be saved nothing at all is
+// removed: "keep my memory" must never end with the memory gone.
+func (a *App) UninstallMemo(keepMemory bool) (string, error) {
 	dataDir := config.DataDir()
 	configDir := config.ConfigDir()
 
+	backup := ""
 	if keepMemory {
-		if err := preserveMemoryDir(dataDir); err != nil {
-			logx.Printf("WARN: uninstall: hafıza yedeklenemedi: %v", err)
+		var err error
+		if backup, err = a.backUpMemoryForUninstall(dataDir); err != nil {
+			return "", err
 		}
 	}
 
 	if runtime.GOOS == "windows" {
+		// Windows refuses to delete a file somebody still has open.
+		a.closeStoresForRestore()
 		if err := os.RemoveAll(dataDir); err != nil {
-			return fmt.Errorf("veri klasörü kaldırılamadı: %w", err)
+			return backup, a.uninstallRemoveError(dataDir, backup, err)
 		}
 		if err := os.RemoveAll(configDir); err != nil {
-			return fmt.Errorf("config klasörü kaldırılamadı: %w", err)
+			return backup, a.uninstallRemoveError(configDir, backup, err)
 		}
 		launchWindowsUninstaller()
 		logx.Info("Memo verileri kaldırıldı (Windows uygulama kaldırıcısı tetiklendi)")
-		return nil
+		return backup, nil
 	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return err
+		return backup, err
 	}
-	os.Remove(filepath.Join(home, ".local", "bin", "memo"))
-
 	memoHome, err := memoHomeDir()
 	if err != nil {
-		return err
+		return backup, err
 	}
+	os.Remove(filepath.Join(home, ".local", "bin", "memo"))
 	if err := os.RemoveAll(memoHome); err != nil {
-		return fmt.Errorf("~/.memo kaldırılamadı: %w", err)
+		return backup, a.uninstallRemoveError(memoHome, backup, err)
 	}
 
 	logx.Info("Memo kaldırıldı")
-	return nil
+	return backup, nil
 }
 
-// preserveMemoryDir moves the memory subdirectory out to ~/memo-memory-backup
-// so a subsequent reinstall's fresh data dir doesn't destroy it. Visible
-// (not dot-prefixed) so the user can find and restore it manually.
-func preserveMemoryDir(dataDir string) error {
+// uninstallRemoveError says which folder could not be removed and, when the memory
+// was already moved to safety, where it is now.
+func (a *App) uninstallRemoveError(dir, backup string, cause error) error {
+	text := fmt.Sprintf(a.t("%s klasörü tamamen silinemedi: %v.", "The folder %s could not be removed completely: %v."), dir, cause)
+	if backup != "" {
+		text += " " + fmt.Sprintf(a.t("Hafızan güvende: %s", "Your memory is safe in %s"), backup)
+	}
+	return &WordedError{code: "uninstall_remove_failed", cause: cause, text: text}
+}
+
+// backUpMemoryForUninstall closes the memory database, saves its folder and returns
+// where to. On failure the database is opened again, so Memo keeps working.
+func (a *App) backUpMemoryForUninstall(dataDir string) (string, error) {
+	// An open database can neither be renamed on Windows nor copied safely.
+	a.storeMu.Lock()
+	store := a.store
+	a.store = nil
+	a.storeMu.Unlock()
+	if store != nil {
+		if err := store.Close(); err != nil {
+			logx.Printf("WARN: uninstall: memory store close: %v", err)
+		}
+	}
+
+	backup, err := preserveMemoryDir(dataDir)
+	if err == nil {
+		return backup, nil
+	}
+	logx.Printf("uninstall stopped, the memory could not be saved: %v", err)
+	if store != nil {
+		a.clientMu.RLock()
+		client := a.embeddingClient
+		if client == nil {
+			client = a.client
+		}
+		a.clientMu.RUnlock()
+		if client != nil {
+			a.reinitMemoryStore(client, a.cfg.API.EmbeddingModel)
+		}
+	}
+	return "", &WordedError{code: "uninstall_backup_failed", cause: err, text: fmt.Sprintf(a.t(
+		"Hafızan yedeklenemedi, bu yüzden hiçbir şey silinmedi (%v). Diskte yer aç ve tekrar dene ya da \"Hafızayı koru\" seçeneğini kapat.",
+		"Your memory could not be saved, so nothing was deleted (%v). Free some disk space and try again, or switch off \"Keep memory\"."), err)}
+}
+
+// preserveMemoryDir moves the memory subdirectory out to a new, dated
+// ~/memo-memory-backup-… folder, so a subsequent reinstall's fresh data dir
+// doesn't destroy it, and returns that folder ("" when there is no memory yet).
+// Visible (not dot-prefixed) so the user can find and restore it manually; an
+// earlier backup is never touched. When the folder cannot simply be moved (other
+// disk) it is copied and checked, and the original stays where it was.
+func preserveMemoryDir(dataDir string) (string, error) {
 	memoryDir := filepath.Join(dataDir, "memory")
 	if _, err := os.Stat(memoryDir); err != nil {
-		return nil // nothing to preserve
+		if os.IsNotExist(err) {
+			return "", nil // nothing to preserve
+		}
+		return "", err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
+		return "", err
+	}
+	base := filepath.Join(home, "memo-memory-backup-"+time.Now().Format("20060102-150405"))
+	backupDir := base
+	for n := 2; ; n++ {
+		if _, err := os.Lstat(backupDir); os.IsNotExist(err) {
+			break
+		} else if err != nil {
+			return "", err
+		}
+		backupDir = fmt.Sprintf("%s-%d", base, n)
+	}
+	if err := os.Rename(memoryDir, backupDir); err == nil {
+		return backupDir, nil
+	}
+	if err := copyDirChecked(memoryDir, backupDir); err != nil {
+		os.RemoveAll(backupDir) // half a copy, made just now
+		return "", err
+	}
+	return backupDir, nil
+}
+
+// copyDirChecked copies a folder and compares the size of every file it wrote.
+func copyDirChecked(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o700)
+		}
+		return copyFileChecked(path, target)
+	})
+}
+
+func copyFileChecked(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
 		return err
 	}
-	backupDir := filepath.Join(home, "memo-memory-backup")
-	os.RemoveAll(backupDir)
-	return os.Rename(memoryDir, backupDir)
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	written, err := io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if info.Size() != written {
+		return fmt.Errorf("%s: copied %d of %d bytes", filepath.Base(src), written, info.Size())
+	}
+	return nil
 }
 
 // launchWindowsUninstaller best-effort launches the Inno Setup-generated

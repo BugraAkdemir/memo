@@ -2,8 +2,10 @@
 # Memo — uninstaller for Linux / macOS.
 #
 #   curl -fsSL https://data.memocpp.com/uninstall.sh | bash
+#   bash uninstall.sh [-y|--yes]   # no questions: saves your memory, then removes Memo
 #
-# Removes all Memo files. Optionally backs up your memory data before removal.
+# Removes all Memo files. Optionally backs up your memory data before removal; when
+# that backup fails, nothing is removed.
 set -euo pipefail
 
 # ── colours ──────────────────────────────────────────────────────────────────
@@ -14,6 +16,13 @@ YELLOW="\033[33m"
 RED="\033[31m"
 BLUE="\033[34m"
 NC="\033[0m"
+
+ASSUME_YES=false
+case "${1:-}" in
+    -y|--yes) ASSUME_YES=true ;;
+    "")       ;;
+    *) echo -e "${RED}Unknown argument: $1${NC}" >&2; exit 1 ;;
+esac
 
 # clear fails (nonzero exit) when $TERM isn't set - happens any time this
 # runs without a real pty (piped curl | bash over some SSH/provisioning
@@ -57,7 +66,10 @@ fi
 
 DO_BACKUP=false
 if $HAS_MEMORY; then
-    if [ -t 0 ]; then
+    answer=""
+    if $ASSUME_YES; then
+        answer="yes"
+    elif [ -t 0 ]; then
         echo -ne "${YELLOW}Save your memory data before uninstalling? (yes/no) [yes]: ${NC}"
         read -r answer
     else
@@ -70,50 +82,59 @@ if $HAS_MEMORY; then
     esac
 fi
 
-if $DO_BACKUP; then
-    # find a writable Documents folder
-    DOCS_DIR=""
-    for d in "$HOME/Documents" "$HOME/Belgeler" "$HOME/Documentos" "$HOME/Dokumente"; do
-        if [ -d "$d" ]; then DOCS_DIR="$d"; break; fi
+# save_memory <data folder> <zip file to write> — 0 only when everything is really in the
+# backup; the caller removes nothing otherwise. machine.key belongs in it: without that
+# file the API keys in providers.json (encrypted at rest, internal/provider/config.go)
+# cannot be read again after a reinstall.
+save_memory() {
+    local data="$1" zipfile="$2" item folder
+    local items=()
+    umask 077 # the backup holds the chats, and the API keys with the file that opens them
+    for item in memory sessions providers.json machine.key; do
+        if [ -e "$data/$item" ]; then items+=("$item"); fi
     done
-    [ -z "$DOCS_DIR" ] && DOCS_DIR="$HOME"
-
-    BACKUP_FILE="$DOCS_DIR/memo-memory-$(date +%Y%m%d-%H%M%S).zip"
-    echo -e "\n${BOLD}Backing up memory to:${NC} ${GREEN}$BACKUP_FILE${NC}"
-
+    SAVED_TO="$zipfile"
     if command -v zip >/dev/null 2>&1; then
-        # providers.json holds configured API keys — encrypted at rest
-        # (internal/provider/config.go), so backing it up alongside
-        # memory/sessions is no less safe than the file already sitting on
-        # disk. Without it, a routine uninstall+reinstall silently drops
-        # every configured provider with no warning — the user finds out
-        # only after reinstalling, when chat no longer works and they have
-        # to dig up (or regenerate) their API keys from scratch.
-        (cd "$MEMO_HOME/data" && zip -qr "$BACKUP_FILE" memory/ sessions/ providers.json 2>/dev/null || true)
+        (cd "$data" && zip -qr "$zipfile" "${items[@]}") && [ -s "$zipfile" ] && return 0
     elif command -v python3 >/dev/null 2>&1; then
-        MEMO_HOME="$MEMO_HOME" BACKUP_FILE="$BACKUP_FILE" python3 -c "
-import zipfile, os, sys
-src = os.path.join(os.environ['MEMO_HOME'], 'data')
-zf = zipfile.ZipFile(os.environ['BACKUP_FILE'], 'w', zipfile.ZIP_DEFLATED)
-for root, dirs, files in os.walk(src):
-    for f in files:
-        fp = os.path.join(root, f)
-        zf.write(fp, os.path.relpath(fp, os.environ['MEMO_HOME'] + '/data'))
-zf.close()
-" 2>/dev/null
+        (cd "$data" && python3 - "$zipfile" "${items[@]}" <<'PY') && [ -s "$zipfile" ] && return 0
+import os, sys, zipfile
+def stop(err):
+    raise err
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as zf:
+    for item in sys.argv[2:]:
+        if os.path.isfile(item):
+            zf.write(item)
+            continue
+        for root, _, files in os.walk(item, onerror=stop):
+            for name in files:
+                zf.write(os.path.join(root, name))
+PY
     else
-        echo -e "${YELLOW}Warning: 'zip' not found. Copying memory folder as-is...${NC}"
-        cp -r "$MEMO_HOME/data/memory" "$DOCS_DIR/memo-memory-backup/"
+        folder="${zipfile%.zip}"
+        SAVED_TO="$folder"
+        mkdir -p "$folder" && (cd "$data" && cp -R "${items[@]}" "$folder/") && return 0
+        rm -rf "$folder"
+        return 1
     fi
+    rm -f "$zipfile"
+    return 1
+}
 
-    if [ -f "$BACKUP_FILE" ]; then
-        echo -e "${GREEN}  Memory saved: $BACKUP_FILE${NC}"
-    fi
-    echo ""
-fi
+# Nothing has been removed yet when this runs, and nothing will be.
+backup_failed() {
+    echo -e "\n${RED}${BOLD}Your memory could not be saved to $SAVED_TO, so nothing was removed.${NC}" >&2
+    echo -e "Memo was stopped; you can start it again as usual. Free some disk space (or check" >&2
+    echo -e "the folder's permissions) and run this again, or answer 'no' when it asks about" >&2
+    echo -e "saving your memory." >&2
+    exit 1
+}
 
 # ── confirm ──────────────────────────────────────────────────────────────────
-if [ -t 0 ]; then
+confirm=""
+if $ASSUME_YES; then
+    confirm="yes"
+elif [ -t 0 ]; then
     echo -ne "${RED}${BOLD}Proceed with uninstall? (yes/no) [no]: ${NC}"
     read -r confirm
 else
@@ -130,13 +151,30 @@ esac
 
 echo ""
 
+# ── stop Memo, then save the memory ──────────────────────────────────────────
+# In this order: a database that is being written to does not make a good backup. Only
+# programs from Memo's own folder are stopped.
+for pat in "$MEMO_HOME/memo-backend" "$MEMO_HOME/bin/memo" "$MEMO_HOME/.*llama-server"; do
+    pkill -TERM -f "$pat" 2>/dev/null || true
+done
+sleep 1
+
+if $DO_BACKUP; then
+    # find a writable Documents folder
+    DOCS_DIR=""
+    for d in "$HOME/Documents" "$HOME/Belgeler" "$HOME/Documentos" "$HOME/Dokumente"; do
+        if [ -d "$d" ]; then DOCS_DIR="$d"; break; fi
+    done
+    [ -z "$DOCS_DIR" ] && DOCS_DIR="$HOME"
+
+    echo -e "${BOLD}Saving your memory...${NC}"
+    save_memory "$MEMO_HOME/data" "$DOCS_DIR/memo-memory-$(date +%Y%m%d-%H%M%S).zip" || backup_failed
+    echo -e "  ${GREEN}Saved: $SAVED_TO${NC}  (keep it private: chats and API keys are in it)"
+    echo ""
+fi
+
 # ── remove ───────────────────────────────────────────────────────────────────
 echo -e "${BOLD}Removing Memo...${NC}"
-
-# Kill running processes first
-pkill -TERM -f "memo-backend" 2>/dev/null || true
-pkill -TERM -f "llama-server" 2>/dev/null || true
-sleep 1
 
 echo -e "  ${RED}▸${NC} ~/.memo/"
 rm -rf "$MEMO_HOME"
@@ -179,8 +217,8 @@ echo -e "${GREEN}${BOLD}  Memo has been uninstalled.${NC}"
 echo ""
 echo -e "  ${BOLD}Guide:${NC}  ${BLUE}https://memocpp.com/guide${NC}"
 
-if $DO_BACKUP && [ -f "$BACKUP_FILE" ]; then
-    echo -e "  ${BOLD}Memory:${NC} $BACKUP_FILE"
+if $DO_BACKUP; then
+    echo -e "  ${BOLD}Memory:${NC} $SAVED_TO"
 fi
 
 echo ""

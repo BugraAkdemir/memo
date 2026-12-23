@@ -1858,9 +1858,14 @@ class MemoApiClient {
 
   /// Fully remove Memo: CLI entry points plus everything under the data
   /// directory (config, sessions, engine binaries), optionally preserving
-  /// the memory database.
-  Future<void> uninstallMemo({required bool keepMemory}) async {
-    await _dio.post('/api/uninstall', data: {'keep_memory': keepMemory});
+  /// the memory database. Resolves to the folder the memory was saved in,
+  /// null when there was nothing to save; throws, with nothing deleted, when
+  /// the memory could not be saved.
+  Future<String?> uninstallMemo({required bool keepMemory}) async {
+    final res = await _dio.post('/api/uninstall', data: {'keep_memory': keepMemory});
+    final data = res.data;
+    final backup = data is Map ? data['memory_backup'] : null;
+    return backup is String && backup.isNotEmpty ? backup : null;
   }
 
   // ─── Transcription ───────────────────────────────────────────────

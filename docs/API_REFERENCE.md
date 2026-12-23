@@ -385,6 +385,7 @@ Needs the agent (tool-execution) permission.
 | `POST` | `/api/export` | Full `.memo` backup (now includes calendar, routines, task lists, permissions, skills, `machine.key`) |
 | `POST` | `/api/import` | Restore from a `.memo` backup |
 | `POST` | `/api/wipe` | Factory reset (all internal DBs closed before file removal, fixed on Windows) |
+| `POST` | `/api/uninstall` | Remove Memo and its data. `{"keep_memory": true}` first moves the memory to a dated `~/memo-memory-backup-…` folder and returns it as `memory_backup`; when that fails nothing is deleted and the call answers 500 |
 
 ### 🌐 Remote Access
 | Method | Endpoint | Description |

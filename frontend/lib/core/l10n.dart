@@ -1279,7 +1279,7 @@ class L10n {
         'CLI, yapılandırma, sohbet geçmişi ve indirilen motor dosyaları dahil her şey silinir.',
     'uninstall_keep_memory_title': 'Hafızayı koru',
     'uninstall_keep_memory_desc':
-        'Kaldırmadan önce hafızayı ~/memo-memory-backup içine yedekler.',
+        'Kaldırmadan önce hafızanı ev klasöründe tarihli bir klasöre taşır. Taşıyamazsa hiçbir şey silinmez.',
     'uninstall_confirm2_body_keep':
         'Hafıza dışında her şey silinecek. Onaylamak için tekrar tıklayın.',
     'uninstall_confirm2_body_all':
@@ -1287,7 +1287,7 @@ class L10n {
     'uninstall_final_irreversible': 'Bu işlem geri alınamaz.',
     'uninstall_done_title': 'Memo kaldırıldı',
     'uninstall_done_body_keep':
-        'Hafızan ~/memo-memory-backup içine yedeklendi. Uygulama şimdi kapanacak.',
+        'Hafızan burada saklandı: \${path}. Uygulama şimdi kapanacak.',
     'uninstall_done_body_all': 'Tüm veriler silindi. Uygulama şimdi kapanacak.',
 
     // Settings — System Prompt
@@ -4589,7 +4589,7 @@ class L10n {
         'Everything is deleted, including the CLI, configuration, chat history, and downloaded engine files.',
     'uninstall_keep_memory_title': 'Keep memory',
     'uninstall_keep_memory_desc':
-        'Backs up memory to ~/memo-memory-backup before removal.',
+        'Moves your memory to a dated folder in your home folder before removal. If that fails, nothing is deleted.',
     'uninstall_confirm2_body_keep':
         'Everything except memory will be deleted. Click again to confirm.',
     'uninstall_confirm2_body_all':
@@ -4597,7 +4597,7 @@ class L10n {
     'uninstall_final_irreversible': 'This action cannot be undone.',
     'uninstall_done_title': 'Memo removed',
     'uninstall_done_body_keep':
-        'Your memory was backed up to ~/memo-memory-backup. The app will now close.',
+        'Your memory was kept in \${path}. The app will now close.',
     'uninstall_done_body_all':
         'All data has been deleted. The app will now close.',
 

@@ -488,11 +488,12 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	if err := s.fullBridge.UninstallMemo(req.KeepMemory); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	backup, err := s.fullBridge.UninstallMemo(req.KeepMemory)
+	if err != nil {
+		writeWordedError(w, err)
 		return
 	}
-	writeJSON(w, map[string]string{"status": "ok"})
+	writeJSON(w, map[string]string{"status": "ok", "memory_backup": backup})
 }
 
 // ─── System Prompt ──────────────────────────────────────────────

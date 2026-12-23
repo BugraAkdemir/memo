@@ -1241,14 +1241,17 @@ class _CliUninstallSectionState extends ConsumerState<_CliUninstallSection> {
   Future<void> _uninstall() async {
     setState(() => _uninstalling = true);
     try {
-      await ref.read(apiClientProvider).uninstallMemo(keepMemory: _keepMemory);
+      final memoryBackup = await ref.read(apiClientProvider).uninstallMemo(keepMemory: _keepMemory);
       if (mounted) {
-        await _showUninstalledDialog();
+        await _showUninstalledDialog(memoryBackup);
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('uninstall_error', {'e': FriendlyError.describeGeneric(e)}))),
+          SnackBar(
+            duration: const Duration(seconds: 12),
+            content: Text(L10n.t('uninstall_error', {'e': FriendlyError.describeGeneric(e)})),
+          ),
         );
       }
     } finally {
@@ -1266,7 +1269,7 @@ class _CliUninstallSectionState extends ConsumerState<_CliUninstallSection> {
   /// engine binaries) were just removed out from under this running
   /// process — the only sane next step is to close it. Signals the same
   /// way the wipe-data flow's restart dialog does.
-  Future<void> _showUninstalledDialog() async {
+  Future<void> _showUninstalledDialog(String? memoryBackup) async {
     final theme = MemoTheme.of(context);
     await showDialog<void>(
       context: context,
@@ -1277,9 +1280,9 @@ class _CliUninstallSectionState extends ConsumerState<_CliUninstallSection> {
           L10n.t('uninstall_done_title'),
           style: TextStyle(color: theme.textMain, fontWeight: FontWeight.bold),
         ),
-        content: Text(
-          _keepMemory
-              ? L10n.t('uninstall_done_body_keep')
+        content: SelectableText(
+          memoryBackup != null
+              ? L10n.t('uninstall_done_body_keep', {'path': memoryBackup})
               : L10n.t('uninstall_done_body_all'),
           style: TextStyle(color: theme.textDim, fontSize: 13),
         ),

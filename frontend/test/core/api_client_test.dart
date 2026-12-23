@@ -72,6 +72,14 @@ void main() {
     await expectLater(client.transcribeAudio(Uint8List(4)), throwsA(worded));
   });
 
+  test('uninstallMemo() says where the memory was kept, and null when there was none', () async {
+    final client = MemoApiClient(baseUrl: 'http://memo.test');
+    client.dio.httpClientAdapter = _FakeChatsAdapter({'status': 'ok', 'memory_backup': '/home/a/memo-memory-backup-1'});
+    expect(await client.uninstallMemo(keepMemory: true), '/home/a/memo-memory-backup-1');
+    client.dio.httpClientAdapter = _FakeChatsAdapter({'status': 'ok', 'memory_backup': ''});
+    expect(await client.uninstallMemo(keepMemory: false), isNull);
+  });
+
   test('listChats() parses the object-wrapped {"chats": [...]} shape', () async {
     final client = MemoApiClient(baseUrl: 'http://memo.test');
     client.dio.httpClientAdapter = _FakeChatsAdapter({

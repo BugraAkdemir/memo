@@ -658,7 +658,7 @@ func (b *swarmStubBridge) ImportData(data []byte) error                         
 func (b *swarmStubBridge) WipeAllData() error                                       { return nil }
 func (b *swarmStubBridge) RemoveCLI() error                                         { return nil }
 func (b *swarmStubBridge) ReinstallCLI() error                                      { return nil }
-func (b *swarmStubBridge) UninstallMemo(keepMemory bool) error                      { return nil }
+func (b *swarmStubBridge) UninstallMemo(keepMemory bool) (string, error)            { return "", nil }
 func (b *swarmStubBridge) ListSkills() []skill.SkillDefinition                      { return nil }
 func (b *swarmStubBridge) InstallSkill(path string) (*skill.SkillDefinition, error) { return nil, nil }
 func (b *swarmStubBridge) RemoveSkill(name string) error                            { return nil }

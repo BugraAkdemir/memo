@@ -428,7 +428,7 @@ type FullBridge interface {
 	// CLI / uninstall
 	RemoveCLI() error
 	ReinstallCLI() error
-	UninstallMemo(keepMemory bool) error
+	UninstallMemo(keepMemory bool) (memoryBackup string, err error)
 
 	// Skills
 	ListSkills() []skill.SkillDefinition

@@ -20,6 +20,7 @@ import 'package:memo_flutter/providers/models_provider.dart';
 import 'package:memo_flutter/providers/new_chat_provider.dart';
 import 'package:memo_flutter/providers/permissions_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
+import 'package:memo_flutter/providers/tasklist_provider.dart';
 import 'package:memo_flutter/screens/app_shell.dart';
 import 'package:memo_flutter/screens/calendar_screen.dart';
 import 'package:memo_flutter/screens/chat_screen.dart';
@@ -41,6 +42,7 @@ class _ShellFakeAdapter implements HttpClientAdapter {
   List<Map<String, dynamic>> dueReminders = [];
   List<Map<String, dynamic>> calendarNotices = [];
   final List<StreamController<Uint8List>> calendarStreams = [];
+  final List<StreamController<Uint8List>> taskStreams = [];
 
   /// Refused with 403, like for an account without the permission.
   Set<String> refused = {};
@@ -78,6 +80,7 @@ class _ShellFakeAdapter implements HttpClientAdapter {
         options.path == '/api/agent/events' ||
         options.path == '/api/proactive/stream') {
       final c = StreamController<Uint8List>();
+      if (options.path == '/api/tasks/events') taskStreams.add(c);
       cancelFuture?.then((_) {
         if (!c.isClosed) c.close();
       });
@@ -497,13 +500,19 @@ void main() {
     await tester.tap(find.byTooltip(L10n.t('calendar_title')));
     await settle();
     expect(find.textContaining('Dentist'), findsWidgets);
+    adapter.taskStreams.last.add(Uint8List.fromList(utf8.encode(
+        'data: {"event":"snapshot","list_id":"t1","chat_id":"c1","phase":"executing","current":"Write to the bank"}\n\n')));
+    container.read(browserSessionActiveProvider.notifier).state = true;
+    container.read(browserCurrentUrlProvider.notifier).state = 'https://bank.example';
+    await settle();
+    expect(container.read(chatTasksProvider)['c1']?.current, 'Write to the bank');
 
     gate.add(const AuthGateInfo(AuthGateState.loginNeeded));
     await settle();
     final prefs = container.read(prefsProvider);
     await prefs.setString('memo_session_role', 'user');
     await saveMyPermissions(prefs, const AccountPermissions(memory: true));
-    adapter.refused = {'/api/calendar/events', '/api/calendar/settings'};
+    adapter.refused = {'/api/calendar/events', '/api/calendar/settings', '/api/tasks/events'};
     gate.add(const AuthGateInfo(AuthGateState.ok));
     await settle();
 
@@ -512,6 +521,10 @@ void main() {
     expect(find.byTooltip(L10n.t('calendar_title')), findsNothing);
     expect(container.read(activeTabProvider), 0);
     expect(find.byType(ChatScreen), findsOneWidget);
+    // Nothing would ever take these away: the task stream is refused.
+    expect(container.read(chatTasksProvider), isEmpty);
+    expect(container.read(browserSessionActiveProvider), isFalse);
+    expect(container.read(browserCurrentUrlProvider), isNull);
 
     await disposeHarness(tester, api, container);
     unawaited(gate.close());

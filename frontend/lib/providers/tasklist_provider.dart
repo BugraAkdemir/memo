@@ -285,6 +285,9 @@ class ChatTasksNotifier extends StateNotifier<Map<String, ChatTaskState>> {
     _sub?.cancel();
     _sub = null;
     _retry?.cancel();
+    // Another account may be signed in now, one that may not see these tasks.
+    // For everybody else Memo starts with what is running.
+    state = const {};
     _connect();
   }
 

@@ -484,6 +484,12 @@ class _AppShellState extends ConsumerState<AppShell> {
         // with everything the account before saw there.
         setState(() => _visitedTabs.removeWhere((tab) => !_mayOpen(tab)));
         if (!_mayOpen(_currentIndex)) _handleTabChange(0);
+        // So does the browser of the agent next to the chat, with its picture.
+        if (!readMyPermissions(ref.read(prefsProvider)).agent) {
+          ref.invalidate(browserSessionActiveProvider);
+          ref.invalidate(browserCurrentUrlProvider);
+          ref.invalidate(browserFrameProvider);
+        }
       }
     });
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -94,6 +95,58 @@ func TestFetchPage_LongPageComesInParts(t *testing.T) {
 	}
 	if out := fetch(FetchPageArgs{Offset: 9000}); !strings.Contains(out, "8105") || strings.Contains(out, "# Long") {
 		t.Fatalf("past the end = %q", out)
+	}
+}
+
+// An account that may only chat asked for Memo's own address and got the owner's
+// calendar: the page is opened by this computer, and Memo trusts that.
+func TestFetchPage_AnAccountWithoutTheAgentStaysOffThisComputer(t *testing.T) {
+	orig := websearchFetch
+	defer func() { websearchFetch = orig }()
+	const secret = "the owner's dentist"
+	read := func(ctx context.Context, asked, landed string) (out string, opened bool) {
+		t.Helper()
+		websearchFetch = func(context.Context, string) (*websearch.Page, error) {
+			opened = true
+			return &websearch.Page{URL: landed, Content: secret}, nil
+		}
+		args, _ := json.Marshal(FetchPageArgs{URL: asked})
+		out, err := FetchPage(ctx, args, "", nil)
+		if err != nil {
+			t.Fatalf("%s: %v", asked, err)
+		}
+		return out, opened
+	}
+	own, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := WithAgentAccess(context.Background(), false)
+
+	for _, address := range []string{
+		"http://127.0.0.1:8090/api/calendar/events", "http://localhost:8090/", "http://LocalHost.:8090/",
+		"http://[::1]:8090/", "http://[::ffff:127.0.0.1]:8090/", "http://0.0.0.0:8090/", "http://2130706433:8090/",
+		"http://\uff11\uff12\uff17.0.0.1:8090/", "http://" + own + ":8090/",
+	} {
+		if out, opened := read(account, address, address); opened || strings.Contains(out, secret) {
+			t.Errorf("%s was opened for an account that may only chat: %q", address, out)
+		}
+		if out, _ := read(account, "https://example.com/", address); strings.Contains(out, secret) {
+			t.Errorf("a page that leads to %s was read out: %q", address, out)
+		}
+		for who, ctx := range map[string]context.Context{
+			"the owner":                     context.Background(),
+			"an account with the Agent box": WithAgentAccess(context.Background(), true),
+		} {
+			if out, _ := read(ctx, address, address); !strings.Contains(out, secret) {
+				t.Errorf("%s can no longer read %s: %q", who, address, out)
+			}
+		}
+	}
+	for _, address := range []string{"https://example.com/a?b=http://localhost/", "https://müller.de/", "http://192.168.1.20/", "https://9.9.9.9/"} {
+		if out, _ := read(account, address, address); !strings.Contains(out, secret) {
+			t.Errorf("an account can no longer read %s: %q", address, out)
+		}
 	}
 }
 

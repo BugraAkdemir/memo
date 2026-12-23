@@ -814,8 +814,29 @@ void main() {
 
   group('ProviderDefaults', () {
     test('defaultModels contains all providers', () {
-      expect(ProviderDefaults.defaultModels, containsPair('openai', 'gpt-4o'));
+      // Filled in from the vendor's own list once the key is known.
+      expect(ProviderDefaults.defaultModels, containsPair('openai', ''));
+      expect(ProviderDefaults.defaultModels, containsPair('claude', 'claude-sonnet-5-6'));
       expect(ProviderDefaults.defaultModels, containsPair('ollama', 'llama3'));
+    });
+
+    test('every API offers its model list, agents and web chats have none', () {
+      for (final type in ['openai', 'gemini', 'claude', 'groq', 'grok', 'ollama', 'openrouter', 'custom']) {
+        expect(ProviderDefaults.hasModelBrowser(type), true, reason: type);
+      }
+      expect(ProviderDefaults.hasModelBrowser('codex-cli'), false);
+      expect(ProviderDefaults.hasModelBrowser('web-claude'), false);
+    });
+
+    test('typeFromKey recognises only keys whose look is unambiguous', () {
+      expect(ProviderDefaults.typeFromKey('sk-ant-api03-x'), 'claude');
+      expect(ProviderDefaults.typeFromKey('sk-or-v1-x'), 'openrouter');
+      expect(ProviderDefaults.typeFromKey('sk-proj-x'), 'openai');
+      expect(ProviderDefaults.typeFromKey('gsk_x'), 'groq');
+      expect(ProviderDefaults.typeFromKey('xai-x'), 'grok');
+      expect(ProviderDefaults.typeFromKey('AIzaSyX'), 'gemini');
+      expect(ProviderDefaults.typeFromKey('sk-abcdef'), isNull);
+      expect(ProviderDefaults.typeFromKey(''), isNull);
     });
 
     // OpenCode Zen's "-free" models refuse every client but OpenCode's own app.

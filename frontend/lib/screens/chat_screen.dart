@@ -719,7 +719,7 @@ class QuickModelDropdown extends ConsumerWidget {
     // Keep the top-bar button's own provider list in step with what was just read.
     ref.invalidate(providerListProvider);
 
-    final selected = await showModelPicker(
+    final picked = await showModelPicker(
       context: context,
       anchor: anchor,
       entries: entriesFor(first),
@@ -736,17 +736,38 @@ class QuickModelDropdown extends ConsumerWidget {
       ),
     );
 
-    if (selected == null || !context.mounted) return;
+    if (picked == null || !context.mounted) return;
+    var selected = picked;
 
     if (selected == '__add_provider__') {
-      final added = await showDialog<bool>(
+      final added = await showDialog<String>(
         context: context,
         builder: (_) => const ProviderConfigDialog(),
       );
-      if (added == true) {
-        ref.invalidate(providerListProvider);
+      if (added == null || !context.mounted) return;
+      final ProviderConfig? provider;
+      try {
+        final saved = await api.getProviders();
+        provider = saved.where((p) => p.enabled && p.name == added).firstOrNull;
+        if (provider != null && !ProviderDefaults.isCLIType(provider.type)) {
+          // The dialog made it the provider chats use. This chat only follows
+          // when no CLI agent answers in it.
+          final chatId = ref.read(activeChatIdProvider).valueOrNull;
+          if (first.cliType.isNotEmpty && chatId != null && chatId.isNotEmpty) {
+            await api.setChatCLIProvider(chatId, '');
+            ref.invalidate(activeChatCLIProviderProvider);
+          }
+        }
+      } catch (e) {
+        ref.read(errorMessageProvider.notifier).state =
+            L10n.t('switch_failed', {'e': FriendlyError.describeGeneric(e)});
+        return;
       }
-      return;
+      ref.invalidate(providerListProvider);
+      if (provider == null || !ProviderDefaults.isCLIType(provider.type) || !context.mounted) return;
+      // A CLI agent belongs to one chat: go on as if it had been picked here.
+      enabledProviders.add(provider);
+      selected = added;
     }
 
     final pickedModel = decodeModelSelection(selected);

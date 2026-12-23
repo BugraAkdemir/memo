@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +13,9 @@ import '../providers/chat_provider.dart';
 import '../providers/provider_provider.dart';
 import '../core/friendly_error.dart';
 
+/// Adds or edits an API provider. Closes with the saved provider's name, or with
+/// null when nothing was saved. A new provider is the one chats use from then on
+/// (a CLI agent excepted: that one belongs to a single chat).
 class ProviderConfigDialog extends ConsumerStatefulWidget {
   final ProviderConfig? existing;
 
@@ -19,6 +24,23 @@ class ProviderConfigDialog extends ConsumerStatefulWidget {
   @override
   ConsumerState<ProviderConfigDialog> createState() =>
       _ProviderConfigDialogState();
+}
+
+/// What the vendor answered when asked for its models with the key in the field.
+class _KeyCheck {
+  /// In words, null when the list came.
+  final String? error;
+  final List<String> models;
+
+  /// The model to start with, '' when the vendor lists none.
+  final String suggested;
+
+  /// Getting the list proved the key; some vendors show theirs to everybody.
+  final bool proven;
+
+  const _KeyCheck({this.error, this.models = const [], this.suggested = '', this.proven = false});
+
+  bool get ok => error == null;
 }
 
 class _ProviderConfigDialogState
@@ -42,6 +64,35 @@ class _ProviderConfigDialogState
   List<ConfiguredModel> _models = [];
   List<String> _availableEffortLevels = [];
   bool _loadingEffortLevels = false;
+
+  /// Why the last connection test failed, in words.
+  String? _testError;
+
+  Timer? _keyTimer;
+
+  /// Raised whenever the key, address or type changes: an answer to an earlier
+  /// question must not be shown for the new one.
+  int _checkSeq = 0;
+  bool _checkingKey = false;
+  _KeyCheck? _keyCheck;
+
+  /// The key and address last looked at. A text controller also reports moves of
+  /// the cursor, which change nothing.
+  late String _lastInput;
+  late String _lastKey;
+
+  /// What was in the fields when the dialog opened.
+  late final String _openedInput;
+
+  /// The input for which the person has been told that the check failed; saving
+  /// it again means "save it all the same".
+  String? _warnedInput;
+
+  /// The model Memo filled in by itself, and may therefore replace.
+  String? _autoModel;
+
+  /// The type was picked from the look of the key.
+  bool _recognisedKey = false;
 
   final _types = [
     'openai',
@@ -77,6 +128,7 @@ class _ProviderConfigDialogState
     _modelCtrl = TextEditingController(
       text: existing?.model ?? ProviderDefaults.defaultModels[_type] ?? '',
     );
+    if (existing == null) _autoModel = _modelCtrl.text;
     _contextCtrl = TextEditingController(
       text: (existing?.contextTokens ?? 0) > 0
           ? '${existing?.contextTokens ?? 0}'
@@ -98,13 +150,110 @@ class _ProviderConfigDialogState
     _apiKeyCtrl.addListener(_invalidateTestResult);
     _baseUrlCtrl.addListener(_invalidateTestResult);
     _modelCtrl.addListener(_invalidateTestResult);
+    _openedInput = _lastInput = _input;
+    _lastKey = _apiKeyCtrl.text.trim();
+    _apiKeyCtrl.addListener(_onKeyOrAddressEdited);
+    _baseUrlCtrl.addListener(_onKeyOrAddressEdited);
 
     _effortLevel = existing?.effortLevel ?? '';
     _loadEffortLevels();
   }
 
   void _invalidateTestResult() {
-    if (_testResult != null) setState(() => _testResult = null);
+    if (_testResult != null) {
+      setState(() {
+        _testResult = null;
+        _testError = null;
+      });
+    }
+  }
+
+  String get _input => '$_type\n${_apiKeyCtrl.text.trim()}\n${_baseUrlCtrl.text.trim()}';
+
+  void _onKeyOrAddressEdited() {
+    if (_input == _lastInput) return;
+    _lastInput = _input;
+    final key = _apiKeyCtrl.text.trim();
+    final newKey = key != _lastKey;
+    _lastKey = key;
+    if (newKey) _recognisedKey = false;
+    if (newKey && widget.existing == null && !ProviderDefaults.needsBaseUrl(_type)) {
+      final type = ProviderDefaults.typeFromKey(key);
+      if (type != null && type != _type) {
+        _onTypeChanged(type, recognised: true); // starts the check as well
+        return;
+      }
+    }
+    _startKeyCheckSoon();
+  }
+
+  /// Whether the vendor can be asked for its models with what is in the fields.
+  bool get _canListModels {
+    if (!ProviderDefaults.hasModelBrowser(_type)) return false;
+    if (ProviderDefaults.needsApiKey(_type)) return _apiKeyCtrl.text.trim().length >= 8;
+    if (ProviderDefaults.needsBaseUrl(_type)) {
+      final host = Uri.tryParse(_baseUrlCtrl.text.trim())?.host ?? '';
+      return host.isNotEmpty;
+    }
+    return true;
+  }
+
+  /// Checks the key by itself a moment after the last change, so that a pasted
+  /// key is answered at once and a typed one is not asked about at every letter.
+  void _startKeyCheckSoon() {
+    _keyTimer?.cancel();
+    setState(() {
+      _checkSeq++;
+      _checkingKey = false;
+      _keyCheck = null;
+      _saveError = null;
+    });
+    if (_canListModels) _keyTimer = Timer(const Duration(milliseconds: 600), _checkKey);
+  }
+
+  /// One cheap call that lists the models: it tells whether the key works and
+  /// which models there really are.
+  Future<void> _checkKey() async {
+    _keyTimer?.cancel();
+    final seq = ++_checkSeq;
+    setState(() {
+      _checkingKey = true;
+      _keyCheck = null;
+    });
+    _KeyCheck check;
+    try {
+      final result = await ref.read(apiClientProvider).fetchProviderModels(
+            type: _type,
+            apiKey: _apiKeyCtrl.text.trim(),
+            baseUrl: _baseUrlCtrl.text.trim(),
+          );
+      if (result['status'] == 'ok') {
+        final models = result['models'];
+        final suggested = result['default'];
+        check = _KeyCheck(
+          models: models is List ? models.whereType<String>().toList() : const [],
+          suggested: suggested is String ? suggested : '',
+          proven: result['key_checked'] == true,
+        );
+      } else {
+        final error = result['error'];
+        check = _KeyCheck(
+          error: error is String && error.isNotEmpty ? error : L10n.t('models_fetch_error_short'),
+        );
+      }
+    } catch (e) {
+      check = _KeyCheck(error: FriendlyError.describeGeneric(e));
+    }
+    if (!mounted || seq != _checkSeq) return;
+    setState(() {
+      _checkingKey = false;
+      _keyCheck = check;
+      final model = _modelCtrl.text.trim();
+      if (check.suggested.isNotEmpty && (model.isEmpty || model == _autoModel)) {
+        _modelCtrl.text = check.suggested;
+        _autoModel = check.suggested;
+      }
+    });
   }
 
   /// Types whose effort-level discovery depends on the chosen model, not
@@ -146,6 +295,7 @@ class _ProviderConfigDialogState
 
   @override
   void dispose() {
+    _keyTimer?.cancel();
     _nameCtrl.dispose();
     _apiKeyCtrl.dispose();
     _baseUrlCtrl.dispose();
@@ -155,10 +305,11 @@ class _ProviderConfigDialogState
     super.dispose();
   }
 
-  void _onTypeChanged(String? type) {
+  void _onTypeChanged(String? type, {bool recognised = false}) {
     if (type == null) return;
     setState(() {
       _type = type;
+      _recognisedKey = recognised;
       _models = [];
       _nameCtrl.text = ProviderDefaults.displayNames[type] ?? type;
       if (_baseUrlCtrl.text.isEmpty ||
@@ -168,12 +319,16 @@ class _ProviderConfigDialogState
             ProviderDefaults.defaultBaseUrls[type] ?? '';
       }
       if (_modelCtrl.text.isEmpty ||
+          _modelCtrl.text == _autoModel ||
           ProviderDefaults.defaultModels.values
               .any((v) => v == _modelCtrl.text)) {
         _modelCtrl.text =
             ProviderDefaults.defaultModels[type] ?? '';
+        _autoModel = _modelCtrl.text;
       }
+      _lastInput = _input;
     });
+    _startKeyCheckSoon();
     _loadEffortLevels();
   }
 
@@ -220,7 +375,7 @@ class _ProviderConfigDialogState
       'kilo' => await _browseKiloModels(),
       'opencode-zen' => await _browseOpenCodeZenModels(),
       'cline' => await _browseClineModels(),
-      _ => await _browseGenericModels(apiKey),
+      _ => await _browseGenericModels(),
     };
 
     if (selected != null) {
@@ -461,46 +616,18 @@ class _ProviderConfigDialogState
     );
   }
 
-  /// Model browser for providers with a plain OpenAI-compatible /models
-  /// endpoint (no pricing/context metadata) — OpenCode Zen/Go today, and any
-  /// future provider using the same generic backend endpoint.
-  Future<String?> _browseGenericModels(String apiKey) async {
-    final api = ref.read(apiClientProvider);
-
-    Map<String, dynamic> result;
-    try {
-      result = await api.fetchProviderModels(
-        type: _type,
-        apiKey: apiKey,
-        baseUrl: _baseUrlCtrl.text.trim(),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
-      }
-      return null;
-    }
-
-    if (result['status'] != 'ok') {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ ${result['error'] ?? L10n.t('models_fetch_error_short')}')),
-        );
-      }
-      return null;
-    }
-
-    final rawModels = result['models'];
-    final models = (rawModels is List) ? rawModels.whereType<String>().toList() : <String>[];
-    if (!mounted) return null;
+  /// Model browser for the providers that only list ids, no prices. Uses the list
+  /// the key check already brought; a failure is shown under the key.
+  Future<String?> _browseGenericModels() async {
+    if (_keyCheck?.ok != true) await _checkKey();
+    final check = _keyCheck;
+    if (!mounted || check == null || !check.ok) return null;
 
     return showDialog<String>(
       context: context,
       builder: (_) => _SimpleModelBrowserDialog(
         title: '${ProviderDefaults.displayNames[_type] ?? _type} — ${L10n.t('fetching_models')}',
-        models: models,
+        models: check.models,
       ),
     );
   }
@@ -509,6 +636,7 @@ class _ProviderConfigDialogState
     setState(() {
       _testing = true;
       _testResult = null;
+      _testError = null;
     });
     final config = ProviderConfig(
       type: _type,
@@ -517,12 +645,41 @@ class _ProviderConfigDialogState
       baseUrl: _baseUrlCtrl.text.trim(),
       model: _modelCtrl.text.trim(),
     );
-    final result = await ref.read(providerListProvider.notifier).testProvider(config);
+    // Not through the provider list's notifier: that one reports a failed request
+    // on the screen behind this dialog.
+    var connected = false;
+    String? error;
+    try {
+      final result = await ref.read(apiClientProvider).testProvider(config);
+      connected = result['connected'] == true;
+      final text = result['error'];
+      if (text is String && text.isNotEmpty) error = text;
+    } catch (e) {
+      error = FriendlyError.describeGeneric(e);
+    }
     if (!mounted) return;
     setState(() {
       _testing = false;
-      _testResult = result['connected'] == true;
+      _testResult = connected;
+      _testError = connected ? null : error;
     });
+  }
+
+  /// Tries a saved provider with one short message, after the dialog is gone: a
+  /// key can be fine and still have no credit. Speaks up only when it fails.
+  static Future<void> _tryOut(ProviderContainer container, ProviderConfig config) async {
+    try {
+      final result = await container.read(apiClientProvider).testProvider(config);
+      container.invalidate(providerListProvider); // its card shows the outcome
+      if (result['connected'] == true) return;
+      final error = result['error'];
+      container.read(errorMessageProvider.notifier).state = L10n.t('provider_saved_but_fails', {
+        'name': config.name,
+        'e': error is String ? error : '',
+      });
+    } catch (e) {
+      debugPrint('provider: could not try out the saved provider: $e');
+    }
   }
 
   Future<void> _openKeyUrl() async {
@@ -577,6 +734,25 @@ class _ProviderConfigDialogState
       setState(() => _saveError = L10n.t('custom_base_url_required'));
       return;
     }
+
+    final existing = widget.existing;
+    // A new key or address is tried before it is saved. The person may insist: a
+    // local server can simply be off right now.
+    final newConnection = existing == null || _input != _openedInput;
+    if (_canListModels && (newConnection || _modelCtrl.text.trim().isEmpty) && _warnedInput != _input) {
+      setState(() => _isSaving = true);
+      if (_keyCheck == null) await _checkKey();
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      final error = _keyCheck?.error;
+      if (error != null) {
+        setState(() {
+          _warnedInput = _input;
+          _saveError = '$error ${L10n.t('provider_save_anyway_hint')}';
+        });
+        return;
+      }
+    }
     if (_modelCtrl.text.trim().isEmpty) {
       setState(() => _saveError = L10n.t('enter_model_name'));
       return;
@@ -584,7 +760,6 @@ class _ProviderConfigDialogState
 
     setState(() => _isSaving = true);
     try {
-      final existing = widget.existing;
       // Providers are stored keyed by Name. For a NEW provider, ensure the name
       // is unique so a second provider of the same type doesn't silently
       // overwrite the first.
@@ -625,10 +800,25 @@ class _ProviderConfigDialogState
       // listening to right now (e.g. opened from the setup wizard, before
       // ChatScreen's listener even exists). Catching it here means a failed
       // save always surfaces in THIS dialog, which is guaranteed visible.
-      await ref.read(apiClientProvider).updateProvider(config);
+      final api = ref.read(apiClientProvider);
+      await api.updateProvider(config);
+      // Somebody who adds a provider wants to use it. A CLI agent is chosen for
+      // one chat only and never becomes everybody's provider.
+      var inUse = existing == null && _enabled && !ProviderDefaults.isCLIType(_type);
+      if (inUse) {
+        try {
+          await api.setActiveProvider(finalName);
+        } catch (e) {
+          inUse = false; // saved all the same; the picker offers it
+          debugPrint('provider: could not switch to $finalName: $e');
+        }
+      }
       ref.invalidate(providerListProvider);
       ref.invalidate(activeProviderTypeProvider);
       if (!mounted) return;
+      if (newConnection && _enabled && !ProviderDefaults.isCLIType(_type)) {
+        unawaited(_tryOut(ProviderScope.containerOf(context, listen: false), config));
+      }
       if (finalName != desiredName) {
         // _uniqueName silently disambiguated the name the user actually
         // typed — tell them, so "Claude" quietly becoming "Claude 2" in the
@@ -637,7 +827,12 @@ class _ProviderConfigDialogState
           SnackBar(content: Text(L10n.t('provider_renamed_on_conflict', {'desired': desiredName, 'final': finalName}))),
         );
       }
-      Navigator.of(context).pop(true);
+      if (inUse) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(L10n.t('provider_now_in_use', {'name': finalName, 'model': config.model}))),
+        );
+      }
+      Navigator.of(context).pop(finalName);
     } catch (e) {
       if (mounted) {
         setState(() => _saveError = '${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}');
@@ -810,6 +1005,10 @@ class _ProviderConfigDialogState
                   ),
                   const SizedBox(height: 12),
                 ],
+                if (_checkingKey || _keyCheck != null || _recognisedKey) ...[
+                  _buildKeyStatus(context),
+                  const SizedBox(height: 12),
+                ],
 
                 // ── Custom endpoint: Base URL + label up front (no defaults) ──
                 if (ProviderDefaults.needsBaseUrl(_type)) ...[
@@ -849,7 +1048,12 @@ class _ProviderConfigDialogState
                           border: const OutlineInputBorder(),
                           helperText: ProviderDefaults.needsBaseUrl(_type)
                               ? L10n.t('model_custom_hint')
-                              : L10n.t('model_default_hint'),
+                              : _keyCheck?.ok == true
+                                  ? L10n.t('model_from_list_hint')
+                                  : (ProviderDefaults.defaultModels[_type] ?? '').isEmpty
+                                      ? L10n.t('model_after_key_hint')
+                                      : L10n.t('model_default_hint'),
+                          helperMaxLines: 2,
                         ),
                       ),
                     ),
@@ -991,6 +1195,10 @@ class _ProviderConfigDialogState
                     ],
                   ],
                 ),
+                if (_testError != null) ...[
+                  const SizedBox(height: 8),
+                  _ErrorBox(_testError!),
+                ],
                 const SizedBox(height: 8),
 
                 // ── Advanced (collapsed) ──
@@ -1110,7 +1318,11 @@ class _ProviderConfigDialogState
                 SwitchListTile(
                   title: Text(L10n.t('enable_provider')),
                   subtitle: Text(
-                    _enabled ? L10n.t('provider_enabled_sub') : L10n.t('provider_disabled_sub'),
+                    !_enabled
+                        ? L10n.t('provider_disabled_sub')
+                        : isEditing || ProviderDefaults.isCLIType(_type)
+                            ? L10n.t('provider_enabled_sub')
+                            : L10n.t('provider_enabled_sub_new'),
                     style: TextStyle(fontSize: 12, color: c.textDim),
                   ),
                   value: _enabled,
@@ -1120,26 +1332,7 @@ class _ProviderConfigDialogState
                 const SizedBox(height: 12),
 
                 if (_saveError != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: MemoTheme.red.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.error_outline, size: 16, color: MemoTheme.red),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _saveError!,
-                            style: TextStyle(fontSize: 12, color: MemoTheme.red),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _ErrorBox(_saveError!),
                   const SizedBox(height: 12),
                 ],
 
@@ -1160,7 +1353,7 @@ class _ProviderConfigDialogState
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Text(L10n.t('save')),
+                          : Text(L10n.t(_warnedInput == _input ? 'provider_save_anyway' : 'save')),
                     ),
                   ],
                 ),
@@ -1168,6 +1361,82 @@ class _ProviderConfigDialogState
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// What the check of the key found out, right under the key.
+  Widget _buildKeyStatus(BuildContext context) {
+    final c = MemoTheme.of(context);
+    final check = _keyCheck;
+    Widget? icon;
+    String? text;
+    Color color = c.textDim;
+    if (_checkingKey) {
+      icon = const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2));
+      text = L10n.t('key_checking');
+    } else if (check != null && !check.ok) {
+      color = MemoTheme.red;
+      icon = Icon(Icons.error_outline, size: 16, color: color);
+      text = check.error;
+    } else if (check != null) {
+      color = MemoTheme.green;
+      icon = Icon(Icons.check_circle, size: 16, color: color);
+      final count = {'count': '${check.models.length}'};
+      text = check.models.isEmpty
+          ? L10n.t('key_no_models')
+          : check.proven
+              ? L10n.t('key_works', count)
+              : L10n.t('key_models_found', count);
+    }
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_recognisedKey)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                L10n.t('key_recognised', {'name': ProviderDefaults.displayNames[_type] ?? _type}),
+                style: TextStyle(fontSize: 12, color: c.textSecondary),
+              ),
+            ),
+          if (text != null)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (icon != null) ...[icon, const SizedBox(width: 8)],
+                Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: color))),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorBox extends StatelessWidget {
+  final String text;
+  const _ErrorBox(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: MemoTheme.red.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, size: 16, color: MemoTheme.red),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 12, color: MemoTheme.red)),
+          ),
+        ],
       ),
     );
   }

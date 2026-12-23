@@ -116,11 +116,11 @@ class _ProvidersTabState extends ConsumerState<ProvidersTab> {
                           ),
                           FilledButton.icon(
                             onPressed: () async {
-                              final result = await showDialog<bool>(
+                              final saved = await showDialog<String>(
                                 context: context,
                                 builder: (_) => const ProviderConfigDialog(),
                               );
-                              if (result == true) {
+                              if (saved != null) {
                                 ref.invalidate(providerListProvider);
                               }
                             },
@@ -220,6 +220,9 @@ class ProviderCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // A CLI agent is picked for one chat, in that chat's model list.
+    final canUseInChat =
+        !isActive && p.enabled && !ProviderDefaults.isCLIType(p.type);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -371,23 +374,42 @@ class ProviderCard extends ConsumerWidget {
                         ),
                     ],
                   ),
+                  if (p.enabled && !p.connected && (p.error ?? '').isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        p.error!,
+                        style: TextStyle(fontSize: 12, color: MemoTheme.red),
+                      ),
+                    ),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () async {
-                        final result = await showDialog<bool>(
-                          context: context,
-                          builder: (_) => ProviderConfigDialog(existing: p),
-                        );
-                        if (result == true) {
-                          ref.invalidate(providerListProvider);
-                        }
-                      },
-                      child: Text(
-                        L10n.t('provider_manage_models'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    child: Wrap(
+                      children: [
+                        if (canUseInChat)
+                          TextButton(
+                            onPressed: () => ref
+                                .read(activeProviderTypeProvider.notifier)
+                                .setActive(p.name),
+                            child: Text(L10n.t('provider_use_in_chat')),
+                          ),
+                        TextButton(
+                          onPressed: () async {
+                            final saved = await showDialog<String>(
+                              context: context,
+                              builder: (_) => ProviderConfigDialog(existing: p),
+                            );
+                            if (saved != null) {
+                              ref.invalidate(providerListProvider);
+                            }
+                          },
+                          child: Text(
+                            L10n.t('provider_manage_models'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -398,11 +420,11 @@ class ProviderCard extends ConsumerWidget {
             PopupMenuButton<String>(
               onSelected: (value) async {
                 if (value == 'configure') {
-                  final result = await showDialog<bool>(
+                  final saved = await showDialog<String>(
                     context: context,
                     builder: (_) => ProviderConfigDialog(existing: p),
                   );
-                  if (result == true) {
+                  if (saved != null) {
                     ref.invalidate(providerListProvider);
                   }
                 } else if (value == 'delete') {

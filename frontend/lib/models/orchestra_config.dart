@@ -8,7 +8,7 @@ class OrchestraConfig {
   const OrchestraConfig({
     this.enabled = false,
     this.chiefType = 'claude',
-    this.chiefModel = 'claude-sonnet-4-20250514',
+    this.chiefModel = 'claude-sonnet-5-6',
     this.roles = const [],
   });
 
@@ -16,7 +16,7 @@ class OrchestraConfig {
     return OrchestraConfig(
       enabled: json['enabled'] as bool? ?? false,
       chiefType: json['chief_type'] as String? ?? 'claude',
-      chiefModel: json['chief_model'] as String? ?? 'claude-sonnet-4-20250514',
+      chiefModel: json['chief_model'] as String? ?? 'claude-sonnet-5-6',
       roles: (json['roles'] as List? ?? [])
           .map((e) => RoleConfig.fromJson(e as Map<String, dynamic>))
           .toList(),
@@ -103,11 +103,11 @@ class RoleConfig {
 /// Default orchestra configuration.
 class OrchestraDefaults {
   static const List<Map<String, String>> defaultRoles = [
-    {'role': 'planner', 'model_type': 'claude', 'model_name': 'claude-sonnet-4-20250514', 'label': 'Planner'},
+    {'role': 'planner', 'model_type': 'claude', 'model_name': 'claude-sonnet-5-6', 'label': 'Planner'},
     {'role': 'frontend', 'model_type': 'grok', 'model_name': 'grok-2', 'label': 'Frontend'},
     {'role': 'backend', 'model_type': 'openai', 'model_name': 'gpt-4o', 'label': 'Backend'},
     {'role': 'bug_fixer', 'model_type': 'gemini', 'model_name': 'gemini-2.0-flash', 'label': 'Bug Fixer'},
-    {'role': 'reviewer', 'model_type': 'claude', 'model_name': 'claude-sonnet-4-20250514', 'label': 'Reviewer'},
+    {'role': 'reviewer', 'model_type': 'claude', 'model_name': 'claude-sonnet-5-6', 'label': 'Reviewer'},
     {'role': 'security', 'model_type': 'openai', 'model_name': 'gpt-4o', 'label': 'Security'},
     {'role': 'devops', 'model_type': 'grok', 'model_name': 'grok-2', 'label': 'DevOps'},
     {'role': 'general', 'model_type': 'openai', 'model_name': 'gpt-4o', 'label': 'General'},

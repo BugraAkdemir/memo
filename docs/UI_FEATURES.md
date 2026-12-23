@@ -243,7 +243,7 @@
 ### Providers
 - Provider cards: name, active status
 - Configure, Test, Delete buttons
-- Add Provider button — providers with a genuine free tier carry a green badge and sit in their own group ("Have a free model"); OpenRouter, Kilo Code and Cline offer a **Pick a free model** button that selects a working $0 model in one click (v4.6.0). Cline is new in v4.6.0
+- Add Provider button — providers with a genuine free tier carry a green badge and sit in their own group ("Have a free model"); OpenRouter, Kilo Code and Cline offer a **Pick a free model** button that selects a working $0 model in one click (v4.6.0). Cline is new in v4.6.0. A pasted key is recognised and tried right away, the result stands under the field, every API provider has a model list ("Select"), and saving switches the chats to the new provider. Provider cards have a **Use in chat** button
 - Active provider indicator
 
 ### Llama

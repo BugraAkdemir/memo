@@ -137,14 +137,17 @@ class ProviderConfig {
   }
 }
 
-/// Default provider models
+/// What is known about each provider type.
 class ProviderDefaults {
+  /// The model a new provider starts with, until the vendor's own list is known.
   static const Map<String, String> defaultModels = {
-    'openai': 'gpt-4o',
-    'gemini': 'gemini-2.0-flash',
-    'grok': 'grok-2',
+    // These three change their line-up too often for a fixed id: the first
+    // suitable model of the list the key gives access to is filled in instead.
+    'openai': '',
+    'gemini': '',
+    'grok': '',
     'groq': 'openai/gpt-oss-20b',
-    'claude': 'claude-sonnet-4-20250514',
+    'claude': 'claude-sonnet-5-6',
     'openrouter': 'openai/gpt-4o',
     'ollama': 'llama3',
     'opencode-zen': '',
@@ -190,6 +193,25 @@ class ProviderDefaults {
     'custom': 'Özel (OpenAI uyumlu)',
     'custom-anthropic': 'Özel (Anthropic uyumlu)',
   };
+
+  static const Map<String, String> _keyPrefixes = {
+    'sk-ant-': 'claude',
+    'sk-or-': 'openrouter',
+    'sk-proj-': 'openai',
+    'sk-svcacct-': 'openai',
+    'gsk_': 'groq',
+    'xai-': 'grok',
+    'AIza': 'gemini',
+  };
+
+  /// The provider an API key belongs to, null when its look does not tell: a
+  /// bare "sk-" is used by many.
+  static String? typeFromKey(String key) {
+    for (final entry in _keyPrefixes.entries) {
+      if (key.startsWith(entry.key)) return entry.value;
+    }
+    return null;
+  }
 
   /// Where the user gets an API key for each provider. Shown as a tappable
   /// "Anahtar al →" link so adding a provider doesn't require hunting the web.
@@ -245,15 +267,8 @@ class ProviderDefaults {
   /// Providers whose available models are fetched dynamically from the API
   /// (via /api/providers/models, or — for openrouter/kilo — their own
   /// dedicated pricing/free-aware endpoint) instead of the user typing one
-  /// by hand.
-  static bool hasModelBrowser(String type) =>
-      type == 'openrouter' ||
-      type == 'opencode-zen' ||
-      type == 'opencode-go' ||
-      type == 'kilo' ||
-      type == 'cline' ||
-      type == 'custom' ||
-      type == 'custom-anthropic';
+  /// by hand: everything that is an API.
+  static bool hasModelBrowser(String type) => !isCLIType(type) && !isWebChatType(type);
 
   /// Providers whose model browser is free-aware (each model carries a real
   /// is_free flag, server-derived from pricing or an id-suffix convention —

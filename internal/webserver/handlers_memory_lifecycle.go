@@ -202,6 +202,28 @@ func (s *Server) forgetChatMemories(w http.ResponseWriter, r *http.Request, chat
 	return true
 }
 
+// handleMemoryLearned lists the facts Memo learned by itself, newest first:
+// GET ?limit → [{id, content, timestamp, session_id, …}].
+func (s *Server) handleMemoryLearned(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || s.fullBridge == nil {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	facts, err := s.fullBridge.ListLearnedFacts(limit)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if facts == nil {
+		facts = []memory.MemoryResult{}
+	}
+	writeJSON(w, facts)
+}
+
 // handleMemoryLearnedUndo takes back a fact Memo learned by itself: POST {id}
 // → {undone}. false: it is gone already or a person has edited it.
 func (s *Server) handleMemoryLearnedUndo(w http.ResponseWriter, r *http.Request) {

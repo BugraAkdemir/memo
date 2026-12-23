@@ -53,7 +53,10 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/memory/files` | List memory files |
 | `DELETE` | `/api/memory/files` | Delete a memory file |
-| `POST` | `/api/memory/clear` | Clear all memory for good, recently deleted included (the only delete that cannot be undone) |
+| `POST` | `/api/memory/clear` | Clear all memory for good, recently deleted included (the only delete that cannot be undone). `{"only": "history"}` deletes just the kept conversations and can be restored |
+| `GET` | `/api/memory/export` | All memories as one JSON file |
+| `POST` | `/api/memory/import` | Add the memories of such a file: `{imported, skipped, failed}` (`skipped` = already there). Works without an embedding model; vectors follow in the background |
+| `PUT` | `/api/memory/settings` | `{top_k, min_similarity}`, or `{auto_fact_extraction}` alone to switch learning facts from conversations |
 | `GET` | `/api/memory/known-facts` | Every currently pinned fact ("what Memo knows about you") — same shape as the debug-search results, no query needed |
 | `GET` | `/api/memory/conversation?limit=&offset=` | A page of ordinary (non-pinned) conversation memories: `{results, total}` |
 | `POST` | `/api/memory/delete-by-ids` | `{ids: [...]}` — delete exactly those records (never a pattern); returns `{deleted: n}`. They stay restorable for 30 days |
@@ -63,6 +66,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/memory/dream/undo` | `{id}` — undo one run as a whole; returns `{restored: n}` |
 | `POST` | `/api/memory/pinned/update` | `{id, content, tags}` — rewrite one pinned fact |
 | `GET` | `/api/memory/from-chat?chat_id=` | What Memo keeps of one chat: `{facts, messages}` (facts it learned there, messages it kept; not what a person saved or edited, and nothing from before the chat was recorded) |
+| `GET` | `/api/memory/learned?limit=` | The facts Memo learned by itself, newest first — same shape as the debug-search results |
 | `POST` | `/api/memory/learned/undo` | `{id}` — take back a fact Memo learned by itself; the fact it had replaced comes back. Returns `{undone}` |
 | `GET` | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | What `/forget` would delete: saved facts containing every word of `q` (whole words, no wildcards), or old chat messages with `chats=1`: `{results, total}`. Deletes nothing |
 | `POST` | `/api/memory/explicit/save` | `{content, tags, chat_id}` — save an explicit "remember this" memory (works with no embedding model configured). With `chat_id` it goes into the memory that chat reads: `{ok, project}`, or `{ok: false, reason}` (`memory_off`, `no_project`) |

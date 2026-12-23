@@ -222,6 +222,7 @@ func (b *swarmStubBridge) GetMinimalModeOverrides() (bool, bool, bool, bool) {
 }
 func (b *swarmStubBridge) SetMinimalModeOverrides(a, b2, c, d bool) error             { return nil }
 func (b *swarmStubBridge) ClearAllMemory() error                                      { return nil }
+func (b *swarmStubBridge) ClearChatHistoryMemory() (int, error)                       { return 0, nil }
 func (b *swarmStubBridge) ListMemoryFiles() []memory.GobFileInfo                      { return nil }
 func (b *swarmStubBridge) DeleteMemoryFile(relPath string) error                      { return nil }
 func (b *swarmStubBridge) GetMemorySettings() config.MemoryConfig                     { return config.MemoryConfig{} }
@@ -294,6 +295,9 @@ func (b *swarmStubBridge) UndoMemoryTidyRun(id string) (int, error)             
 func (b *swarmStubBridge) CountChatMemories(chatID string) (facts, messages int, err error) {
 	return 0, 0, nil
 }
+func (b *swarmStubBridge) ListLearnedFacts(limit int) ([]memory.MemoryResult, error) {
+	return nil, nil
+}
 func (b *swarmStubBridge) SaveExplicitMemoryInChat(chatID, content, tags string) (string, error) {
 	return "", nil
 }
@@ -321,12 +325,14 @@ func (b *swarmStubBridge) SynthesizeSpeech(text string) ([]byte, error) {
 	}
 	return nil, nil
 }
-func (b *swarmStubBridge) GetTTSFillerSound() ([]byte, error)      { return nil, nil }
-func (b *swarmStubBridge) GetWhisperEnabled() bool                 { return false }
-func (b *swarmStubBridge) SetWhisperEnabled(enabled bool) error    { return nil }
-func (b *swarmStubBridge) ExportMemories() ([]byte, error)         { return nil, nil }
-func (b *swarmStubBridge) ImportMemories(data []byte) (int, error) { return 0, nil }
-func (b *swarmStubBridge) GetMemoryStats() models.MemoryStats      { return models.MemoryStats{} }
+func (b *swarmStubBridge) GetTTSFillerSound() ([]byte, error)   { return nil, nil }
+func (b *swarmStubBridge) GetWhisperEnabled() bool              { return false }
+func (b *swarmStubBridge) SetWhisperEnabled(enabled bool) error { return nil }
+func (b *swarmStubBridge) ExportMemories() ([]byte, error)      { return nil, nil }
+func (b *swarmStubBridge) ImportMemories(data []byte) (memory.ImportResult, error) {
+	return memory.ImportResult{}, nil
+}
+func (b *swarmStubBridge) GetMemoryStats() models.MemoryStats { return models.MemoryStats{} }
 func (b *swarmStubBridge) FilteredMemorySearch(query string, topK int, since string, tag string) []memory.MemoryResult {
 	return nil
 }

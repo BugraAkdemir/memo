@@ -29,6 +29,7 @@ Aşağıdaki liste kapsayıcı değildir — v4.6.0 itibarıyla 180+ kayıtlı e
 | `/api/chats/streaming` | `GET` | `{"chat_ids": [...]}` — şu anda cevap üreten her sohbet (kenar çubuğundaki "hâlâ çalışıyor" göstergesi; arka plan görevlerini, WhatsApp/Telegram cevaplarını ve başka tarayıcı sekmelerini kapsar). |
 | `/api/chats` | `GET` | Mevcut tüm oturumları listele. |
 | `/api/chats/new` | `POST` | Yeni bir oturum oluştur. |
+| `/api/chats/delete` | `POST` | `{id, forget_memories}` — oturumu sil; `forget_memories: true` Memo'nun orada öğrendiklerini de siler (30 gün geri alınabilir). |
 
 **Sağlayıcı hataları.** Bir `error` parçası (ve kaydedilen mesaj) sağlayıcının ham metni değil, arayüz dilinde düz bir cümledir; HTTP durumu sonda `(HTTP n)` etiketi olarak durur — `App.FriendlyError`, SSE sınırında ve mesaj kaydedilirken uygulanır. Ham metin önce sınıflandırılır (kota kartı yenilenme zamanını ondan okur) ve günlüğe yazılır.
 
@@ -50,7 +51,10 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | :--- | :--- | :--- |
 | `/api/status` | `GET` | Toplam hafıza sayısı ve sistem sağlığını al. |
 | `/api/incognito` | `POST` | Gizli Modu aç/kapat. |
-| `/api/memory/clear` | `POST` | Tüm yerel hafızayı kalıcı olarak temizle, son silinenler dahil (geri alınamayan tek silme). |
+| `/api/memory/clear` | `POST` | Tüm hafızayı kalıcı olarak temizle, son silinenler dahil (geri alınamayan tek silme). `{"only": "history"}` yalnız tutulan sohbetleri siler ve geri getirilebilir. |
+| `/api/memory/export` | `GET` | Bütün hafıza kayıtları tek bir JSON dosyası olarak. |
+| `/api/memory/import` | `POST` | Böyle bir dosyadaki kayıtları ekle: `{imported, skipped, failed}` (`skipped` = zaten var). Gömme modeli olmadan da çalışır; vektörler arka planda tamamlanır. |
+| `/api/memory/settings` | `PUT` | `{top_k, min_similarity}` ya da sohbetlerden bilgi öğrenmeyi açıp kapatmak için tek başına `{auto_fact_extraction}`. |
 | `/api/memory/known-facts` | `GET` | Şu anda sabitlenmiş her bilgi ("Memo senin hakkında ne biliyor") — hata ayıklama aramasıyla aynı biçim, sorgu gerekmez. |
 | `/api/memory/conversation?limit=&offset=` | `GET` | Sıradan (sabitlenmemiş) sohbet hafızalarından bir sayfa: `{results, total}`. |
 | `/api/memory/delete-by-ids` | `POST` | `{ids: [...]}` — tam olarak bu kayıtları sil (asla bir desen değil); `{deleted: n}` döner. 30 gün boyunca geri getirilebilirler. |
@@ -59,10 +63,11 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | `/api/memory/dream/runs` | `GET` | Dream'in ve günlük tekrar temizliğinin son 30 günde birleştirdikleri: `[{id, at, reason, changes: [{from: [...], into}]}]`. |
 | `/api/memory/dream/undo` | `POST` | `{id}` — bir çalışmayı bütünüyle geri al; `{restored: n}` döner. |
 | `/api/memory/pinned/update` | `POST` | `{id, content, tags}` — tek bir sabitlenmiş bilgiyi yeniden yaz. |
-| `GET` | `/api/memory/from-chat?chat_id=` | Memo'nun bir sohbetten tuttukları: `{facts, messages}` (orada öğrendiği bilgiler ve tuttuğu mesajlar; kişinin kaydettiği ya da düzenlediği ve sohbet kaydı başlamadan önceki kayıtlar sayılmaz) |
-| `POST` | `/api/memory/learned/undo` | `{id}` — Memo'nun kendi öğrendiği bir bilgiyi geri alır; yerini aldığı bilgi geri gelir. `{undone}` döner |
+| `/api/memory/from-chat?chat_id=` | `GET` | Memo'nun bir sohbetten tuttukları: `{facts, messages}` (orada öğrendiği bilgiler ve tuttuğu mesajlar; kişinin kaydettiği ya da düzenlediği ve sohbet kaydı başlamadan önceki kayıtlar sayılmaz). |
+| `/api/memory/learned?limit=` | `GET` | Memo'nun kendi öğrendiği bilgiler, en yeni önce; hata ayıklama aramasıyla aynı biçim. |
+| `/api/memory/learned/undo` | `POST` | `{id}` — Memo'nun kendi öğrendiği bir bilgiyi geri alır; yerini aldığı bilgi geri gelir. `{undone}` döner. |
 | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | `GET` | `/forget` neyi silerdi: `q` içindeki her kelimenin (tam kelime, joker yok) geçtiği kayıtlı bilgiler ya da `chats=1` ile eski sohbet mesajları: `{results, total}`. Hiçbir şey silmez. |
-| `/api/memory/explicit/save` | `POST` | Açık bir "bunu hatırla" hafızasını kaydet (gömme modeli yapılandırılmamış olsa da çalışır). |
+| `/api/memory/explicit/save` | `POST` | `{content, tags, chat_id}` — açık bir "bunu hatırla" kaydı (gömme modeli olmadan da çalışır). `chat_id` ile o sohbetin okuduğu hafızaya yazılır: `{ok, project}` ya da `{ok: false, reason}` (`memory_off`, `no_project`). |
 | `/api/memory/explicit/delete` | `POST` | `{pattern}` — eski tek adımlı unutma: tam kelimenin geçtiği kayıtlı bilgiler, en az 3 harf. Yerine yukarıdaki arama ve `delete-by-ids` önerilir. |
 | `/api/system-prompt` | `PUT` | Yapay zeka kişiliğini güncelle. |
 

@@ -792,7 +792,27 @@ func (s *Server) handleMemoryClear(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	if err := s.fullBridge.ClearAllMemory(); err != nil {
+	// An empty body clears everything, as it always did.
+	var body struct {
+		// Only "history" deletes the kept conversations and leaves the facts;
+		// that can be restored, clearing everything cannot.
+		Only string `json:"only"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	var err error
+	switch body.Only {
+	case "":
+		err = s.fullBridge.ClearAllMemory()
+	case "history":
+		_, err = s.fullBridge.ClearChatHistoryMemory()
+	default:
+		http.Error(w, "only: history", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -3570,12 +3590,16 @@ func (s *Server) handleMemoryImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "read error", http.StatusBadRequest)
 		return
 	}
-	imported, err := s.fullBridge.ImportMemories(data)
+	res, err := s.fullBridge.ImportMemories(data)
+	if errors.Is(err, memory.ErrNotAnExport) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "imported": imported})
+	writeJSON(w, map[string]any{"ok": true, "imported": res.Added, "skipped": res.Skipped, "failed": res.Failed})
 }
 
 func (s *Server) handleMemoryStats(w http.ResponseWriter, r *http.Request) {

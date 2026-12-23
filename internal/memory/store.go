@@ -2881,6 +2881,9 @@ type ExportMemory struct {
 	Source     string `json:"source"`
 	// ProjectID files the memory under a project; empty = general pool.
 	ProjectID string `json:"project_id,omitempty"`
+	// UserEdited keeps a fact the person changed safe from Memo's own
+	// tidying after an import, too.
+	UserEdited bool `json:"user_edited,omitempty"`
 }
 
 // ExportPayload is the top-level envelope for memory export/import.
@@ -2891,12 +2894,8 @@ type ExportPayload struct {
 }
 
 func (s *Store) Export(ctx context.Context) ([]byte, error) {
-	projCol := "''"
-	if s.hasProjectID {
-		projCol = "project_id"
-	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT uuid, content, timestamp, user_msg, assist_msg, importance, tags, source, `+projCol+`
+		SELECT uuid, content, timestamp, user_msg, assist_msg, importance, tags, source, `+s.projectCol()+`, user_edited
 		FROM memories
 		WHERE pending_deletion = 0
 		ORDER BY timestamp
@@ -2908,7 +2907,7 @@ func (s *Store) Export(ctx context.Context) ([]byte, error) {
 	var memories []ExportMemory
 	for rows.Next() {
 		var m ExportMemory
-		if err := rows.Scan(&m.UUID, &m.Content, &m.Timestamp, &m.UserMsg, &m.AssistMsg, &m.Importance, &m.Tags, &m.Source, &m.ProjectID); err != nil {
+		if err := rows.Scan(&m.UUID, &m.Content, &m.Timestamp, &m.UserMsg, &m.AssistMsg, &m.Importance, &m.Tags, &m.Source, &m.ProjectID, &m.UserEdited); err != nil {
 			continue
 		}
 		memories = append(memories, m)
@@ -2924,75 +2923,112 @@ func (s *Store) Export(ctx context.Context) ([]byte, error) {
 	return json.Marshal(payload)
 }
 
-func (s *Store) Import(ctx context.Context, data []byte) (int, error) {
+// ImportResult says what became of the memories of an imported file.
+type ImportResult struct {
+	Added   int `json:"added"`
+	Skipped int `json:"skipped"` // already here
+	Failed  int `json:"failed"`  // not a usable entry
+}
+
+// ErrNotAnExport: the file to import is not a memory export.
+var ErrNotAnExport = errors.New("this file is not a memory export of Memo")
+
+const importBatch = 200
+
+// Import adds the memories of an Export file. One that is here already is
+// left as it is; one that was deleted lately comes back. The rows go in with
+// their text and keyword index only, so a large file takes seconds and needs
+// no embedding model; the vectors follow in the background.
+func (s *Store) Import(ctx context.Context, data []byte) (ImportResult, error) {
 	var payload ExportPayload
-	if err := json.Unmarshal(data, &payload); err != nil {
-		return 0, fmt.Errorf("memory.Import: parse: %w", err)
+	if err := json.Unmarshal(data, &payload); err != nil || payload.Version == 0 {
+		return ImportResult{}, ErrNotAnExport
 	}
-	imported := 0
-	for _, m := range payload.Memories {
-		embedding, err := s.embed(ctx, m.Content)
-		if err != nil || len(embedding) != s.dim {
-			logx.Printf("MEMORY: import embed failed for %s, inserting without vector: %v", m.UUID, err)
-			embedding = nil
-		}
-		imp := m.Importance
-		if imp < 1 || imp > 5 {
-			imp = 3
-		}
-		src := m.Source
-		if src == "" {
-			src = "conversation"
-		}
-		var embedBlob []byte
-		if embedding != nil {
-			embedBlob = floatsToBlob(embedding)
-		}
-		writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-			// INSERT OR IGNORE handles the UUID-already-exists case atomically,
-			// eliminating the race between a prior SELECT and this INSERT.
-			res, err := tx.Exec(
-				`INSERT OR IGNORE INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
-				                      chunk_index, parent_uuid, total_chunks,
-				                      session_id, importance, tags, source, retrieve_count, pending_deletion)
-				 VALUES (?, 'user', ?, ?, ?, ?, ?, 0, ?, 1, '', ?, ?, ?, 0, 0)`,
-				m.UUID, m.Content, m.Timestamp, m.UserMsg, m.AssistMsg, embedBlob, m.UUID, imp, m.Tags, src,
-			)
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				return nil // UUID already existed — skip vec/FTS insert
-			}
-			if s.hasProjectID && m.ProjectID != "" {
-				if id, idErr := res.LastInsertId(); idErr == nil {
-					if err := s.attachProject(tx, id, m.ProjectID); err != nil {
-						return err
-					}
+	var res ImportResult
+	stamp := time.Now().UnixNano()
+	for start := 0; start < len(payload.Memories); start += importBatch {
+		batch := payload.Memories[start:min(start+importBatch, len(payload.Memories))]
+		var part ImportResult
+		err := s.db.Write(ctx, func(tx *sql.Tx) error {
+			part = ImportResult{}
+			for i, m := range batch {
+				if m.UUID == "" {
+					m.UUID = fmt.Sprintf("import_%d_%d", stamp, start+i)
 				}
-			}
-			if embedding == nil {
-				return nil
-			}
-			rowID, err := res.LastInsertId()
-			if err != nil {
-				return err
-			}
-			if s.useVec {
-				vecJSON, _ := json.Marshal(embedding)
-				_, _ = tx.Exec("INSERT OR IGNORE INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON))
-			}
-			if s.useFTS {
-				_, _ = tx.Exec("INSERT OR IGNORE INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, ?)",
-					rowID, m.Content, m.UserMsg, m.AssistMsg)
+				added, ok, err := s.importRow(tx, m)
+				switch {
+				case err != nil:
+					return err
+				case !ok:
+					part.Failed++
+				case added:
+					part.Added++
+				default:
+					part.Skipped++
+				}
 			}
 			return nil
 		})
-		if writeErr == nil {
-			imported++
+		if err != nil {
+			return res, fmt.Errorf("memory.Import: %w", err)
 		}
+		res.Added += part.Added
+		res.Skipped += part.Skipped
+		res.Failed += part.Failed
 	}
-	return imported, nil
+	if res.Added > 0 {
+		s.KickBackfill()
+	}
+	return res, nil
+}
+
+// importRow writes one entry; ok is false when it cannot be used.
+func (s *Store) importRow(tx *sql.Tx, m ExportMemory) (added, ok bool, err error) {
+	if strings.TrimSpace(m.Content) == "" {
+		return false, false, nil
+	}
+	if m.ProjectID != "" && !s.hasProjectID {
+		return false, false, nil // never into the general memory instead
+	}
+	var id int64
+	var deleted int
+	err = tx.QueryRow("SELECT id, pending_deletion FROM memories WHERE uuid = ?", m.UUID).Scan(&id, &deleted)
+	if err == nil {
+		if deleted == 0 {
+			return false, true, nil
+		}
+		_, err := s.restoreRows(tx, []int64{id})
+		return true, true, err
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, false, err
+	}
+	if m.Importance < 1 || m.Importance > 5 {
+		m.Importance = 3
+	}
+	if m.Source == "" {
+		m.Source = "conversation"
+	}
+	if _, err := time.Parse(time.RFC3339, m.Timestamp); err != nil {
+		m.Timestamp = time.Now().UTC().Format(time.RFC3339)
+	}
+	res, err := tx.Exec(
+		`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg,
+		                      chunk_index, parent_uuid, total_chunks,
+		                      session_id, importance, tags, source, retrieve_count, user_edited)
+		 VALUES (?, 'user', ?, ?, ?, ?, 0, ?, 1, '', ?, ?, ?, 0, ?)`,
+		m.UUID, m.Content, m.Timestamp, m.UserMsg, m.AssistMsg, m.UUID, m.Importance, m.Tags, m.Source, m.UserEdited,
+	)
+	if err != nil {
+		return false, false, err
+	}
+	if id, err = res.LastInsertId(); err != nil {
+		return false, false, err
+	}
+	if err := s.attachProject(tx, id, m.ProjectID); err != nil {
+		return false, false, err
+	}
+	return true, true, s.indexRow(tx, id, m.Content, m.UserMsg, m.AssistMsg, nil)
 }
 
 // stripAssistantReply removes the trailing "\nAssistant: …" block from a

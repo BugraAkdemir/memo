@@ -186,6 +186,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/memory/deleted/purge", s.requirePermissionStrict(s.handleMemoryPurge, hasMemoryPerm))
 	route("/api/memory/pinned/update", s.requirePermissionStrict(s.handleMemoryPinnedUpdate, hasMemoryPerm))
 	route("/api/memory/from-chat", s.requirePermissionStrict(s.handleMemoryFromChat, hasMemoryPerm))
+	route("/api/memory/learned", s.requirePermissionStrict(s.handleMemoryLearned, hasMemoryPerm))
 	route("/api/memory/learned/undo", s.requirePermissionStrict(s.handleMemoryLearnedUndo, hasMemoryPerm))
 	route("/api/memory/explicit/save", s.requirePermissionStrict(s.handleMemoryExplicitSave, hasMemoryPerm))
 	route("/api/memory/explicit/delete", s.requirePermissionStrict(s.handleMemoryExplicitDelete, hasMemoryPerm))

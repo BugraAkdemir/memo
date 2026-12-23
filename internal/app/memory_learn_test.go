@@ -109,7 +109,7 @@ func TestLearning_AChatMessageGoesFirst(t *testing.T) {
 }
 
 // TestLearning_KeepsTheChatAndCanBeUndone goes through what the chat shows:
-// the event with the ids, undo, not learning it again, and "also forget what
+// the list of what is new, undo, not learning it again, and "also forget what
 // Memo learned in this chat".
 func TestLearning_KeepsTheChatAndCanBeUndone(t *testing.T) {
 	a, store := extractionApp(t, "User has a cat")
@@ -117,7 +117,7 @@ func TestLearning_KeepsTheChatAndCanBeUndone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.sessions, a.events = sm, &eventRing{}
+	a.sessions = sm
 	chat := sm.NewChat()
 	ctx := context.Background()
 	learn := func() {
@@ -127,18 +127,18 @@ func TestLearning_KeepsTheChatAndCanBeUndone(t *testing.T) {
 		}
 	}
 	learn()
-	facts, err := store.GetPinnedFacts(ctx, memory.AllProjects)
-	if err != nil || len(facts) != 1 || facts[0].SessionID != chat {
-		t.Fatalf("facts = %+v, %v", facts, err)
+	if err := store.SaveExplicit(ctx, memory.AllProjects, "Typed by the person", ""); err != nil {
+		t.Fatal(err)
 	}
-	if ev := a.events.buf[0]; ev.Name != "memory:learned" || !strings.Contains(ev.Data, facts[0].ID) || strings.Contains(ev.Data, "cat") {
-		t.Fatalf("event = %+v, want the id and not the text", ev)
+	facts, err := a.ListLearnedFacts(10)
+	if err != nil || len(facts) != 1 || facts[0].Content != "User has a cat" || facts[0].SessionID != chat {
+		t.Fatalf("learned = %+v, %v", facts, err)
 	}
 	if ok, err := a.UndoLearnedFact(facts[0].ID); err != nil || !ok {
 		t.Fatalf("UndoLearnedFact = %v, %v", ok, err)
 	}
 	learn()
-	if facts := factTexts(t, store); len(facts) != 0 {
+	if facts := factTexts(t, store); len(facts) != 1 || !facts["Typed by the person"] {
 		t.Fatalf("learned again what was undone: %v", facts)
 	}
 

@@ -66,6 +66,7 @@ type FullBridge interface {
 
 	// Memory
 	ClearAllMemory() error
+	ClearChatHistoryMemory() (int, error)
 	ListMemoryFiles() []memory.GobFileInfo
 	DeleteMemoryFile(relPath string) error
 	GetMemorySettings() config.MemoryConfig
@@ -106,6 +107,7 @@ type FullBridge interface {
 	SaveExplicitMemoryInChat(chatID, content, tags string) (project string, err error)
 	// What Memo learned by itself (internal/app/memory_learn.go).
 	SetFactLearning(on bool) error
+	ListLearnedFacts(limit int) ([]memory.MemoryResult, error)
 	UndoLearnedFact(id string) (bool, error)
 	CountChatMemories(chatID string) (facts, messages int, err error)
 	ForgetChatMemories(chatID string) (int, error)
@@ -129,7 +131,7 @@ type FullBridge interface {
 	SetWhisperEnabled(enabled bool) error
 	GenerateSelfInsight(ctx context.Context, windowDays int, lang string) (string, error)
 	ExportMemories() ([]byte, error)
-	ImportMemories(data []byte) (int, error)
+	ImportMemories(data []byte) (memory.ImportResult, error)
 	GetMemoryStats() models.MemoryStats
 	FilteredMemorySearch(query string, topK int, since string, tag string) []memory.MemoryResult
 	GetUsageStats(days int) stats.Summary

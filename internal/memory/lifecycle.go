@@ -301,6 +301,39 @@ func (s *Store) PurgePendingDeletions(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// ForgetHistory deletes every kept conversation and mail, as one delete that
+// can be restored; the saved facts stay.
+func (s *Store) ForgetHistory(ctx context.Context) (int, error) {
+	n := 0
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		n = 0
+		rows, err := tx.Query("SELECT id FROM memories WHERE source != 'explicit' AND pending_deletion = 0")
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		n, err = s.retireRows(tx, ids, retirement{reason: ReasonUser, changeID: deleteChangeID()})
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("memory.ForgetHistory: %w", err)
+	}
+	return n, nil
+}
+
 // ErrNoWords: a search for what to forget had no word in it ("%", "...").
 var ErrNoWords = errors.New("type at least one word to look for")
 

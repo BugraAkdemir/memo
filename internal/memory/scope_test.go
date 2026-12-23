@@ -220,8 +220,11 @@ func TestScope_ConsolidationNeverMergesAcrossPools(t *testing.T) {
 		{UUID: "a2", Content: "[t] User: coffee two projecta", UserMsg: "coffee two projecta", Importance: 3, Source: "conversation", Timestamp: "2026-01-04T00:00:00Z", ProjectID: "p_a"},
 	}}
 	data, _ := json.Marshal(payload)
-	if n, err := s.Import(ctx, data); err != nil || n != 4 {
-		t.Fatalf("Import = %d, %v", n, err)
+	if res, err := s.Import(ctx, data); err != nil || res.Added != 4 {
+		t.Fatalf("Import = %+v, %v", res, err)
+	}
+	if _, err := s.BackfillEmbeddings(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	pairs, err := s.FindMergeCandidates(ctx, 10)
@@ -247,8 +250,11 @@ func TestScope_ExportImportKeepsTheProject(t *testing.T) {
 	}
 
 	dst := scopeStore(t, true)
-	if n, err := dst.Import(context.Background(), data); err != nil || n != 4 {
-		t.Fatalf("Import = %d, %v", n, err)
+	if res, err := dst.Import(context.Background(), data); err != nil || res.Added != 4 {
+		t.Fatalf("Import = %+v, %v", res, err)
+	}
+	if _, err := dst.BackfillEmbeddings(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 	got, _ := dst.RetrieveContext(context.Background(), ProjectScope("p_a"), "coffee", 10, 0)
 	if all := contents(got); !strings.Contains(all, "project A") || strings.Contains(all, "project B") || strings.Contains(all, "general") {

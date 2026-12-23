@@ -25,7 +25,8 @@ type MemoryResult struct {
 	Tags          string  `json:"tags,omitempty"`       // comma-separated
 	SessionID     string  `json:"session_id,omitempty"` // the chat it came from, "" when unknown
 	RetrieveCount int     `json:"retrieve_count,omitempty"`
-	ProjectID     string  `json:"project_id,omitempty"` // "" = general memory
+	ProjectID     string  `json:"project_id,omitempty"`   // "" = general memory
+	ProjectName   string  `json:"project_name,omitempty"` // only in lists for people
 }
 
 type MemoryFileInfo struct {

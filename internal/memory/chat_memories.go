@@ -97,6 +97,30 @@ func (s *Store) ForgetChat(ctx context.Context, chatID string) (int, error) {
 	return n, nil
 }
 
+// ListLearned returns the facts Memo learned by itself and nobody has edited
+// since, newest first.
+func (s *Store) ListLearned(ctx context.Context, limit int) ([]MemoryResult, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT uuid, content, timestamp, importance, source, tags, session_id, `+s.projectCol()+`
+		FROM memories
+		WHERE source = 'explicit' AND tags = ? AND user_edited = 0 AND pending_deletion = 0
+		ORDER BY id DESC LIMIT ?`, TagLearned, limit)
+	if err != nil {
+		return nil, fmt.Errorf("memory.ListLearned: %w", err)
+	}
+	defer rows.Close()
+	var out []MemoryResult
+	for rows.Next() {
+		var r MemoryResult
+		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.ProjectID); err != nil {
+			return nil, fmt.Errorf("memory.ListLearned scan: %w", err)
+		}
+		r.MatchType = "pinned"
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // UndoLearned takes back one fact Memo learned by itself: it moves to
 // "Recently deleted" and the fact it had replaced comes back. ok is false when
 // the fact is gone already or is not Memo's own any more.

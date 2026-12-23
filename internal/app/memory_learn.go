@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -227,17 +226,14 @@ func (a *App) learnWhenQuiet() {
 	}
 }
 
-// announceLearned tells the clients that Memo learned something by itself, so
-// the chat can show it with an undo. Only the ids go out: the event channel
-// has no memory permission of its own, the texts come from
-// /api/memory/known-facts.
-func (a *App) announceLearned(chatID string, ids []string) {
-	if len(ids) == 0 {
-		return
-	}
-	if ev, err := json.Marshal(map[string]any{"chat_id": chatID, "ids": ids}); err == nil {
-		a.emitEvent("memory:learned", string(ev))
-	}
+// ListLearnedFacts returns the facts Memo learned by itself, newest first. The
+// app shows new ones under the chat they came from, with an undo.
+func (a *App) ListLearnedFacts(limit int) (out []memory.MemoryResult, err error) {
+	err = a.withStore(func(ctx context.Context, st *memory.Store) error {
+		out, err = st.ListLearned(ctx, limit)
+		return err
+	})
+	return a.nameProjects(out), err
 }
 
 // UndoLearnedFact takes back a fact Memo learned by itself; the fact it had

@@ -352,7 +352,6 @@ func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, tu
 	// created within this same batch of facts.
 	pinned := a.pinnedFactTexts(ctx)
 	rejected := a.rejectedFacts(ctx)
-	var learned []string
 	for _, line := range facts {
 		fact, old := resolveReplacement(line, known)
 		if fact == "" {
@@ -369,15 +368,12 @@ func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, tu
 			logx.Printf("MEMORY: not learning again what was deleted: %q", truncate.Text(fact, 60))
 			continue
 		}
-		id, err := a.saveLearnedFact(ctx, chatID, fact, old)
-		if err != nil {
+		if err := a.saveLearnedFact(ctx, chatID, fact, old); err != nil {
 			logx.Printf("MEMORY: failed to pin extracted fact: %v", err)
 			continue
 		}
 		pinned[key] = struct{}{}
-		learned = append(learned, id)
 	}
-	a.announceLearned(chatID, learned)
 	return true
 }
 
@@ -446,24 +442,24 @@ func sameSubject(a, b string) bool {
 // saveLearnedFact pins a fact Memo picked up itself. With old it takes that
 // fact's place, unless a person wrote or edited the old one: then both stay,
 // and the newer one counts (see the note in FormatMemoriesUserOnly).
-func (a *App) saveLearnedFact(ctx context.Context, chatID, fact, old string) (id string, err error) {
+func (a *App) saveLearnedFact(ctx context.Context, chatID, fact, old string) error {
 	a.storeMu.RLock()
 	store := a.store
 	a.storeMu.RUnlock()
 	if store == nil {
-		return "", fmt.Errorf("memory store not initialized")
+		return fmt.Errorf("memory store not initialized")
 	}
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	id, replaced, err := store.LearnFact(sctx, memory.AllProjects.InChat(chatID), fact, old)
+	_, replaced, err := store.LearnFact(sctx, memory.AllProjects.InChat(chatID), fact, old)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if replaced {
 		logx.Printf("MEMORY: a newer statement replaced fact %s", old)
 	}
 	a.notifyMemoryNotes()
-	return id, nil
+	return nil
 }
 
 // pinnedFactTexts returns the normalized text of every currently pinned
@@ -785,7 +781,26 @@ func (a *App) GetKnownFacts() []memory.MemoryResult {
 		logx.Printf("MEMORY: GetKnownFacts: %v", err)
 		return nil
 	}
-	return facts
+	return a.nameProjects(facts)
+}
+
+// nameProjects fills in the names of the projects memories belong to, for the
+// screens that list them.
+func (a *App) nameProjects(ms []memory.MemoryResult) []memory.MemoryResult {
+	var names map[string]string
+	for i, m := range ms {
+		if m.ProjectID == "" {
+			continue
+		}
+		if names == nil {
+			names = map[string]string{}
+			for _, p := range a.projectManager().Registered() {
+				names[p.ID] = projectDisplayName(p)
+			}
+		}
+		ms[i].ProjectName = names[m.ProjectID]
+	}
+	return ms
 }
 
 // GetMemoryCount returns the number of stored memory entries.
@@ -807,7 +822,18 @@ func (a *App) ClearAllMemory() error {
 	}
 	logx.Info("Clearing all memory...")
 	a.dropLearnItems()
+	defer a.notifyMemoryNotes()
 	return a.store.ClearAll()
+}
+
+// ClearChatHistoryMemory deletes the kept conversations and mails, not the
+// saved facts. Unlike ClearAllMemory it can be restored.
+func (a *App) ClearChatHistoryMemory() (n int, err error) {
+	err = a.withStore(func(ctx context.Context, st *memory.Store) error {
+		n, err = st.ForgetHistory(ctx)
+		return err
+	})
+	return n, err
 }
 
 // ListMemoryFiles lists the on-disk gob files in the memory store.
@@ -1082,7 +1108,8 @@ func (a *App) ListConversationMemories(limit, offset int) ([]memory.MemoryResult
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return a.store.ListConversationMemories(ctx, limit, offset)
+	out, total, err := a.store.ListConversationMemories(ctx, limit, offset)
+	return a.nameProjects(out), total, err
 }
 
 // UpdatePinnedFact rewrites a pinned fact's content, from the Settings >
@@ -1127,20 +1154,20 @@ func (a *App) ExportMemories() ([]byte, error) {
 	return a.store.Export(ctx)
 }
 
-// ImportMemories imports memories from JSON bytes.
-func (a *App) ImportMemories(data []byte) (int, error) {
+// ImportMemories adds the memories of an exported file (Store.Import).
+func (a *App) ImportMemories(data []byte) (res memory.ImportResult, err error) {
 	a.storeMu.RLock()
 	defer a.storeMu.RUnlock()
 	if a.store == nil {
-		return 0, fmt.Errorf("memory store not initialized")
+		return res, fmt.Errorf("memory store not initialized")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	n, err := a.store.Import(ctx, data)
-	if n > 0 {
+	res, err = a.store.Import(ctx, data)
+	if res.Added > 0 {
 		a.notifyMemoryNotes()
 	}
-	return n, err
+	return res, err
 }
 
 func (a *App) GetMemoryStats() models.MemoryStats {

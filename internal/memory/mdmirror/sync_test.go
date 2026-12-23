@@ -6,7 +6,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -102,6 +104,74 @@ func (e *env) save(projectID, content, tags string) {
 	e.t.Helper()
 	if err := e.st.SaveExplicit(e.ctx, memory.ProjectScope(projectID), content, tags); err != nil {
 		e.t.Fatal(err)
+	}
+}
+
+// savingStore has the user save a note while the sync embeds the first new line.
+type savingStore struct {
+	Store
+	save func()
+	once sync.Once
+}
+
+func (s *savingStore) InsertPinned(ctx context.Context, w memory.PinnedWrite) (int64, string, error) {
+	s.once.Do(s.save)
+	return s.Store.InsertPinned(ctx, w)
+}
+
+// Embedding a pasted list takes a while and the user goes on writing. What they
+// saved in that time was overwritten with the note as it was before.
+func TestSync_KeepsWhatTheUserSavesMeanwhile(t *testing.T) {
+	const note = "memo - Kurallar"
+	e := newEnv(t)
+	e.save("p-memo", "Deploy cuma yapılmaz", "rule")
+	e.save("p-memo", "Eski kural", "rule")
+	e.save("p-memo", "Dallar kısa ömürlü", "rule")
+	e.sync()
+	// Memo forgot two rules and learned one; the user added one by hand.
+	old := e.pinned("p-memo")
+	if err := e.st.RetirePinned(e.ctx, []int64{old["Eski kural"].RowID, old["Dallar kısa ömürlü"].RowID}); err != nil {
+		t.Fatal(err)
+	}
+	e.save("p-memo", "Node 22 kullanılır", "rule")
+	e.write(1, note, e.read(1, note)+"- Testler önce koşar\n")
+
+	// While that line is embedded they add another and rewrite one Memo forgot.
+	st := &savingStore{Store: e.st, save: func() {
+		e.edit(1, note, "Dallar kısa ömürlü", "Dallar bir gün yaşar")
+		e.write(1, note, e.read(1, note)+"- Dal adları küçük harf\n")
+	}}
+	if _, err := Sync(e.ctx, st, LangFor("tr"), e.pools, e.base, "2026-12-04"); err != nil {
+		t.Fatal(err)
+	}
+	c := e.read(1, note)
+	for _, want := range []string{"- Deploy cuma yapılmaz #kural ^m-", "- Testler önce koşar ^m-", "- Node 22 kullanılır #kural ^m-", "- Dallar bir gün yaşar #kural ^m-", "- Dal adları küçük harf\n"} {
+		if !strings.Contains(c, want) {
+			t.Errorf("%q is not in the note", want)
+		}
+	}
+	if strings.Contains(c, "Eski kural") {
+		t.Error("the rule Memo forgot is still in the note")
+	}
+
+	e.sync()
+	rows, err := e.st.ListPinned(e.ctx, memory.ProjectScope("p-memo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var have []string
+	for _, r := range rows {
+		have = append(have, r.Content)
+	}
+	slices.Sort(have)
+	if want := []string{"Dal adları küçük harf", "Dallar bir gün yaşar", "Deploy cuma yapılmaz", "Node 22 kullanılır", "Testler önce koşar"}; !slices.Equal(have, want) {
+		t.Errorf("Memo remembers %q, want %q", have, want)
+	}
+	if rep := e.sync(); rep.Changed() {
+		t.Errorf("not settled: %s", rep)
+	}
+	if t.Failed() {
+		t.Logf("the note:\n%s", c)
 	}
 }
 

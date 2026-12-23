@@ -163,6 +163,16 @@ func (n *Note) Entries() []*Entry {
 	return out
 }
 
+// find returns the first entry with this id ("" is a line without one) and text.
+func (n *Note) find(id, text string) *Entry {
+	for _, e := range n.Entries() {
+		if e.ID == id && e.Text == text {
+			return e
+		}
+	}
+	return nil
+}
+
 // SetID gives an entry its id (an entry the user added without one).
 func (e *Entry) SetID(id string) {
 	e.ID = id

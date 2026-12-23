@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-func startMirror(t *testing.T, e *env, ready *atomic.Bool, reports chan Report) *Mirror {
+func startMirror(t *testing.T, e *env, st Store, ready *atomic.Bool, reports chan Report) *Mirror {
 	t.Helper()
 	m := New(Config{
-		Store: e.st, Pools: func() []Pool { return e.pools }, Lang: func() Lang { return LangFor("tr") },
+		Store: st, Pools: func() []Pool { return e.pools }, Lang: func() Lang { return LangFor("tr") },
 		BasePath: e.base, Ready: ready.Load,
 		OnSync: func(r Report) { reports <- r },
 		Poll:   20 * time.Millisecond, Quiet: 60 * time.Millisecond, Debounce: 10 * time.Millisecond, Sweep: time.Hour,
@@ -44,7 +44,7 @@ func TestMirror_PicksUpNoteEditsAndMemoWrites(t *testing.T) {
 	var ready atomic.Bool
 	ready.Store(true)
 	reports := make(chan Report, 32)
-	m := startMirror(t, e, &ready, reports)
+	m := startMirror(t, e, e.st, &ready, reports)
 
 	select {
 	case <-reports: // the notes are written, not only the ids in the store
@@ -78,11 +78,23 @@ func TestMirror_PicksUpNoteEditsAndMemoWrites(t *testing.T) {
 	}
 }
 
+// A note the user saved in the moment Memo was syncing was taken for one of Memo's
+// own files: it came in with the full sync a minute later, not within seconds.
+func TestMirror_NoticesANoteSavedDuringASync(t *testing.T) {
+	e := newEnv(t)
+	e.write(1, "memo - Bilgiler", "- Node 22 kullanılır\n")
+	var ready atomic.Bool
+	ready.Store(true)
+	st := &savingStore{Store: e.st, save: func() { e.write(1, "memo - Kararlar", "- Postgres kalıyor\n") }}
+	startMirror(t, e, st, &ready, make(chan Report, 32))
+	waitFor(t, "the note saved meanwhile", func() bool { _, ok := e.pinned("p-memo")["Postgres kalıyor"]; return ok })
+}
+
 func TestMirror_NotReadyDoesNothing(t *testing.T) {
 	e := newEnv(t)
 	e.save("", "Editörüm Helix", "")
 	var ready atomic.Bool // memory off
-	m := startMirror(t, e, &ready, make(chan Report, 8))
+	m := startMirror(t, e, e.st, &ready, make(chan Report, 8))
 	if _, err := m.SyncNow(context.Background()); err != ErrNotReady {
 		t.Fatalf("SyncNow while off = %v", err)
 	}

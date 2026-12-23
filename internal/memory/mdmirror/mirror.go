@@ -48,7 +48,7 @@ type Mirror struct {
 	kick chan struct{}
 
 	mu   sync.Mutex // one sync at a time
-	snap string     // folder signature after the last sync
+	snap string     // folder signature the last sync started from
 }
 
 // New makes a Mirror; Run starts it.
@@ -87,10 +87,11 @@ func (m *Mirror) SyncNow(ctx context.Context) (Report, error) {
 		return Report{}, ErrNotReady
 	}
 	pools := m.cfg.Pools()
-	rep, err := Sync(ctx, m.cfg.Store, m.cfg.Lang(), pools, m.cfg.BasePath, time.Now().Format("2006-01-02"))
-	// Taken after writing, so Memo's own writes are not mistaken for the
-	// user's on the next poll.
+	// Taken before reading: a note the user saves while this sync runs is still
+	// new to the next poll. What Memo writes itself is, too; that costs one more
+	// sync, which finds nothing to do.
 	m.snap = signature(pools)
+	rep, err := Sync(ctx, m.cfg.Store, m.cfg.Lang(), pools, m.cfg.BasePath, time.Now().Format("2006-01-02"))
 	if err != nil {
 		return rep, err
 	}
@@ -219,8 +220,14 @@ func (m *Mirror) editLocked(id, plain string) error {
 				if pre := aiPrefixRe.FindStringSubmatch(strings.TrimSpace(e.Text)); pre != nil {
 					date = strings.TrimSpace(pre[2])
 				}
-				e.SetText(RenderText(l, strings.TrimSpace(plain), old.Kind, old.AI, old.Agent, date))
+				was, text := e.Text, RenderText(l, strings.TrimSpace(plain), old.Kind, old.AI, old.Agent, date)
+				e.SetText(text)
 				f.dirty[n.Name] = true
+				f.again[n.Name] = append(f.again[n.Name], func(n *Note) {
+					if e := n.find(id, was); e != nil {
+						e.SetText(text)
+					}
+				})
 				_, err := f.write()
 				return err
 			}

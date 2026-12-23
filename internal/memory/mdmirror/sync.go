@@ -165,6 +165,12 @@ func Sync(ctx context.Context, st Store, l Lang, pools []Pool, basePath string, 
 				if e.ID == "" || inNotes[e.ID].e != nil {
 					e.SetID(NewID(taken))
 					f.dirty[n.Name] = true
+					id, text := e.ID, e.Text
+					f.again[n.Name] = append(f.again[n.Name], func(n *Note) {
+						if e := n.find("", text); e != nil {
+							e.SetID(id)
+						}
+					})
 				}
 				taken[e.ID] = true
 				inNotes[e.ID] = located{f: f, note: n, e: e, m: Interpret(e.Text, n.Name)}
@@ -207,6 +213,11 @@ func Sync(ctx context.Context, st Store, l Lang, pools []Pool, basePath string, 
 			// Memo deleted it (Dream, the desktop). Take it out of the note.
 			loc.note.Remove(id)
 			loc.f.dirty[loc.note.Name] = true
+			loc.f.again[loc.note.Name] = append(loc.f.again[loc.note.Name], func(n *Note) {
+				if n.find(id, loc.e.Text) != nil { // rewritten since: the edit wins
+					n.Remove(id)
+				}
+			})
 			rep.Removed++
 			continue
 		default:
@@ -264,6 +275,7 @@ func Sync(ctx context.Context, st Store, l Lang, pools []Pool, basePath string, 
 		}
 		n.Append(&Entry{Text: text, ID: id})
 		f.dirty[n.Name] = true
+		f.again[n.Name] = append(f.again[n.Name], func(n *Note) { n.Append(&Entry{Text: text, ID: id}) })
 		m := Interpret(text, n.Name)
 		if err := st.SetPinnedMirror(ctx, row.RowID, id, m.Hash(), n.Name); err != nil {
 			return rep, err

@@ -55,6 +55,9 @@ type folder struct {
 	hub   string           // hub note name, "" if none
 	dirty map[string]bool
 	sigs  map[string]string // note name -> content as read (to skip unchanged writes)
+	// again: Memo's changes to a note, for write to make once more when the
+	// user saved that note in the meantime.
+	again map[string][]func(*Note)
 	// gone: files of notes renamed in this sync, removed after the
 	// new files are written.
 	gone []string
@@ -63,7 +66,7 @@ type folder struct {
 // readFolder parses every .md file directly in the pool's folder. A
 // missing folder is an empty one.
 func readFolder(p Pool) (*folder, error) {
-	f := &folder{pool: p, notes: map[string]*Note{}, dirty: map[string]bool{}, sigs: map[string]string{}}
+	f := &folder{pool: p, notes: map[string]*Note{}, dirty: map[string]bool{}, sigs: map[string]string{}, again: map[string][]func(*Note){}}
 	ents, err := os.ReadDir(p.Dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return f, nil
@@ -173,6 +176,20 @@ func (f *folder) write() ([]string, error) {
 	var written []string
 	for name := range f.dirty {
 		n := f.notes[name]
+		path := filepath.Join(f.pool.Dir, FileName(name))
+		// Embedding what is new takes its time, and the user goes on writing. What
+		// they saved since the note was read stays, with Memo's changes made to it.
+		// (Not while notes are renamed: their content is not in the new file yet.)
+		if now, err := os.ReadFile(path); err == nil && string(now) != f.sigs[name] && len(f.gone) == 0 {
+			if isHub(n) {
+				continue // the next sync links what is missing
+			}
+			n = Parse(name, string(now))
+			for _, change := range f.again[name] {
+				change(n)
+			}
+			f.notes[name], f.sigs[name] = n, string(now)
+		}
 		out := n.Format()
 		if out == f.sigs[name] {
 			continue
@@ -183,7 +200,6 @@ func (f *folder) write() ([]string, error) {
 		if f.pool.ProjectID != "" {
 			ignoreInProjectGit(f.pool.Dir)
 		}
-		path := filepath.Join(f.pool.Dir, FileName(name))
 		if err := fileutil.AtomicWrite(path, []byte(out), 0o644); err != nil {
 			return written, err
 		}

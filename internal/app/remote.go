@@ -236,6 +236,7 @@ func (a *App) openNetwork(port int, withNgrok bool) error {
 	// Swarm LAN join depends on this.
 	if ws.IsRunning() && ws.GetPort() == port && ws.GetListenAddr() == "0.0.0.0" &&
 		(!withNgrok || a.currentNgrok() != nil) {
+		a.logSetupCode() // --lan, and open since the start
 		return nil
 	}
 
@@ -262,10 +263,16 @@ func (a *App) openNetwork(port int, withNgrok bool) error {
 	if err := rebindWebServer(ws, port, "0.0.0.0"); err != nil {
 		return err
 	}
+	a.logSetupCode()
+	return nil
+}
+
+// logSetupCode writes the setup code into the log: whoever has a server without a
+// screen reads it there. The code of the run before is not valid any more.
+func (a *App) logSetupCode() {
 	if code := a.SetupCode(); code != "" {
 		logx.Printf("remote_auth: no account yet. To create it from another device, open Memo there and type this setup code: %s", code)
 	}
-	return nil
 }
 
 // closeRemoteAccess is SetRemoteAccess(false). A failed config save is

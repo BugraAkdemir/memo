@@ -473,6 +473,26 @@ func TestOpenNetwork_BringsNoOldTunnelBack(t *testing.T) {
 	}
 }
 
+// TestOpenNetwork_ShowsTheSetupCodeOfThisRun: a server with --lan is open already
+// when it starts, once it was opened in the app too. Its log then had only the
+// setup code of the run before, which is refused.
+func TestOpenNetwork_ShowsTheSetupCodeOfThisRun(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	if err := a.SetRemoteAccess(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	next := startAgain(t, a)
+	if next.networkClosed() || next.setupCode != "" {
+		t.Fatalf("setup: network closed %v, code %q", next.networkClosed(), next.setupCode)
+	}
+	if err := next.OpenNetwork(0); err != nil { // --lan
+		t.Fatal(err)
+	}
+	if next.setupCode == "" { // it is made when it is shown for the first time
+		t.Error("no setup code in the log")
+	}
+}
+
 // TestTurnOff_StopsTheTunnelFirst: pressing "turn off" once left the public
 // Tailscale address running, now without any login.
 func TestTurnOff_StopsTheTunnelFirst(t *testing.T) {

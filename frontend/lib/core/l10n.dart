@@ -1892,6 +1892,20 @@ class L10n {
     'remote_signin_either':
         'Girmek için cihaz anahtarı ya da kullanıcı adı ve şifre gerekir.',
     'remote_turn_off_btn': 'Uzaktan erişimi kapat',
+    'phone_pair_btn': 'Memo\'yu telefonunda kullan',
+    'phone_pair_ask_title': 'Memo ev ağına açılsın mı?',
+    'phone_pair_ask_body': 'Bu Wi-Fi\'daki cihazlar Memo\'nun adresine ulaşabilir; içeri yalnızca giriş bilgisi olan girer. İnternetten ulaşılamaz ve istediğin zaman buradan kapatabilirsin.',
+    'phone_pair_ask_yes': 'Aç ve kodu göster',
+    'phone_pair_device_name': 'Telefon',
+    'phone_pair_title': 'Telefonunla tara',
+    'phone_pair_steps': '1. Telefonun aynı Wi-Fi\'da olsun.\n2. Kodu telefonun kamerasıyla tara: Memo tarayıcıda açılır.\nMemo uygulamasında ise aşağıdaki bağlantıyı adres alanına yapıştır.',
+    'phone_pair_which_address': 'Açılmazsa bilgisayarın diğer adresini dene:',
+    'phone_pair_copy': 'Bağlantıyı kopyala',
+    'phone_pair_copied': 'Kopyalandı',
+    'phone_pair_secret_note': 'Bu kod telefonunu doğrudan içeri alır. Kimseye gösterme; cihazı aşağıdaki listeden istediğin zaman kaldırabilirsin.',
+    'phone_pair_password_note': 'Telefonda kullanıcı adın ve şifrenle giriş yaparsın.',
+    'phone_pair_trouble': 'Sayfa açılmıyorsa bilgisayarının güvenlik duvarı Memo\'yu engelliyor olabilir.',
+    'phone_pair_no_address': 'Bu bilgisayar bir ağa bağlı görünmüyor. Wi-Fi\'a bağlanıp yeniden dene.',
     'remote_turn_off_note':
         'Tailscale ve ngrok\'u durdurur, ağı kapatır. Başka bir cihazdan bağlıysan bağlantın kopar.',
     'remote_access_token_label': 'Erişim Token\'ı',
@@ -2388,8 +2402,7 @@ class L10n {
         'Takvim etkinliklerin için, Memo kapalıyken bile telefonuna bildirim gelsin.',
 
     'connect_title': 'Sunucuya bağlan',
-    'connect_subtitle':
-        'Memo\'nun çalıştığı bilgisayarın IP adresini ya da alan adını yaz. Port yazmazsan 8090 kullanılır.',
+    'connect_subtitle': 'Memo\'nun çalıştığı bilgisayarın adresini yaz ya da oradaki "Memo\'yu telefonunda kullan" bağlantısını yapıştır. Port yazmazsan 8090 kullanılır.',
     'connect_address_label': 'IP veya alan adı',
     'connect_will_use': 'Bağlanılacak adres: \${url}',
     'connect_checking': 'Sunucu kontrol ediliyor...',
@@ -5344,6 +5357,20 @@ class L10n {
     'remote_signin_either':
         'A device token, or a user name and password, is needed to get in.',
     'remote_turn_off_btn': 'Turn remote access off',
+    'phone_pair_btn': 'Use Memo on your phone',
+    'phone_pair_ask_title': 'Open Memo to your home network?',
+    'phone_pair_ask_body': 'Devices on this Wi-Fi can then reach Memo\'s address; only somebody with the sign-in gets in. It is not reachable from the internet, and you can turn it off here at any time.',
+    'phone_pair_ask_yes': 'Open it and show the code',
+    'phone_pair_device_name': 'Phone',
+    'phone_pair_title': 'Scan this with your phone',
+    'phone_pair_steps': '1. Your phone has to be on the same Wi-Fi.\n2. Scan the code with the phone\'s camera: Memo opens in the browser.\nIn the Memo app, paste the link below into the address field instead.',
+    'phone_pair_which_address': 'If it does not open, try another address of this computer:',
+    'phone_pair_copy': 'Copy the link',
+    'phone_pair_copied': 'Copied',
+    'phone_pair_secret_note': 'This code lets your phone straight in. Show it to nobody; you can remove the device from the list below at any time.',
+    'phone_pair_password_note': 'On the phone you sign in with your user name and password.',
+    'phone_pair_trouble': 'If the page does not open, the firewall of this computer may be blocking Memo.',
+    'phone_pair_no_address': 'This computer does not seem to be on a network. Connect it to Wi-Fi and try again.',
     'remote_turn_off_note':
         'Stops Tailscale and ngrok and closes the network. If you are connected from another device, your connection ends.',
     'remote_access_token_label': 'Access Token',
@@ -5817,8 +5844,7 @@ class L10n {
         'Let Memo notify your phone about calendar events, even when Memo is closed.',
 
     'connect_title': 'Connect to your server',
-    'connect_subtitle':
-        'Enter the IP address or domain of the computer running Memo. Without a port, 8090 is used.',
+    'connect_subtitle': 'Enter the address of the computer running Memo, or paste the link from "Use Memo on your phone" there. Without a port, 8090 is used.',
     'connect_address_label': 'IP or domain',
     'connect_will_use': 'Will connect to: \${url}',
     'connect_checking': 'Checking the server...',

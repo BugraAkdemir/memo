@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/backend_url.dart';
 import '../core/l10n.dart';
+import '../core/local_session_state.dart';
+import '../core/pairing_link.dart';
 import '../core/platform_capabilities.dart';
 import '../core/scope_restart.dart';
 import '../core/server_probe.dart';
@@ -68,14 +70,19 @@ class _MobileConnectScreenState extends ConsumerState<MobileConnectScreen> {
     super.dispose();
   }
 
+  /// What was typed, or pasted from "Use Memo on your phone" on the computer:
+  /// that link brings the device token along.
+  PairingLink get _link => PairingLink.parse(_controller.text);
+
   /// What the typed text will be turned into, or '' when it is empty.
   String get _resolved {
-    final text = _controller.text.trim();
+    final text = _link.address;
     return text.isEmpty ? '' : normalizeBackendUrl(text);
   }
 
   Future<void> _next() async {
     final url = _resolved;
+    final token = _link.token;
     if (url.isEmpty || _checking) return;
     setState(() {
       _checking = true;
@@ -91,6 +98,9 @@ class _MobileConnectScreenState extends ConsumerState<MobileConnectScreen> {
       return;
     }
     await ref.read(backendUrlProvider.notifier).save(url);
+    if (token.isNotEmpty) {
+      await applyPairingToken(ref.read(prefsProvider), token);
+    }
     // Every provider that grabbed the (address-less) client at start has to be
     // rebuilt against the saved address; this replaces this very screen, so
     // nothing may touch state after it.

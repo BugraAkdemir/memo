@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,7 +8,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/l10n.dart';
+import 'core/local_session_state.dart';
 import 'core/notification_service.dart';
+import 'core/pairing_link.dart';
 import 'core/scope_restart.dart';
 import 'core/startup_timing.dart';
 import 'core/theme.dart';
@@ -57,6 +60,11 @@ void main(List<String> args) async {
 
   final prefs = await SharedPreferences.getInstance();
   StartupTiming.instance.mark('prefs_ready');
+  if (kIsWeb) {
+    // The QR code of "Use Memo on your phone", opened by the phone's camera.
+    final link = PairingLink.parse(Uri.base.toString());
+    if (link.token.isNotEmpty) await applyPairingToken(prefs, link.token);
+  }
   // Mobile only, and a no-op elsewhere — NotificationService.init() checks
   // notificationsSupported itself, so this costs desktop and web a single
   // boolean. Before runApp so a reminder tapped from the notification

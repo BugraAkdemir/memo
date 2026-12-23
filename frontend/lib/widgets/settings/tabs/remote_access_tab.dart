@@ -8,6 +8,7 @@ import 'dart:async';
 import '../../../providers/chat_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../core/friendly_error.dart';
+import '../phone_pairing.dart';
 
 class RemoteAccessTab extends ConsumerStatefulWidget {
   const RemoteAccessTab({super.key});
@@ -647,6 +648,16 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
             Text(
               L10n.t('remote_setup_code_body'),
               style: TextStyle(fontSize: 12, color: theme.textDim),
+            ),
+          ],
+          if (reach != null) ...[
+            const SizedBox(height: 14),
+            PhonePairingButton(
+              status: data,
+              onChanged: () {
+                ref.invalidate(remoteAccessProvider);
+                _loadDevices();
+              },
             ),
           ],
           if (open || enabled) ...[

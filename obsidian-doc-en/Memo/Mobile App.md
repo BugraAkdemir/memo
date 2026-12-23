@@ -31,7 +31,9 @@ The phone only displays what you type and the answers you receive. All heavy lif
 
 ### 1. Desktop Preparation
 
-Nothing special needed in Memo settings. Just make sure it's running. To find your computer's IP address:
+On the same Wi-Fi, the short way is Settings → Remote Access → **Use Memo on your phone**: it opens Memo to your home network after one question and shows a QR code. Scan it with the phone's camera to use Memo in the browser, or paste the link below the code into the address field of the phone app (step 3). It brings the device token along, so there is nothing else to type.
+
+To connect by hand you need your computer's IP address:
 
 ```bash
 # Linux / macOS

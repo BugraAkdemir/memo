@@ -360,7 +360,7 @@ As of this writing, open items worth tracking live in `docs/ROADMAP.md`'s "Near-
 | Web chat (Beta) | `docs/WEB_CHAT.md` | ChatGPT / claude.ai through a browser window |
 | Subscriptions | `docs/SUBSCRIPTION_CAPABILITIES.md` | How model capabilities of a subscription are read |
 | Troubleshooting | `docs/TROUBLESHOOTING.md` | Common issues & fixes |
-| Contributing | `docs/CONTRIBUTING.md` | Contribution guidelines |
+| Contributing | `CONTRIBUTING.md` | Contribution guidelines |
 | Release Notes | `versinNote/` | Per-version changelog (`v5.1.0.md` is the latest release) |
 | CGO Flags | `docs/CGO_FLAGS.md` | Build configuration |
 | Turkish docs | `docs/tr/` | Turkish mirrors of the above |

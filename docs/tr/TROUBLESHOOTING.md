@@ -2,11 +2,24 @@
 
 Memo için yaygın sorunlar ve çözümleri.
 
+**Önce terminalde `memo doctor` çalıştır:** backend'e, motora, modellere,
+sağlayıcı anahtarına, hafızaya, disk alanına ve portlara bakar, her sorun için
+ne yapman gerektiğini söyler.
+
+<a id="gunlukler"></a>
+### Günlükler nerede
+
+| Memo nasıl çalışıyor | Günlük |
+|---|---|
+| Masaüstü uygulaması ya da terminalde `memo` | Memo klasöründeki `data/backend.log`: Linux ve macOS'ta `~/.memo/data/`, Windows'ta `%ProgramData%\Memo\data\` |
+| Sunucuda servis | `journalctl --user -u memo.service` |
+| Docker | `docker logs memo` |
+
 ## 1. Port Çakışmaları (Address already in use)
 **Sorun:** Backend, `listen tcp :8090: bind: address already in use` gibi bir hata ile başlatılamıyor.
 **Çözüm:**
 - Memo'nun başka bir örneği veya farklı bir servis 8090 portunu kullanıyor.
-- Mevcut süreci sonlandırın: `fuser -k 8090/tcp` (Linux) veya farklı bir port kullanın: `go run . --port 8091`.
+- `memo kill` takılı kalmış bir Memo'yu kapatır ve portlarını boşaltır. Portu başka bir program kullanıyorsa Memo'yu farklı bir portta başlat: `memo --headless --port 8091`.
 
 ## 2. VRAM / GPU Sorunları
 **Sorun:** Model yüklenemiyor veya CPU üzerinde çok yavaş çalışıyor.
@@ -18,14 +31,14 @@ Memo için yaygın sorunlar ve çözümleri.
 ## 3. Llama Sunucusu Bulunamadı
 **Sorun:** Backend loglarında `llama-server binary not found` hatası görünüyor.
 **Çözüm:**
-- Memo bunu genellikle otomatik olarak indirir. `data/bin/` klasörünü kontrol edin.
-- Başarısız olursa, işletim sisteminiz için uygun `llama-server` binary dosyasını resmi `llama.cpp` release sayfasından manuel olarak indirin ve `data/bin/` içine yerleştirin.
+- Motor kurulumla birlikte gelir. `memo update` (ya da kurulum betiğini yeniden çalıştırmak) onu geri getirir; sohbetlerin ve ayarların kalır.
+- Kendi `llama-server`'ını kullanmak için kurulumun yanındaki `binaries/<linux|darwin|windows>/<cpu|nvidia|amd>/` klasörüne koy (Linux ve macOS'ta `~/.memo/binaries/...`) ya da yolunu yaz: `memo config set llama.binary_path /yol/llama-server`.
 
 ## 4. Boş Ön Yüz Ekranı
 **Sorun:** Flutter uygulaması açılıyor ancak beyaz bir ekran gösteriyor veya verileri yüklemiyor.
 **Çözüm:**
 - Backend'in doğru portta (varsayılan 8090) çalıştığından emin olun.
-- Herhangi bir panic hatası için `server.log` dosyasını kontrol edin.
+- [Günlükteki](#gunlukler) hatalara bak.
 - Güvenlik duvarınızın 8090 portundaki yerel bağlantıları engellemediğinden emin olun.
 
 ## 5. Hafıza Geri Getirme Hataları

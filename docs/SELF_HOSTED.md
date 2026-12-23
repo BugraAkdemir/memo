@@ -46,12 +46,8 @@ own `get-memo.sh` / `get-memo-beta.sh` split:
 
 The Linux x86_64 **AppImage** follows the same two channels but is a direct download, not something these scripts install: `memo.AppImage` (stable, updated on a tag push) and `memo_beta.AppImage` (every push to `main`), both under `data.memocpp.com`. The ARM64 build has no AppImage yet.
 
-This isn't a documentation detail — it changes which one you actually want.
-Self-hosting-specific work (Docker/ARM CI, this four-mode auth system, the
-`memo config`/`memo remote`/`memo service` commands) lands on `main` first
-and only reaches a tagged release later. If a feature is described here but
-`get-memo-server.sh` doesn't seem to have it yet, `get-memo-server-beta.sh`
-almost certainly does — it's rebuilt on every single push. Re-running either
+Take the stable one: everything on this page is in it. The beta is for trying
+a change before it is released; it is rebuilt on every push. Re-running either
 script later updates an existing install in place the same way; switching
 from stable to beta (or back) is just running the other script once.
 

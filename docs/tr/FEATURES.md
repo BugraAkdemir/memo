@@ -347,6 +347,13 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - **Claude Code'u tek düğmeyle bağla**: önce modeli seç, sonra bağlan. Memo kapalıyken `claude` komutu yine kendi ayarlarıyla çalışır.
 - Opsiyonel hafıza entegrasyonu, canlı istek günlüğü.
 
+### Terminal (`memo`)
+- `memo` bulunduğun klasörde bir kodlama sohbeti açar; komutları `/help` listeler. Memo'da seçilen dili, yoksa sistemin dilini konuşur (`memo --lang tr|en`, `/lang`).
+- **Ajan bir şey çalıştırmadan önce tamamını görürsün**: bütün komut ya da yol, gizli kontrol karakterleri görünür halde.
+- `/model-download` Hugging Face'te model bulur ve indirir; bir sunucunun ilk modeli için masaüstü uygulaması gerekmez.
+- `memo -p "soru"` bir kez cevaplar ve biter, betikler için: çıkış kodu yalnızca cevap geldiyse 0'dır ve yönlendirilen metin soruya eklenir (`memo -p "özetle" < notlar.txt`).
+- `memo doctor` backend'e, motora, modellere, sağlayıcı anahtarına, hafızaya, diske ve portlara bakar, her sorun için ne yapman gerektiğini söyler. Bütün komutlar: `memo help`.
+
 ### MCP Sunucusu (Kenar Çubuğu → Developer → MCP sunucusu, geliştiriliyor)
 - Claude Code, Codex, Antigravity ve diğer MCP istemcileri Memo'nun hafızasını (proje izolasyonlu), takvimini, ücretsiz web aramasını, skill'lerini (prompt olarak) ve — açarsan — mail, mesaj, medya ve `ask_memo`'yu kullanabilir. Ajan başına bir token, yalnız bu bilgisayar, varsayılan kapalı.
 - Mail veya mesaj göndermek her çağrıda kullanıcının onayını ister. Kurulum ve grupların tamamı: [MCP.md](MCP.md).

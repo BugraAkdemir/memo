@@ -47,13 +47,9 @@ birebir aynı mantıkla, iki ayrı script/arşiv çifti var:
 
 Linux x86_64 **AppImage** aynı iki kanalı izler ama bu betiklerin kurduğu bir şey değil, doğrudan indirmedir: `memo.AppImage` (kararlı, etiket push'unda güncellenir) ve `memo_beta.AppImage` (`main`'e her push'ta), ikisi de `data.memocpp.com` altında. ARM64 derlemesinin henüz AppImage'ı yok.
 
-Bu sadece bir dokümantasyon ayrıntısı değil — hangisini gerçekten istediğini
-değiştiriyor. Self-hosting'e özgü işler (Docker/ARM CI, bu dört-modlu auth
-sistemi, `memo config`/`memo remote`/`memo service` komutları) önce
-`main`'e düşüyor, etiketli bir release'e ancak sonra ulaşıyor. Burada
-anlatılan bir özellik `get-memo-server.sh`'te henüz yokmuş gibi
-görünüyorsa, `get-memo-server-beta.sh`'te neredeyse kesinlikle vardır —
-o, her tek push'ta yeniden derleniyor. Herhangi birini daha sonra tekrar
+Kararlı olanı al: bu sayfadaki her şey onun içinde. Beta, bir değişikliği
+yayımlanmadan denemek içindir ve her push'ta yeniden derlenir. Herhangi
+birini daha sonra tekrar
 çalıştırmak mevcut kurulumu aynı şekilde yerinde günceller; stable'dan
 beta'ya (ya da tersine) geçmek de sadece diğer script'i bir kez
 çalıştırmak demek.

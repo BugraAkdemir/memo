@@ -1,6 +1,6 @@
 # Sorun Giderme Kılavuzu
 
-Memo için yaygın sorunlar ve çözümleri.
+Memo için yaygın sorunlar ve çözümleri. Önce terminalde `memo doctor` çalıştır: Memo'nun ihtiyaç duyduğu her şeye bakar ve ne yapman gerektiğini söyler.
 
 ---
 
@@ -9,8 +9,8 @@ Memo için yaygın sorunlar ve çözümleri.
 **Sorun**: Backend `listen tcp :8090: bind: address already in use` hatası ile başlatılamıyor.
 
 **Çözüm**:
-- Mevcut süreci sonlandırın: `fuser -k 8090/tcp` (Linux)
-- Veya farklı bir port kullanın: `go run . --port 8091`
+- Takılı kalmış Memo'yu kapat: `memo kill`
+- Veya farklı bir port kullan: `memo --headless --port 8091`
 
 ## 2. VRAM / GPU Sorunları
 
@@ -26,8 +26,8 @@ Memo için yaygın sorunlar ve çözümleri.
 **Sorun**: Backend loglarında `llama-server binary not found` hatası.
 
 **Çözüm**:
-- `data/bin/` klasörünü kontrol edin — Memo otomatik indirir
-- Başarısız olursa, `llama-server` binary'sini resmi `llama.cpp` release sayfasından manuel indirip `data/bin/` içine koyun
+- Motor kurulumla birlikte gelir: `memo update` onu geri getirir
+- Kendi motorun için: `memo config set llama.binary_path /yol/llama-server`
 
 ## 4. Boş Ön Yüz Ekranı
 
@@ -35,7 +35,7 @@ Memo için yaygın sorunlar ve çözümleri.
 
 **Çözüm**:
 - Backend'in 8090 portunda çalıştığından emin olun
-- `server.log` dosyasını kontrol edin
+- `data/backend.log` içindeki hatalara bak (sunucudaki servis: `journalctl --user -u memo.service`)
 - Güvenlik duvarının localhost:8090'u engellemediğinden emin olun
 
 ## 4b. macOS'ta "Connection Error" (Yerel Backend'e Ulaşılamıyor)

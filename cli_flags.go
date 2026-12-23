@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -22,11 +21,9 @@ import (
 // installer scripts and frontend/lib/widgets/settings/tabs/report_bug_tab.dart
 // all reference the same set.
 const (
-	githubURL     = "https://github.com/BugraAkdemir/memo"
-	issuesNewURL  = "https://github.com/BugraAkdemir/memo/issues/new"
-	guideURL      = "https://memocpp.com/guide"
-	installShURL  = "https://data.memocpp.com/get-memo.sh"
-	installPS1URL = "https://data.memocpp.com/get-memo.ps1"
+	githubURL    = "https://github.com/BugraAkdemir/memo"
+	issuesNewURL = "https://github.com/BugraAkdemir/memo/issues/new"
+	guideURL     = "https://memocpp.com/guide"
 )
 
 // standaloneCommandFlags are the flags that make Memo do one thing and exit
@@ -155,12 +152,7 @@ func runOpenURL(label, u string) int {
 // REPL's own /update command runs; kept here as a flag so it also works
 // without starting a session first.
 func runUpdate() int {
-	script := "curl -fsSL " + installShURL + " | bash"
-	name, args := "bash", []string{"-c", script}
-	if runtime.GOOS == "windows" {
-		script = "irm " + installPS1URL + " | iex"
-		name, args = "powershell", []string{"-Command", script}
-	}
+	script, name, args := replcli.UpdateScript()
 
 	fmt.Println(script)
 	cmd := exec.Command(name, args...)

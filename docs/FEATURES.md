@@ -347,6 +347,13 @@ Multiple AI models collaborate as a team:
 - **Connect Claude Code with one switch**: pick the model first, then connect. While Memo is closed, the `claude` command uses its own settings again.
 - Optional memory integration, live request log.
 
+### Terminal (`memo`)
+- `memo` opens a coding chat in the current folder; `/help` lists its commands. It speaks the language chosen in Memo, otherwise the system's (`memo --lang tr|en`, `/lang`).
+- **Before the agent runs something you see all of it**: the whole command or path, with hidden control characters made visible.
+- `/model-download` finds a model on Hugging Face and downloads it, so a server needs no desktop app for its first model.
+- `memo -p "question"` answers once and ends, for scripts: exit code 0 only when an answer came, and piped text is added to the question (`memo -p "summarise" < notes.txt`).
+- `memo doctor` checks the backend, engine, models, the provider's key, memory, disk and ports, and says what to do about each problem. `memo help` lists every command.
+
 ### MCP Server (Sidebar → Developer → MCP server, in development)
 - Lets Claude Code, Codex, Antigravity and other MCP clients use Memo's memory (project-isolated), calendar, free web search, skills (as prompts) and — opt-in — mail, messages, media and `ask_memo`. One token per agent, loopback only, off by default.
 - Sending mail or messages needs the user's approval for every single call. Setup and the full group list: [MCP.md](MCP.md).

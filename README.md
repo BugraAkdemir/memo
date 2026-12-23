@@ -28,7 +28,7 @@
 <br/><br/>
 
 <b>
-<a href="#whats-new-in-v51">What's new</a> &nbsp;·&nbsp;
+<a href="#whats-new-in-v52">What's new</a> &nbsp;·&nbsp;
 <a href="#features">Features</a> &nbsp;·&nbsp;
 <a href="#digital-twin--mail">Digital Twin</a> &nbsp;·&nbsp;
 <a href="#privacy-and-security">Privacy</a> &nbsp;·&nbsp;
@@ -402,9 +402,10 @@ Or download a release from **[memocpp.com](https://memocpp.com)**:
 
 | Platform | Instructions |
 |----------|-------------|
-| **Linux** | `tar xzf memo.tar.gz -d Memo && cd Memo && ./run_memo.sh` |
+| **Linux** (x86_64) | Simplest: [`memo.AppImage`](https://data.memocpp.com/memo.AppImage), then `chmod +x memo.AppImage && ./memo.AppImage`. Or `tar xzf memo.tar.gz && cd Memo && ./run_memo.sh` |
+| **Linux** (arm64, Raspberry Pi) | `curl -fsSL https://data.memocpp.com/get_memo_arm.sh \| bash` |
 | **Windows** | Run `Memo-Setup.exe` |
-| **macOS** | `unzip memo-mac.zip -d Memo && cd Memo && ./run_memo.sh` |
+| **macOS** (Apple Silicon) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (starts Memo and opens the app; `Memo.app` alone is only the window) |
 
 [![Build Linux](https://img.shields.io/badge/Build-Linux-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-linux.yml)
 [![Build Windows](https://img.shields.io/badge/Build-Windows-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-windows.yml)
@@ -428,6 +429,7 @@ docker compose -f docker/docker-compose.yml up -d     # see docker/README.md
 memo service install --lan   # systemd --user service, auto-restart, LAN-reachable
 memo remote status           # auth mode, addresses, warnings
 memo config get llama.port   # edit config.yaml from the command line
+memo doctor                  # is everything there, and what to do if not
 ```
 
 Four auth modes (open / token / password / token+password) with per-device tokens you can revoke individually. New pieces land on `main` first; use `get-memo-server-beta.sh` for the newest. See [Self-Hosting](docs/SELF_HOSTED.md).
@@ -438,13 +440,13 @@ Four auth modes (open / token / password / token+password) with per-device token
 <summary><b>🛠 For developers: build from source</b></summary>
 <br/>
 
-**Prerequisites:** Go 1.26+ · Flutter 3.10+ · SQLite dev libraries (for CGO)
+**Prerequisites:** Go 1.26+ · a C compiler (for CGO) · Flutter with Dart SDK 3.10+
 
 ```bash
-git clone https://github.com/BugraAkdemir/memo.git && cd memo
+git clone --depth 1 https://github.com/BugraAkdemir/memo.git && cd memo
 
-# Terminal 1: backend
-CGO_ENABLED=1 go run -tags "sqlite_fts5" . --port 8090
+# Terminal 1: backend (without --headless it opens the terminal chat)
+CGO_ENABLED=1 go run -tags "sqlite_fts5" . --headless --port 8090
 
 # Terminal 2: frontend
 cd frontend && flutter run -d linux
@@ -516,8 +518,8 @@ Prefer a browsable knowledge base? Open **`obsidian-doc-en/Memo`** (English) or 
 Memo is **AGPL-3.0** and contributions are welcome.
 
 - 🛣 Browse the [Roadmap](docs/ROADMAP.md) for what's planned
-- 🐛 Pick a [Known Issue](docs/KNOWN_ISSUES.md) as a good first task
-- 📖 Read [CONTRIBUTING](docs/CONTRIBUTING.md) and the working rules in [`AGENTS.md`](AGENTS.md)
+- 🐛 Pick a [good first issue](https://github.com/BugraAkdemir/memo/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+- 📖 Read [CONTRIBUTING](CONTRIBUTING.md) and the working rules in [`AGENTS.md`](AGENTS.md)
 - 💡 Float an idea in [Discussions](https://github.com/BugraAkdemir/memo/discussions)
 
 ---

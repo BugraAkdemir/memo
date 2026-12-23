@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,68 +11,18 @@ import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
 import '../core/theme.dart';
 import '../core/l10n.dart';
+import '../models/calendar_event.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/gate_guard.dart';
+import '../widgets/event_form.dart';
 import 'app_shell.dart';
 import '../core/friendly_error.dart';
 
-/// A calendar event as returned by /api/calendar/events.
-class _Event {
-  final String id;
-  final String title;
-  final DateTime startTime;
-  final String description;
-  final String source;
-  final String contactName;
-  // True when the backend sent a start_time that failed to parse (startTime
-  // falls back to DateTime.now() in that case, same as when it's missing
-  // outright — but a parse *failure* means the event's real time is unknown,
-  // not just unset, so the UI flags it instead of quietly showing "now" as
-  // if that were the actual scheduled time).
-  final bool hasInvalidDate;
-
-  _Event({
-    required this.id,
-    required this.title,
-    required this.startTime,
-    required this.description,
-    required this.source,
-    required this.contactName,
-    this.hasInvalidDate = false,
-  });
-
-  factory _Event.fromJson(Map<String, dynamic> j) {
-    final rawStart = j['start_time'] as String?;
-    return _Event(
-      id: j['id'] as String? ?? '',
-      title: j['title'] as String? ?? '',
-      startTime: _parseDateTime(rawStart),
-      description: j['description'] as String? ?? '',
-      source: j['source'] as String? ?? 'manual',
-      contactName: j['contact_name'] as String? ?? '',
-      hasInvalidDate: rawStart != null && rawStart.isNotEmpty && DateTime.tryParse(rawStart) == null,
-    );
-  }
-
-  static DateTime _parseDateTime(String? value) {
-    if (value == null || value.isEmpty) return DateTime.now();
-    try {
-      return DateTime.parse(value).toLocal();
-    } catch (_) {
-      return DateTime.now();
-    }
-  }
-}
-
-const _monthKeys = [
-  'month_january', 'month_february', 'month_march', 'month_april',
-  'month_may', 'month_june', 'month_july', 'month_august',
-  'month_september', 'month_october', 'month_november', 'month_december',
-];
 const _dayKeys = ['day_short_mon', 'day_short_tue', 'day_short_wed', 'day_short_thu', 'day_short_fri', 'day_short_sat', 'day_short_sun'];
 
-String _two(int n) => n.toString().padLeft(2, '0');
+/// Below this the day list goes under the month instead of beside it.
+const _wideFrom = 700.0;
 
 class CalendarScreen extends ConsumerStatefulWidget {
   const CalendarScreen({super.key});
@@ -81,8 +34,12 @@ class CalendarScreen extends ConsumerStatefulWidget {
 class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   DateTime _focused = DateTime.now();
   DateTime _selected = DateTime.now();
-  List<_Event> _events = [];
+  final _quickAdd = TextEditingController();
+  List<CalendarEvent> _events = [];
   bool _loading = true;
+
+  /// Memo is reading what was typed into the quick add field.
+  bool _reading = false;
   String? _error;
   Timer? _refreshTimer;
   CalendarReminderSync? _reminderSync;
@@ -116,6 +73,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   void dispose() {
     _refreshTimer?.cancel();
     _reminderSync?.dispose();
+    _quickAdd.dispose();
     super.dispose();
   }
 
@@ -147,14 +105,17 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     }
     try {
       final api = ref.read(apiClientProvider);
-      final from = DateTime(_focused.year, _focused.month - 1, 1);
-      final to = DateTime(_focused.year, _focused.month + 2, 0);
+      final month = _focused;
+      final from = DateTime(month.year, month.month - 1, 1);
+      final to = DateTime(month.year, month.month + 2, 1);
       final raw = await api.getCalendarEvents(from: from, to: to);
-      if (!mounted) return;
-      final events = raw.map(_Event.fromJson).toList();
+      // Paged on meanwhile: the answer for that month is on its way.
+      if (!mounted || month != _focused) return;
+      final events = raw.map(CalendarEvent.fromJson).toList();
       setState(() {
         _events = events;
         _loading = false;
+        _error = null;
       });
       await _syncReminders();
     } catch (e) {
@@ -174,49 +135,178 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     }
   }
 
-  List<_Event> _eventsForDay(DateTime day) {
-    final list = _events
-        .where((e) =>
-            e.startTime.year == day.year &&
-            e.startTime.month == day.month &&
-            e.startTime.day == day.day)
-        .toList()
-      ..sort((a, b) => a.startTime.compareTo(b.startTime));
-    return list;
+  List<CalendarEvent> _eventsForDay(DateTime day) => _events.where((e) => e.isOn(day)).toList()
+    ..sort((a, b) => a.start.compareTo(b.start));
+
+  void _say(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  void _show(DateTime day) {
+    final otherMonth = day.year != _focused.year || day.month != _focused.month;
+    setState(() {
+      if (otherMonth) _focused = DateTime(day.year, day.month);
+      _selected = DateTime(day.year, day.month, day.day);
+    });
+    if (otherMonth) _load();
   }
 
-  bool _hasEvents(DateTime day) => _eventsForDay(day).isNotEmpty;
+  /// Goes [months] on; the day list shows the first of that month, or today.
+  void _turn(int months) {
+    final now = DateTime.now();
+    final month = DateTime(_focused.year, _focused.month + months);
+    _show(month.year == now.year && month.month == now.month ? now : month);
+  }
 
-  Future<void> _delete(String id) async {
-    final confirmed = await showDialog<bool>(
+  Future<void> _delete(CalendarEvent e) async {
+    final inSeries = e.seriesId.isNotEmpty;
+    // null: leave it; otherwise the id to delete.
+    final id = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(L10n.t('delete')),
-        content: Text(L10n.t('calendar_delete_confirm')),
+        content: Text(L10n.t(inSeries ? 'calendar_delete_series_confirm' : 'calendar_delete_confirm')),
         actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(L10n.t('cancel'))),
+          if (inSeries)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, e.seriesId),
+              child: Text(L10n.t('calendar_all_of_them'), style: TextStyle(color: MemoTheme.red)),
+            ),
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(L10n.t('cancel'))),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(L10n.t('delete'),
-                  style: TextStyle(color: MemoTheme.red))),
+            onPressed: () => Navigator.pop(ctx, e.id),
+            child: Text(L10n.t(inSeries ? 'calendar_only_this' : 'delete'),
+                style: TextStyle(color: MemoTheme.red)),
+          ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (id == null || !mounted) return;
     try {
       await ref.read(apiClientProvider).deleteCalendarEvent(id);
       // Drop the OS alarm too — _load's reschedule pass only sees events
       // that still exist, so a deleted one would otherwise stay armed and
       // fire for something that is gone.
-      await NotificationService.cancelReminder(id);
-      await _load();
+      await NotificationService.cancelReminder(e.id);
+      if (mounted) await _load(silent: true);
+    } catch (err) {
+      if (mounted) _say(L10n.t('calendar_delete_error', {'e': FriendlyError.describeGeneric(err)}));
+    }
+  }
+
+  Future<void> _saveEvent(CalendarEvent e, {required bool all}) async {
+    await ref.read(apiClientProvider).saveCalendarEvent(e, all: all);
+    if (!mounted) return;
+    _show(e.start);
+    await _load(silent: true);
+  }
+
+  /// The form for a new event on the chosen day, at the next full hour.
+  Future<void> _add({CalendarEvent? initial, String? note}) => showEventForm(
+        context,
+        initial: initial ??
+            CalendarEvent(
+              title: '',
+              start: DateTime(_selected.year, _selected.month, _selected.day, DateTime.now().hour + 1),
+            ),
+        note: note,
+        onSave: _saveEvent,
+      );
+
+  Future<void> _readQuickAdd() async {
+    final text = _quickAdd.text.trim();
+    if (text.isEmpty || _reading) return;
+    setState(() => _reading = true);
+    var draft = EventDraft(title: text);
+    try {
+      draft = EventDraft.fromJson(await ref.read(apiClientProvider).draftCalendarEvent(text));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(L10n.t('calendar_delete_error', {'e': FriendlyError.describeGeneric(e)}))));
+      // The form opens anyway, with the sentence as the title.
+      debugPrint('calendar: quick add: ${FriendlyError.describeGeneric(e)}');
+    }
+    if (!mounted) return;
+    setState(() => _reading = false);
+    final start = draft.start;
+    var saved = false;
+    await showEventForm(
+      context,
+      initial: CalendarEvent(
+        title: draft.title.isEmpty ? text : draft.title,
+        start: start ?? DateTime(_selected.year, _selected.month, _selected.day, DateTime.now().hour + 1),
+        repeat: draft.repeat,
+      ),
+      note: L10n.t(start == null
+          ? 'calendar_quick_no_time'
+          : draft.timeGuessed
+              ? 'calendar_quick_guessed'
+              : 'calendar_quick_check'),
+      onSave: (e, {required all}) async {
+        await _saveEvent(e, all: all);
+        saved = true;
+      },
+    );
+    if (saved && mounted) _quickAdd.clear();
+  }
+
+  Future<void> _import() async {
+    try {
+      // Any file: many phones do not know what an .ics file is and would show it
+      // greyed out.
+      final picked = await FilePicker.pickFile(
+        dialogTitle: L10n.t('calendar_import'),
+        type: FileType.any,
+      );
+      if (picked == null) return;
+      final text = utf8.decode(await picked.readAsBytes(), allowMalformed: true);
+      if (!mounted) return;
+      final result = await ref.read(apiClientProvider).importCalendar(text);
+      if (!mounted) return;
+      int count(String key) {
+        final n = result[key];
+        return n is num ? n.toInt() : 0;
       }
+
+      final known = count('known'), simplified = count('simplified');
+      _say([
+        L10n.t('calendar_imported', {'n': '${count('added')}'}),
+        if (known > 0) L10n.t('calendar_imported_known', {'n': '$known'}),
+        if (simplified > 0) L10n.t('calendar_imported_simplified', {'n': '$simplified'}),
+      ].join(' '));
+      await _load(silent: true);
+    } catch (e) {
+      if (mounted) _say(L10n.t('calendar_import_error', {'e': FriendlyError.describeGeneric(e)}));
+    }
+  }
+
+  Future<void> _export() async {
+    try {
+      final data = await ref.read(apiClientProvider).exportCalendar();
+      if (!mounted) return;
+      final saved = await FilePicker.saveFile(
+        dialogTitle: L10n.t('calendar_export'),
+        fileName: 'memo-calendar.ics',
+        bytes: Uint8List.fromList(utf8.encode(data)),
+        mimeType: 'text/calendar',
+        type: FileType.custom,
+        allowedExtensions: ['ics'],
+      );
+      if (saved == null || !mounted) return;
+      final where = saved.scheme == 'file' ? saved.toFilePath() : saved.toString();
+      _say(L10n.t('calendar_exported', {'path': where}));
+    } catch (e) {
+      if (mounted) _say(L10n.t('calendar_export_error', {'e': FriendlyError.describeGeneric(e)}));
+    }
+  }
+
+  Future<void> _open(CalendarEvent e) async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _EventDetails(event: e),
+    );
+    if (!mounted) return;
+    if (action == 'edit') {
+      await showEventForm(context, initial: e, onSave: _saveEvent);
+    } else if (action == 'delete') {
+      await _delete(e);
     }
   }
 
@@ -257,155 +347,160 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
     return Scaffold(
       backgroundColor: c.bgApp,
-      body: Column(
-        children: [
-          _header(c),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null
-                    ? Center(child: Text(L10n.t('calendar_load_error', {'e': _error!}),
-                        style: TextStyle(color: c.textDim)))
-                    : _events.isEmpty
-                        ? _buildEmptyState(c)
-                        : Row(
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final wide = box.maxWidth >= _wideFrom;
+          return Column(
+            children: [
+              _header(c, wide),
+              // Same height with and without, so the month does not jump.
+              SizedBox(height: 2, child: _loading ? const LinearProgressIndicator() : null),
+              Expanded(
+                child: wide
+                    ? Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Calendar grid (left)
                           Expanded(
                             flex: 3,
-                            child: SingleChildScrollView(
+                            child: ListView(
                               padding: const EdgeInsets.all(20),
-                              child: _grid(c),
+                              children: [_quickAddField(c), _grid(c)],
                             ),
                           ),
                           VerticalDivider(width: 1, color: c.borderSoft),
-                          // Day events (right)
                           Expanded(
                             flex: 2,
-                            child: _dayPanel(c),
+                            child: ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
+                              children: _day(c),
+                            ),
                           ),
                         ],
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+                        children: [
+                          _quickAddField(c),
+                          _grid(c),
+                          const SizedBox(height: 16),
+                          ..._day(c),
+                        ],
                       ),
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _header(ThemeColors c) {
+  Widget _header(ThemeColors c, bool wide) {
+    final density = wide ? null : VisualDensity.compact;
+    final month = Text('${monthName(_focused.month)} ${_focused.year}',
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: c.textMain));
     return Container(
-      width: double.infinity,
-      alignment: Alignment.centerLeft,
-      padding: EdgeInsets.fromLTRB(20 + MemoTheme.menuInset(context), 14, 20, 14),
+      padding: EdgeInsets.fromLTRB((wide ? 20 : 8) + MemoTheme.menuInset(context),
+          wide ? 14 : 8, wide ? 20 : 8, wide ? 14 : 8),
       decoration: BoxDecoration(
         color: c.bgPanel,
         border: Border(bottom: BorderSide(color: c.borderSoft)),
       ),
-      // Title + month nav + refresh + "add event" is more than a phone-width
-      // pane can hold (18px RenderFlex overflow at 375px, confirmed live);
-      // scroll the whole bar rather than dropping any of its controls.
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
+      child: Row(
         children: [
-          Icon(Icons.calendar_month, color: MemoTheme.accent, size: 22),
-          const SizedBox(width: 10),
-          Text(L10n.t('calendar_title'),
-              style: TextStyle(
-                  fontSize: 17, fontWeight: FontWeight.w600, color: c.textMain)),
-          const SizedBox(width: 24),
+          if (wide) ...[
+            Icon(Icons.calendar_month, color: MemoTheme.accent, size: 22),
+            const SizedBox(width: 10),
+            Text(L10n.t('calendar_title'),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.textMain)),
+            const SizedBox(width: 24),
+          ],
           IconButton(
             tooltip: L10n.t('calendar_prev_month'),
+            visualDensity: density,
             icon: Icon(Icons.chevron_left, color: c.textDim),
-            onPressed: () {
-              setState(() {
-                _focused = DateTime(_focused.year, _focused.month - 1);
-                _selected = _focused;
-              });
-              _load();
-            },
+            onPressed: () => _turn(-1),
           ),
-          Text('${L10n.t(_monthKeys[_focused.month - 1])} ${_focused.year}',
-              style: TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.w500, color: c.textMain)),
+          if (wide) month else Expanded(child: month),
           IconButton(
             tooltip: L10n.t('calendar_next_month'),
+            visualDensity: density,
             icon: Icon(Icons.chevron_right, color: c.textDim),
-            onPressed: () {
-              setState(() {
-                _focused = DateTime(_focused.year, _focused.month + 1);
-                _selected = _focused;
-              });
-              _load();
-            },
+            onPressed: () => _turn(1),
           ),
           IconButton(
-            tooltip: L10n.t('calendar_refresh'),
-            icon: Icon(Icons.refresh, color: c.textDim),
-            onPressed: () => _load(),
+            tooltip: L10n.t('calendar_today'),
+            visualDensity: density,
+            icon: Icon(Icons.today_outlined, color: c.textDim),
+            onPressed: () => _show(DateTime.now()),
           ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent),
-            icon: const Icon(Icons.add, size: 18),
-            label: Text(L10n.t('calendar_add_event')),
-            onPressed: () => _showAddDialog(c),
+          if (wide) const Spacer(),
+          if (wide)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent),
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(L10n.t('calendar_add_event')),
+              onPressed: _add,
+            )
+          else
+            IconButton.filled(
+              tooltip: L10n.t('calendar_add_event_btn'),
+              visualDensity: density,
+              style: IconButton.styleFrom(
+                  backgroundColor: MemoTheme.accent, foregroundColor: Colors.white),
+              icon: const Icon(Icons.add),
+              onPressed: _add,
+            ),
+          PopupMenuButton<VoidCallback>(
+            tooltip: L10n.t('calendar_more'),
+            icon: Icon(Icons.more_vert, color: c.textDim),
+            onSelected: (run) => run(),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: _import, child: Text(L10n.t('calendar_import'))),
+              PopupMenuItem(value: _export, child: Text(L10n.t('calendar_export'))),
+              PopupMenuItem(value: _load, child: Text(L10n.t('calendar_refresh'))),
+            ],
           ),
         ],
-        ),
       ),
     );
   }
 
-  Widget _buildEmptyState(ThemeColors c) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: MemoTheme.accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Icon(Icons.calendar_month, size: 32, color: MemoTheme.accent),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              L10n.t('calendar_empty_title'),
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: c.textMain,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              L10n.t('calendar_empty_desc'),
-              style: TextStyle(fontSize: 13, color: c.textDim),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent),
-              onPressed: () => _showAddDialog(c),
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(L10n.t('calendar_add_event_btn')),
-            ),
-          ],
+  Widget _quickAddField(ThemeColors c) => Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: TextField(
+          controller: _quickAdd,
+          enabled: !_reading,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _readQuickAdd(),
+          style: TextStyle(color: c.textMain, fontSize: 14),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: L10n.t('calendar_quick_hint'),
+            hintStyle: TextStyle(color: c.textDim, fontSize: 14),
+            prefixIcon: Icon(Icons.edit_calendar_outlined, size: 18, color: c.textDim),
+            suffixIcon: _reading
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                        width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                : IconButton(
+                    tooltip: L10n.t('calendar_quick_send'),
+                    icon: Icon(Icons.arrow_forward, size: 18, color: MemoTheme.accent),
+                    onPressed: _readQuickAdd,
+                  ),
+            border: const OutlineInputBorder(),
+          ),
         ),
-      ),
-    );
-  }
+      );
 
   Widget _grid(ThemeColors c) {
     final firstDay = DateTime(_focused.year, _focused.month, 1);
     final daysInMonth = DateTime(_focused.year, _focused.month + 1, 0).day;
     final startOffset = (firstDay.weekday - 1) % 7; // Monday-based
+    final now = DateTime.now();
 
     return Column(
       children: [
@@ -415,9 +510,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     child: Center(
                       child: Text(L10n.t(d),
                           style: TextStyle(
-                              color: c.textDim,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500)),
+                              color: c.textDim, fontSize: 12, fontWeight: FontWeight.w500)),
                     ),
                   ))
               .toList(),
@@ -425,6 +518,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         const SizedBox(height: 8),
         GridView.builder(
           shrinkWrap: true,
+          padding: EdgeInsets.zero,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 7,
@@ -434,248 +528,242 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           itemBuilder: (_, idx) {
             if (idx < startOffset) return const SizedBox.shrink();
             final day = DateTime(_focused.year, _focused.month, idx - startOffset + 1);
-            final isSelected = day.year == _selected.year &&
-                day.month == _selected.month &&
-                day.day == _selected.day;
-            final now = DateTime.now();
-            final isToday =
-                day.year == now.year && day.month == now.month && day.day == now.day;
-
-            return GestureDetector(
-              onTap: () => setState(() => _selected = day),
-              child: Container(
-                margin: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? MemoTheme.accent
-                      : isToday
-                          ? MemoTheme.accentMuted
-                          : Colors.transparent,
-                  borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-                  border: Border.all(
-                      color: isSelected ? MemoTheme.accent : c.borderSoft),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Text('${day.day}',
-                        style: TextStyle(
-                          color: isSelected ? Colors.white : c.textMain,
-                          fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
-                          fontSize: 13,
-                        )),
-                    if (_hasEvents(day) && !isSelected)
-                      Positioned(
-                        bottom: 6,
-                        child: Container(
-                          width: 5,
-                          height: 5,
-                          decoration: BoxDecoration(
-                            color: MemoTheme.accent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
+            return _dayCell(c, day, isToday: sameDay(day, now));
           },
         ),
       ],
     );
   }
 
-  Widget _dayPanel(ThemeColors c) {
-    final events = _eventsForDay(_selected);
-    final label = '${_selected.day} ${L10n.t(_monthKeys[_selected.month - 1])}';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-          child: Text(label,
-              style: TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.w600, color: c.textMain)),
-        ),
-        Expanded(
-          child: events.isEmpty
-              ? Center(
-                  child: Text(L10n.t('calendar_no_events_day'),
-                      style: TextStyle(color: c.textDim, fontSize: 13)))
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: events.length,
-                  itemBuilder: (_, i) => _eventTile(c, events[i]),
+  Widget _dayCell(ThemeColors c, DateTime day, {required bool isToday}) {
+    final isSelected = sameDay(day, _selected);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+      side: BorderSide(color: isSelected ? MemoTheme.accent : c.borderSoft),
+    );
+    return Padding(
+      padding: const EdgeInsets.all(3),
+      child: Material(
+        color: isSelected
+            ? MemoTheme.accent
+            : isToday
+                ? MemoTheme.accentMuted
+                : Colors.transparent,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: () => setState(() => _selected = day),
+          // The shortest way to an event on that day.
+          onLongPress: () {
+            setState(() => _selected = day);
+            unawaited(_add());
+          },
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Text('${day.day}',
+                  style: TextStyle(
+                    color: isSelected ? Colors.white : c.textMain,
+                    fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
+                    fontSize: 13,
+                  )),
+              if (!isSelected && _events.any((e) => e.isOn(day)))
+                Positioned(
+                  bottom: 6,
+                  child: Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(color: MemoTheme.accent, shape: BoxShape.circle),
+                  ),
                 ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 
-  Widget _eventTile(ThemeColors c, _Event e) {
-    final time = '${_two(e.startTime.hour)}:${_two(e.startTime.minute)}';
-    final icon = switch (e.source) {
-      'whatsapp' => Icons.message_outlined,
-      'chat' => Icons.smart_toy_outlined,
-      _ => Icons.event_outlined,
-    };
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 5),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: c.bgElement,
-        borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-        border: Border.all(color: c.borderSoft),
-      ),
-      child: Row(
+  /// The chosen day: its events, or why there are none.
+  List<Widget> _day(ThemeColors c) {
+    final events = _eventsForDay(_selected);
+    final error = _error;
+    return [
+      Row(
         children: [
-          Icon(icon, size: 18, color: MemoTheme.accent),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(time,
-                  style: TextStyle(
-                      color: c.textDim, fontSize: 12, fontWeight: FontWeight.w600)),
-            ],
-          ),
-          const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(e.title,
-                          style: TextStyle(
-                              color: c.textMain, fontWeight: FontWeight.w500, fontSize: 14)),
-                    ),
-                    if (e.hasInvalidDate) ...[
-                      const SizedBox(width: 6),
-                      Tooltip(
-                        message: L10n.t('received_an_invalid_date_from_the_server_the_time_'),
-                        child: Icon(Icons.warning_amber_rounded,
-                            size: 14, color: MemoTheme.warmBrown),
-                      ),
-                    ],
-                  ],
-                ),
-                if (e.contactName.isNotEmpty)
-                  Text(e.contactName,
-                      style: TextStyle(color: c.textDim, fontSize: 12)),
-              ],
-            ),
+            child: Text('${_selected.day} ${monthName(_selected.month)}',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.textMain)),
           ),
-          IconButton(
-            tooltip: L10n.t('calendar_delete_event'),
-            icon: Icon(Icons.delete_outline, size: 18, color: c.textDim),
-            onPressed: () => _delete(e.id),
+          TextButton.icon(
+            onPressed: _add,
+            icon: const Icon(Icons.add, size: 16),
+            label: Text(L10n.t('calendar_add')),
           ),
         ],
       ),
-    );
+      const SizedBox(height: 6),
+      if (error != null)
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(L10n.t('calendar_load_error', {'e': error}), style: TextStyle(color: c.textDim)),
+            TextButton(onPressed: _load, child: Text(L10n.t('retry'))),
+          ],
+        )
+      else if (events.isEmpty) ...[
+        Text(L10n.t('calendar_no_events_day'), style: TextStyle(color: c.textDim, fontSize: 13)),
+        // The first time there is nothing anywhere: say what this is for.
+        if (_events.isEmpty && !_loading) ...[
+          const SizedBox(height: 12),
+          Text(L10n.t('calendar_empty_desc'),
+              style: TextStyle(fontSize: 13, height: 1.4, color: c.textDim)),
+        ],
+      ] else
+        for (final e in events) _eventTile(c, e),
+    ];
   }
 
-  void _showAddDialog(ThemeColors c) {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    DateTime picked = DateTime(
-        _selected.year, _selected.month, _selected.day,
-        DateTime.now().hour + 1, 0);
+  Widget _eventTile(ThemeColors c, CalendarEvent e) {
+    final icon = switch (e.source) {
+      'whatsapp' => Icons.message_outlined,
+      'mail' => Icons.mail_outline,
+      'chat' => Icons.smart_toy_outlined,
+      _ => Icons.event_outlined,
+    };
+    final dim = TextStyle(color: c.textDim, fontSize: 12);
+    // One that began on an earlier day has no start time today.
+    final time = e.allDay || !sameDay(e.start, _selected)
+        ? L10n.t('calendar_all_day')
+        : clockTime(e.start);
+    final repeat = e.repeat;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+      side: BorderSide(color: c.borderSoft),
+    );
 
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          backgroundColor: c.bgPanel,
-          title: Text(L10n.t('calendar_new_event_title'), style: TextStyle(color: c.textMain)),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Material(
+        color: c.bgElement,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
+          onTap: () => _open(e),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+            child: Row(
               children: [
-                TextField(
-                  controller: titleCtrl,
-                  style: TextStyle(color: c.textMain),
-                  decoration: InputDecoration(labelText: L10n.t('calendar_field_title')),
+                Icon(icon, size: 18, color: MemoTheme.accent),
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 72),
+                  child: Text(time, style: dim.copyWith(fontWeight: FontWeight.w600)),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descCtrl,
-                  style: TextStyle(color: c.textMain),
-                  decoration: InputDecoration(labelText: L10n.t('calendar_field_desc_optional')),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${picked.day} ${L10n.t(_monthKeys[picked.month - 1])} ${picked.year}  ${_two(picked.hour)}:${_two(picked.minute)}',
-                        style: TextStyle(color: c.textMain, fontSize: 13),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(e.title,
+                                style: TextStyle(
+                                    color: c.textMain, fontWeight: FontWeight.w500, fontSize: 14)),
+                          ),
+                          if (e.hasInvalidDate) ...[
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message: L10n.t('received_an_invalid_date_from_the_server_the_time_'),
+                              child: Icon(Icons.warning_amber_rounded,
+                                  size: 14, color: MemoTheme.warmBrown),
+                            ),
+                          ],
+                        ],
                       ),
-                    ),
-                    TextButton(
-                      child: Text(L10n.t('calendar_pick_datetime')),
-                      onPressed: () async {
-                        final d = await showDatePicker(
-                          context: ctx,
-                          initialDate: picked,
-                          firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                          lastDate: DateTime.now().add(const Duration(days: 365)),
-                        );
-                        if (d == null || !ctx.mounted) return;
-                        final t = await showTimePicker(
-                          context: ctx,
-                          initialTime: TimeOfDay.fromDateTime(picked),
-                        );
-                        if (t == null) return;
-                        setS(() => picked =
-                            DateTime(d.year, d.month, d.day, t.hour, t.minute));
-                      },
-                    ),
-                  ],
+                      if (repeat != null) Text(repeat.text, style: dim),
+                      if (e.contactName.isNotEmpty) Text(e.contactName, style: dim),
+                      if (e.description.isNotEmpty)
+                        Text(e.description,
+                            maxLines: 2, overflow: TextOverflow.ellipsis, style: dim),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: L10n.t('calendar_delete_event'),
+                  icon: Icon(Icons.delete_outline, size: 18, color: c.textDim),
+                  onPressed: () => _delete(e),
                 ),
               ],
             ),
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(L10n.t('cancel'))),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent),
-              onPressed: () async {
-                if (titleCtrl.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(L10n.t('please_enter_title'))),
-                  );
-                  return;
-                }
-                Navigator.pop(ctx);
-                try {
-                  await ref.read(apiClientProvider).addCalendarEvent(
-                      titleCtrl.text.trim(), picked, descCtrl.text.trim());
-                  await _load();
-                } catch (e) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(L10n.t('calendar_add_error', {'e': FriendlyError.describeGeneric(e)}))));
-                  }
-                }
-              },
-              child: Text(L10n.t('calendar_add')),
-            ),
-          ],
         ),
       ),
-    ).then((_) {
-      titleCtrl.dispose();
-      descCtrl.dispose();
-    });
+    );
+  }
+}
+
+/// Everything about one event. Closes with 'edit' or 'delete' when that is what
+/// the person wants to do next.
+class _EventDetails extends StatelessWidget {
+  const _EventDetails({required this.event});
+
+  final CalendarEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = MemoTheme.of(context);
+    final repeat = event.repeat;
+    Widget line(IconData icon, String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 16, color: c.textDim),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(text, style: TextStyle(fontSize: 13, height: 1.35, color: c.textMain)),
+              ),
+            ],
+          ),
+        );
+    return AlertDialog(
+      backgroundColor: c.bgPanel,
+      title: Text(event.title, style: TextStyle(color: c.textMain)),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              line(Icons.schedule_outlined, event.whenText),
+              if (repeat != null) line(Icons.repeat, repeat.text),
+              if (event.contactName.isNotEmpty) line(Icons.person_outline, event.contactName),
+              if (event.description.isNotEmpty)
+                SelectableText(event.description,
+                    style: TextStyle(fontSize: 13.5, height: 1.45, color: c.textMain)),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, 'delete'),
+          child: Text(L10n.t('delete'), style: TextStyle(color: MemoTheme.red)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, 'edit'),
+          child: Text(L10n.t('edit')),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent),
+          onPressed: () => Navigator.pop(context),
+          child: Text(L10n.t('close')),
+        ),
+      ],
+    );
   }
 }

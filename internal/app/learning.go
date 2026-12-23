@@ -135,6 +135,8 @@ func (a *App) calendarLeadFn() int {
 	if a.cfg == nil {
 		return 30
 	}
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
 	return a.cfg.Calendar.ReminderLeadMinutes
 }
 
@@ -283,7 +285,7 @@ func (a *App) UpdateCalendarSettings(leadMinutes int, disableTimeGuess bool) err
 	if a.cfg == nil {
 		return fmt.Errorf("config not loaded")
 	}
-	if leadMinutes <= 0 {
+	if leadMinutes < 0 { // 0 is a choice: "at the start"
 		leadMinutes = 30
 	}
 	if err := a.updateConfig(func(cfg *config.AppConfig) {

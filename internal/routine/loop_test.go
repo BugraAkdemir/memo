@@ -19,13 +19,17 @@ func newTestLoop(t *testing.T, generate GenerateFn, deliver DeliverFn) (*Routine
 	return loop, st
 }
 
+// longAgo is when the routines of these tests were switched on: the clock they
+// are driven with is not the real one.
+var longAgo = RunState{EnabledAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}
+
 // While Memo is paused nothing fires; after resuming on the same day it does.
 func TestTick_PausedRunsNothingUntilResumed(t *testing.T) {
 	var calls int32
 	loop, st := newTestLoop(t,
 		func(context.Context, Routine) (string, error) { atomic.AddInt32(&calls, 1); return "x", nil },
 		func(context.Context, Routine, string) error { return nil })
-	if _, err := st.Create(Routine{Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryTelegram: true, Enabled: true}); err != nil {
+	if _, err := st.Create(Routine{Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryTelegram: true, Enabled: true, RunState: longAgo}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	paused := true
@@ -63,6 +67,7 @@ func TestTick_WhatsAppOnly_GeneratesAndDeliversAtFireTime(t *testing.T) {
 		Schedule:         Schedule{TimeOfDay: "08:00"},
 		DeliveryWhatsApp: true,
 		Enabled:          true,
+		RunState:         longAgo,
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -107,6 +112,7 @@ func TestTick_SameDayGuard_DoesNotRefireSameDay(t *testing.T) {
 		Schedule:         Schedule{TimeOfDay: "08:00"},
 		DeliveryWhatsApp: true,
 		Enabled:          true,
+		RunState:         longAgo,
 	}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -147,6 +153,7 @@ func TestTick_TelegramOnly_GeneratesAndDeliversAtFireTime(t *testing.T) {
 		Schedule:         Schedule{TimeOfDay: "20:00"},
 		DeliveryTelegram: true,
 		Enabled:          true,
+		RunState:         longAgo,
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -199,6 +206,7 @@ func TestTick_NoDeliveryChannel_NeverCallsDeliver(t *testing.T) {
 	created, err := st.Create(Routine{
 		Schedule: Schedule{TimeOfDay: "08:00"},
 		Enabled:  true,
+		RunState: longAgo,
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -245,10 +253,10 @@ func TestTick_SlowRoutineDoesNotBlockOthers(t *testing.T) {
 	deliver := func(ctx context.Context, r Routine, content string) error { return nil }
 
 	loop, st := newTestLoop(t, generate, deliver)
-	if _, err := st.Create(Routine{Prompt: "slow", Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryWhatsApp: true, Enabled: true}); err != nil {
+	if _, err := st.Create(Routine{Prompt: "slow", Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryWhatsApp: true, Enabled: true, RunState: longAgo}); err != nil {
 		t.Fatalf("Create slow: %v", err)
 	}
-	if _, err := st.Create(Routine{Prompt: "fast", Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryWhatsApp: true, Enabled: true}); err != nil {
+	if _, err := st.Create(Routine{Prompt: "fast", Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryWhatsApp: true, Enabled: true, RunState: longAgo}); err != nil {
 		t.Fatalf("Create fast: %v", err)
 	}
 
@@ -285,7 +293,7 @@ func TestTick_StillRunningRoutineNotRelaunchedByNextTick(t *testing.T) {
 	deliver := func(ctx context.Context, r Routine, content string) error { return nil }
 
 	loop, st := newTestLoop(t, generate, deliver)
-	if _, err := st.Create(Routine{Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryWhatsApp: true, Enabled: true}); err != nil {
+	if _, err := st.Create(Routine{Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryWhatsApp: true, Enabled: true, RunState: longAgo}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
@@ -316,6 +324,7 @@ func TestTick_DisabledRoutine_NeverFires(t *testing.T) {
 		Schedule:         Schedule{TimeOfDay: "08:00"},
 		DeliveryWhatsApp: true,
 		Enabled:          false,
+		RunState:         longAgo,
 	}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -411,6 +420,7 @@ func TestRoutineLoop_Start_FiresImmediatelyWithoutWaitingForTicker(t *testing.T)
 		Schedule:         Schedule{TimeOfDay: time.Now().Format("15:04")},
 		DeliveryWhatsApp: true,
 		Enabled:          true,
+		RunState:         longAgo,
 	}); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

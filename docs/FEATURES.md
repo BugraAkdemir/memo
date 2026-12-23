@@ -79,6 +79,7 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - **Zero processing on the phone**: all AI stays on the machine running Memo; the phone is a remote viewport that connects over LAN, ngrok or Tailscale.
 - **Feature parity by construction**: chat, agent mode, calendar, routines, the model store and settings are the desktop screens, laid out for a narrow viewport rather than reimplemented.
 - **OS-level calendar reminders**: scheduled with the OS, so they fire even when the app is closed and the phone hasn't heard from the backend since.
+- **Reminders on the desktop and in the browser**: a card on every screen that stays until you answer it (OK, or again in 10 minutes). With the window hidden or behind others, Linux and macOS also show a system notification, the desktop mascot says it, and on Windows without the mascot Memo's window comes back.
 - **Voice input**: the phone records, the backend transcribes. TTS replies play through a native audio plugin.
 - **Not on a phone**: Live Mode's native realtime engines (they fall back to the discrete transcribe/synthesize loop), the desktop mascot, the system tray, and CLI installation.
 
@@ -126,9 +127,9 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - **Images in chat** are stored on the server and loaded through it, so they show up in the web build and on phones too, not only in the desktop app next to the server.
 
 ### Live Mode v2 — Native Audio-to-Audio Voice
-- A small voice icon next to the chat input box — not a separate sidebar tab. Real native audio-to-audio conversation via **Google Live** or **OpenAI Realtime**, not a transcribe-then-TTS round trip.
+- A small voice icon next to the chat input box — not a separate sidebar tab. Real native audio-to-audio conversation via **Google Live** or **OpenAI Realtime**, not a transcribe-then-TTS round trip. These two need the desktop app on **Linux** for now; on Windows, macOS, phones and in the browser Memo says so and uses speech to text and read-aloud instead.
 - **Delegate or standalone modes**: run Live Mode as its own conversation, or delegate it into an existing chat so the two share memory/context.
-- **One-directional barge-in**: speak again while Memo is talking and it stops to listen instead of talking over you.
+- **One-directional barge-in**: speak again while Memo is talking and it stops to listen instead of talking over you. Switching voice chat off is silence at once.
 - **Mid-session memory refresh**: memory context is re-pulled during a long conversation, not just once at the start, so Memo can recall something you mentioned partway through.
 - **Clearer failures**: a session that can't start a real voice engine now says why (no engine selected, incomplete engine config, background chat session failing to open) instead of silently falling back to hearing your own voice echoed back.
 - **Local fallback path**: when no native engine is configured, on-device whisper.cpp transcription + local **Piper** TTS still works end-to-end, with an offline voice picker (Turkish/English) and ElevenLabs/custom engines also selectable.
@@ -343,8 +344,16 @@ Multiple AI models collaborate as a team:
 - Describe a task and a schedule in plain language; Memo turns it into a routine that fires on schedule as a simple prompt or a full tool-using agent run.
 - **Create from chat, not just the Routines tab**: ask for a routine in plain language from a normal chat, or from the WhatsApp/Telegram self-chat assistant, and the `create_routine`/`list_routines`/`cancel_routine` agent tools handle it — no need to open the dedicated Routines screen.
 - A routine always has full agent + web-search tool access when it fires, regardless of how it was created — an earlier bug tied that access to a one-shot classification made at creation time, so it could silently "turn off" later; fixed to be unconditional.
-- Works on **desktop and mobile** — on a phone, reminders are scheduled with the OS itself, so they arrive even if the app isn't open.
+- **The result is always in the app**: the Routines screen shows the last result, when it runs next and, if something went wrong, why. A card tells you when a result is ready. WhatsApp and Telegram are optional extras.
+- **Ready-made routines**: morning plan, evening wrap-up and weekly review fill the form with one tap; change them before saving.
+- **You confirm before it is saved**: what it does, the time, the days, which WhatsApp chat it *reads* and where the result is *sent* are separate choices, and all of them can be edited later.
+- **It starts from now**: a routine made or switched on after today's time runs tomorrow. After a failure it tries again three times (5, 15 and 60 minutes later), then tells you once. If the computer was off, it runs up to 10 hours late (2 hours if it writes to somebody else), and is marked as skipped after that.
 - Fires in **your own device's timezone** (captured at creation, resynced on every reconnect), so travel/DST corrects itself instead of staying frozen.
+
+### Calendar
+- **Plans from chat, or typed in**: Memo adds the plans you mention. In the Calendar a line such as "dentist Friday 3 pm" opens a form with what Memo understood; nothing is added before you confirm.
+- **Events can be edited and repeated**: every day, on chosen weekdays, every month or year, with a last day if you want one. One date can be changed or left out without touching the rest.
+- **Bring your calendar, take it with you**: `.ics` import and export, with time zones, repeats and exceptions. Importing the same file again adds nothing twice.
 
 ### Proactive Learning & Ambient Nudges
 - Memo notices usage patterns (a stated habit, or something you tend to do at a certain time) and can bring it up on its own — on by default at a subtle level.
@@ -387,7 +396,7 @@ Multiple AI models collaborate as a team:
 - Sending mail or messages and adding calendar events needs the user's approval for every single call. `memo mcp doctor` finds what does not work. Setup and the full group list: [MCP.md](MCP.md).
 
 ### Memo Swarm (Beta)
-- Pool several PCs' compute (Settings → Beta Features → Swarm) to run one GGUF model too large for a single machine's RAM/VRAM — one Host holds the model file, others Join with a room code and lend compute via llama.cpp's `rpc-server`.
+- Pool several PCs' compute (Settings → Beta Features → Swarm) to run one GGUF model too large for a single machine's RAM/VRAM — one Host holds the model file, others Join with a room code and lend compute via llama.cpp's `rpc-server`. Creating a room asks before it opens Memo to your local network, and closing the room closes that again.
 - Goal is capacity, not speed. Not available on macOS yet.
 
 ### Usage Stats (Settings → Stats)

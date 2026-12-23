@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/desktop_alert.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/notification_service.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
@@ -28,6 +29,7 @@ import 'package:memo_flutter/screens/routines_screen.dart';
 import 'package:memo_flutter/screens/swarm_screen.dart';
 import 'package:memo_flutter/widgets/command_palette.dart';
 import 'package:memo_flutter/widgets/launchpad_view.dart';
+import 'package:memo_flutter/widgets/notice_card.dart';
 import 'package:memo_flutter/widgets/orchestra_config_dialog.dart';
 import 'package:memo_flutter/widgets/spotlight_tour.dart';
 
@@ -35,6 +37,8 @@ class _ShellFakeAdapter implements HttpClientAdapter {
   final List<String> requestedPaths = [];
   List<Map<String, dynamic>> calendarEvents = [];
   List<Map<String, dynamic>> chats = [];
+  List<Map<String, dynamic>> dueReminders = [];
+  List<Map<String, dynamic>> calendarNotices = [];
   final List<StreamController<Uint8List>> calendarStreams = [];
 
   @override
@@ -79,6 +83,10 @@ class _ShellFakeAdapter implements HttpClientAdapter {
     Object data = <String, dynamic>{};
     if (options.path == '/api/calendar/events') {
       data = calendarEvents;
+    } else if (options.path == '/api/calendar/reminders') {
+      data = dueReminders;
+    } else if (options.path == '/api/calendar/notices') {
+      data = calendarNotices;
     } else if (options.path == '/api/calendar/settings') {
       data = {'reminder_lead_minutes': 30};
     } else if (options.path == '/api/chats/new') {
@@ -97,6 +105,7 @@ class _ShellFakeAdapter implements HttpClientAdapter {
         options.path == '/api/tasks/running' ||
         options.path == '/api/mail/accounts' ||
         options.path == '/api/routines' ||
+        options.path == '/api/routines/notices' ||
         options.path == '/api/learning/patterns' ||
         options.path == '/api/memory/files') {
       data = <dynamic>[];
@@ -133,6 +142,18 @@ class _ShellFakeAdapter implements HttpClientAdapter {
   }
 }
 
+class _QuietAlert extends DesktopAlert {
+  _QuietAlert(super.ref);
+
+  @override
+  Future<void> raise({
+    required String source,
+    required String key,
+    required String title,
+    required String body,
+  }) async {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -162,6 +183,7 @@ void main() {
         tourSeenProvider.overrideWith((ref) => TourSeenNotifier(prefs)),
         connectionStatusProvider.overrideWith((ref) => Stream.value(true)),
         llamaInstalledProvider.overrideWith((ref) async => true),
+        desktopAlertProvider.overrideWith(_QuietAlert.new),
         pendingProactiveSuggestionProvider.overrideWith(
           (ref) => const Stream.empty(),
         ),
@@ -403,6 +425,56 @@ void main() {
     }
     await disposeHarness(tester, api, container);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets(
+    'a due calendar reminder shows on every tab and opens the calendar',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final (adapter, api, container) = await createHarness();
+      adapter.dueReminders = [
+        {
+          'id': 'ev-1',
+          'title': 'Dentist',
+          'start_time': '2026-12-24T10:00:00Z',
+          'minutes_left': 20,
+        },
+      ];
+      adapter.calendarNotices = [
+        {
+          'id': 'n1',
+          'kind': 'removed',
+          'events': [
+            {'id': 'ev-2', 'title': 'Meeting', 'start_time': '2026-12-24T14:00:00Z'},
+          ],
+        },
+      ];
+      await container.read(authGateProvider.future);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: AppShell()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Dentist'), findsOneWidget);
+      final cards = find.byType(NoticeCard);
+      expect(cards, findsNWidgets(2), reason: 'the reminder and what a message changed');
+      expect(tester.getRect(cards.first).overlaps(tester.getRect(cards.last)), isFalse);
+
+      await tester.tap(find.text(L10n.t('reminder_open_calendar')));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(CalendarScreen), findsOneWidget);
+
+      await disposeHarness(tester, api, container);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
 
   testWidgets(
     'AppShell reconciles mobile calendar OS reminders from launch even before visiting CalendarScreen',

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/l10n.dart';
+import '../core/api_client.dart';
 import '../core/live_mode_controller.dart';
 import '../core/tts_playback_error.dart';
 import '../core/wav_player.dart';
@@ -45,13 +46,14 @@ final voiceModeProvider =
 
 class VoiceModeNotifier extends StateNotifier<VoiceModeState> {
   final Ref _ref;
-  final WavPlayer _player = WavPlayer();
+  final WavPlayer _player;
   // Separate player instance for filler sounds (Faz 3) — deliberately not
   // the same _player used for the real reply: a filler is fire-and-forget
   // and may still be finishing its own subprocess-backed playback right as
   // the real reply's play() call starts, and the two shouldn't block or
   // race on shared player state to do that.
-  final WavPlayer _fillerPlayer = WavPlayer();
+  final WavPlayer _fillerPlayer;
+  final LiveModeController Function(MemoApiClient) _newController;
   LiveModeController? _controller;
   bool _busy = false;
   bool _toggling = false;
@@ -66,7 +68,16 @@ class VoiceModeNotifier extends StateNotifier<VoiceModeState> {
   // `finally` can't stomp on the state the interrupting cycle is setting.
   int _generation = 0;
 
-  VoiceModeNotifier(this._ref) : super(VoiceModeState.idle);
+  /// The players and the microphone can be replaced for tests.
+  VoiceModeNotifier(
+    this._ref, {
+    WavPlayer? player,
+    WavPlayer? fillerPlayer,
+    LiveModeController Function(MemoApiClient)? newController,
+  })  : _player = player ?? WavPlayer(),
+        _fillerPlayer = fillerPlayer ?? WavPlayer(),
+        _newController = newController ?? LiveModeController.new,
+        super(VoiceModeState.idle);
 
   bool get isActive => _controller != null;
 
@@ -82,14 +93,25 @@ class VoiceModeNotifier extends StateNotifier<VoiceModeState> {
       if (_controller != null) {
         final controller = _controller!;
         _controller = null;
+        // Off means silence, now: before anything that takes time, and for the
+        // cycle that is running too. An answer that is still being written goes
+        // on in the chat as text; it has its own stop button there.
+        _generation++;
+        _player.stop();
+        _fillerPlayer.stop();
+        _busy = false;
+        state = VoiceModeState.idle;
         await controller.stop();
         controller.dispose();
-        state = VoiceModeState.idle;
         return;
       }
 
-      final controller = LiveModeController(_ref.read(apiClientProvider));
-      controller.onTranscript.listen(_handleTranscript);
+      final controller = _newController(_ref.read(apiClientProvider));
+      controller.onTranscript.listen((text) {
+        // The last words may still be on their way through the transcription
+        // when voice chat is switched off.
+        if (_controller == controller) _handleTranscript(text);
+      });
       controller.onError.listen((message) {
         _ref.read(errorMessageProvider.notifier).state = message;
       });
@@ -231,6 +253,7 @@ class VoiceModeNotifier extends StateNotifier<VoiceModeState> {
 
   @override
   void dispose() {
+    _generation++;
     _controller?.stop().then((_) => _controller?.dispose());
     _player.dispose();
     _fillerPlayer.dispose();

@@ -84,6 +84,15 @@ bool liveRealtimePlaybackSupportedFor({
 }) =>
     !isWeb && platform == TargetPlatform.linux;
 
+/// The voice engines that stream speech both ways, and so need
+/// [liveRealtimePlaybackSupported].
+const nativeVoiceEngines = {'google_live', 'openai_realtime'};
+
+/// Whether the chosen voice engine works on this device. Where it does not, voice
+/// chat uses speech to text and read-aloud instead, and has to say so.
+bool voiceEngineRunsHere(String? engine) =>
+    liveRealtimePlaybackSupported || !nativeVoiceEngines.contains(engine);
+
 /// Whether OS-scheduled local notifications are used on this platform.
 ///
 /// Android and iOS only, deliberately: flutter_local_notifications also
@@ -92,3 +101,20 @@ bool liveRealtimePlaybackSupportedFor({
 /// see core/notification_service.dart.
 bool get notificationsSupported =>
     isMobilePlatformFor(isWeb: kIsWeb, platform: defaultTargetPlatform);
+
+/// Whether a notification can be handed to the desktop's own notification
+/// centre at once (NotificationService.showOnDesktop). Windows is out: the plugin has
+/// no implementation there. It can still fail at run time (no notification
+/// service on a bare Linux session, permission refused on macOS), so whoever
+/// asks for one needs a second way to be seen.
+bool get desktopNotificationsSupported => desktopNotificationsSupportedFor(
+      isWeb: kIsWeb,
+      platform: defaultTargetPlatform,
+    );
+
+bool desktopNotificationsSupportedFor({
+  required bool isWeb,
+  required TargetPlatform platform,
+}) =>
+    !isWeb &&
+    (platform == TargetPlatform.linux || platform == TargetPlatform.macOS);

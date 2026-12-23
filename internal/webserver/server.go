@@ -555,6 +555,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 
 	// Calendar
 	// Calendar permission (Faz 5.1.1, yapacam.md), lenient-gated.
+	// Strict (GET too): a reminder is the title of a private appointment.
+	route("/api/calendar/reminders", s.requirePermissionStrict(s.handleCalendarReminders, hasCalendarPerm))
+	route("/api/calendar/reminders/", s.requirePermissionStrict(s.handleCalendarReminders, hasCalendarPerm))
 	route("/api/calendar/events", s.requirePermission(s.handleCalendarEvents, hasCalendarPerm))
 	route("/api/calendar/changes", s.requirePermissionStrict(s.handleCalendarChanges, hasCalendarPerm))
 	route("/api/calendar/events/", s.requirePermission(s.handleCalendarEvent, hasCalendarPerm))
@@ -562,15 +565,22 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// Strict (GET too): a suggestion names who wrote what in a private message.
 	route("/api/calendar/notices", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
 	route("/api/calendar/notices/", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
+	route("/api/calendar/draft", s.requirePermission(s.handleCalendarDraft, hasCalendarPerm))
+	// Strict (GET too): the file is the whole calendar.
+	route("/api/calendar/export.ics", s.requirePermissionStrict(s.handleCalendarExport, hasCalendarPerm))
+	route("/api/calendar/import", s.requirePermission(s.handleCalendarImport, hasCalendarPerm))
 
 	// Learning settings
 	route("/api/learning/settings", s.adminWrites(s.handleLearningSettings))
 
 	// Routines (scheduled automations)
-	// Routines permission (Faz 5.1.1, yapacam.md), lenient-gated.
-	route("/api/routines", s.requirePermission(s.handleRoutines, hasRoutinesPerm))
+	// Routines permission (Faz 5.1.1, yapacam.md). Strict (GET too): a routine
+	// carries its last result, which can be the summary of a private chat.
+	route("/api/routines", s.requirePermissionStrict(s.handleRoutines, hasRoutinesPerm))
 	route("/api/routines/parse", s.requirePermission(s.handleParseRoutine, hasRoutinesPerm))
-	route("/api/routines/", s.requirePermission(s.handleRoutine, hasRoutinesPerm))
+	route("/api/routines/channels", s.requirePermissionStrict(s.handleRoutineChannels, hasRoutinesPerm))
+	route("/api/routines/notices", s.requirePermissionStrict(s.handleRoutineNotices, hasRoutinesPerm))
+	route("/api/routines/", s.requirePermissionStrict(s.handleRoutine, hasRoutinesPerm))
 	route("/api/routines/sync-offset", s.requirePermission(s.handleRoutinesSyncOffset, hasRoutinesPerm))
 
 	// Dev gateway (Settings > Developer): local Anthropic/OpenAI-compatible

@@ -372,3 +372,30 @@ func TestBuildDecider_Orchestra(t *testing.T) {
 		t.Error("single model should not be called")
 	}
 }
+
+// "dişçi cuma" has none of the words the filter looks for, but in the calendar's
+// add field it is a plan.
+func TestExtractEvent_AsksWithoutTheKeywordFilter(t *testing.T) {
+	var prompt string
+	answer := `{"has_intent": true, "is_calendar_event": true, "event_title": "Dişçi", "event_time_iso": "2026-06-19T15:00:00", "time_explicit": true}`
+	e := NewExtractor(func(_ context.Context, _, user string) (string, error) {
+		prompt = user
+		return answer, nil
+	})
+	now := time.Date(2026, 6, 15, 10, 0, 0, 0, time.FixedZone("", 3*3600))
+	res, err := e.ExtractEvent(context.Background(), "dişçi", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.EventTitle != "Dişçi" || res.EventTime == nil || res.EventTime.Format(time.RFC3339) != "2026-06-19T15:00:00+03:00" {
+		t.Errorf("got %+v, at %v", res, res.EventTime)
+	}
+	if !strings.Contains(prompt, "2026-06-15 10:00") || !strings.Contains(prompt, "add event") {
+		t.Errorf("prompt = %q", prompt)
+	}
+
+	answer = "I cannot do that."
+	if _, err := e.ExtractEvent(context.Background(), "dişçi", now); err == nil {
+		t.Error("an answer without a plan has to be reported, or the person sees an empty form without a reason")
+	}
+}

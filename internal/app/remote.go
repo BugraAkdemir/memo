@@ -193,10 +193,12 @@ func (a *App) SetRemoteAccess(enabled bool, port int) error {
 		// 0 would move the server to a random one.
 		port = ws.GetPort()
 	}
+	// Whoever calls this decides about the network. A tunnel or a room that
+	// only needs it notes afterwards that it opened it.
+	a.forgetSwarmLAN()
 	if !enabled {
 		return a.closeRemoteAccess(ws, port)
 	}
-	// Whoever calls this wants the network itself, not just a tunnel.
 	a.setTunnelOpenedLAN(false)
 
 	// Skip no-op only when listen state already matches the request. If remote
@@ -304,7 +306,7 @@ func (a *App) SetNgrokMode(enabled bool, port int, ngrokToken string) error {
 	if !enabled {
 		return a.closeAfterTunnel(a.stopNgrok, port)
 	}
-	openedLAN := a.networkClosed() || a.isTunnelOpenedLAN()
+	openedLAN := a.networkClosed() || a.isTunnelOpenedLAN() || a.roomOpenedLAN()
 	if err := a.SetRemoteAccess(true, port); err != nil {
 		return err
 	}
@@ -317,7 +319,15 @@ func (a *App) SetNgrokMode(enabled bool, port int, ngrokToken string) error {
 func (a *App) closeAfterTunnel(stop func(), port int) error {
 	stop()
 	if a.isTunnelOpenedLAN() && !a.TunnelUp() {
-		return a.SetRemoteAccess(false, port)
+		if !a.roomIsOpen() {
+			return a.SetRemoteAccess(false, port)
+		}
+		// The room still needs the network; it is closed together with it.
+		a.setTunnelOpenedLAN(false)
+		if err := a.updateConfig(func(cfg *config.AppConfig) { cfg.Swarm.OpenedLAN = true }); err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		return nil
 	}
 	if err := a.saveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)

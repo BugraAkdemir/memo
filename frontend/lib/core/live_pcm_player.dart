@@ -153,13 +153,14 @@ class LiveModePcmPlayer {
     final process = _process;
     _process = null;
     if (process == null) return;
+    // Before stdin is closed: that waits until the player has read what is still
+    // on its way to it, which is as long as it goes on talking.
+    process.kill(ProcessSignal.sigkill);
     try {
       await process.stdin.close();
     } catch (_) {
-      // stdin may already be broken if the process exited on its own —
-      // kill() below is the real cleanup guarantee either way.
+      // Broken by the kill, or the process had exited on its own.
     }
-    process.kill(ProcessSignal.sigkill);
   }
 
   void dispose() {

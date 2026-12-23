@@ -66,6 +66,57 @@ void main() {
       expect(count, 4);
     },
   );
+  test('an event inside the lead time is armed for its start, once', () async {
+    final armed = <int>[];
+    final r = CalendarReminderReconciler(
+      pending: () async => {},
+      cancel: (_) async {},
+      schedule: (_, minutes) async => armed.add(minutes),
+    );
+    final soon = CalendarReminder.fromJson({
+      'id': 'mum',
+      'title': 'Call mum',
+      'start_time': now.add(const Duration(minutes: 20)).toIso8601String(),
+      'created_at': now.toIso8601String(),
+    })!;
+    await r.sync([soon, event], 30, now);
+    expect(armed, [0, 30]);
+    await r.sync([soon, event], 30, now.add(const Duration(minutes: 5)));
+    expect(armed, [0, 30], reason: 'a resync must not arm it again');
+  });
+  test('an all-day event rings in the morning of its day', () async {
+    final e = CalendarReminder.fromJson({
+      'id': 'birthday',
+      'title': 'Birthday',
+      'start_time': '2026-10-13T00:00:00+13:00',
+      'all_day': true,
+    })!;
+    expect(e.startUtc, DateTime(2026, 10, 13, 9).toUtc());
+    final armed = <int>[];
+    final r = CalendarReminderReconciler(
+      pending: () async => {},
+      cancel: (_) async {},
+      schedule: (_, minutes) async => armed.add(minutes),
+    );
+    await r.sync([e], 30, now.subtract(const Duration(days: 1)));
+    expect(armed, [0], reason: 'the lead time is not for whole days');
+  });
+  test('only the next ones are armed, the phone has a limit', () async {
+    final armed = <String>{};
+    final r = CalendarReminderReconciler(
+      pending: () async => {},
+      cancel: (_) async {},
+      schedule: (e, _) async => armed.add(e.id),
+    );
+    final events = [
+      for (var i = 100; i > 0; i--)
+        CalendarReminder('d$i', 'daily', now.add(Duration(days: i))),
+    ];
+    await r.sync(events, 30, now);
+    expect(armed, hasLength(CalendarReminderReconciler.maxArmed));
+    expect(armed, containsAll(['d1', 'd60']));
+    expect(armed, isNot(contains('d61')));
+  });
   test('failed platform operation does not commit fingerprint', () async {
     var fail = true;
     var count = 0;

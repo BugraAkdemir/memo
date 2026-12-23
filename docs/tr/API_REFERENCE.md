@@ -144,6 +144,32 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/backups` | `GET` / `PUT` | Memo'nun kendiliğinden aldığı kopyalar (günlük ve geri yüklemelerden önce) ve günlük kopyanın durumu (`auto`). `PUT {"auto": false}` günlük kopyayı kapatır. |
 | `/api/backups/restore` | `POST` | Bunlardan birini geri koy: `{"name": "..."}`. |
 
+### ⏰ Rutinler
+Hepsi rutin izni ister, okumak da.
+
+| Endpoint | Metot | Açıklama |
+| :--- | :--- | :--- |
+| `/api/routines` | `GET`/`POST` | Rutinleri listele / oluştur. Her biri `next_run`, `running`, son sonucu (`last_generated_content`, `last_generated_at`) ve `last_error`, `next_attempt_at`, `missed_at` alanlarını taşır. Oluştururken `draft.whatsapp_source_jid` okunan, `whatsapp_target_jid` sonucun gönderildiği sohbettir |
+| `/api/routines/parse` | `POST` | Sade dildeki tarifi rutin taslağına çevirir; `not_connected` istenen ama bağlı olmayan kanalları söyler |
+| `/api/routines/channels` | `GET` | Sonucun uygulama dışında gidebileceği yerler: `{whatsapp, whatsapp_self_jid, telegram}` |
+| `/api/routines/notices` | `GET` | Kişinin henüz görmediği haberi olan rutinler: `notice`, `ready` ya da `failed` |
+| `/api/routines/{id}` | `PUT`/`DELETE` | Yalnız gönderilen alanları değiştirir / rutini siler |
+| `/api/routines/{id}/run` | `POST` | Şimdi çalıştırır (202; zaten çalışıyorsa 409) |
+| `/api/routines/{id}/seen` | `POST` | Haberlerden çıkarır |
+
+### ⏲️ Takvim
+| Endpoint | Metot | Açıklama |
+| :--- | :--- | :--- |
+| `/api/calendar/events?from=&to=` | `GET` | O sürede başlayan etkinlikler. Tekrarlanan bir etkinlik her tarihi için bir kez gelir; her birinin kendi id'si (`<series_id>@<unix başlangıç>`) ve dizinin `repeat` bilgisi vardır |
+| `/api/calendar/events` | `POST` | `{title, start_time, end_time, all_day, description, repeat}`; `start_time` kişinin UTC farkıyla yazılır. `repeat`: `{freq: daily\|weekly\|monthly\|yearly, interval, days: [0=Pazar..6], until: "2027-06-30"}` |
+| `/api/calendar/events/{id}` | `PUT` | Aynı gövde. Tek bir tarihin id'siyle yalnız o tarih değişir; `?scope=all` bütün diziyi değiştirir |
+| `/api/calendar/events/{id}` | `DELETE` | Tek bir tarih; `series_id` ile bütün dizi |
+| `/api/calendar/draft` | `POST` | `{text, now}`: bir cümlenin etkinlik olarak karşılığı (`title`, `start_time`, `time_guessed`, `repeat`). Hiçbir şey kaydedilmez |
+| `/api/calendar/export.ics` | `GET` | Bütün takvim, iCalendar dosyası olarak (okumak da takvim izni ister) |
+| `/api/calendar/import` | `POST` | `{ics}`: olmayanları ekler, `{added, known, simplified}` döner; `simplified` olanlar Memo'nun bilmediği biçimde tekrarlanır ve yalnız ilk tarihleriyle eklenmiştir |
+| `/api/calendar/reminders` | `GET` | Şimdi hatırlatılacak etkinlikler: etkinliğin bütün alanları ve `minutes_left` (başladıysa eksi). Biri kapatılana ya da etkinlik başlayalı 12 saat olana kadar listede kalır (okumak da takvim izni ister) |
+| `/api/calendar/reminders/{etkinlik id}` | `POST` | `{action, start_time, minutes}`: `dismiss` ya da `minutes` dakikalık `snooze` (varsayılan 10); `start_time` listede geldiği gibi |
+
 ### ✉️ Mail (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md)
 `stats` dışındaki her mail rotası yönetici oturumu ister; `settings` herkese okunur ama yalnız yönetici yazar. Bir hesap bağlanana kadar mail kapalıdır.
 

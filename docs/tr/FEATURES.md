@@ -79,6 +79,7 @@ Ayarlar › Hafıza, Memo'nun senin hakkında bildikleriyle açılır; en üstte
 - **Telefonda sıfır işlem yükü**: tüm yapay zeka Memo'yu çalıştıran makinede kalır; telefon LAN, ngrok ya da Tailscale üzerinden bağlanan bir uzak görüntüleyicidir.
 - **Yapısal özellik paritesi**: sohbet, ajan modu, takvim, rutinler, model deposu ve ayarlar masaüstü ekranlarının kendisidir — yeniden yazılmadı, dar ekran için yerleştirildi.
 - **OS seviyesi takvim hatırlatıcıları**: işletim sistemine zamanlanır, böylece uygulama kapalı ve telefon o günden beri backend'i hiç duymamış olsa bile ateşlenir.
+- **Masaüstünde ve tarayıcıda hatırlatmalar**: her ekranda, sen yanıtlayana kadar duran bir kart (Tamam ya da 10 dakika sonra yeniden). Pencere gizliyken ya da arkadayken Linux ve macOS ayrıca sistem bildirimi gösterir, masaüstü maskotu söyler; Windows'ta maskot açık değilse Memo'nun penceresi geri gelir.
 - **Sesli giriş**: telefon kaydeder, backend yazıya çevirir. TTS yanıtları native bir ses eklentisiyle çalınır.
 - **Telefonda olmayanlar**: Live Mode'un native realtime motorları (ayrık transcribe/synthesize döngüsüne düşer), masaüstü maskotu, sistem tepsisi ve CLI kurulumu.
 
@@ -126,9 +127,9 @@ Ayarlar › Hafıza, Memo'nun senin hakkında bildikleriyle açılır; en üstte
 - **Sohbetteki görseller** sunucuda saklanır ve sunucu üzerinden yüklenir; yalnızca sunucunun yanındaki masaüstü uygulamada değil, web sürümünde ve telefonlarda da görünür.
 
 ### Live Mode v2 — Native Sesten-Sese Konuşma
-- Sohbet giriş kutusunun yanında küçük bir ses ikonu — ayrı bir kenar çubuğu sekmesi değil. **Google Live** ya da **OpenAI Realtime** üzerinden gerçek native sesten-sese konuşma — transkribe-sonra-TTS akışı değil.
+- Sohbet giriş kutusunun yanında küçük bir ses ikonu — ayrı bir kenar çubuğu sekmesi değil. **Google Live** ya da **OpenAI Realtime** üzerinden gerçek native sesten-sese konuşma — transkribe-sonra-TTS akışı değil. Bu ikisi şimdilik yalnız **Linux**'taki masaüstü uygulamasında çalışır; Windows, macOS, telefon ve tarayıcıda Memo bunu söyler ve yerine konuşmayı yazıya çevirme ile sesli okumayı kullanır.
 - **Devretme (delegate) ya da bağımsız modlar**: Live Mode'u kendi başına bir konuşma olarak çalıştırın, ya da mevcut bir sohbete devredin ki ikisi hafıza/bağlamı paylaşsın.
-- **Tek yönlü barge-in**: Memo konuşurken tekrar konuşmaya başlayın, üstünüze konuşmak yerine dinlemek için durur.
+- **Tek yönlü barge-in**: Memo konuşurken tekrar konuşmaya başlayın, üstünüze konuşmak yerine dinlemek için durur. Sesli sohbeti kapattığınız an ses kesilir.
 - **Oturum-ortası hafıza yenileme**: Hafıza bağlamı uzun bir konuşma sırasında yeniden çekilir, sadece başta değil — böylece Memo, konuşmanın ortasında bahsettiğiniz bir şeyi hatırlayabilir.
 - **Daha net hatalar**: Gerçek bir ses motoru başlatamayan bir oturum artık neden başlatamadığını söylüyor (motor seçilmemiş, motor yapılandırması eksik, arkaplan sohbet oturumu açılamıyor) — sessizce kendi sesini yankı olarak duymaya düşmek yerine.
 - **Yerel yedek yol**: Hiçbir native motor yapılandırılmadığında, cihaz-üstü whisper.cpp transkripsiyonu + yerel **Piper** TTS uçtan uca çalışmaya devam ediyor, çevrimdışı bir ses seçici (Türkçe/İngilizce) ve seçilebilir ElevenLabs/özel motorlarla birlikte.
@@ -343,8 +344,16 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - Bir görevi ve bir zamanlamayı sade dilde tarif edin; Memo bunu zamanında ateşlenen, basit bir prompt ya da tam bir tool-kullanan ajan çalıştırması olarak bir rutine çevirir.
 - **Sadece Rutinler sekmesinden değil, sohbetten de oluşturun**: normal bir sohbetten ya da WhatsApp/Telegram kendine-sohbet asistanından sade dilde bir rutin isteyin, `create_routine`/`list_routines`/`cancel_routine` ajan araçları hallederi — özel Rutinler ekranını açmaya gerek yok.
 - Bir rutin, nasıl oluşturulduğundan bağımsız olarak ateşlendiğinde her zaman tam ajan + web-arama tool erişimine sahiptir — önceki bir hata bu erişimi oluşturma anında yapılan tek-seferlik bir sınıflandırmaya bağlıyordu, bu yüzden daha sonra sessizce "kapanabiliyordu"; koşulsuz olacak şekilde düzeltildi.
-- **Masaüstü ve mobilde** çalışır — telefonda hatırlatmalar doğrudan işletim sistemine zamanlanır, böylece uygulama açık olmasa bile gelir.
+- **Sonuç her zaman uygulamada**: Rutinler ekranı son sonucu, sıradaki çalışmayı ve bir şey ters gittiyse nedenini gösterir. Sonuç hazır olunca bir kart haber verir. WhatsApp ve Telegram isteğe bağlıdır.
+- **Hazır rutinler**: sabah planı, akşam özeti ve haftalık değerlendirme formu tek dokunuşla doldurur; kaydetmeden önce değiştirebilirsiniz.
+- **Kaydetmeden önce onaylarsınız**: ne yapacağı, saat, günler, hangi WhatsApp sohbetini *okuyacağı* ve sonucu nereye *göndereceği* ayrı seçimlerdir; hepsi sonradan düzenlenebilir.
+- **Kurulduğu andan itibaren sayar**: bugünkü saati geçtikten sonra kurulan ya da açılan bir rutin yarın çalışır. Başarısız olursa üç kez daha dener (5, 15 ve 60 dakika sonra), sonra bir kez haber verir. Bilgisayar kapalıysa en çok 10 saat gecikmeyle çalışır (başkasına yazıyorsa 2 saat), sonrası atlandı diye işaretlenir.
 - **Kendi cihazınızın saat diliminde** ateşlenir (oluşturulurken yakalanır, her yeniden bağlantıda yeniden senkronlanır), böylece seyahat/DST dondurulmuş kalmak yerine kendini düzeltir.
+
+### Takvim
+- **Planlar sohbetten ya da yazarak**: Memo sözünü ettiğiniz planları ekler. Takvimde "cuma 15:00 dişçi" gibi bir satır, Memo'nun anladığıyla bir form açar; siz onaylamadan hiçbir şey eklenmez.
+- **Etkinlikler düzenlenir ve tekrarlanır**: her gün, seçilen günlerde, her ay ya da her yıl; isterseniz bir son günle. Tek bir tarih, ötekilere dokunmadan değiştirilebilir ya da çıkarılabilir.
+- **Takviminizi getirin, yanınızda götürün**: saat dilimleri, tekrarlar ve istisnalarla `.ics` içe ve dışa aktarma. Aynı dosyayı yeniden içe aktarmak hiçbir şeyi iki kez eklemez.
 
 ### Proaktif Öğrenme ve Ortamsal Dürtüler
 - Memo kullanım desenlerini fark eder (belirtilmiş bir alışkanlık, ya da belirli bir saatte yapma eğiliminde olduğunuz bir şey) ve kendiliğinden gündeme getirebilir — varsayılan olarak ince bir seviyede açık.
@@ -387,7 +396,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - Mail veya mesaj göndermek ve takvime eklemek her çağrıda kullanıcının onayını ister. Neyin çalışmadığını `memo mcp doctor` bulur. Kurulum ve grupların tamamı: [MCP.md](MCP.md).
 
 ### Memo Swarm (Beta)
-- Tek bir makinenin RAM/VRAM'ine sığmayacak kadar büyük bir GGUF modelini çalıştırmak için birden fazla PC'nin işlem gücünü havuzlayın (Ayarlar → Beta Özellikler → Swarm) — bir Host model dosyasını tutar, diğerleri bir oda koduyla Katılır ve llama.cpp'nin `rpc-server`'ı üzerinden işlem gücü ödünç verir.
+- Tek bir makinenin RAM/VRAM'ine sığmayacak kadar büyük bir GGUF modelini çalıştırmak için birden fazla PC'nin işlem gücünü havuzlayın (Ayarlar → Beta Özellikler → Swarm) — bir Host model dosyasını tutar, diğerleri bir oda koduyla Katılır ve llama.cpp'nin `rpc-server`'ı üzerinden işlem gücü ödünç verir. Oda açılırken Memo'nun yerel ağınıza açılacağı sorulur, oda kapanınca bu da kapanır.
 - Amaç kapasite, hız değil. Henüz macOS'ta yok.
 
 ### Kullanım İstatistikleri (Ayarlar → Stats)

@@ -7,6 +7,7 @@ import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart' show apiClientProvider;
 import 'package:memo_flutter/widgets/calendar_notice_card.dart';
+import 'package:memo_flutter/widgets/notice_card.dart';
 
 class _Api extends MemoApiClient {
   _Api(this.notices) : super(baseUrl: 'http://127.0.0.1:1');
@@ -47,7 +48,9 @@ Future<_Api> _pump(WidgetTester tester, List<Map<String, dynamic>> notices) asyn
         authGateProvider.overrideWith((ref) => Stream.value(const AuthGateInfo(AuthGateState.ok))),
       ],
       child: const MaterialApp(
-        home: Scaffold(body: Stack(children: [_Gate(), CalendarNoticeCard()])),
+        home: Scaffold(
+          body: Stack(children: [_Gate(), NoticeStack(children: [CalendarNoticeCard()])]),
+        ),
       ),
     ),
   );

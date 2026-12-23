@@ -144,6 +144,7 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 	if ws := a.getWebServer(); port <= 0 && ws != nil {
 		port = ws.GetPort()
 	}
+	fromRoom := a.roomOpenedLAN()
 	if err := a.updateConfig(func(cfg *config.AppConfig) {
 		if authKey != "" {
 			cfg.RemoteAccess.TailscaleKey = authKey
@@ -155,6 +156,7 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 			cfg.RemoteAccess.TailscaleFunnel = funnel
 			cfg.RemoteAccess.TunnelMode = "tailscale"
 			cfg.RemoteAccess.Enabled = true
+			clearSwarmLAN(cfg) // the tunnel closes it from now on, also after the room
 		} else if cfg.RemoteAccess.TunnelMode == "tailscale" {
 			cfg.RemoteAccess.TunnelMode = "lan"
 		}
@@ -163,6 +165,9 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 	}
 
 	if enabled {
+		if fromRoom {
+			a.setTunnelOpenedLAN(true)
+		}
 		// Must be bound to 0.0.0.0 before the tunnel goes up — see
 		// ensureTailscaleWebServerBind's doc comment for why.
 		if err := a.ensureTailscaleWebServerBind(port); err != nil {

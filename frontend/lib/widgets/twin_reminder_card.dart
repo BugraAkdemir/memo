@@ -12,9 +12,10 @@ import '../providers/calendar_notice_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/twin_reminders_provider.dart';
 import 'briefing_panel.dart';
+import 'notice_card.dart';
 
 /// Shows a new briefing, a meeting note or a promise whose date has come, one at
-/// a time and on every screen, until it is answered.
+/// a time, until it is answered. Goes into a [NoticeStack].
 class TwinReminderCard extends ConsumerStatefulWidget {
   const TwinReminderCard({super.key});
 
@@ -92,88 +93,35 @@ class _TwinReminderCardState extends ConsumerState<TwinReminderCard> {
     });
     final r = ref.watch(twinRemindersProvider).valueOrNull;
     final now = _current(r);
-    // A question about the calendar uses the same place and comes first.
+    // One question at a time: the one about the calendar comes first.
     final calendarAsks = ref.watch(calendarNoticesProvider).valueOrNull?.isNotEmpty ?? false;
     if (r == null || now == null || calendarAsks) return const SizedBox.shrink();
     final (key, text) = now;
     final briefing = r.briefing != null && key == _briefingKey(r.briefing!) ? r.briefing : null;
-    final c = MemoTheme.of(context);
     final id = key.substring(key.indexOf(':') + 1);
 
-    return Positioned(
-      top: 64,
-      left: 12,
-      right: 12,
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                decoration: BoxDecoration(
-                  color: c.bgElement,
-                  borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
-                  border: Border.all(color: c.borderSoft),
-                  boxShadow: MemoTheme.shadowLg,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          briefing != null ? Icons.wb_twilight_outlined : Icons.handshake_outlined,
-                          size: 18,
-                          color: MemoTheme.accent,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            text,
-                            style: TextStyle(fontSize: 13.5, height: 1.4, color: c.textMain),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        spacing: 4,
-                        children: [
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => briefing != null
-                                    ? _answer(key, 'briefing_read', {'key': id})
-                                    : _answer(key, 'reminder_seen', {'id': id}),
-                            child: Text(L10n.t('close')),
-                          ),
-                          FilledButton(
-                            onPressed: _busy
-                                ? null
-                                : () => briefing != null
-                                    ? _open(briefing)
-                                    : _answer(key, 'resolve_commitment', {'id': id}),
-                            child: Text(
-                              L10n.t(briefing != null ? 'twin_reminder_open' : 'twin_promise_done'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    return NoticeCard(
+      icon: briefing != null ? Icons.wb_twilight_outlined : Icons.handshake_outlined,
+      color: MemoTheme.accent,
+      title: text,
+      actions: [
+        TextButton(
+          onPressed: _busy
+              ? null
+              : () => briefing != null
+                  ? _answer(key, 'briefing_read', {'key': id})
+                  : _answer(key, 'reminder_seen', {'id': id}),
+          child: Text(L10n.t('close')),
         ),
-      ),
+        FilledButton(
+          onPressed: _busy
+              ? null
+              : () => briefing != null
+                  ? _open(briefing)
+                  : _answer(key, 'resolve_commitment', {'id': id}),
+          child: Text(L10n.t(briefing != null ? 'twin_reminder_open' : 'twin_promise_done')),
+        ),
+      ],
     );
   }
 }

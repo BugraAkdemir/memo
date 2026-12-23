@@ -124,6 +124,32 @@ func TestOldCalendarDatabaseIsUpgradedInPlace(t *testing.T) {
 	}
 }
 
+// One date of a series is no row of its own. The question about it stays as long
+// as that date does.
+func TestNotices_AboutOneDateOfASeries(t *testing.T) {
+	s, cleanup := newTestStore(t)
+	defer cleanup()
+	ctx := context.Background()
+	now := time.Now()
+	addSeries(t, s, "", now.AddDate(0, 0, 1).Format("2006-01-02")+" 10:00", Repeat{Freq: RepeatDaily})
+	dates, err := s.List(ctx, now, now.AddDate(0, 0, 4))
+	if err != nil || len(dates) < 3 {
+		t.Fatalf("dates = %+v, %v", dates, err)
+	}
+	if _, err := s.AddNotice(ctx, Notice{Kind: NoticeSuggestRemove, Events: dates[1:2]}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []int{1, 0} {
+		got, err := s.Notices(ctx, now)
+		if err != nil || len(got) != want {
+			t.Fatalf("notices = %+v, %v; want %d", got, err, want)
+		}
+		if err := s.Delete(ctx, dates[1].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestNoticesAreShownOnceAndForgottenWhenPointless(t *testing.T) {
 	s, cleanup := newTestStore(t)
 	defer cleanup()

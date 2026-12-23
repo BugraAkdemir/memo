@@ -187,9 +187,12 @@ func (s *Store) readNotices(ctx context.Context, query string, args ...any) ([]N
 	return out, rows.Err()
 }
 
-// has reports whether the event is on the calendar.
+// has reports whether the event, which may be one date of a series, is on the
+// calendar.
 func (s *Store) has(ctx context.Context, id string) (bool, error) {
-	var ok bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE id = ? AND deleted_at IS NULL)`, id).Scan(&ok)
-	return ok, err
+	_, _, err := find(ctx, s.db, id)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }

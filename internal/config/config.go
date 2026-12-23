@@ -356,7 +356,7 @@ type LearningConfig struct {
 // CalendarConfig controls the calendar system.
 type CalendarConfig struct {
 	// ReminderLeadMinutes is how many minutes before an event the reminder
-	// notification fires. Default 30.
+	// notification fires. 0 is "when it starts". Default 30.
 	ReminderLeadMinutes int `yaml:"reminder_lead_minutes" json:"reminder_lead_minutes"`
 
 	// DisableTimeGuess turns off creating calendar events when the message did
@@ -967,6 +967,14 @@ type SwarmConfig struct {
 	// (worker-initiated registration) — Memo never dials a worker
 	// unprompted to "resume."
 	Workers []SwarmWorkerConfig `yaml:"workers" json:"workers"`
+
+	// OpenedLAN is set while the network is only open because a room is: closing
+	// the room closes it again, and so does the next start, because a room does
+	// not survive one. Any other change to remote access clears it, the network
+	// is then the person's own choice.
+	OpenedLAN bool `yaml:"opened_lan,omitempty" json:"-"`
+	// OpenedLANDevice is the first device key that was made on that occasion.
+	OpenedLANDevice string `yaml:"opened_lan_device,omitempty" json:"-"`
 }
 
 // SwarmWorkerConfig is one host-side worker slot. Order in AppConfig.Swarm.Workers
@@ -1797,7 +1805,7 @@ func (c *AppConfig) validate() []string {
 		fixes = append(fixes, "Sync.IntervalMessages")
 	}
 
-	if c.Calendar.ReminderLeadMinutes <= 0 {
+	if c.Calendar.ReminderLeadMinutes < 0 {
 		c.Calendar.ReminderLeadMinutes = 30
 		fixes = append(fixes, "Calendar.ReminderLeadMinutes")
 	}

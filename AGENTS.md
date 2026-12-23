@@ -88,7 +88,7 @@ Acceptable pre-existing noise: a few `use_build_context_synchronously` **info**-
 | `internal/identity/` | System prompt & persona | `identity.go`, `styles.go` |
 | `internal/config/` | Configuration management | `config.go` |
 | `internal/api/` | llama.cpp / OpenAI-compatible API client | `client.go`, `streaming.go`, `types.go` |
-| `internal/calendar/` | Calendar event store + reminder loop | `store.go`, `reminder.go`, `event.go`, `bridge.go` |
+| `internal/calendar/` | Calendar event store + reminder loop; a repeating event is one row that `List` expands into one event per date (id `<series>@<unix start>`); `.ics` in and out | `store.go`, `repeat.go`, `ics.go`, `due.go`, `reminder.go`, `event.go`, `bridge.go` |
 | `internal/intent/` | Intent extraction pipeline | `extractor.go`, `filter.go`, `result.go`, `decider_factory.go` |
 | `internal/proactive/` | Proactive suggestion engine | `engine.go`, `decision.go`, `matcher.go`, `pending.go`, `prompt.go`, `feedback.go` |
 | `internal/observer/` | Usage pattern analyzer | `analyzer.go`, `recorder.go`, `store.go`, `pattern.go` |

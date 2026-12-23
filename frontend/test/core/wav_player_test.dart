@@ -119,6 +119,19 @@ void main() {
   );
 
   test(
+    'stop() right after play() keeps it from starting',
+    () async {
+      // The clip is still being written: there is no process to kill yet, and
+      // `yes` would never end by itself.
+      final player = WavPlayer(backend: WavPlayerBackend.subprocess, linuxPlayerCommands: const ['yes']);
+      final playFuture = player.play(fakeWav);
+      player.stop();
+      await playFuture.timeout(const Duration(seconds: 2));
+    },
+    skip: !Platform.isLinux,
+  );
+
+  test(
     'stop() with nothing playing is a no-op',
     () async {
       final player = WavPlayer(backend: WavPlayerBackend.subprocess, linuxPlayerCommands: const ['true']);

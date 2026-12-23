@@ -101,6 +101,17 @@ void main() {
     });
   });
 
+  test('desktopNotificationsSupportedFor: where the plugin can show one now', () {
+    for (final p in TargetPlatform.values) {
+      expect(
+        desktopNotificationsSupportedFor(isWeb: false, platform: p),
+        p == TargetPlatform.linux || p == TargetPlatform.macOS,
+        reason: '$p',
+      );
+      expect(desktopNotificationsSupportedFor(isWeb: true, platform: p), isFalse);
+    }
+  });
+
   group('liveRealtimePlaybackSupportedFor', () {
     test('linux only — live_pcm_player.dart has no other implementation', () {
       expect(

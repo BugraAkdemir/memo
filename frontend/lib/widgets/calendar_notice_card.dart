@@ -10,10 +10,11 @@ import '../core/theme.dart';
 import '../models/calendar_notice.dart';
 import '../providers/calendar_notice_provider.dart';
 import '../providers/chat_provider.dart';
+import 'notice_card.dart';
 
 /// Says what a message changed on the calendar, with Undo, and asks before a
-/// message somebody else wrote changes anything. One notice at a time, on every
-/// screen; it stays until it is answered.
+/// message somebody else wrote changes anything. One notice at a time; it stays
+/// until it is answered. Goes into a [NoticeStack].
 class CalendarNoticeCard extends ConsumerStatefulWidget {
   const CalendarNoticeCard({super.key});
 
@@ -78,101 +79,47 @@ class _CalendarNoticeCardState extends ConsumerState<CalendarNoticeCard> {
         .where((n) => !_answered.contains(n.id) && n.events.isNotEmpty && _title(n) != null);
     if (notices.isEmpty) return const SizedBox.shrink();
     final n = notices.first;
-    final c = MemoTheme.of(context);
     final choose = n.kind == 'suggest_remove' && n.events.length > 1;
 
-    return Positioned(
-      top: 64,
-      left: 12,
-      right: 12,
-      child: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                decoration: BoxDecoration(
-                  color: c.bgElement,
-                  borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
-                  border: Border.all(color: c.borderSoft),
-                  boxShadow: MemoTheme.shadowLg,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.event_outlined, size: 18, color: MemoTheme.accent),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            _title(n)!,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.35,
-                              fontWeight: FontWeight.w600,
-                              color: c.textMain,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    for (final e in n.events)
-                      if (choose)
-                        TextButton.icon(
-                          onPressed: _busy ? null : () => unawaited(_answer(n, 'accept', eventId: e.id)),
-                          icon: Icon(Icons.event_busy_outlined, size: 18, color: MemoTheme.red),
-                          label: Text(e.label, style: TextStyle(fontSize: 13, color: c.textMain)),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(left: 28),
-                          child: Text(e.label, style: TextStyle(fontSize: 13, color: c.textMain)),
-                        ),
-                    if (n.conflict)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 28, top: 4),
-                        child: Text(
-                          L10n.t('calendar_notice_conflict'),
-                          style: TextStyle(fontSize: 12, color: MemoTheme.warningOrange),
-                        ),
-                      ),
-                    const SizedBox(height: 4),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        children: [
-                          if (n.kind == 'added' || n.kind == 'removed') ...[
-                            _action('calendar_notice_undo', n, 'undo'),
-                            _action('ok', n, 'dismiss'),
-                          ] else if (n.kind == 'suggest_add') ...[
-                            _action('calendar_notice_no', n, 'dismiss'),
-                            _action('calendar_add', n, 'accept', main: true),
-                          ] else if (choose)
-                            _action('calendar_notice_none', n, 'dismiss')
-                          else ...[
-                            _action('calendar_notice_keep', n, 'dismiss'),
-                            _action('calendar_notice_remove', n, 'accept', main: true),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+    return NoticeCard(
+      icon: Icons.event_outlined,
+      color: MemoTheme.accent,
+      title: _title(n)!,
+      lines: [if (!choose) ...n.events.map((e) => e.label)],
+      content: [
+        if (choose)
+          for (final e in n.events)
+            TextButton.icon(
+              onPressed: _busy ? null : () => unawaited(_answer(n, 'accept', eventId: e.id)),
+              icon: Icon(Icons.event_busy_outlined, size: 18, color: MemoTheme.red),
+              label: Text(
+                e.label,
+                style: TextStyle(fontSize: 13, color: MemoTheme.of(context).textMain),
               ),
             ),
+        if (n.conflict)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              L10n.t('calendar_notice_conflict'),
+              style: TextStyle(fontSize: 12, color: MemoTheme.warningOrange),
+            ),
           ),
-        ),
-      ),
+      ],
+      actions: [
+        if (n.kind == 'added' || n.kind == 'removed') ...[
+          _action('calendar_notice_undo', n, 'undo'),
+          _action('ok', n, 'dismiss'),
+        ] else if (n.kind == 'suggest_add') ...[
+          _action('calendar_notice_no', n, 'dismiss'),
+          _action('calendar_add', n, 'accept', main: true),
+        ] else if (choose)
+          _action('calendar_notice_none', n, 'dismiss')
+        else ...[
+          _action('calendar_notice_keep', n, 'dismiss'),
+          _action('calendar_notice_remove', n, 'accept', main: true),
+        ],
+      ],
     );
   }
 }

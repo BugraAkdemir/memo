@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/mascot_channel.dart';
 import 'package:memo_flutter/providers/mascot_provider.dart';
 
@@ -109,6 +110,30 @@ void main() {
       expect(commands.map((c) => c.method), ['show', 'show']);
     },
   );
+
+  test('only a pet on the screen can say a reminder', () async {
+    expect(await owner.remind('Dentist'), isFalse);
+    expect(created, 0);
+    await owner.toggle();
+    expect(await owner.remind('Dentist'), isTrue);
+    expect(await owner.remind(null), isTrue);
+    expect(commands.map((c) => c.method), ['show', 'remind', 'remind']);
+    expect(commands[1].arguments, 'Dentist');
+    expect(commands[2].arguments, isNull);
+  });
+
+  test('the pet follows the language of the app, also while hidden', () async {
+    await owner.updateLocale(MemoLocale.tr);
+    expect(created, 0, reason: 'no pet, nothing to tell');
+    await owner.toggle();
+    await owner.updateLocale(MemoLocale.tr);
+    await owner.toggle();
+    await owner.updateLocale(MemoLocale.en);
+    expect(commands.map((c) => c.method), ['show', 'locale', 'hide', 'locale']);
+    expect(mascotLocale(commands[1].arguments as String?), MemoLocale.tr);
+    expect(mascotLocale(commands.last.arguments as String?), MemoLocale.en);
+    expect(mascotLocale(null), MemoLocale.en, reason: 'never chosen');
+  });
 
   test('skin changes are sent to the same open or hidden pet', () async {
     await owner.updateSkin('pixel');

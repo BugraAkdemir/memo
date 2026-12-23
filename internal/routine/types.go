@@ -62,11 +62,22 @@ type Schedule struct {
 	UTCOffsetMinutes *int `json:"utc_offset_minutes,omitempty"`
 }
 
-// FiresOn reports whether the schedule includes the given weekday.
 // ErrInvalid marks a routine that could never fire as specified — returned
 // (wrapped) by Validate so a caller can tell "fix your input" from a
 // storage failure.
 var ErrInvalid = errors.New("routine: invalid")
+
+// WithText returns an error that is kind (ErrInvalid, ErrBusy) and whose text is
+// shown to the person as it is.
+func WithText(kind error, text string) error { return textError{kind, text} }
+
+type textError struct {
+	kind error
+	text string
+}
+
+func (e textError) Error() string { return e.text }
+func (e textError) Unwrap() error { return e.kind }
 
 // Validate reports whether the schedule can fire: TimeOfDay in the exact
 // "HH:MM" form ParseFireTime reads, every weekday 0 (Sunday)..6. Without
@@ -97,6 +108,7 @@ func (r Routine) Validate() error {
 	return nil
 }
 
+// FiresOn reports whether the schedule includes the given weekday.
 func (s Schedule) FiresOn(day time.Weekday) bool {
 	if len(s.Weekdays) == 0 {
 		return true
@@ -110,7 +122,7 @@ func (s Schedule) FiresOn(day time.Weekday) bool {
 // unattended.
 type ContextSource struct {
 	Type         ContextSourceType `json:"type"`
-	WhatsAppJID  string            `json:"whatsapp_jid,omitempty"`
+	WhatsAppJID  string            `json:"whatsapp_jid,omitempty"`  // the chat that is read, not the one written to
 	WhatsAppName string            `json:"whatsapp_name,omitempty"` // display only
 	// WebSearchQuery is the query internal/websearch.Search runs when Type is
 	// ContextWebSearch — extracted from the routine's own free-text
@@ -119,6 +131,14 @@ type ContextSource struct {
 	// instruction handed to the LLM alongside the results, not a search
 	// query.
 	WebSearchQuery string `json:"web_search_query,omitempty"`
+}
+
+// Channels says where a routine can send its result besides the app itself.
+type Channels struct {
+	WhatsApp bool `json:"whatsapp"`
+	// WhatsAppSelfJID is the account's own "message yourself" chat.
+	WhatsAppSelfJID string `json:"whatsapp_self_jid,omitempty"`
+	Telegram        bool   `json:"telegram"`
 }
 
 // Routine is a single user-defined scheduled automation.
@@ -150,6 +170,12 @@ type Routine struct {
 
 	DeliveryWhatsApp  bool   `json:"delivery_whatsapp"`
 	WhatsAppTargetJID string `json:"whatsapp_target_jid,omitempty"`
+	// WhatsAppTargetName is for display only.
+	WhatsAppTargetName string `json:"whatsapp_target_name,omitempty"`
+	// WhatsAppTargetSelf marks the target as the account's own "message
+	// yourself" chat: only there may Memo write about itself (a permission
+	// question, a failure), and only there does a late run still make sense.
+	WhatsAppTargetSelf bool `json:"whatsapp_target_self,omitempty"`
 	// DeliveryTelegram/TelegramTargetChatID mirror the WhatsApp pair above.
 	// Unlike WhatsApp (any contact, human-picked from a chat list),
 	// TelegramTargetChatID only ever has one legitimate value — the bot's
@@ -177,23 +203,44 @@ type Routine struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	// LastRunDate ("2026-07-17") guards against firing more than once per day.
+	RunState
+}
+
+// RunState is what Memo itself writes down about a routine's runs, as opposed
+// to what the person set. An edit from a client never changes it.
+type RunState struct {
+	// EnabledAt is when the routine was created, last switched on or given
+	// other times: earlier fire times do not count (see Routine.since). Zero in
+	// routines saved before the field existed.
+	EnabledAt time.Time `json:"enabled_at,omitzero"`
+
+	// LastRunDate ("2026-07-17", where the person is) is the last day the
+	// routine is done with: it ran, it failed for good, or it was missed.
 	LastRunDate string `json:"last_run_date,omitempty"`
 
 	LastGeneratedContent string    `json:"last_generated_content,omitempty"`
 	LastGeneratedAt      time.Time `json:"last_generated_at"`
+
+	// LastError says in words what went wrong with the last run; empty after a
+	// run that worked.
+	LastError     string    `json:"last_error,omitempty"`
+	LastAttemptAt time.Time `json:"last_attempt_at,omitzero"`
+	// Attempts counts the failed runs for the fire time on AttemptDay;
+	// NextAttemptAt is when the next one is due, zero once it was the last.
+	AttemptDay    string    `json:"attempt_day,omitempty"`
+	Attempts      int       `json:"attempts,omitempty"`
+	NextAttemptAt time.Time `json:"next_attempt_at,omitzero"`
+	// MissedAt is the fire time that went by while Memo was not running.
+	MissedAt time.Time `json:"missed_at,omitzero"`
+
+	// Notice is what the person has not been told yet; empty once they were.
+	Notice Notice `json:"notice,omitempty"`
 }
 
-// LastGeneratedDate returns the "2026-07-17"-style date LastGeneratedAt
-// falls on, or "" if content was never generated. Guards against
-// regenerating more than once per day — derived from LastGeneratedAt rather
-// than stored as its own field (an earlier LastGeneratedForDate field was
-// removed as redundant: the two were always set together from the same now,
-// in the same code path, so a future edit updating one without the other
-// could silently desync them).
-func (r Routine) LastGeneratedDate() string {
-	if r.LastGeneratedAt.IsZero() {
-		return ""
-	}
-	return r.LastGeneratedAt.Format("2006-01-02")
-}
+// Notice names something about a routine to show in the app.
+type Notice string
+
+const (
+	NoticeReady  Notice = "ready"  // there is a result, and no other channel carried it
+	NoticeFailed Notice = "failed" // it will not be tried again for this time
+)

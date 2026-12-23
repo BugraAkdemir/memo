@@ -8,6 +8,7 @@ import 'package:memo_flutter/models/calendar_notice.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/calendar_notice_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart' show apiClientProvider;
+import 'package:memo_flutter/widgets/notice_card.dart';
 import 'package:memo_flutter/widgets/twin_reminder_card.dart';
 
 class _Api extends MemoApiClient {
@@ -71,7 +72,9 @@ void main() {
           calendarNoticesProvider.overrideWith((ref) => Stream.value(const <CalendarNotice>[])),
         ],
         child: const MaterialApp(
-          home: Scaffold(body: _AfterGate(child: Stack(children: [TwinReminderCard()]))),
+          home: Scaffold(
+            body: _AfterGate(child: Stack(children: [NoticeStack(children: [TwinReminderCard()])])),
+          ),
         ),
       ),
     );

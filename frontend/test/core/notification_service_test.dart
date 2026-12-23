@@ -63,54 +63,48 @@ void main() {
     });
   });
 
-  group('shouldSchedule', () {
+  group('minutesBeforeFor', () {
     final now = DateTime.utc(2026, 9, 26, 12, 0);
+    int? at(DateTime start, {int lead = 30, DateTime? clock, DateTime? created}) =>
+        NotificationService.minutesBeforeFor(
+          startUtc: start,
+          leadMinutes: lead,
+          nowUtc: clock ?? now,
+          createdUtc: created,
+        );
 
-    test('true when the reminder instant is still ahead', () {
+    test('the lead time while the reminder instant is still ahead', () {
+      expect(at(DateTime.utc(2026, 9, 26, 13, 0)), 30);
+    });
+
+    test('at the start for an event written down inside the lead time', () {
+      // "Call mum in 20 minutes" with a lead of 30: exactly when a reminder
+      // matters most, and it used to be dropped.
+      final start = DateTime.utc(2026, 9, 26, 12, 20);
+      expect(at(start, created: now), 0);
+      expect(at(start, clock: DateTime.utc(2026, 9, 26, 12, 15), created: now), 0);
+      expect(at(start), 0, reason: 'unknown: once too often beats never');
+    });
+
+    test('nothing more once the lead reminder of an older event has gone off', () {
       expect(
-        NotificationService.shouldSchedule(
-          startUtc: DateTime.utc(2026, 9, 26, 13, 0),
-          leadMinutes: 30,
-          nowUtc: now,
+        at(
+          DateTime.utc(2026, 9, 26, 12, 20),
+          created: DateTime.utc(2026, 9, 25, 12, 0),
         ),
-        isTrue,
+        isNull,
       );
     });
 
-    test('false once the reminder window has passed, even if the event has not', () {
-      // 12:20 start with a 30-minute lead means the reminder was due at
-      // 11:50 — arming it now would fire immediately for something the user
-      // was supposed to have been warned about ten minutes ago.
-      expect(
-        NotificationService.shouldSchedule(
-          startUtc: DateTime.utc(2026, 9, 26, 12, 20),
-          leadMinutes: 30,
-          nowUtc: now,
-        ),
-        isFalse,
-      );
+    test('nothing for an event that already happened', () {
+      expect(at(DateTime.utc(2026, 9, 26, 9, 0)), isNull);
+      expect(at(now, lead: 0), isNull);
     });
 
-    test('false for an event that already happened', () {
+    test('compares instants, not local wall-clock fields', () {
       expect(
-        NotificationService.shouldSchedule(
-          startUtc: DateTime.utc(2026, 9, 26, 9, 0),
-          leadMinutes: 30,
-          nowUtc: now,
-        ),
-        isFalse,
-      );
-    });
-
-    test('compares in UTC, not by local wall-clock fields', () {
-      final localNow = now.toLocal();
-      expect(
-        NotificationService.shouldSchedule(
-          startUtc: DateTime.utc(2026, 9, 26, 14, 0),
-          leadMinutes: 0,
-          nowUtc: localNow,
-        ),
-        isTrue,
+        at(DateTime.utc(2026, 9, 26, 14, 0), lead: 0, clock: now.toLocal()),
+        0,
       );
     });
   });

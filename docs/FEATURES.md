@@ -361,6 +361,10 @@ Multiple AI models collaborate as a team:
 ### Report a Bug (Settings)
 - Prefills a GitHub issue in your browser (with an optional attachment of your last 10 background error events) — nothing is sent anywhere until you review and submit it yourself on GitHub.
 
+### Appearance: five designs, eight colours (v5.3)
+- **Settings › Appearance** changes how Memo is drawn, at once and without losing what is on the screen: **Classic** (bubbles), **Page** (one centred reading column), **Soft** (a messenger with round, coloured balloons), **Studio** (dense rows, sharp corners) and **Console** (monospaced, like a terminal). Every design is shown as a small live drawing.
+- Eight colour sets (Bronze, Sand, Ocean, Forest, Plum, Rose, Graphite, Midnight), each light and dark, and four text sizes. All text meets the WCAG AA contrast of 4.5:1, checked by a test. The choice belongs to the device, not to the server.
+
 ### Settings, Reorganized
 - Settings moved from ~20 flat tabs into a searchable, grouped rail with a search box. The General tab is split into General, Features, Reset, and CLI & Uninstall.
 

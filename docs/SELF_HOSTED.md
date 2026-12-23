@@ -201,7 +201,7 @@ in 2026-09). Whichever one you use, it points at the server the same three ways:
 | Mode | How it works | Best for |
 |------|-------------|----------|
 | **Local (LAN)** | Direct `ip:port` — `:8090` is filled in for you when you omit it | Home/office, same network |
-| **Tailscale** | A fixed `*.ts.net` address from the backend's embedded tsnet tunnel, entered once. By default only your own Tailscale devices reach it, at `http://<name>.ts.net:8090`: enter it exactly as Memo shows it. With "Anyone who knows the address" (Funnel) it is `https://<name>.ts.net` on the public internet, and the sign-in is what protects it | Anywhere, with no re-pairing — the backend self-heals a dropped tunnel |
+| **Tailscale** | A fixed `*.ts.net` address from the backend's embedded tsnet tunnel, entered once. By default only your own Tailscale devices reach it, at `http://<name>.ts.net:8090`: enter it exactly as Memo shows it. With "Anyone who knows the address" (Funnel) it is `https://<name>.ts.net` on the public internet, and the sign-in is what protects it; an address switched on before 5.3 stays there until you stop Tailscale, choose "Only my own devices" and connect again | Anywhere, with no re-pairing — the backend self-heals a dropped tunnel |
 | **ngrok** | The tunnel URL the backend's ngrok integration reports | Anywhere, without setting Tailscale up |
 
 An `X-Memo-Token` header is sent with every request when an access token is

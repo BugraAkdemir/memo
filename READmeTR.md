@@ -458,7 +458,7 @@ memo config get llama.port   # config.yaml'ı komut satırından düzenle
 memo doctor                  # her şey yerinde mi, değilse ne yapmalı
 ```
 
-Dört kimlik doğrulama modu (açık / belirteç / parola / belirteç+parola) ve tek tek iptal edebildiğin cihaz başı belirteçler. Yeni parçalar önce `main`'e düşer; en yenisi için `get-memo-server-beta.sh` kullan. Bkz. [Kendi sunucunda barındırma](docs/tr/SELF_HOSTED.md).
+Dört kimlik doğrulama modu (açık / belirteç / parola / belirteç+parola) ve tek tek iptal edebildiğin cihaz başı belirteçler. Tailscale'i 5.3'ten önce açtıysan adresin hâlâ internete açık: kapatmak için Ayarlar › Uzaktan Erişim'de Tailscale'i durdur, "Yalnızca kendi cihazlarım"ı seç ve yeniden bağlan. Yeni parçalar önce `main`'e düşer; en yenisi için `get-memo-server-beta.sh` kullan. Bkz. [Kendi sunucunda barındırma](docs/tr/SELF_HOSTED.md).
 
 </details>
 

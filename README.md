@@ -450,7 +450,7 @@ memo config get llama.port   # edit config.yaml from the command line
 memo doctor                  # is everything there, and what to do if not
 ```
 
-Four auth modes (open / token / password / token+password) with per-device tokens you can revoke individually. New pieces land on `main` first; use `get-memo-server-beta.sh` for the newest. See [Self-Hosting](docs/SELF_HOSTED.md).
+Four auth modes (open / token / password / token+password) with per-device tokens you can revoke individually. If you switched Tailscale on before 5.3, its address is still open to the internet: to close it, stop Tailscale in Settings › Remote Access, choose "Only my own devices" and connect again. New pieces land on `main` first; use `get-memo-server-beta.sh` for the newest. See [Self-Hosting](docs/SELF_HOSTED.md).
 
 </details>
 

@@ -1,6 +1,10 @@
 package truncate
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
 
 func TestText(t *testing.T) {
 	tests := []struct {
@@ -179,5 +183,49 @@ func TestTruncateMessages_KeepsAssistantWithItsToolResults(t *testing.T) {
 	}
 	if !foundAssistant {
 		t.Errorf("expected the assistant message to be kept alongside its tool results, got %+v", got)
+	}
+}
+
+// "Make it shorter" after a long answer: the answer alone is over the window, and
+// it is the message the next question is about. What reached the model was the
+// first message of the chat instead.
+func TestTruncateMessages_NewestTooLongIsClippedNotReplacedByTheOldest(t *testing.T) {
+	long := "START " + strings.Repeat("çok uzun bir cevap ", 400) + " END"
+	msgs := []Message{
+		{Role: "user", Content: "first message", Index: 0},
+		{Role: "assistant", Content: "first answer", Index: 1},
+		{Role: "user", Content: "write a long text", Index: 2},
+		{Role: "assistant", Content: long, Index: 3},
+	}
+	for _, budget := range []int{1, 100, 500} {
+		got := TruncateMessages(msgs, budget)
+		if len(got) != 1 || got[0].Role != "assistant" || got[0].Index != 3 {
+			t.Fatalf("budget %d: kept %+v, want only the newest message", budget, got)
+		}
+		c := got[0].Content
+		if !strings.HasPrefix(c, "START ") || !strings.HasSuffix(c, " END") || !strings.Contains(c, "[...]") {
+			t.Errorf("budget %d: the clipped message lost its beginning, end or marker: %q", budget, c)
+		}
+		if !utf8.ValidString(c) {
+			t.Errorf("budget %d: cut inside a character", budget)
+		}
+		if limit := max(budget, minClippedTokens); EstimateTokens(c) > limit {
+			t.Errorf("budget %d: %d tokens left, want at most %d", budget, EstimateTokens(c), limit)
+		}
+	}
+	if msgs[3].Content != long {
+		t.Error("the caller's own message was changed")
+	}
+}
+
+func TestTruncateMessages_ClipsNewestNextToASystemPromptWhenThereIsRoom(t *testing.T) {
+	msgs := []Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "old"},
+		{Role: "assistant", Content: strings.Repeat("word ", 1000)},
+	}
+	got := TruncateMessages(msgs, 200)
+	if len(got) != 2 || got[0].Role != "system" || got[1].Role != "assistant" || !strings.Contains(got[1].Content, "[...]") {
+		t.Fatalf("got %+v, want the system prompt and the clipped answer", got)
 	}
 }

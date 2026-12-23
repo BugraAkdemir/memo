@@ -120,6 +120,8 @@ void main() {
       ..incognito = true
       ..saved = [_user, _answer]
       ..reply = [
+        // A marker, not text: it used to end up in front of the answer.
+        {'content': '3', 'finish_reason': 'memory_used'},
         {'content': 'a private answer', 'done': true},
       ];
     final container = await _open(backend);

@@ -1567,7 +1567,9 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       ModelRoute? modelRoute;
       String fullThinking = '';
       List<AgentEvent> finalAgentEvents = [];
+      int memoryUsed = 0;
       MessageStats? finalStats;
+      String? generatedImagePath; // see sendMessage
 
       final stream = api.sendFileStream(
         message,
@@ -1663,6 +1665,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           } catch (e) {
             debugPrint('chat_provider: malformed browser_frame SSE chunk: $e');
           }
+        } else if (chunk.finishReason == 'memory_used') {
+          memoryUsed = int.tryParse(chunk.content) ?? 0;
+        } else if (chunk.finishReason == 'generated_image') {
+          generatedImagePath = chunk.content;
         } else {
           if (ref.read(streamingStatusProvider).isNotEmpty) {
             ref.read(streamingStatusProvider.notifier).state = '';
@@ -1707,7 +1713,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       }
 
       final list = [...(state.valueOrNull ?? <ChatMessage>[])];
-      if (fullReply.isNotEmpty || fullThinking.isNotEmpty || finalAgentEvents.isNotEmpty) {
+      if (fullReply.isNotEmpty ||
+          fullThinking.isNotEmpty ||
+          finalAgentEvents.isNotEmpty ||
+          generatedImagePath != null) {
         list.add(
           ChatMessage(
             role: 'assistant',
@@ -1717,6 +1726,8 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             routeModel: modelRoute?.model ?? '',
             timestamp: DateTime.now().toIso8601String().substring(11, 19),
             localOnly: _privateRun,
+            imagePath: generatedImagePath,
+            memoryUsed: memoryUsed,
             agentEvents: finalAgentEvents.isNotEmpty ? finalAgentEvents : null,
             tokens: finalStats?.completionTokens ?? 0,
             durationSecs: finalStats?.totalDuration ?? 0.0,

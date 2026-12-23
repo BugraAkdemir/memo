@@ -45,22 +45,7 @@ class SetupTelemetryToggle extends ConsumerWidget {
         ),
         TextButton(
           key: const Key('setupTelemetryDetails'),
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: Text(L10n.t('setup_pref_telemetry_title')),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: const SingleChildScrollView(child: TelemetryDetails()),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: Text(L10n.t('close')),
-                ),
-              ],
-            ),
-          ),
+          onPressed: () => showTelemetryDetails(context),
           child: Text(L10n.t('setup_pref_telemetry_details')),
         ),
       ],

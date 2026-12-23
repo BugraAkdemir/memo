@@ -104,6 +104,23 @@ void main() {
     expect(prefs.getBool(authSetupDoneKey), isTrue);
   });
 
+  // "No data ever leaves it" was untrue: an official build shares a daily summary.
+  testWidgets('first run: says what is shared and shows the details before signing in', (tester) async {
+    final adapter = _StatefulAuthAdapter({
+      '/api/setup/status': (200, {'needs_setup': true, 'auth_mode': 'token'}),
+    });
+    await pump(tester, adapter);
+    expect(find.text(L10n.t('auth_gate_privacy_note')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('auth_gate_telemetry_details')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('telemetry_never_title')), findsOneWidget);
+    // The backend answers nothing yet, so nothing is offered that would fail.
+    expect(find.byKey(const Key('telemetryPreviewToggle')), findsNothing);
+    await tester.tap(find.text(L10n.t('close')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('auth_gate_other_devices_question')), findsOneWidget);
+  });
+
   testWidgets('first run: connect-to-remote option opens the server dialog', (tester) async {
     final adapter = _StatefulAuthAdapter({
       '/api/setup/status': (200, {'needs_setup': true, 'auth_mode': 'token'}),

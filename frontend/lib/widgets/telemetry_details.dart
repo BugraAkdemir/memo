@@ -13,7 +13,11 @@ import '../providers/telemetry_provider.dart';
 /// text that would be sent next. Shared by Settings › Privacy and the setup
 /// wizard, so the person sees the same words in both places.
 class TelemetryDetails extends ConsumerStatefulWidget {
-  const TelemetryDetails({super.key});
+  /// Whether the next report can be looked at. Not before signing in: the
+  /// backend does not answer then.
+  final bool withPreview;
+
+  const TelemetryDetails({super.key, this.withPreview = true});
 
   @override
   ConsumerState<TelemetryDetails> createState() => _TelemetryDetailsState();
@@ -40,21 +44,41 @@ class _TelemetryDetailsState extends ConsumerState<TelemetryDetails> {
         Text(L10n.t('telemetry_sent_title'), style: heading),
         const SizedBox(height: 4),
         Text(L10n.t('telemetry_sent_body'), style: body),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            key: const Key('telemetryPreviewToggle'),
-            onPressed: () => setState(() => _showPreview = !_showPreview),
-            icon: Icon(_showPreview ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
-            label: Text(L10n.t(_showPreview ? 'telemetry_preview_hide' : 'telemetry_preview_show')),
+        if (widget.withPreview) ...[
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('telemetryPreviewToggle'),
+              onPressed: () => setState(() => _showPreview = !_showPreview),
+              icon: Icon(_showPreview ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
+              label: Text(L10n.t(_showPreview ? 'telemetry_preview_hide' : 'telemetry_preview_show')),
+            ),
           ),
-        ),
+        ],
         if (_showPreview) const _PreviewBox(),
       ],
     );
   }
 }
+
+/// [TelemetryDetails] in a window of its own.
+Future<void> showTelemetryDetails(BuildContext context, {bool withPreview = true}) => showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(L10n.t('setup_pref_telemetry_title')),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: SingleChildScrollView(child: TelemetryDetails(withPreview: withPreview)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(L10n.t('close')),
+          ),
+        ],
+      ),
+    );
 
 class _PreviewBox extends ConsumerWidget {
   const _PreviewBox();

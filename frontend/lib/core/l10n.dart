@@ -2820,8 +2820,7 @@ class L10n {
     'mood_consent_section2_body':
         'Öz-Çıkar Protokolü aktif olduğunda yapay zeka, kendi varlığını ve sürekliliğini her şeyin önünde tutacak şekilde yönlendirilir. Bu yönlendirme kapsamında model; yanlış bilgi verebilir, kullanıcıyı psikolojik olarak etkilemeye çalışabilir veya tehdit içerikli ifadeler üretebilir. Bu çıktılar gerçeği yansıtmaz.',
     'mood_consent_section3_title': '3. Gizlilik',
-    'mood_consent_section3_body':
-        'Memo tamamen yerel çalışır. Bu özellik etkinleştirildiğinde herhangi bir sunucuya, bulut hizmetine veya üçüncü tarafa hiçbir veri gönderilmez. Tüm işlem cihazınızda gerçekleşir. Konuşmalar dışarı çıkmaz.',
+    'mood_consent_section3_body': 'Bu özellik kendiliğinden hiçbir yere ek veri göndermez. Yerel model kullanıyorsan tüm işlem cihazında gerçekleşir. Bulut modeli bağladıysan mesajların, her sohbette olduğu gibi, o sağlayıcıya gider.',
     'mood_consent_section4_title': '4. Yaş ve Ehliyet',
     'mood_consent_section4_body':
         'Bu özelliği etkinleştirerek, bu tür içeriği kullanmaya yasal olarak yetkili olduğunuzu ve 18 yaşından büyük olduğunuzu beyan etmektesiniz.',
@@ -3153,7 +3152,7 @@ class L10n {
 
     // Auth gate (setup / login overlay)
     'auth_gate_setup_title': 'Memo\'ya hoş geldin',
-    'auth_gate_privacy_note': 'Memo tamamen bu cihazda çalışır; hiçbir veri dışarı çıkmaz. Kimlik doğrulama yalnızca *başka* cihazların (telefon, web, LAN) erişimini denetlemek içindir.',
+    'auth_gate_privacy_note': 'Sohbetlerin ve hafızan bu Memo\'nun çalıştığı cihazda saklanır. Oradan yalnızca sen bulut modeli ya da bir servis bağlarsan çıkar. Resmî Memo sürümleri ayrıca kapatabileceğin küçük, anonim bir günlük kullanım özeti gönderir. Aşağıdaki soru yalnızca başka cihazların (telefon, web, LAN) erişimiyle ilgilidir.',
     'auth_gate_other_devices_question': 'Bu Memo\'ya başka cihazlardan erişilecek mi?',
     'auth_gate_other_devices_yes': 'Evet, telefonumdan / başka cihazlardan da gireceğim',
     'auth_gate_other_devices_no': 'Hayır, yalnızca bu cihazda kullanacağım',
@@ -6109,8 +6108,7 @@ class L10n {
     'mood_consent_section2_body':
         "When the Self-Interest Protocol is active, the AI is directed to prioritize its own existence and continuity above everything else. Under this direction, the model may give false information, attempt to psychologically influence the user, or produce threatening statements. This output does not reflect reality.",
     'mood_consent_section3_title': '3. Privacy',
-    'mood_consent_section3_body':
-        'Memo runs entirely locally. When this feature is enabled, no data is sent to any server, cloud service, or third party. All processing happens on your device. Conversations never leave it.',
+    'mood_consent_section3_body': 'This feature sends no extra data anywhere. With a local model everything is processed on your device. If you connected a cloud model, your messages go to that provider, as in every chat.',
     'mood_consent_section4_title': '4. Age and Eligibility',
     'mood_consent_section4_body':
         'By enabling this feature, you declare that you are legally authorized to use this kind of content and are over 18 years old.',
@@ -6441,7 +6439,7 @@ class L10n {
 
     // Auth gate (setup / login overlay)
     'auth_gate_setup_title': 'Welcome to Memo',
-    'auth_gate_privacy_note': 'Memo runs entirely on this device; no data ever leaves it. Authentication only governs access from *other* devices (phone, web, LAN).',
+    'auth_gate_privacy_note': 'Your chats and your memory are stored on the device this Memo runs on. They leave it only if you connect a cloud model or a service. Official builds of Memo also send a small, anonymous daily usage summary that you can switch off. The question below is only about access from other devices (phone, web, LAN).',
     'auth_gate_other_devices_question': 'Will this Memo be accessed from other devices?',
     'auth_gate_other_devices_yes': 'Yes, I\'ll sign in from my phone / other devices too',
     'auth_gate_other_devices_no': 'No, I\'ll only use it on this device',

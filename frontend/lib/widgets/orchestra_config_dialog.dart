@@ -101,15 +101,17 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
             child: Icon(Icons.hub_outlined, size: 20, color: MemoTheme.accent),
           ),
           const SizedBox(width: 14),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(L10n.t('orchestra_title'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textMain)),
-              const SizedBox(height: 2),
-              Text(L10n.t('orchestra_dialog_subtitle'), style: TextStyle(fontSize: 12, color: c.textDim)),
-            ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(L10n.t('orchestra_title'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: c.textMain)),
+                const SizedBox(height: 2),
+                Text(L10n.t('orchestra_dialog_subtitle'), style: TextStyle(fontSize: 12, color: c.textDim)),
+              ],
+            ),
           ),
-          const Spacer(),
+          const SizedBox(width: 12),
           Text(
             config.enabled ? L10n.t('on') : L10n.t('off'),
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: config.enabled ? MemoTheme.accent : c.textDim),

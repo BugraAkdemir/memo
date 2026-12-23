@@ -284,7 +284,7 @@ Needs the calendar permission, also for reading.
 | `POST` | `/api/tts/synthesize` | Synthesize speech for a chat reply |
 | `POST` | `/api/tts/filler` | Short "thinking" filler sound |
 | `GET`/`PUT` | `/api/tts/providers` | List/select TTS provider (local Piper or external) |
-| `POST` | `/api/tts/providers/test` | Test an external TTS provider |
+| `POST` | `/api/tts/providers/test` | Test an external TTS provider. Needs the models permission |
 | `GET` | `/api/tts/voices` | List downloadable/local Piper voices |
 | `POST` | `/api/tts/voices/download` | Download a voice |
 | `POST` | `/api/tts/voices/select` | Select active voice |
@@ -353,7 +353,7 @@ Needs the calendar permission, also for reading.
 | `GET` / `POST` | `/api/subscriptions` | Subscriptions (the bundled CLIProxyAPI sidecar): state (bundled?, running?, accounts, models, sign-in in flight) and the actions `login` (`provider`: `antigravity` \| `claude` \| `codex`), `cancel_login`, `logout`. POST is admin-only; GET needs the models permission, never starts the sidecar and waits at most ~2 s for quota figures |
 | `GET` | `/api/providers/model?name=<provider>` | That provider's live models. For `Subscriptions` each model may carry `remaining` (0–1), `reset_at` and `quota_window`. Answers from a quota cache at once; add `fresh=1` (the picker's background refresh) to wait up to 3 s for current figures. Needs the models permission — it spends a stored key |
 | `PUT` | `/api/providers/model` | `{name, model, activate}` — switch only that provider's model (every other setting survives); `activate` also makes it the active provider, so a selector needs one call |
-| `POST` | `/api/providers/models` | `{type, api_key, base_url}` — the chat models a key the *caller* supplies (never a stored one) can use, newest first: `models`, `default` (a sensible one to start with) and `key_checked` (whether the vendor's list proves the key works). A failure looks like the one of `/api/providers/test` |
+| `POST` | `/api/providers/models` | `{type, api_key, base_url}` — the chat models a key the *caller* supplies (never a stored one) can use, newest first: `models`, `default` (a sensible one to start with) and `key_checked` (whether the vendor's list proves the key works). A failure looks like the one of `/api/providers/test`. Needs the models permission, because Memo itself calls `base_url` |
 
 Quota comes from the vendor with the token in the credential file, which goes only to the vendor — never to this API, logs or UI. Antigravity reports it per model; Codex and Claude meter the account in windows, so the tightest window is applied to all of that vendor's models. The Claude parser is written from the endpoint's known shape and has not been verified against a live Claude sign-in.
 

@@ -362,7 +362,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// header, always passes).
 	route("/api/providers", s.requirePermission(s.handleProviders, hasModelsPerm))
 	route("/api/providers/test", s.requirePermission(s.handleProviderTest, hasModelsPerm))
-	route("/api/providers/models", s.handleProviderModels)
+	// Asks an address that the caller names, as tts/providers/test does. That
+	// request comes from this computer, where Memo's own API takes everybody for
+	// the owner: an account without any permission could empty the memory with it.
+	route("/api/providers/models", s.requirePermission(s.handleProviderModels, hasModelsPerm))
 	// Strict (GET too): listing models spends the provider's STORED key.
 	route("/api/providers/model", s.requirePermissionStrict(s.handleProviderModel, hasModelsPerm))
 	route("/api/providers/active", s.requirePermission(s.handleActiveProvider, hasModelsPerm))
@@ -370,10 +373,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 
 	// TTS provider management (Faz 2). Changing a provider, a voice or the Live
 	// Mode engine is like changing the chat model: Models permission. The
-	// lists stay readable (keys masked), and test/models/voices only use the
-	// key the caller sends.
+	// lists stay readable (keys masked), and models/voices only use the key the
+	// caller sends.
 	route("/api/tts/providers", s.requirePermission(s.handleTTSProviders, hasModelsPerm))
-	route("/api/tts/providers/test", s.handleTTSProviderTest)
+	route("/api/tts/providers/test", s.requirePermission(s.handleTTSProviderTest, hasModelsPerm))
 	route("/api/tts/providers/models", s.handleTTSProviderModels)
 	route("/api/tts/providers/voices", s.handleTTSProviderVoices)
 

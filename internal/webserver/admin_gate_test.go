@@ -316,6 +316,9 @@ func TestAccountWithoutPermissionsCanOnlyChat(t *testing.T) {
 		{"GET", "/api/memory/known-facts"},
 		// Memo's side of a chat is written by Memo.
 		{"POST", "/api/messages/append"},
+		// The address the caller names can be Memo's own, which trusts this computer.
+		{"POST", "/api/providers/models"},
+		{"POST", "/api/tts/providers/test"},
 	}
 	for _, c := range refused {
 		if st, _ := do(t, c.method, base+c.path, "user-session", "{}"); st != http.StatusForbidden {
@@ -377,7 +380,6 @@ var openRoutes = map[string]string{
 	"/api/whisper/status": "read",
 	"/api/notices":        "read, everybody should know that chats are not being saved",
 	// only use the key the caller sends along
-	"/api/providers/models": "caller's own key", "/api/tts/providers/test": "caller's own key",
 	"/api/tts/providers/models": "caller's own key", "/api/tts/providers/voices": "caller's own key",
 	"/api/livemode/engines/models": "caller's own key",
 }

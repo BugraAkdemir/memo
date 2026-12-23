@@ -54,13 +54,14 @@ func namesMemoService(cgroup string) bool {
 }
 
 // startOutsideService starts this program again with the same arguments, as a unit
-// the end of memo.service does not touch.
+// the end of memo.service does not touch. Type=exec: only then does systemd-run also
+// report a program that could not be started, and Memo would stay switched off.
 func startOutsideService(args []string) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	return runTool("systemd-run", slices.Concat([]string{"--user", "--quiet", "--collect", self}, args, []string{"--service"})...)
+	return runTool("systemd-run", slices.Concat([]string{"--user", "--quiet", "--collect", "--property=Type=exec", self}, args, []string{"--service"})...)
 }
 
 // takenByOtherCopy settles which of the two copies goes on; the first to ask gets

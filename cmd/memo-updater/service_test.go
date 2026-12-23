@@ -170,7 +170,7 @@ func TestService_TheUpdateLeavesItFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "systemd-run --user --quiet --collect " + self + " " + strings.Join(f.args, " ") + " --service"
+	want := "systemd-run --user --quiet --collect --property=Type=exec " + self + " " + strings.Join(f.args, " ") + " --service"
 	if got := f.started(t); !slices.Equal(got, []string{want}) {
 		t.Errorf("started:\n%s\nwant only:\n%s", strings.Join(got, "\n"), want)
 	}

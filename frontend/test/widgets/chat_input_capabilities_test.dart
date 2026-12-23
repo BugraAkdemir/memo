@@ -38,6 +38,7 @@ void main() {
   Future<void> pumpComposer(
     WidgetTester tester, {
     required bool whisperEnabled,
+    bool speechProvider = false,
     required String activeProvider,
     required List<ProviderConfig> providers,
   }) async {
@@ -55,6 +56,7 @@ void main() {
             (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
           ),
           whisperEnabledProvider.overrideWith(() => _TestWhisper(whisperEnabled)),
+          speechProviderEnabledProvider.overrideWith((ref) async => speechProvider),
           activeProviderTypeProvider.overrideWith(() => _TestActiveProvider(activeProvider)),
           providerListProvider.overrideWith(() => _TestProviders(providers)),
           modelStatusOnceProvider.overrideWith((ref) async => null),
@@ -88,6 +90,19 @@ void main() {
     await pumpComposer(
       tester,
       whisperEnabled: true,
+      activeProvider: 'OpenAI',
+      providers: const [
+        ProviderConfig(type: 'openai', name: 'OpenAI', model: 'gpt-4o', enabled: true),
+      ],
+    );
+    expect(find.byIcon(Icons.mic_outlined), findsOneWidget);
+  });
+
+  testWidgets('shows the mic with a speech provider although whisper is off', (tester) async {
+    await pumpComposer(
+      tester,
+      whisperEnabled: false,
+      speechProvider: true,
       activeProvider: 'OpenAI',
       providers: const [
         ProviderConfig(type: 'openai', name: 'OpenAI', model: 'gpt-4o', enabled: true),

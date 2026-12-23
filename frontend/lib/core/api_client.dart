@@ -1022,6 +1022,14 @@ class MemoApiClient {
     return res.data['enabled'] as bool? ?? false;
   }
 
+  /// Whether an external speech-to-text provider is switched on: voice input
+  /// then works without the engine on this computer.
+  Future<bool> hasSpeechProvider() async {
+    final res = await _dio.get('/api/whisper/enabled');
+    final data = res.data;
+    return data is Map && data['provider'] == true;
+  }
+
   Future<void> setWhisperEnabled(bool enabled) async {
     await _dio.put('/api/whisper/enabled', data: {'enabled': enabled});
   }
@@ -1385,12 +1393,15 @@ class MemoApiClient {
         options: Options(receiveTimeout: const Duration(seconds: 390)),
       );
     } on DioException catch (e) {
-      final code = e.response?.headers.value(modelErrorCodeHeader) ?? '';
-      if (code.isNotEmpty) {
-        throw WordedException(_extractErrorMessage(e).trim(), code: code);
-      }
-      throw Exception(_extractErrorMessage(e));
+      throw _wordedException(e) ?? Exception(_extractErrorMessage(e));
     }
+  }
+
+  /// The backend's own sentence for the person, null when [e] carries none.
+  WordedException? _wordedException(DioException e) {
+    final code = e.response?.headers.value(wordedErrorHeader) ?? '';
+    if (code.isEmpty) return null;
+    return WordedException(_extractErrorMessage(e).trim(), code: code);
   }
 
   String _extractErrorMessage(DioException e) {
@@ -1838,12 +1849,18 @@ class MemoApiClient {
   // ─── Transcription ───────────────────────────────────────────────
 
   Future<String> transcribeAudio(Uint8List audioData) async {
-    final res = await _dio.post(
-      '/api/transcribe',
-      data: audioData,
-      options: Options(contentType: 'application/octet-stream'),
-    );
-    return res.data['text'] as String? ?? '';
+    try {
+      final res = await _dio.post(
+        '/api/transcribe',
+        data: audioData,
+        options: Options(contentType: 'application/octet-stream'),
+      );
+      return res.data['text'] as String? ?? '';
+    } on DioException catch (e) {
+      final worded = _wordedException(e);
+      if (worded == null) rethrow;
+      throw worded;
+    }
   }
 
   // ─── TTS (Voice Live Mode, Faz 1 — see docs/plans/PLAN_voice_live_mode_faz1.md) ──

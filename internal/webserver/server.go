@@ -1097,7 +1097,7 @@ func (s *Server) handleTranscribe(w http.ResponseWriter, r *http.Request) {
 	text, err := s.bridge.TranscribeAudio(audioData)
 	if err != nil {
 		logx.Error("Transcribe error", "err", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"text": text})

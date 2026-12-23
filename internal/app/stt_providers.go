@@ -19,6 +19,15 @@ func (a *App) initSTTProviders() {
 	a.sttRouterMu.Unlock()
 }
 
+// HasSTTProvider reports whether the person switched on an external
+// speech-to-text provider.
+func (a *App) HasSTTProvider() bool {
+	a.sttRouterMu.RLock()
+	router := a.sttRouter
+	a.sttRouterMu.RUnlock()
+	return router != nil && len(router.AllConfigs()) > 0
+}
+
 // GetSTTProviders returns all configured external STT providers.
 func (a *App) GetSTTProviders() []stt.ProviderConfig {
 	a.sttRouterMu.RLock()

@@ -252,6 +252,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.invalidate(browserInstalledProvider);
         ref.invalidate(browserKeepAliveProvider);
         ref.invalidate(whisperEnabledProvider);
+        ref.invalidate(speechProviderEnabledProvider);
         ref.invalidate(minimalModeProvider);
         ref.invalidate(minimalModeOverridesProvider);
         ref.invalidate(agentPermissionsProvider);

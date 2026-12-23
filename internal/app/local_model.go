@@ -121,20 +121,20 @@ func (s *localModelState) makeWay(path string) {
 	}
 }
 
-// LocalStartError is why a local model did not start, as a sentence in the UI
-// language. The code is stable and lets a client recognize the sentence as one
-// that can be shown as it is.
-type LocalStartError struct {
+// WordedError is a failure said in a sentence in the UI language, like why a local
+// model did not start. The code is stable and lets a client recognize the
+// sentence as one that can be shown as it is.
+type WordedError struct {
 	code  string
 	text  string
 	cause error
 }
 
-func (e *LocalStartError) Error() string { return e.text }
-func (e *LocalStartError) Unwrap() error { return e.cause }
+func (e *WordedError) Error() string { return e.text }
+func (e *WordedError) Unwrap() error { return e.cause }
 
-// ErrorCode is the stable code of the reason (see internal/webserver writeModelError).
-func (e *LocalStartError) ErrorCode() string { return e.code }
+// ErrorCode is the stable code of the reason (see internal/webserver writeWordedError).
+func (e *WordedError) ErrorCode() string { return e.code }
 
 const localCodeFileMissing = "file_missing"
 
@@ -145,7 +145,7 @@ func (a *App) localStartError(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return err
 	}
-	var known *LocalStartError
+	var known *WordedError
 	if errors.As(err, &known) {
 		return err
 	}
@@ -177,7 +177,7 @@ func (a *App) localStartError(err error) error {
 		text = a.t("Motor, modeli yüklerken kapandı. Tekrar dene; sürerse başka bir model seç.",
 			"The engine closed while loading the model. Try again; if it keeps happening, pick another model.")
 	}
-	return &LocalStartError{code: string(reason), text: text, cause: err}
+	return &WordedError{code: string(reason), text: text, cause: err}
 }
 
 // StartLocalModel loads modelPath and makes it the local chat model, in place of
@@ -205,9 +205,9 @@ func (a *App) StartLocalModel(modelPath string, ctxSize, port, gpuLayers int) er
 	if err := a.loadLocalModelLocked(spec); err != nil {
 		if previous.path != "" && !a.llamaServer.IsRunning() && !errors.Is(err, context.Canceled) {
 			goRecover("restoreLocalModel", func() { a.restoreLocalModel(previous) })
-			var lse *LocalStartError
-			if errors.As(err, &lse) {
-				return &LocalStartError{code: lse.code, cause: lse.cause, text: lse.text + " " +
+			var worded *WordedError
+			if errors.As(err, &worded) {
+				return &WordedError{code: worded.code, cause: worded.cause, text: worded.text + " " +
 					fmt.Sprintf(a.t("%s yeniden başlatılıyor.", "Starting %s again."), localModelLabel(previous.path))}
 			}
 		}
@@ -223,7 +223,7 @@ func (a *App) loadLocalModelLocked(spec localModelSpec) error {
 	if _, err := os.Stat(spec.path); err != nil {
 		// Checked before anything is stopped: a bad path must not cost the model
 		// that is running.
-		return &LocalStartError{code: localCodeFileMissing, cause: err, text: a.t(
+		return &WordedError{code: localCodeFileMissing, cause: err, text: a.t(
 			"Model dosyası artık yerinde yok. Modeller ekranından yeniden indir ya da başka bir model seç.",
 			"The model file is no longer there. Download it again on the Models screen or pick another model.")}
 	}
@@ -352,11 +352,13 @@ func contextSettingFor(cfg config.LlamaConfig, path string) int {
 	if s, ok := cfg.ModelSettings[path]; ok && s.CtxSize != 0 {
 		return max(s.CtxSize, 0) // negative = automatic, chosen on purpose
 	}
-	// Up to 5.2 there was one figure for all models. Whoever changed it meant it.
-	if cfg.CtxSize > 0 && cfg.CtxSize != config.DefaultLlamaCtxSize {
-		return cfg.CtxSize
+	// Up to 5.2 there was one figure for all models. Whoever changed it meant it;
+	// 4096 was the default of older versions and is still in many config files.
+	switch cfg.CtxSize {
+	case 0, 4096, config.DefaultLlamaCtxSize:
+		return 0
 	}
-	return 0
+	return max(cfg.CtxSize, 0)
 }
 
 // rememberLocalModel saves spec as the model to start next time. ctxChoice is the

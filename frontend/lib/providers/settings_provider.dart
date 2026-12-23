@@ -1037,6 +1037,19 @@ class WhisperEnabledNotifier extends AsyncNotifier<bool> {
   }
 }
 
+/// Whether an external speech-to-text provider is switched on. With one, the
+/// microphone works although the engine on this computer is off. Read by the
+/// message box, so a failure stays silent.
+final speechProviderEnabledProvider = FutureProvider<bool>((ref) async {
+  if (authGateBlocked(ref.read(authGateProvider).valueOrNull)) return false;
+  try {
+    return await ref.read(apiClientProvider).hasSpeechProvider();
+  } catch (e) {
+    debugPrint('settings: speech provider: ${FriendlyError.describeGeneric(e)}');
+    return false;
+  }
+});
+
 // ─── Minimal Mode ──────────────────────────────────────────────
 //
 // When on, identity/persona/mood/web-search prompt injection is disabled

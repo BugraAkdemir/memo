@@ -127,12 +127,12 @@ func TestStartLocalModel_FailureNamesTheReasonAndRestoresThePreviousModel(t *tes
 	}
 
 	err := a.StartLocalModel(bad, 0, 0, -1)
-	var lse *LocalStartError
-	if !errors.As(err, &lse) {
-		t.Fatalf("StartLocalModel(damaged) = %v, want a *LocalStartError", err)
+	var worded *WordedError
+	if !errors.As(err, &worded) {
+		t.Fatalf("StartLocalModel(damaged) = %v, want a *WordedError", err)
 	}
-	if lse.ErrorCode() != string(llama.ReasonModelDamaged) {
-		t.Errorf("code = %q, want %q", lse.ErrorCode(), llama.ReasonModelDamaged)
+	if worded.ErrorCode() != string(llama.ReasonModelDamaged) {
+		t.Errorf("code = %q, want %q", worded.ErrorCode(), llama.ReasonModelDamaged)
 	}
 	if !strings.Contains(err.Error(), "incomplete or damaged") || !strings.Contains(err.Error(), "good") {
 		t.Errorf("message = %q, want the reason and the name of the model that comes back", err)
@@ -151,7 +151,7 @@ func TestStartLocalModel_FailureNamesTheReasonAndRestoresThePreviousModel(t *tes
 
 // No sentence about a failed start may be taken for a provider's failure when it
 // reaches the chat.
-func TestLocalStartError_SentencesSurviveTheChat(t *testing.T) {
+func TestWordedError_SentencesSurviveTheChat(t *testing.T) {
 	for _, lang := range []string{"tr", "en"} {
 		a := &App{cfg: &config.AppConfig{Identity: config.IdentityConfig{UILanguage: lang}}}
 		for _, reason := range []llama.StartReason{
@@ -228,9 +228,11 @@ func TestContextSettingFor_KeepsTheOldGlobalChoice(t *testing.T) {
 	if got := contextSettingFor(cfg, "m.gguf"); got != 32768 {
 		t.Errorf("setting = %d, want the old choice 32768", got)
 	}
-	cfg.CtxSize = config.DefaultLlamaCtxSize
-	if got := contextSettingFor(cfg, "m.gguf"); got != 0 {
-		t.Errorf("setting = %d, want automatic for an untouched default", got)
+	for _, untouched := range []int{config.DefaultLlamaCtxSize, 4096, 0} {
+		cfg.CtxSize = untouched
+		if got := contextSettingFor(cfg, "m.gguf"); got != 0 {
+			t.Errorf("setting = %d, want automatic for the default %d", got, untouched)
+		}
 	}
 	cfg.CtxSize = 32768
 	cfg.ModelSettings = map[string]config.LocalModelSettings{"m.gguf": {CtxSize: -1}}

@@ -1455,8 +1455,9 @@ class _ChatInputState extends ConsumerState<ChatInput> {
             // instead: the field gets its own full-width row, with the
             // action buttons and send button on a second row underneath.
             final narrow = constraints.maxWidth < _composerStackBelowWidth;
-            final whisperEnabled =
-                ref.watch(whisperEnabledProvider).valueOrNull ?? false;
+            final voiceInput =
+                (ref.watch(whisperEnabledProvider).valueOrNull ?? false) ||
+                (ref.watch(speechProviderEnabledProvider).valueOrNull ?? false);
             final recState = ref.watch(recordingProvider);
             final caps = resolveModelInputCapabilities(
               activeProvider:
@@ -1520,9 +1521,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   }
                 },
               ),
-              // Mic toggle for voice keyboard — shown only when Whisper STT is
-              // enabled (or a capture/transcription is actively in flight).
-              if (whisperEnabled || recState != RecordingState.idle) ...[
+              // Mic toggle for voice keyboard — shown only when something can
+              // turn speech into text: Whisper on this computer or a provider
+              // (or a capture/transcription is actively in flight).
+              if (voiceInput || recState != RecordingState.idle) ...[
                 const SizedBox(width: 4),
                 () {
                 final isRecording = recState == RecordingState.recording;

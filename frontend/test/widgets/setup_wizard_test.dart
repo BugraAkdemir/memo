@@ -26,6 +26,9 @@ class _Api extends MemoApiClient {
   String active = '', prompt = '';
   Map<String, dynamic> replyModel = {};
   bool completed = false, loginStarted = false;
+
+  /// Every provider switch, '' being the local model (which the backend starts).
+  final activated = <String>[];
   @override
   Future<bool> isAlive() async => true;
   @override
@@ -37,6 +40,7 @@ class _Api extends MemoApiClient {
   Future<String> getActiveProvider() async => active;
   @override
   Future<void> setActiveProvider(String name) async {
+    activated.add(name);
     active = name;
   }
 
@@ -407,6 +411,8 @@ void main() {
       await tester.tap(find.byKey(const Key('setup_next')));
       await tester.pumpAndSettle();
       expect(api.completed, true);
+      // A downloaded model and no provider: "ready to chat" starts the model.
+      expect(api.activated, ['']);
       expect(api.prompt, 'my own prompt');
       expect(prefs.getBool('memo_setup_rerun') ?? false, false);
       await tester.pumpWidget(const SizedBox.shrink());

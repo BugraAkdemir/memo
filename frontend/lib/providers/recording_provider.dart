@@ -88,8 +88,9 @@ class RecordingNotifier extends StateNotifier<RecordingState> {
       return text;
     } catch (e) {
       debugPrint('recording: transcribe error: ${FriendlyError.describeGeneric(e)}');
-      _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Ses metne dönüştürülemedi (${FriendlyError.describeGeneric(e)})';
+      _ref.read(errorMessageProvider.notifier).state = e is WordedException
+          ? e.message
+          : '${L10n.t('error')}: Ses metne dönüştürülemedi (${FriendlyError.describeGeneric(e)})';
       state = RecordingState.idle;
       return null;
     }

@@ -827,6 +827,13 @@ func (s *Server) handleOnboarding(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// speechProviderBridge says whether an external speech-to-text provider is
+// enabled: voice input then works with the local engine switched off. Optional,
+// like agentChatNoActivate.
+type speechProviderBridge interface {
+	HasSTTProvider() bool
+}
+
 func (s *Server) handleWhisperEnabled(w http.ResponseWriter, r *http.Request) {
 	if s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusNotImplemented)
@@ -834,7 +841,11 @@ func (s *Server) handleWhisperEnabled(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, map[string]bool{"enabled": s.fullBridge.GetWhisperEnabled()})
+		res := map[string]bool{"enabled": s.fullBridge.GetWhisperEnabled()}
+		if p, ok := s.fullBridge.(speechProviderBridge); ok {
+			res["provider"] = p.HasSTTProvider()
+		}
+		writeJSON(w, res)
 	case http.MethodPut:
 		var req struct {
 			Enabled bool `json:"enabled"`
@@ -1804,22 +1815,22 @@ func (s *Server) handleModelStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.StartLocalModel(req.Path, req.CtxSize, req.Port, req.GPULayers); err != nil {
-		writeModelError(w, err)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
 }
 
-// modelErrorHeader carries the stable code of a model error whose text is already
+// wordedErrorHeader carries the stable code of an error whose text is already
 // a sentence for the person, in the UI language: a client that sees it can show
 // the text as it is instead of guessing from its words.
-const modelErrorHeader = "X-Memo-Error-Code"
+const wordedErrorHeader = "X-Memo-Error-Code"
 
-func writeModelError(w http.ResponseWriter, err error) {
+func writeWordedError(w http.ResponseWriter, err error) {
 	var worded interface{ ErrorCode() string }
 	if errors.As(err, &worded) {
-		w.Header().Set("Access-Control-Expose-Headers", modelErrorHeader)
-		w.Header().Set(modelErrorHeader, worded.ErrorCode())
+		w.Header().Set("Access-Control-Expose-Headers", wordedErrorHeader)
+		w.Header().Set(wordedErrorHeader, worded.ErrorCode())
 	}
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }

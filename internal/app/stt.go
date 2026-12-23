@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"memo/internal/config"
@@ -282,13 +283,13 @@ func (a *App) StopRecordingAndTranscribe() (string, error) {
 	return result.Text, nil
 }
 
-// TranscribeAudio sends raw audio bytes to the whisper server for
-// transcription — unless Live Mode's active engine is "elevenlabs" or
-// "custom", in which case that engine's own saved config is tried first
-// (transcribeViaLiveModeEngine), falling back to whisper.cpp on failure.
-// See docs/plans/PLAN_live_mode_v2.md's Phase 5. Any other active engine
-// (including "local", and "google_live"/"openai_realtime", which don't use
-// this discrete-turn call at all) behaves exactly as before.
+// TranscribeAudio turns raw audio bytes into text. In order: Live Mode's own
+// engine when that is "elevenlabs" or "custom" (transcribeViaLiveModeEngine, see
+// docs/plans/PLAN_live_mode_v2.md's Phase 5), the speech-to-text providers the
+// person added (stt_providers.go), and the local whisper server. Each one that
+// fails hands over to the next, the way SynthesizeSpeech does for the other
+// direction. Voice messages from WhatsApp and Telegram do not come through here:
+// they stay on the local engine (transcribeExternalVoice).
 func (a *App) TranscribeAudio(audioData []byte) (string, error) {
 	a.noteFeature("voice")
 	engine := livemode.EngineType(a.GetLiveModeConfig().ActiveEngine)
@@ -300,14 +301,42 @@ func (a *App) TranscribeAudio(audioData []byte) (string, error) {
 		if err == nil {
 			return text, nil
 		}
-		logx.Printf("STT: Live Mode engine failed, falling back to whisper.cpp: %v", err)
+		logx.Printf("STT: Live Mode engine failed, falling back to the providers/whisper.cpp: %v", err)
+	}
+
+	var providerErr error
+	if a.HasSTTProvider() {
+		a.sttRouterMu.RLock()
+		router := a.sttRouter
+		a.sttRouterMu.RUnlock()
+		if !router.HasActiveProvider() {
+			// Three failures in a row take a provider out of the list, and
+			// nothing brings it back. The person switched it on, so it gets its
+			// chance again, e.g. after the network was away.
+			router.ReenableAllProviders()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		text, err := router.Transcribe(ctx, audioData)
+		cancel()
+		if err == nil {
+			return text, nil
+		}
+		providerErr = err
+		logx.Printf("STT: external provider(s) failed, falling back to whisper.cpp: %v", err)
 	}
 
 	a.whisperMu.RLock()
 	ws := a.whisperServer
 	a.whisperMu.RUnlock()
 	if ws == nil {
-		return "", fmt.Errorf("STT: whisper server not started")
+		if providerErr != nil {
+			return "", &WordedError{code: "speech_provider_failed", cause: providerErr, text: a.t(
+				"Konuşma tanıma sağlayıcısı cevap vermedi. Ayarlar'da anahtarını ve adresini kontrol et ya da sesli komutu bu bilgisayarda çalıştır.",
+				"The speech-to-text provider did not answer. Check its key and address in Settings, or switch on voice input on this computer.")}
+		}
+		return "", &WordedError{code: "speech_not_ready", cause: errors.New("whisper server not started"), text: a.t(
+			"Sesli komut hazır değil: kapalı ya da hâlâ başlıyor. Ayarlar'dan açabilir ya da bir konuşma tanıma sağlayıcısı ekleyebilirsin.",
+			"Voice input is not ready: it is off or still starting. Switch it on in Settings or add a speech-to-text provider.")}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

@@ -2,9 +2,9 @@ import 'package:dio/dio.dart';
 
 import 'l10n.dart';
 
-/// Header with the stable code of a model error whose text is already a sentence
-/// for the person (internal/webserver, writeModelError).
-const modelErrorCodeHeader = 'x-memo-error-code';
+/// Header with the stable code of an error whose text is already a sentence for
+/// the person (internal/webserver, writeWordedError).
+const wordedErrorHeader = 'x-memo-error-code';
 
 /// An error the backend has already put into words for the person, in the
 /// interface language: shown as it is.

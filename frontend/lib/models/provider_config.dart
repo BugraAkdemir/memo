@@ -41,6 +41,10 @@ class ProviderConfig {
   /// lists come from.
   final String effortLevel;
 
+  /// Said by the backend: what is sent to this provider stays on the computer
+  /// Memo runs on.
+  final bool onThisComputer;
+
   const ProviderConfig({
     required this.type,
     required this.name,
@@ -57,6 +61,7 @@ class ProviderConfig {
     this.connected = false,
     this.error,
     this.effortLevel = '',
+    this.onThisComputer = false,
   });
 
   factory ProviderConfig.fromJson(Map<String, dynamic> json) {
@@ -79,6 +84,7 @@ class ProviderConfig {
       connected: json['connected'] as bool? ?? false,
       error: json['error'] as String?,
       effortLevel: json['effort_level'] as String? ?? '',
+      onThisComputer: json['on_this_computer'] == true,
     );
   }
 
@@ -133,6 +139,7 @@ class ProviderConfig {
       connected: connected ?? this.connected,
       error: error ?? this.error,
       effortLevel: effortLevel ?? this.effortLevel,
+      onThisComputer: onThisComputer,
     );
   }
 }

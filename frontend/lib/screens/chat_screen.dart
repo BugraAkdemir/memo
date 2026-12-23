@@ -11,6 +11,7 @@ import '../models/chat.dart';
 import '../models/provider_config.dart';
 import '../models/provider_models.dart';
 import '../widgets/chat_model_selection.dart';
+import '../widgets/words_destination_badge.dart';
 export '../widgets/chat_model_selection.dart' show providerModelPickerEntries;
 import '../widgets/quota_notice_card.dart';
 import '../widgets/model_picker.dart';
@@ -1316,6 +1317,9 @@ class ChatTopBar extends ConsumerWidget {
       if (isCLIChat) const _CLIWorkdirBadge(),
       if (isCLIChat) const _CLIModelBadge(),
 
+      WordsDestinationBadge(
+        compact: MediaQuery.sizeOf(context).width < 1200,
+      ),
       const QuickModelDropdown(maxWidth: 200),
       const QuickEffortSelector(),
 
@@ -1608,7 +1612,9 @@ class ChatTopBar extends ConsumerWidget {
                     icon: Icons.visibility_off,
                     color: MemoTheme.warmBrown,
                     label: L10n.t('incognito_on'),
-                    tooltip: L10n.t('incognito_tooltip'),
+                    // Not remembered is not the same as not sent.
+                    tooltip:
+                        '${L10n.t('incognito_tooltip')}\n${watchWordsDestination(ref).explanation}',
                   ),
                   SizedBox(width: badgeGap),
                 ],
@@ -1675,8 +1681,10 @@ class ChatTopBar extends ConsumerWidget {
           // behind one overflow icon opening openMobileActionsSheet's
           // full-width, fully-labeled rows.
           if (showMenuButton) ...[
+            const WordsDestinationBadge(compact: true),
             QuickModelDropdown(
-              maxWidth: (MediaQuery.sizeOf(context).width * 0.42).clamp(110.0, 220.0),
+              // The mark takes its room from the button, not from the title.
+              maxWidth: (MediaQuery.sizeOf(context).width * 0.42 - 22).clamp(90.0, 198.0),
             ),
             IconButton(
               icon: Icon(Icons.more_vert, color: c.textDim),

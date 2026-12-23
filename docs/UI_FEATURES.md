@@ -28,6 +28,7 @@
 ### 2.2 Top Bar (_ChatTopBar)
 - Title + badges (incognito, agent, agent project)
 - Badge styles: icon + label, colored bg 12% alpha
+- **Where the words go** (`widgets/words_destination_badge.dart`), next to the model button: "On this computer", "Sent to <vendor>" or "Blocked" (icon only below 1200 px; a tap explains it). Also in the Incognito tooltip. The switch "Only on this computer" is in Settings › Privacy
 - Action buttons: Undo (agent), WhatsApp toggle, Export (markdown)
 - **Model picker** (`widgets/model_picker.dart`, v4.6.0): a panel, not a popup menu. Height capped to the room below the button, scrolls inside, search box once there are more than seven rows, foldable vendor sections, model-family logos, readable names from `prettyModelName` ("Gemini 3.7 Flash" + a "High" tag; the raw id is what is stored and sent). Subscriptions models carry a remaining-allowance badge (`quota_badge.dart`) and time to refill; the picker re-reads quota 2.5 s after opening and every 50 s. `chat_input.dart`'s own switcher still lists raw ids
 

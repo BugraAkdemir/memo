@@ -2759,6 +2759,17 @@ class MemoApiClient {
     return _guard<Map<String, dynamic>>(res.data);
   }
 
+  /// The switch "Only on this computer": {enabled, local_model_on_this_computer}.
+  Future<Map<String, dynamic>> getOnlyThisComputer() async {
+    final res = await _dio.get('/api/privacy/only-this-computer');
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
+  Future<Map<String, dynamic>> setOnlyThisComputer(bool on) async {
+    final res = await _dio.put('/api/privacy/only-this-computer', data: {'enabled': on});
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
   // ─── WhatsApp ──────────────────────────────────────────────────
 
   /// Get WhatsApp connection status.

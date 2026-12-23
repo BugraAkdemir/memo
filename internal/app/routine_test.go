@@ -14,6 +14,7 @@ import (
 	"memo/internal/calendar"
 	"memo/internal/config"
 	"memo/internal/identity"
+	"memo/internal/intent"
 	"memo/internal/observer"
 	"memo/internal/routine"
 	"memo/internal/sessions"
@@ -850,5 +851,75 @@ func TestRoutineChannels_NothingConnected(t *testing.T) {
 	a := newRoutineTestApp(t)
 	if got := a.RoutineChannels(); got.WhatsApp || got.Telegram || got.WhatsAppSelfJID != "" {
 		t.Errorf("channels = %+v, want none", got)
+	}
+}
+
+// With WhatsApp done and Telegram down, every new try used to write to the
+// WhatsApp chat again.
+func TestRunRoutineDeliver_LeavesOutAChannelThatWorked(t *testing.T) {
+	a := newRoutineTestApp(t)
+	r := routine.Routine{DeliveryWhatsApp: true, WhatsAppTargetJID: "family@g.us"}
+	if err := a.runRoutineDeliver(context.Background(), r, "x"); err == nil {
+		t.Fatal("there is no WhatsApp in this test, sending has to fail")
+	}
+	r.SentWhatsApp = true
+	if err := a.runRoutineDeliver(context.Background(), r, "x"); err != nil {
+		t.Errorf("it was sent to the same chat again: %v", err)
+	}
+}
+
+func TestRoutineAgenda_TodayAndTomorrow(t *testing.T) {
+	a := newRoutineTestApp(t)
+	if got := a.routineAgenda(context.Background(), routine.Routine{}); got != "" {
+		t.Errorf("without a calendar = %q", got)
+	}
+	store, err := calendar.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	a.calendarStore = store
+	n := time.Now()
+	day := func(d, hour int) time.Time { return time.Date(n.Year(), n.Month(), n.Day()+d, hour, 0, 0, 0, n.Location()) }
+	if got, want := a.routineAgenda(context.Background(), routine.Routine{Language: "en"}),
+		"No events on today's calendar.\nTomorrow: no events on the calendar."; got != want {
+		t.Errorf("empty = %q, want %q", got, want)
+	}
+	for _, e := range []calendar.Event{
+		{Title: "Toplantı", StartTime: day(0, 12)},
+		{Title: "Doğum günü", StartTime: day(1, 0), AllDay: true},
+		{Title: "Öbür gün", StartTime: day(2, 0), AllDay: true},
+	} {
+		if _, err := store.Add(context.Background(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := a.routineAgenda(context.Background(), routine.Routine{Language: "tr"}),
+		"- Toplantı (12:00)\nYarın:\n- Doğum günü (tüm gün)\n"; got != want {
+		t.Errorf("agenda = %q, want %q", got, want)
+	}
+}
+
+// The text of a routine holds the calendar, or what others wrote in a chat. Read
+// as the person's own words it put events on the calendar.
+func TestRunAgentRoutine_ItsTextIsNotReadForPlans(t *testing.T) {
+	a := newRoutineTestApp(t)
+	a.lifecycleCtx = context.Background()
+	asked := make(chan struct{}, 1)
+	a.intentExtractor = intent.NewExtractor(func(context.Context, string, string) (string, error) {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		return "", errors.New("no model")
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// Without a model the run itself fails, after the message was taken in.
+	_, _ = a.runAgentRoutine(ctx, routine.Routine{Prompt: "yarın saat 10'da toplantı"})
+	select {
+	case <-asked:
+		t.Error("a routine's text was searched for plans")
+	case <-time.After(200 * time.Millisecond):
 	}
 }

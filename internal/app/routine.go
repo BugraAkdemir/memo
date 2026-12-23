@@ -721,15 +721,7 @@ func (a *App) buildRoutinePrompt(ctx context.Context, r routine.Routine) string 
 	var extraContext string
 	switch r.ContextSource.Type {
 	case routine.ContextCalendar:
-		if a.calendarStore != nil {
-			now := time.Now()
-			start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-			end := start.Add(24 * time.Hour)
-			events, err := a.calendarStore.List(ctx, start, end)
-			if err == nil {
-				extraContext = formatEventsForRoutine(events, r.Language)
-			}
-		}
+		extraContext = a.routineAgenda(ctx, r)
 	case routine.ContextWhatsApp:
 		if r.ContextSource.WhatsAppJID != "" {
 			msgs, err := a.WhatsAppGetMessages(r.ContextSource.WhatsAppJID, 50)
@@ -771,6 +763,46 @@ func (a *App) buildRoutinePrompt(ctx context.Context, r routine.Routine) string 
 		prompt += "\n\n" + contextLabel + "\n" + extraContext
 	}
 	return routineSystemPrompt(r.Language) + "\n\n" + prompt
+}
+
+// routineAgenda is what the calendar holds today and tomorrow, where the person
+// is: an evening routine asks about tomorrow, and a model that is not told makes
+// it up.
+func (a *App) routineAgenda(ctx context.Context, r routine.Routine) string {
+	if a.calendarStore == nil {
+		return ""
+	}
+	now := time.Now()
+	if offset := r.Schedule.UTCOffsetMinutes; offset != nil {
+		now = now.In(time.FixedZone("", *offset*60))
+	}
+	day := func(n int) ([]calendar.Event, error) {
+		start := time.Date(now.Year(), now.Month(), now.Day()+n, 0, 0, 0, 0, now.Location())
+		// Not the next midnight: that is when an all-day event of the next day begins.
+		events, err := a.calendarStore.List(ctx, start, start.AddDate(0, 0, 1).Add(-time.Second))
+		for i := range events {
+			events[i].StartTime = events[i].StartTime.In(now.Location())
+		}
+		return events, err
+	}
+	today, err := day(0)
+	if err != nil {
+		logx.Printf("routine: calendar: %v", err)
+		return ""
+	}
+	agenda := strings.TrimSpace(formatEventsForRoutine(today, r.Language))
+	tomorrow, err := day(1)
+	if err != nil {
+		return agenda
+	}
+	label, none := "Yarın:", "takvimde etkinlik yok."
+	if routineLanguageIsEnglish(r.Language) {
+		label, none = "Tomorrow:", "no events on the calendar."
+	}
+	if len(tomorrow) == 0 {
+		return agenda + "\n" + label + " " + none
+	}
+	return agenda + "\n" + label + "\n" + formatEventsForRoutine(tomorrow, r.Language)
 }
 
 // runAgentRoutine handles the agent-mode path (e.g. "git pull and report
@@ -817,7 +849,8 @@ func (a *App) runAgentRoutine(ctx context.Context, r routine.Routine) (string, e
 		defer a.SetAgentAutoPermission(prevAuto)
 	}
 
-	ch := a.sendMessageStreamCore(withoutSkillCalls(ctx), chatID, r.Prompt, true)
+	turnCtx := context.WithValue(withoutSkillCalls(ctx), routineTurnCtxKey{}, true)
+	ch := a.sendMessageStreamCore(turnCtx, chatID, r.Prompt, true)
 
 	// If r.AutoApproveTools was true, SetAgentAutoPermission(true) above
 	// already made the pipeline bypass every permission check silently —
@@ -867,6 +900,16 @@ func (a *App) runAgentRoutine(ctx context.Context, r routine.Routine) (string, e
 		streamErr = a.emptyReplyMsg()
 	}
 	return "", errors.New(strings.TrimSpace(strings.TrimPrefix(a.FriendlyError(streamErr), "⚠️")))
+}
+
+// routineTurnCtxKey marks the turn of a routine, see isRoutineTurn.
+type routineTurnCtxKey struct{}
+
+// isRoutineTurn reports whether ctx is that of a routine's turn: its message was
+// put together by Memo and is not something the person said just now.
+func isRoutineTurn(ctx context.Context) bool {
+	routineTurn, _ := ctx.Value(routineTurnCtxKey{}).(bool)
+	return routineTurn
 }
 
 // routinePermissionCallbacks wires resolveSelfChatPermission's
@@ -924,21 +967,34 @@ func routinePermissionQuestion(lang string, viaWhatsApp bool) func(ev agent.Agen
 // runRoutineDeliver is the routine.DeliverFn wired into the RoutineLoop —
 // fires whichever of WhatsApp/Telegram are enabled, independently: a
 // failure on one channel doesn't skip the other, and both failures (if any)
-// are reported together via errors.Join rather than one masking the other.
+// are reported together via errors.Join rather than one masking the other. The
+// loop tries again after an error, so a channel that worked is noted: a group
+// must not get the same message four times because Telegram is down.
 func (a *App) runRoutineDeliver(ctx context.Context, r routine.Routine, content string) error {
 	var errs []error
-	if r.DeliveryWhatsApp {
+	if r.DeliveryWhatsApp && !r.SentWhatsApp {
 		if r.WhatsAppTargetJID == "" {
 			errs = append(errs, fmt.Errorf("routine: no whatsapp target configured"))
 		} else if _, err := a.WhatsAppSend(ctx, r.WhatsAppTargetJID, content); err != nil {
 			errs = append(errs, fmt.Errorf("whatsapp: %w", err))
+		} else {
+			r.SentWhatsApp = true
 		}
 	}
-	if r.DeliveryTelegram {
+	if r.DeliveryTelegram && !r.SentTelegram {
 		if chatID := a.routineTelegramTarget(r); chatID == 0 {
 			errs = append(errs, fmt.Errorf("routine: no telegram target configured"))
 		} else if err := a.TelegramSend(ctx, chatID, content); err != nil {
 			errs = append(errs, fmt.Errorf("telegram: %w", err))
+		} else {
+			r.SentTelegram = true
+		}
+	}
+	if len(errs) > 0 && (r.SentWhatsApp || r.SentTelegram) && a.routineStore != nil {
+		if _, err := a.routineStore.Modify(r.ID, func(cur *routine.Routine) {
+			cur.SentWhatsApp, cur.SentTelegram = r.SentWhatsApp, r.SentTelegram
+		}); err != nil {
+			logx.Printf("routine: note what was sent: %v", err)
 		}
 	}
 	return errors.Join(errs...)
@@ -952,11 +1008,19 @@ func formatEventsForRoutine(events []calendar.Event, lang string) string {
 		return "Bugün için takvimde etkinlik yok."
 	}
 	var b strings.Builder
+	allDay := "tüm gün"
+	if routineLanguageIsEnglish(lang) {
+		allDay = "all day"
+	}
 	for _, e := range events {
+		when := e.StartTime.Format("15:04")
+		if e.AllDay {
+			when = allDay
+		}
 		b.WriteString("- ")
 		b.WriteString(e.Title)
 		b.WriteString(" (")
-		b.WriteString(e.StartTime.Format("15:04"))
+		b.WriteString(when)
 		b.WriteString(")\n")
 	}
 	return b.String()

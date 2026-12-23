@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -16,6 +17,7 @@ import (
 
 	"memo/internal/agent/tools"
 	"memo/internal/api"
+	"memo/internal/calendar"
 	"memo/internal/identity"
 	"memo/internal/memory"
 	"memo/internal/truncate"
@@ -885,13 +887,27 @@ func (a *App) upcomingCalendarContext(ctx context.Context, now time.Time) string
 	if a.calendarStore == nil {
 		return ""
 	}
-	events, err := a.calendarStore.List(ctx, now, now.AddDate(0, 0, 7))
-	if err != nil || len(events) == 0 {
+	// An all-day event of today began at midnight.
+	events, err := a.calendarStore.List(ctx, now.AddDate(0, 0, -1), now.AddDate(0, 0, 7))
+	if err != nil {
+		return ""
+	}
+	events = slices.DeleteFunc(events, func(e calendar.Event) bool {
+		if e.AllDay && e.EndTime != nil {
+			return !e.EndTime.After(now)
+		}
+		return e.StartTime.Unix() < now.Unix()
+	})
+	if len(events) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("\n\n[Upcoming calendar events] (read-only; mention only what the user asked about)\n")
 	for _, event := range events {
+		if event.AllDay {
+			fmt.Fprintf(&b, "- %s (all day) | %s\n", event.StartTime.Format("2006-01-02"), event.Title)
+			continue
+		}
 		fmt.Fprintf(&b, "- %s | %s", event.StartTime.In(now.Location()).Format("2006-01-02 15:04 MST"), event.Title)
 		if event.EndTime != nil {
 			fmt.Fprintf(&b, " | until %s", event.EndTime.In(now.Location()).Format("2006-01-02 15:04 MST"))

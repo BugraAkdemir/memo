@@ -132,7 +132,11 @@ func (b *Briefer) Morning(ctx context.Context) (*twin.Briefing, error) {
 		sort.Slice(events, func(i, j int) bool { return events[i].StartTime.Before(events[j].StartTime) })
 		items := []string{}
 		for _, e := range events {
-			items = append(items, e.StartTime.In(loc).Format("15:04")+" "+clip(e.Title, 120))
+			when := e.StartTime.In(loc).Format("15:04") + " "
+			if e.AllDay {
+				when = ""
+			}
+			items = append(items, when+clip(e.Title, 120))
 		}
 		add(twin.BriefingSection{Heading: "meetings_today", Items: items})
 	}
@@ -242,7 +246,7 @@ func (b *Briefer) MeetingNotes(ctx context.Context) ([]twin.Briefing, error) {
 	}
 	notes := []twin.Briefing{}
 	for _, e := range events {
-		if !e.StartTime.After(now) || e.StartTime.After(until) {
+		if e.AllDay || !e.StartTime.After(now) || e.StartTime.After(until) { // a birthday is no meeting
 			continue
 		}
 		key := "meeting:" + e.ID

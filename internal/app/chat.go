@@ -672,7 +672,9 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 	// Intent extraction (calendar/habit detection) can fire its own LLM call
 	// on the shared local inference slot, competing with this turn's reply.
 	// Minimal Mode and Code Mode both promise "no Memo-initiated side work".
-	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode && att == nil {
+	// A routine's text is nobody's plan: it holds the calendar itself, or what
+	// other people wrote in the chat it reads.
+	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode && att == nil && !isRoutineTurn(ctx) {
 		goRecover("processMessageIntent", func() { a.processMessageIntent(userMsg, "chat", "", time.Now()) })
 	}
 

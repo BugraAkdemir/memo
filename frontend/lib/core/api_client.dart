@@ -3789,7 +3789,7 @@ class MemoApiClient {
   /// event's start_time as [getDueReminders] gave it.
   Future<void> answerReminder(String eventId, String start, {int? snoozeMinutes}) async {
     await _dio.post(
-      '/api/calendar/reminders/$eventId',
+      '/api/calendar/reminders/${Uri.encodeComponent(eventId)}',
       data: {
         'action': snoozeMinutes == null ? 'dismiss' : 'snooze',
         'start_time': start,

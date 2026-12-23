@@ -336,7 +336,7 @@ func TestRemoteAccessStatus_Reach(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("public Tailscale address, nobody paired", "internet", true, false)
-	ft.url = "http://memo.example.ts.net"
+	ft.url = "http://memo.example.ts.net:8090"
 	check("Tailscale without Funnel", "tailnet", true, false)
 	if err := a.SetTailscaleMode(false, "", "", false, 0); err != nil {
 		t.Fatal(err)

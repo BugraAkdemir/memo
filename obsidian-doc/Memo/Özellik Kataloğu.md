@@ -228,7 +228,7 @@ Detay: [[Telegram Entegrasyonu]]
 | Özellik | Durum |
 |---------|-------|
 | ngrok tüneli | ✅ |
-| Tailscale tüneli | ✅ (v3.3.4: artık Beta değil — tek tıkla giriş, Funnel varsayılan açık, otomatik yeniden bağlanma) |
+| Tailscale tüneli | ✅ (v3.3.4: artık Beta değil — tek tıkla giriş, varsayılan olarak özel; Funnel (herkese açık adres) v5.3'ten beri bir seçim, otomatik yeniden bağlanma) |
 | Token kimlik doğrulama (zorunlu) | ✅ (v3.3.3 güvenlik düzeltmesi — önceden token olmadan da erişilebiliyordu) |
 | Çoklu hesap, admin/kullanıcı rolleri | ✅ (v3.5.5, Faz 5.1) — Settings → Accounts ya da `memo remote add-account` |
 | Hesap bazlı ayrıntılı izinler (7 checkbox) | ✅ (v3.9.0, Faz 5.1.1) — backend'de zorlanır, sadece arayüzde gizlenmez |

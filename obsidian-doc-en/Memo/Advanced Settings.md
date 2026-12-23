@@ -21,7 +21,7 @@ Memo offers power users the ability to fine-tune RAG and Model parameters.
 ## Network and Access
 - **Remote Access:** When this setting is turned on, Memo opens for access from other devices on the local network (Wi-Fi). Every remote request now requires the access token (v3.3.3 security fix) — previously anyone reachable on the same network or ngrok link could read provider API keys or run commands with zero credentials.
 - **Port Settings:** You can change the default 8090 port in case of a conflict.
-- **Tailscale** (Settings → Remote Access) graduated out of Beta in v3.3.4: one-click interactive login (no auth key to paste anymore), Funnel on by default, and auto-reconnect after a dropped connection or a killed listener.
+- **Tailscale** (Settings → Remote Access) graduated out of Beta in v3.3.4: one-click interactive login (no auth key to paste anymore), private by default (Funnel, the public address, is a choice since v5.3), and auto-reconnect after a dropped connection or a killed listener.
 - **Developer API Gateway** (sidebar → Developer, not inside Settings): an Anthropic-compatible `/v1/messages` endpoint for tools like Claude Code — see [[Developer API Gateway]].
 
 ## Beta Features (Settings → Beta Features)

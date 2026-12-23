@@ -124,6 +124,50 @@ void main() {
     expect(find.text(L10n.t('remote_setup_code_body')), findsOneWidget);
   });
 
+  testWidgets('Tailscale stays private until public is chosen and confirmed',
+      (tester) async {
+    await pump(tester, {
+      'enabled': false,
+      'reach': 'local',
+      'auth_mode': 'password',
+      'can_sign_in': true,
+      'addresses': <String>[],
+    });
+    RadioGroup<bool> choice() =>
+        tester.widget<RadioGroup<bool>>(find.byType(RadioGroup<bool>));
+    expect(choice().groupValue, isFalse);
+
+    await tester.ensureVisible(find.text(L10n.t('remote_ts_public_title')));
+    await tester.tap(find.text(L10n.t('remote_ts_public_title')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('remote_ts_public_warning_title')), findsOneWidget);
+    expect(find.text(L10n.t('remote_signin_password')), findsOneWidget,
+        reason: 'says what protects the public address');
+    await tester.tap(find.text(L10n.t('cancel')));
+    await tester.pumpAndSettle();
+    expect(choice().groupValue, isFalse);
+
+    await tester.tap(find.text(L10n.t('remote_ts_public_title')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('remote_ts_public_warning_confirm')));
+    await tester.pumpAndSettle();
+    expect(choice().groupValue, isTrue);
+  });
+
+  testWidgets('what somebody chose before stays chosen', (tester) async {
+    await pump(tester, {
+      'enabled': false,
+      'reach': 'local',
+      'auth_mode': 'token',
+      'tailscale_funnel': true,
+      'addresses': <String>[],
+    });
+    expect(
+      tester.widget<RadioGroup<bool>>(find.byType(RadioGroup<bool>)).groupValue,
+      isTrue,
+    );
+  });
+
   testWidgets('the ngrok box stops ngrok only', (tester) async {
     final backend = await pump(tester, {
       'enabled': true,

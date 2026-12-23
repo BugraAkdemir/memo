@@ -23,12 +23,10 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
   final _backendUrlCtrl = TextEditingController();
   final _backendTokenCtrl = TextEditingController();
   int _listenPort = 8090;
-  // Funnel defaults to on: without it, a phone can only reach the tunnel by
-  // also installing the Tailscale app and joining the same tailnet, which
-  // defeats the "just open a link" pitch mobile relies on (see
-  // remote_ts_funnel_off_warning_body below for the user-facing version of
-  // this).
-  bool _tsFunnel = true;
+  // Funnel puts the address on the public internet, so it is off until the
+  // person picks it; what was chosen before is loaded once from the backend.
+  bool _tsFunnel = false;
+  bool _tsFunnelLoaded = false;
   bool _tsBusy = false;
   bool _tsAdvanced = false;
   bool _ngrokAdvanced = false;
@@ -322,16 +320,28 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
     }
   }
 
-  Future<void> _onFunnelChanged(bool v) async {
-    if (v) {
-      setState(() => _tsFunnel = v);
+  /// Going public asks first; [signInNote] says what will protect the address.
+  Future<void> _onFunnelChanged(bool? v, String signInNote) async {
+    if (v == null || v == _tsFunnel) return;
+    if (!v) {
+      setState(() => _tsFunnel = false);
       return;
     }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('remote_ts_funnel_off_warning_title')),
-        content: Text(L10n.t('remote_ts_funnel_off_warning_body')),
+        title: Text(L10n.t('remote_ts_public_warning_title')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(L10n.t('remote_ts_public_warning_body')),
+              const SizedBox(height: 12),
+              Text(L10n.t(signInNote)),
+            ],
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -340,7 +350,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(
-              L10n.t('remote_ts_funnel_off_warning_confirm'),
+              L10n.t('remote_ts_public_warning_confirm'),
               style: TextStyle(color: MemoTheme.red),
             ),
           ),
@@ -348,7 +358,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
       ),
     );
     if (confirmed == true && mounted) {
-      setState(() => _tsFunnel = false);
+      setState(() => _tsFunnel = true);
     }
   }
 
@@ -451,6 +461,10 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
       _authMode = data['auth_mode'] as String? ?? 'token';
       _authUsernameCtrl.text = data['username'] as String? ?? '';
       _authModeFieldsLoaded = true;
+    }
+    if (!_tsFunnelLoaded) {
+      _tsFunnel = data['tailscale_funnel'] == true;
+      _tsFunnelLoaded = true;
     }
 
     return Column(
@@ -1480,38 +1494,48 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
               ),
               const SizedBox(height: 10),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _tsHostCtrl,
-                    decoration: InputDecoration(
-                      labelText: L10n.t('remote_ts_device_name_label'),
-                      hintText: 'memo',
-                      isDense: true,
-                    ),
-                    style: TextStyle(fontSize: 13, color: theme.textMain),
-                  ),
+            TextField(
+              controller: _tsHostCtrl,
+              decoration: InputDecoration(
+                labelText: L10n.t('remote_ts_device_name_label'),
+                hintText: 'memo',
+                isDense: true,
+              ),
+              style: TextStyle(fontSize: 13, color: theme.textMain),
+            ),
+            const SizedBox(height: 14),
+            _label(L10n.t('remote_ts_who_title')),
+            const SizedBox(height: 4),
+            // Its own Material, or the box's colour hides the ink of the rows.
+            Material(
+              type: MaterialType.transparency,
+              child: RadioGroup<bool>(
+                groupValue: _tsFunnel,
+                onChanged: (v) => _onFunnelChanged(v, _signInNote(data)),
+                child: Column(
+                  children: [
+                    for (final public in const [false, true])
+                      RadioListTile<bool>(
+                        value: public,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: MemoTheme.accent,
+                        title: Text(
+                          L10n.t(public
+                              ? 'remote_ts_public_title'
+                              : 'remote_ts_private_title'),
+                          style: TextStyle(fontSize: 13, color: theme.textMain),
+                        ),
+                        subtitle: Text(
+                          L10n.t(public
+                              ? 'remote_ts_public_desc'
+                              : 'remote_ts_private_desc'),
+                          style: TextStyle(fontSize: 12, color: theme.textDim),
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SwitchListTile(
-                    title: Text(
-                      L10n.t('remote_ts_funnel_title'),
-                      style: TextStyle(fontSize: 12, color: theme.textMain),
-                    ),
-                    subtitle: Text(
-                      L10n.t('remote_ts_funnel_desc'),
-                      style: TextStyle(fontSize: 10, color: theme.textDim),
-                    ),
-                    value: _tsFunnel,
-                    onChanged: _onFunnelChanged,
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: MemoTheme.accent,
-                  ),
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(

@@ -99,7 +99,7 @@ type Tailscale struct {
 	srv            *tsnet.Server
 	ln             net.Listener
 	publicURL      string
-	ipURL          string // http://100.x.x.x — bypasses MagicDNS
+	ipURL          string // http://100.x.x.x:8090 — bypasses MagicDNS
 	lastErr        string
 	running        bool
 	stopped        bool   // true once Stop() has been called for the current session
@@ -161,12 +161,7 @@ func connect(cfg TailscaleConfig, onAuthURL func(string)) (*tailscaleConn, error
 		onAuthURL("") // authenticated now — clear any pending login URL
 	}
 
-	var ln net.Listener
-	if cfg.Funnel {
-		ln, err = srv.ListenFunnel("tcp", ":443")
-	} else {
-		ln, err = srv.Listen("tcp", ":80")
-	}
+	ln, err := listenTailnet(srv, cfg.Funnel)
 	if err != nil {
 		srv.Close()
 		return nil, fmt.Errorf("tailscale listen: %w", err)
@@ -317,18 +312,9 @@ func (t *Tailscale) AuthURL() string {
 // hold t.mu.
 func (t *Tailscale) applyConn(conn *tailscaleConn, cfg TailscaleConfig) {
 	t.pendingAuthURL = ""
-	dnsName := strings.TrimSuffix(conn.dnsName, ".")
-	if cfg.Funnel {
-		t.publicURL = "https://" + dnsName
-	} else {
-		t.publicURL = "http://" + dnsName
-	}
-	// Also expose the raw tailnet IP (http://100.x.x.x) so clients can connect
+	// The raw tailnet IP (100.x.x.x) is offered too, so clients can connect
 	// without depending on MagicDNS being enabled.
-	t.ipURL = ""
-	if conn.ip4 != "" {
-		t.ipURL = "http://" + conn.ip4
-	}
+	t.publicURL, t.ipURL = tailscaleURLs(strings.TrimSuffix(conn.dnsName, "."), conn.ip4, cfg.Funnel)
 	t.srv = conn.srv
 	t.ln = conn.ln
 	t.running = true
@@ -525,7 +511,7 @@ func (t *Tailscale) PublicURL() string {
 	return t.publicURL
 }
 
-// IPURL returns the raw tailnet IP URL (http://100.x.x.x), or "" when not
+// IPURL returns the raw tailnet IP URL (http://100.x.x.x:8090), or "" when not
 // running. This works even when MagicDNS is disabled.
 func (t *Tailscale) IPURL() string {
 	t.mu.Lock()

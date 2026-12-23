@@ -29,12 +29,19 @@ import (
 //
 //	UPSTREAM_REPORT  markdown file DRIFT/NOTICE lines are appended to
 //	UPSTREAM_DEEP=1  also download the linux binary from R2 and run it
+//	UPSTREAM_BINARIES_BASE  take the binaries from here instead of R2; the
+//	                 vendoring workflow uses it to run the real binary of a new
+//	                 pin BEFORE anything is published
 //	GITHUB_TOKEN     optional, only to dodge the unauthenticated API rate limit
 
-const (
-	repoAPI = "https://api.github.com/repos/router-for-me/CLIProxyAPI/releases"
-	r2Base  = "https://data.memocpp.com/binaries/"
-)
+const repoAPI = "https://api.github.com/repos/router-for-me/CLIProxyAPI/releases"
+
+var r2Base = func() string {
+	if base := os.Getenv("UPSTREAM_BINARIES_BASE"); base != "" {
+		return strings.TrimSuffix(base, "/") + "/"
+	}
+	return "https://data.memocpp.com/binaries/"
+}()
 
 type pinRow struct {
 	asset, archiveSHA, dest, file, binSHA string

@@ -40,6 +40,24 @@ jobs:
           "$RUNNER_TEMP/out/linux/cliproxy/cli-proxy-api" -h 2>&1 | grep -E -- '-antigravity-login|-claude-login|-codex-login' | sort -u
           scripts/verify_cliproxy.sh "$RUNNER_TEMP/out" linux/cliproxy linux/cliproxy-arm64 windows/cliproxy darwin/cliproxy
 
+      # The real binary, run the way Memo runs it: our generated config, the client
+      # key gate, the login flags, the image-model probe. It used to be tested by
+      # the scheduled upstream watch only, i.e. after R2 already served it.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run the real binary through Memo's own manager
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory "$RUNNER_TEMP/out" >/dev/null 2>&1 &
+          server=$!
+          trap 'kill $server' EXIT
+          sleep 1
+          UPSTREAM_DEEP=1 UPSTREAM_BINARIES_BASE=http://127.0.0.1:8123 \
+            go test -tags "sqlite_fts5 upstream" ./internal/cliproxy/ -count=1 -v \
+            -run 'TestUpstream_(PinnedReleaseIsIntact|R2CopiesMatchThePin|RealBinaryHonoursOurContract)'
+
       - name: Install rclone
         if: ${{ !inputs.dry_run }}
         run: command -v rclone >/dev/null 2>&1 || curl -fsSL https://rclone.org/install.sh | sudo bash

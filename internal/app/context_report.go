@@ -11,6 +11,7 @@ import (
 	"memo/internal/agent"
 	"memo/internal/api"
 	"memo/internal/cliproxy"
+	"memo/internal/config"
 	"memo/internal/models"
 	"memo/internal/provider"
 	"memo/internal/truncate"
@@ -164,11 +165,11 @@ func (a *App) agentToolTokensFor(ctx context.Context, chatID string) int {
 }
 
 // currentContextWindow is the context window of whatever model a turn would run
-// on right now: the running local server's real window, else what the active
+// on right now: the local server's real window when it answers, else what the active
 // provider (or the user) published for that model — 0 while nothing has, so the
 // gauge reports "unknown" rather than a default dressed up as capacity.
 func (a *App) currentContextWindow(providerName, model string) int {
-	if a.llamaServer != nil && a.llamaServer.IsRunning() {
+	if a.localTurn() {
 		return a.localContextWindow()
 	}
 	return a.knownContextWindowFor(providerName, model)
@@ -183,16 +184,15 @@ func (a *App) localContextWindow() int {
 	maxContextTokens := a.cfg.Llama.MaxContextTokens
 	a.cfgMu.RUnlock()
 	if maxLocal <= 0 {
-		maxLocal = 8192
+		maxLocal = config.DefaultLlamaCtxSize
 	}
-	// The server was launched with clampContextSize(cfg.CtxSize) — reduced to the
-	// model's trained max whenever the configured value was too large. Budget
-	// against THAT real window, not the config: with --no-context-shift an
-	// over-window request is a hard error, not a silent truncation, and
-	// cfg.CtxSize can legitimately exceed it (a global setting kept while a
-	// smaller model is loaded).
-	if a.llamaServer != nil {
-		if realCtx := a.llamaServer.CtxSize(); realCtx > 0 && realCtx < maxLocal {
+	// The window the running server really has decides, whether it is smaller or
+	// larger than the configured figure: with --no-context-shift an over-window
+	// request is a hard error, and using less than the model was started with
+	// would waste the memory it reserved. The config only stands in while
+	// nothing runs.
+	if a.llamaServer != nil && a.llamaServer.IsRunning() {
+		if realCtx := a.llamaServer.CtxSize(); realCtx > 0 {
 			maxLocal = realCtx
 		}
 	}

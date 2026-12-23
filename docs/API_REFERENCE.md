@@ -65,9 +65,9 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/models/local` | List downloaded .gguf files |
 | `DELETE` | `/api/models/local` | Delete a local model |
-| `POST` | `/api/models/start` | Start a model (spawn llama-server) |
-| `POST` | `/api/models/stop` | Stop running model |
-| `GET` | `/api/models/status` | Model runtime status |
+| `POST` | `/api/models/start` | Start a model in place of the running one. `ctx_size`: `0` keeps the size chosen for this model (or picks one from the free memory), `-1` goes back to automatic. A failure has the reason as text and its code in `X-Memo-Error-Code` |
+| `POST` | `/api/models/stop` | Stop the running model; it is not started again at the next launch |
+| `GET` | `/api/models/status` | Model runtime status; `starting` names a model being loaded, `next_model` the one the next message starts |
 | `GET` | `/api/gpu` | GPU detection info (NVIDIA/AMD/Metal) |
 | `POST` | `/api/models/search` | Search HuggingFace for GGUF files |
 | `POST` | `/api/models/download` | Start model download |
@@ -82,7 +82,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `DELETE` | `/api/providers` | Delete a provider config |
 | `POST` | `/api/providers/test` | Test provider connection |
 | `GET` | `/api/providers/active` | Get active provider type |
-| `PUT` | `/api/providers/active` | Set active provider |
+| `PUT` | `/api/providers/active` | Set active provider (`""` = local model, which is started; its name comes back as `starting_model`) |
 | `GET` | `/api/providers/effort-levels` | Reasoning-effort levels for the active model, if supported |
 | `POST` | `/api/openrouter/connect` | OAuth connect flow for OpenRouter |
 | `GET` | `/api/kilo/models` | Live model list from Kilo Code (app.kilo.ai), free models flagged |

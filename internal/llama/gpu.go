@@ -2,6 +2,7 @@ package llama
 
 import (
 	"fmt"
+	"math"
 	"memo/internal/logx"
 	"os"
 	"os/exec"
@@ -428,20 +429,31 @@ func detectAppleSilicon() (GPUInfo, bool) {
 // "fits" guess makes llama-server OOM at load, a wrong "doesn't fit" only
 // costs some speed — so the headroom margin is generous and any uncertainty
 // (no VRAM figure, unreadable model file) falls back to the bucket.
-func autoGPULayers(modelPath string, gpu GPUInfo) int {
+//
+// ctxSize is the context window the model starts with: a long one takes more
+// memory than the flat allowance for it below.
+func autoGPULayers(modelPath string, gpu GPUInfo, ctxSize int) int {
 	bucket := gpu.GPULayers
 	if gpu.VRAM <= 0 {
 		return bucket
 	}
-	fi, err := os.Stat(modelPath)
-	if err != nil || fi.Size() <= 0 {
+	m := readModelMemory(modelPath)
+	if m.sizeMB <= 0 {
 		return bucket
 	}
-	modelMB := float64(fi.Size()) / (1024 * 1024)
+	if gpu.Type == GPUTypeMetal {
+		// Apple's figure is the whole computer's memory, not a card's own: only
+		// a share of it is the graphics side's to use (see metalMemoryShare).
+		usable := float64(gpu.VRAM) * metalMemoryShare
+		if m.neededMB(ctxSize) <= usable {
+			return 999
+		}
+		return recommendLayers(int(usable))
+	}
 	// weights ×1.25 (KV cache + compute/context buffers + allocator slack)
 	// plus a flat 1 GB floor so tiny models on tiny cards still keep a real
 	// margin.
-	needed := modelMB*1.25 + 1024
+	needed := math.Max(m.sizeMB*1.25+1024, m.neededMB(ctxSize))
 	if needed < float64(gpu.VRAM) {
 		return 999
 	}

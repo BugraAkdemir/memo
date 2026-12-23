@@ -178,6 +178,51 @@ func TestRead_SupportsToolsFalseForPlainChatTemplate(t *testing.T) {
 	}
 }
 
+// The figures are Qwen 3 4B's own: 36 layers, 8 of 32 heads for the cache, 128
+// values each for key and value (NOT embedding_length / head_count = 80).
+func TestRead_KVBytesPerToken(t *testing.T) {
+	b := newGGUFBuilder(3)
+	b.kvString("general.architecture", "qwen3")
+	b.kvUint32("qwen3.block_count", 36)
+	b.kvUint32("qwen3.embedding_length", 2560)
+	b.kvUint32("qwen3.attention.head_count", 32)
+	b.kvUint32("qwen3.attention.head_count_kv", 8)
+	b.kvUint32("qwen3.attention.key_length", 128)
+	b.kvUint32("qwen3.attention.value_length", 128)
+	m, err := Read(b.writeToTempFile(t))
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if want := int64(36 * 8 * 256 * 2); m.KVBytesPerToken != want {
+		t.Errorf("KVBytesPerToken = %d, want %d", m.KVBytesPerToken, want)
+	}
+
+	// No explicit sizes and one head figure per layer: the full attention shape.
+	b = newGGUFBuilder(3)
+	b.kvString("general.architecture", "llama")
+	b.kvUint32("llama.block_count", 2)
+	b.kvUint32("llama.embedding_length", 64)
+	b.kvUint32("llama.attention.head_count", 4)
+	b.kvUint32Array("llama.attention.head_count_kv", []uint32{2, 4})
+	m, err = Read(b.writeToTempFile(t))
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if want := int64(2 * 4 * 32 * 2); m.KVBytesPerToken != want {
+		t.Errorf("KVBytesPerToken = %d, want %d", m.KVBytesPerToken, want)
+	}
+
+	b = newGGUFBuilder(3)
+	b.kvString("general.architecture", "mystery")
+	m, err = Read(b.writeToTempFile(t))
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if m.KVBytesPerToken != 0 {
+		t.Errorf("KVBytesPerToken = %d for a file that does not say, want 0", m.KVBytesPerToken)
+	}
+}
+
 func TestRead_ErrorsOnBadMagic(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "not-a-model.gguf")
 	if err := os.WriteFile(path, []byte("not a gguf file at all"), 0644); err != nil {

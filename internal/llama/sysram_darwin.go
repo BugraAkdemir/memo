@@ -21,3 +21,13 @@ func systemRAMMb() int {
 	}
 	return int(bytes / (1024 * 1024))
 }
+
+// availableRAMMb returns the memory a new program can use, in MB, or 0 if it
+// can't be determined.
+func availableRAMMb() int {
+	out, err := exec.Command("vm_stat").Output()
+	if err != nil {
+		return 0
+	}
+	return parseVMStat(string(out))
+}

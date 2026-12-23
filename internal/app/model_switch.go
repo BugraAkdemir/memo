@@ -64,6 +64,9 @@ func (a *App) ModelChoices(ctx context.Context) []ModelChoice {
 	a.clientMu.RLock()
 	localRunning := a.llamaServer != nil && a.llamaServer.IsRunning()
 	a.clientMu.RUnlock()
+	if !localRunning {
+		_, localRunning = a.rememberedLocalModel() // picking it starts it
+	}
 	if localRunning {
 		out = append(out, ModelChoice{Group: "local", Active: active == ""})
 	}
@@ -114,6 +117,7 @@ func (a *App) subsChoices(ctx context.Context, cfg provider.ProviderConfig, acti
 func (a *App) SwitchModel(c ModelChoice) error {
 	if c.Provider == "" {
 		a.SetActiveProvider("")
+		a.StartRememberedLocalModel()
 		return nil
 	}
 	if err := a.SetProviderModel(c.Provider, c.Model); err != nil {

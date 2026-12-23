@@ -45,7 +45,7 @@ func (a *App) SendMessageWithImageStreamTo(ctx context.Context, chatID, userMsg 
 			var routeErr error
 			ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, true, forceAgent)
 			if routeErr != nil {
-				return a.subscriptionTextRouteError(ctx, routeErr, userMsg, chatID)
+				return a.unansweredTurn(ctx, routeErr, chatID, userMsg, persistChatImage("inbound"+imageExtension(mime), imgData), "")
 			}
 			msgs := a.buildMessagesForSession(ctx, chatID, userMsg, []string{b64}, nil)
 			stored := persistChatImage("inbound"+imageExtension(mime), imgData)

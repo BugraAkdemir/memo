@@ -576,7 +576,7 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 		// the plain-text-confirm flow below exactly as if auto-permission
 		// were off — see docs/plans/PLAN_code_submodes.md's "Bilinen sınır"
 		// section for the reasoning.
-		localModelTurn := a.llamaServer != nil && a.llamaServer.IsRunning()
+		localModelTurn := a.localTurn()
 		// Defensive: the direct-continuation rewrite below assumes pMsgs[0]
 		// is the turn's system-role message, true today for every non-local
 		// Code Mode turn (helpers.go always prepends a non-empty

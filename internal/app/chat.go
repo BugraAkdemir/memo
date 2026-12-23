@@ -93,7 +93,7 @@ func (a *App) ToggleIncognito(enabled bool) {
 }
 
 func (a *App) handleIncognito(userMsg string, b64 string) string {
-	if a.GetActiveProvider() == AutoRouteProvider {
+	if _, loading := a.localModelToStart(); loading || a.GetActiveProvider() == AutoRouteProvider {
 		return drainToReplyWith(a.handleIncognitoStream(context.Background(), userMsg, b64), a.FriendlyError)
 	}
 	a.incognitoMu.Lock()
@@ -655,7 +655,7 @@ func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string,
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, false, forceAgent)
 	if routeErr != nil {
-		return a.subscriptionTextRouteError(ctx, routeErr, userMsg, chatID)
+		return a.unansweredTurn(ctx, routeErr, chatID, userMsg, "", "")
 	}
 	// A skill the message calls is switched on for this chat BEFORE the prompt
 	// is built, so the turn it was called in already carries its instructions.
@@ -761,7 +761,7 @@ func (a *App) SendMessageWithImageDataStream(ctx context.Context, userMsg string
 			var routeErr error
 			ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, true, false)
 			if routeErr != nil {
-				return a.subscriptionTextRouteError(ctx, routeErr, userMsg, chatID)
+				return a.unansweredTurn(ctx, routeErr, chatID, userMsg, persistChatImage(imagePath, imgData), "")
 			}
 			msgs := a.buildMessagesForSession(ctx, chatID, userMsg, []string{b64}, nil)
 			stored := persistChatImage(imagePath, imgData)
@@ -848,7 +848,7 @@ func (a *App) SendMessageWithFileStream(ctx context.Context, userMsg string, fil
 			var routeErr error
 			ctx, routeErr = a.prepareAutoRoute(ctx, chatID, combined, false, false)
 			if routeErr != nil {
-				return a.subscriptionTextRouteError(ctx, routeErr, combined, chatID)
+				return a.unansweredTurn(ctx, routeErr, chatID, userMsg, "", filePath)
 			}
 			messages := a.buildMessagesForSession(ctx, chatID, combined, nil, nil)
 			if sm != nil {
@@ -876,6 +876,14 @@ func (a *App) SendMessageWithFileStream(ctx context.Context, userMsg string, fil
 }
 
 func (a *App) handleIncognitoStream(ctx context.Context, userMsg string, b64 string) <-chan api.StreamChunk {
+	answer := func() <-chan api.StreamChunk { return a.answerIncognito(ctx, userMsg, b64) }
+	if ch, ok := a.runSlowSetup(ctx, "handleIncognitoStream/setup", answer); ok {
+		return ch
+	}
+	return answer()
+}
+
+func (a *App) answerIncognito(ctx context.Context, userMsg string, b64 string) <-chan api.StreamChunk {
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, "", userMsg, b64 != "", false)
 	if routeErr != nil {

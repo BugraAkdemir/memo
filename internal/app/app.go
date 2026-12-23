@@ -222,6 +222,7 @@ type App struct {
 	embeddingPaused  bool               // cfgMu; engine update temporarily owns the embedding process
 	embeddingPath    string             // embeddingMu; last successfully started model, for crash recovery
 	embeddingLayers  int                // embeddingMu
+	localModel       localModelState    // what the chat engine runs or loads (local_model.go)
 	// swarmServer is a separate llama-server used only as the Memo Swarm
 	// coordinator. Kept independent of llamaServer so starting/stopping a
 	// swarm never tears down the user's normal chat model (and vice versa).
@@ -795,6 +796,8 @@ func (a *App) Startup(ctx context.Context) {
 			routecatalog.Shared().Ensure(ctx)
 		})
 	}
+	// The local chat model of the last session, once it is known who answers.
+	goRecover("autoStartLocalModel", a.autoStartLocalModel)
 	// Subscriptions: if a vendor account is already signed in, bring the
 	// bundled CLIProxyAPI sidecar up in the background and (re)register its
 	// provider with the sidecar's current port/key. Never blocks startup.

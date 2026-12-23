@@ -459,6 +459,9 @@ func (a *App) whatsAppSelfChatStatusText(lang string) string {
 	a.clientMu.RLock()
 	localRunning := a.llamaServer != nil && a.llamaServer.IsRunning()
 	a.clientMu.RUnlock()
+	if !localRunning {
+		_, localRunning = a.localModelToStart() // the next message starts it
+	}
 
 	a.providerMu.RLock()
 	activeProvider := a.activeProviderName

@@ -1804,10 +1804,24 @@ func (s *Server) handleModelStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.StartLocalModel(req.Path, req.CtxSize, req.Port, req.GPULayers); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeModelError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
+}
+
+// modelErrorHeader carries the stable code of a model error whose text is already
+// a sentence for the person, in the UI language: a client that sees it can show
+// the text as it is instead of guessing from its words.
+const modelErrorHeader = "X-Memo-Error-Code"
+
+func writeModelError(w http.ResponseWriter, err error) {
+	var worded interface{ ErrorCode() string }
+	if errors.As(err, &worded) {
+		w.Header().Set("Access-Control-Expose-Headers", modelErrorHeader)
+		w.Header().Set(modelErrorHeader, worded.ErrorCode())
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 func (s *Server) handleModelStop(w http.ResponseWriter, r *http.Request) {
@@ -2503,10 +2517,25 @@ func (s *Server) handleActiveProvider(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.fullBridge.SetActiveProvider(req.Provider)
-		writeJSON(w, map[string]string{"ok": "true"})
+		res := map[string]string{"ok": "true"}
+		if req.Provider == "" {
+			// The person switched to the local model: have it ready.
+			if l, ok := s.fullBridge.(localModelStarter); ok {
+				if name := l.StartRememberedLocalModel(); name != "" {
+					res["starting_model"] = name
+				}
+			}
+		}
+		writeJSON(w, res)
 	default:
 		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
 	}
+}
+
+// localModelStarter is implemented by a bridge that can start the local model it
+// remembers. Optional, like agentChatNoActivate.
+type localModelStarter interface {
+	StartRememberedLocalModel() string
 }
 
 // ─── Orchestra Handlers ──────────────────────────────────────────────

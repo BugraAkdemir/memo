@@ -126,6 +126,9 @@ type LocalModel struct {
 	// wasn't one this reader recognizes the "<arch>.context_length"
 	// convention for.
 	MaxContext int `json:"max_context,omitempty"`
+	// CtxSize is the context window the person chose for this model, 0 when Memo
+	// picks one at start (filled in by App.ListLocalModels).
+	CtxSize int `json:"ctx_size,omitempty"`
 }
 
 // findMmproj looks for a multimodal projector file next to the model.

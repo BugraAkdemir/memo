@@ -101,7 +101,16 @@ func (a *App) ImportLocalModel(sourcePath string) error {
 
 // ListLocalModels returns all locally available models.
 func (a *App) ListLocalModels() []modelstore.LocalModel {
-	return a.modelStore.ListLocalModels()
+	local := a.modelStore.ListLocalModels()
+	if a.cfg == nil {
+		return local
+	}
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	for i := range local {
+		local[i].CtxSize = contextSettingFor(a.cfg.Llama, local[i].Path)
+	}
+	return local
 }
 
 // DeleteLocalModel removes a local model file.

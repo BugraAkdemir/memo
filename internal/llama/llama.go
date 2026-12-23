@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -29,6 +30,10 @@ type ServerStatus struct {
 	GPU       GPUInfo `json:"gpu"`
 	// CtxSize is the context window the running server was started with.
 	CtxSize int `json:"ctx_size,omitempty"`
+	// Starting names the model that is being loaded (Running is false then).
+	Starting string `json:"starting,omitempty"`
+	// NextModel names the model the next chat message starts, when none runs.
+	NextModel string `json:"next_model,omitempty"`
 }
 
 // Server manages a llama-server subprocess.
@@ -47,6 +52,7 @@ type Server struct {
 	logFile        *os.File // llama-server's own stdout/stderr, never the REPL's
 	logPath        string
 	logStartOffset int64
+	lastExit       atomic.Value // string: how the last process ended (ClassifyExit)
 
 	exitHook func(err error) // called on an exit nobody asked for (see SetExitHook)
 }
@@ -89,7 +95,8 @@ func NewIsolatedServer(port, ctxSize int) *Server {
 }
 
 // Start launches llama-server with the given model file and configuration.
-// If gpuLayers is -1, it auto-detects maximum capacity. If port/ctxSize are 0, they use defaults.
+// If gpuLayers is -1, it auto-detects maximum capacity. If port is 0 it uses the default, if ctxSize
+// is 0 the largest window that fits in the free memory (see ctxsize.go).
 // Set embedding=true only for dedicated embedding models; chat models must NOT get --embedding.
 func (s *Server) Start(binaryPath, modelPath string, ctxSize, port, gpuLayers int, embedding bool, mode string) error {
 	return s.startInternal(binaryPath, modelPath, ctxSize, port, gpuLayers, embedding, mode, nil)
@@ -142,7 +149,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 		ensureEngineExecutable(bin)
 	}
 	if err != nil {
-		return fmt.Errorf("Llama.cpp motoru (llama-server) bulunamadı. Lütfen motorun kurulu olduğundan emin olun veya Ayarlar -> Llama kısmından yolu kontrol edin. (Hata: %w)", err)
+		return &StartupError{Reason: ReasonEngineMissing, text: "engine not found", cause: err}
 	}
 
 	// Detect GPU
@@ -170,13 +177,29 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 			"PATH, or set llama.engine_mode (nvidia|amd) in config.yaml to force it.")
 	}
 
+	// The context window comes before the GPU layers: it takes memory too.
+	actualCtx := ctxSize
+	if actualCtx <= 0 {
+		actualCtx = 8192
+		if !embedding {
+			actualCtx = defaultContextFor(modelPath, s.gpu)
+		}
+	}
+	// Defense in depth: clamp to the model's own trained context length,
+	// independent of whatever the caller (a UI slider, an older client, a
+	// direct API call) already validated or didn't. Without this, a value
+	// exceeding what the model can actually support (the frontend used to
+	// accept anything typed into a free-text field, with no bound at all)
+	// crashed llama-server outright at startup instead of failing cleanly.
+	actualCtx = clampContextSize(modelPath, actualCtx)
+
 	// Apply overrides
 	actualGPU := gpuLayers
 	if actualGPU < 0 {
 		// "auto" — size from the model file vs. VRAM, not just a flat VRAM
 		// bucket (see autoGPULayers), so a model that fits entirely gets
 		// fully offloaded instead of being capped at the bucket's layer count.
-		actualGPU = autoGPULayers(modelPath, s.gpu)
+		actualGPU = autoGPULayers(modelPath, s.gpu, actualCtx)
 		// A GPU that only exists because a Vulkan backend plugin sits in the cpu
 		// folder is invisible to the sysfs/nvidia-smi detection above, whose
 		// figures (e.g. the 512 MB carve-out of an APU) would size a partial
@@ -193,17 +216,6 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 	if mode == "cpu" {
 		actualGPU = 0
 	}
-	actualCtx := ctxSize
-	if actualCtx <= 0 {
-		actualCtx = 8192
-	}
-	// Defense in depth: clamp to the model's own trained context length,
-	// independent of whatever the caller (a UI slider, an older client, a
-	// direct API call) already validated or didn't. Without this, a value
-	// exceeding what the model can actually support (the frontend used to
-	// accept anything typed into a free-text field, with no bound at all)
-	// crashed llama-server outright at startup instead of failing cleanly.
-	actualCtx = clampContextSize(modelPath, actualCtx)
 	wantPort := port
 	if wantPort <= 0 {
 		wantPort = s.wantPort
@@ -395,12 +407,14 @@ func (s *Server) WaitReady(timeout time.Duration) error {
 }
 
 // WaitReadyContext also lets an intentional stop cancel an in-flight model load.
-func (s *Server) WaitReadyContext(ctx context.Context, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+// It returns the caller's context error when that ended the wait and a
+// *StartupError with the reason otherwise.
+func (s *Server) WaitReadyContext(parent context.Context, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	deadline := time.Now().Add(timeout)
 	s.mu.Lock()
-	port := s.port
+	port, exited := s.port, s.waitDone
 	s.mu.Unlock()
 	url := fmt.Sprintf("http://127.0.0.1:%d/v1/models", port)
 
@@ -408,10 +422,22 @@ func (s *Server) WaitReadyContext(ctx context.Context, timeout time.Duration) er
 
 	for time.Now().Before(deadline) {
 		if !s.IsRunning() {
-			if tail := s.StartupFailureTail(); tail != "" {
+			if err := parent.Err(); err != nil {
+				return err
+			}
+			// Let monitor note how the process ended before asking for it.
+			if exited != nil {
+				select {
+				case <-exited:
+				case <-time.After(time.Second):
+				}
+			}
+			tail := s.StartupFailureTail()
+			if tail != "" {
 				logx.Printf("llama: startup failure output:\n%s", tailLogLines(tail, 12))
 			}
-			return fmt.Errorf("llama: server process exited during startup")
+			exit, _ := s.lastExit.Load().(string)
+			return startupFailure(tail, exit)
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
@@ -427,12 +453,18 @@ func (s *Server) WaitReadyContext(ctx context.Context, timeout time.Duration) er
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			if err := parent.Err(); err != nil {
+				return err
+			}
+			return startTimeout(timeout)
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
 
-	return fmt.Errorf("llama: server failed to become ready within %v", timeout)
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	return startTimeout(timeout)
 }
 
 // Stop gracefully shuts down the llama-server.
@@ -493,6 +525,7 @@ func (s *Server) monitor(cmd *exec.Cmd, waitDone chan struct{}) {
 	}
 
 	err := cmd.Wait()
+	s.lastExit.Store(ClassifyExit(err))
 
 	// Signal that the process has exited BEFORE acquiring s.mu. Stop() may be
 	// holding s.mu while blocked on <-s.waitDone; if we waited for the lock here
@@ -587,6 +620,8 @@ func (s *Server) pingPort() bool {
 
 // GetBaseURL returns the OpenAI-compatible API base URL.
 func (s *Server) GetBaseURL() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return fmt.Sprintf("http://127.0.0.1:%d/v1", s.port)
 }
 
@@ -947,8 +982,10 @@ func findMmproj(modelPath string) string {
 	return gguf.FindMmproj(modelPath)
 }
 
-// StartupFailureTail returns the log output written by the most recent Start
-// attempt (up to 8 KiB), or "" if no log file was recorded.
+// StartupFailureTail returns the end (up to 8 KiB) of what the most recent Start
+// attempt wrote to the log, or "" if no log file was recorded. The end, because
+// the engine prints pages about the computer and the model first and the reason
+// it gives up last.
 func (s *Server) StartupFailureTail() string {
 	s.mu.RLock()
 	path := s.logPath
@@ -962,12 +999,16 @@ func (s *Server) StartupFailureTail() string {
 		return ""
 	}
 	defer f.Close()
+	const tailBytes = 8192
+	if fi, err := f.Stat(); err == nil && fi.Size()-tailBytes > offset {
+		offset = fi.Size() - tailBytes
+	}
 	if offset > 0 {
 		if _, err := f.Seek(offset, io.SeekStart); err != nil {
 			return ""
 		}
 	}
-	b, err := io.ReadAll(io.LimitReader(f, 8192))
+	b, err := io.ReadAll(io.LimitReader(f, tailBytes))
 	if err != nil {
 		return ""
 	}
@@ -991,12 +1032,16 @@ func IsGPUStartupFailure(logOutput string) bool {
 		"cuda error",
 		"hip error",
 		"out of vram",
+		"erroroutofdevicememory",
 	} {
 		if strings.Contains(lower, sig) {
 			return true
 		}
 	}
-	return false
+	// "unable to allocate Vulkan0 buffer": the graphics memory is too small. The
+	// same sentence about the CPU buffer is about main memory, where a second
+	// attempt on the CPU cannot do better.
+	return strings.Contains(lower, "unable to allocate") && !strings.Contains(lower, "unable to allocate cpu")
 }
 
 func tailLogLines(s string, maxLines int) string {

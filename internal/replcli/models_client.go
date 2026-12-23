@@ -23,6 +23,10 @@ type ModelStatus struct {
 	ModelPath string `json:"model_path"`
 	ModelName string `json:"model_name"`
 	Port      int    `json:"port"`
+	// Starting is the model being loaded; NextModel is the one the next message
+	// starts when none runs.
+	Starting  string `json:"starting"`
+	NextModel string `json:"next_model"`
 }
 
 // ProviderConfig mirrors the fields of provider.ProviderConfig the REPL's
@@ -78,8 +82,8 @@ const (
 )
 
 // StartModel loads a local chat model. ctxSize=0, port=0 and gpuLayers=-1
-// all mean "use the backend's defaults" (8192 ctx, auto port, auto GPU
-// layers) — see internal/llama.Server.Start. Model loading can legitimately
+// all mean "use the backend's defaults" (the context size chosen for this model
+// or the largest that fits, auto port, auto GPU layers). Model loading can legitimately
 // take up to 180s server-side, so this uses the no-fixed-timeout client with
 // an explicit deadline matching that budget, not the plain 10s JSON timeout.
 func (c *Client) StartModel(ctx context.Context, path string, ctxSize, port, gpuLayers int) error {

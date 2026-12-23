@@ -62,8 +62,8 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
 | `/api/models/local` | `GET` | İndirilen .gguf dosyalarını listele. |
-| `/api/models/start` | `POST` | Bir `llama-server` örneği başlat. |
-| `/api/models/stop` | `POST` | Aktif model sürecini sonlandır. |
+| `/api/models/start` | `POST` | Bir modeli, çalışanın yerine başlat. `ctx_size`: `0` bu model için seçilen boyutu kullanır (yoksa boş belleğe göre seçer), `-1` otomatiğe döner. Hata, sebebi metin olarak ve kodunu `X-Memo-Error-Code` başlığında verir. |
+| `/api/models/stop` | `POST` | Aktif model sürecini sonlandır; bir sonraki açılışta kendiliğinden başlatılmaz. |
 | `/api/gpu` | `GET` | CUDA/ROCm ve VRAM istatistiklerini algıla. |
 
 ### 🔑 Abonelikler ve model seçici

@@ -156,7 +156,7 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 	// tool and no idea when/how to use it.
 	code := codeModeActive(ctx)
 	route := subscriptionTextRouteFromCtx(ctx)
-	localPrompt := route == nil && a.llamaServer != nil && a.llamaServer.IsRunning()
+	localPrompt := route == nil && a.localTurn()
 	localBudget := localPrompt || (route != nil && route.auto && routeProvider(route) == "local")
 
 	var memories []memory.MemoryResult
@@ -872,7 +872,7 @@ func (a *App) calendarViaTool(ctx context.Context, chatID string) bool {
 	if a.identity.GetMinimalMode() || a.GetWebSearchEnabled() {
 		return false
 	}
-	if a.llamaServer != nil && a.llamaServer.IsRunning() {
+	if a.localTurn() {
 		return false
 	}
 	if subscriptionTextRouteFromCtx(ctx) == nil && a.orchestraConductor != nil && a.orchestraConductor.Config().Enabled {

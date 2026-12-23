@@ -170,7 +170,7 @@ func (a *App) autoRouteCandidates(ctx context.Context) []routeCandidate {
 				}
 				continue
 			}
-			window := localCfg.CtxSize
+			window := contextSettingFor(localCfg, m.Path)
 			if window <= 0 {
 				window = 8192
 			}
@@ -253,8 +253,14 @@ func eligibleRouteCandidates(cs []routeCandidate, need int, vision, tools, code 
 	return eligible
 }
 
+// prepareAutoRoute makes sure a model is there to answer the turn: with Auto Route
+// it picks one, and when the local model answers but does not run it starts it.
 func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision, forceAgent bool) (context.Context, error) {
-	if a.GetActiveProvider() != AutoRouteProvider || subscriptionTextRouteFromCtx(ctx) != nil || taskRunConfigFromCtx(ctx) != nil {
+	if subscriptionTextRouteFromCtx(ctx) != nil || taskRunConfigFromCtx(ctx) != nil {
+		return ctx, nil
+	}
+	auto := a.GetActiveProvider() == AutoRouteProvider
+	if !auto && (!a.localEngineAnswers() || a.localModelRunning()) {
 		return ctx, nil
 	}
 	// An explicit drawing request keeps the existing dedicated image route.
@@ -262,6 +268,11 @@ func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision,
 		if _, ok := a.resolveImageTarget(ctx); ok {
 			return ctx, nil
 		}
+	}
+	if !auto {
+		// The local model answers and is not running: start it, before the prompt
+		// is built for its context window.
+		return ctx, a.ensureLocalModel(ctx)
 	}
 	need := truncate.EstimateTokens(user) + a.agentToolTokens(chatID) + 4096
 	if sm := a.getSessionManager(); sm != nil {
@@ -363,7 +374,7 @@ func (a *App) startAutoRouteLocal(ctx context.Context, path string, window int) 
 	a.cfgMu.RUnlock()
 	srv := llama.NewIsolatedServer(port, window)
 	if e = startLlamaWithCPUFallback(ctx, srv, cfg.BinaryPath, path, window, port, -1, cfg.EngineMode, 180*time.Second); e != nil {
-		return nil, e
+		return nil, a.localStartError(e)
 	}
 	return srv, nil
 }
@@ -421,14 +432,28 @@ func (a *App) relayModelRoute(ctx context.Context, inner <-chan api.StreamChunk)
 // Start SSE before catalog lookup or a cold GGUF load. The HTTP heartbeat loop
 // remains active while setup runs; setup never blocks the frontend's headers.
 func (a *App) runLockedAutoRouteSetup(ctx context.Context, label string, release func(), setup func() <-chan api.StreamChunk) (<-chan api.StreamChunk, bool) {
-	if a.GetActiveProvider() != AutoRouteProvider {
-		return runLockedStreamSetup(label, release, setup)
+	if ch, ok := a.runSlowSetup(ctx, label, setup); ok {
+		return ch, true
+	}
+	return runLockedStreamSetup(label, release, setup)
+}
+
+// runSlowSetup runs setup in the background when it may take a while (Auto Route,
+// or a local model that has to be loaded first) and says what the wait is for.
+// ok is false when nothing slow is ahead; setup has not run then.
+func (a *App) runSlowSetup(ctx context.Context, label string, setup func() <-chan api.StreamChunk) (ch <-chan api.StreamChunk, ok bool) {
+	spec, loading := a.localModelToStart()
+	if a.GetActiveProvider() != AutoRouteProvider && !loading {
+		return nil, false
 	}
 	out := make(chan api.StreamChunk, 128)
 	go func() {
 		defer close(out)
 		defer recoverStreamPanic(ctx, out, label)
 		trySend(ctx, out, api.StreamChunk{FinishReason: "heartbeat"})
+		if loading {
+			trySend(ctx, out, api.StreamChunk{FinishReason: "status", Content: localModelStatusPrefix + localModelLabel(spec.path)})
+		}
 		forwardStream(ctx, setup(), out)
 	}()
 	return out, true

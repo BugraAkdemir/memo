@@ -8,48 +8,17 @@ import (
 	"strings"
 	"time"
 
-	"memo/internal/api"
 	"memo/internal/config"
 	"memo/internal/llama"
 	"memo/internal/provider"
 )
 
-// StartLocalModel loads and starts a local llama.cpp model.
-func (a *App) StartLocalModel(modelPath string, ctxSize, port, gpuLayers int) error {
-	if a.isEmbeddingModelPath(modelPath) {
-		return fmt.Errorf("embedding modeli ana sohbet modeli olarak başlatılamaz; Hafıza (Embedding) Modeli olarak başlatın")
-	}
-
-	a.cfgMu.RLock()
-	binaryPath := a.cfg.Llama.BinaryPath
-	engineMode := a.cfg.Llama.EngineMode
-	a.cfgMu.RUnlock()
-
-	if err := startLlamaWithCPUFallback(context.Background(), a.llamaServer, binaryPath, modelPath, ctxSize, port, gpuLayers, engineMode, 180*time.Second); err != nil {
-		noteLocalStartFail("llama", err)
-		return err
-	}
-
-	newBaseURL := a.llamaServer.GetBaseURL()
-	a.clientMu.Lock()
-	a.client = api.NewClient(newBaseURL, a.cfg.API.TimeoutSeconds)
-	a.clientMu.Unlock()
-	logx.Printf("API client redirected to local llama-server: %s", newBaseURL)
-
-	if memEnabled := a.GetMemoryEnabled(); memEnabled && !a.llamaEmbedServer.IsRunning() {
-		a.autoStartEmbeddingModel()
-	} else if !memEnabled {
-		logx.Info("Memory disabled — skipping embedding model auto-start")
-	}
-
-	return nil
-}
-
 // startLlamaWithCPUFallback starts srv and waits for it to become ready. If
 // the initial GPU/Vulkan-enabled attempt fails during model load with a
 // GPU/Vulkan/VRAM error (for example Vulkan ErrorDeviceLost on an integrated
 // GPU when loading a large model), it retries once on host CPU (--device none)
-// before giving up.
+// before giving up. The error keeps its reason (llama.ReasonOf); localStartError
+// words it for the person.
 func startLlamaWithCPUFallback(ctx context.Context, srv *llama.Server, binaryPath, modelPath string, ctxSize, port, gpuLayers int, engineMode string, timeout time.Duration) error {
 	if err := srv.Start(binaryPath, modelPath, ctxSize, port, gpuLayers, false, engineMode); err != nil {
 		return err
@@ -66,36 +35,34 @@ func startLlamaWithCPUFallback(ctx context.Context, srv *llama.Server, binaryPat
 		}
 		if err := srv.WaitReadyContext(ctx, timeout); err != nil {
 			_ = srv.Stop()
-			return fmt.Errorf("Model yükleme zaman aşımına uğradı (3 dk). (Hata: %w)", err)
+			return err
 		}
 		return nil
 	}
-	return fmt.Errorf("Model yükleme zaman aşımına uğradı (3 dk). (Hata: %w)", err)
+	return err
 }
 
-// StopLocalModel stops the running local model and reverts the API client.
-func (a *App) StopLocalModel() error {
-	if err := a.llamaServer.Stop(); err != nil {
-		return err
+// GetLocalModelStatus returns the current llama server status, including the model
+// that is being loaded and, when nothing runs, the one the next chat message will
+// start.
+func (a *App) GetLocalModelStatus() llama.ServerStatus {
+	st := a.engineStatus()
+	if path := a.localModel.loadingPath(); path != "" {
+		// The process lives but cannot answer yet.
+		return llama.ServerStatus{Port: st.Port, GPU: st.GPU, ModelPath: path, Starting: localModelLabel(path)}
 	}
-
-	a.clientMu.Lock()
-	a.client = api.NewClient(a.originalBaseURL, a.cfg.API.TimeoutSeconds)
-	revertedClient := a.client
-	a.clientMu.Unlock()
-	logx.Printf("API client reverted to: %s", a.originalBaseURL)
-
-	if !a.llamaEmbedServer.IsRunning() {
-		a.reinitMemoryStore(revertedClient, a.cfg.API.EmbeddingModel)
+	if !st.Running && a.llamaServer != nil {
+		if spec, ok := a.rememberedLocalModel(); ok {
+			st.NextModel = localModelLabel(spec.path)
+		}
 	}
-
-	return nil
+	return st
 }
 
-// GetLocalModelStatus returns the current llama server status.
+// engineStatus is the status of the server that answers local chat messages.
 // When Memo Swarm's coordinator is running, report that server instead so
 // EngineStrip / model status reflect the process chat is actually using.
-func (a *App) GetLocalModelStatus() llama.ServerStatus {
+func (a *App) engineStatus() llama.ServerStatus {
 	a.swarmMu.Lock()
 	swarmSrv := a.swarmServer
 	a.swarmMu.Unlock()
@@ -166,6 +133,9 @@ func (a *App) UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error {
 	}
 	if cfg.EffortLevel != nil {
 		a.cfg.Llama.EffortLevel = *cfg.EffortLevel
+	}
+	if cfg.ChatAutoStart != nil {
+		a.cfg.Llama.ChatAutoStart = *cfg.ChatAutoStart
 	}
 	a.cfgMu.Unlock()
 	return a.saveConfig()

@@ -150,7 +150,7 @@ The exact command before you allow it, the changed files with an undo for each, 
 <td valign="top">
 
 **⚡ Local models that just start**<br/>
-Write, and the downloaded model starts by itself. Downloads continue where they stopped, and Macs with Apple Silicon run local models too.<br/>
+Write, and the downloaded model starts by itself. Downloads continue where they stopped, and Macs run local models too.<br/>
 <sub><a href="docs/FEATURES.md">Docs →</a></sub>
 
 </td>
@@ -399,7 +399,7 @@ Then press **Start chatting**. Mail, voice, WhatsApp, the daily briefing and bac
 <br/>
 
 - Installs the `memo` CLI on your PATH and the Flutter desktop app (find **Memo** in your app menu; on a Mac in the Applications folder of your home folder)
-- Runs on Linux x86_64 and arm64 and on Macs with Apple Silicon, and says so before downloading anything on a computer it has no build for
+- Runs on Linux x86_64 and arm64 and on Macs with macOS 14 or newer (on macOS 13 stay on 5.1.0), and says so before downloading anything on a computer it has no build for
 - Copies the engine binaries (`llama-server`, `vec0`), GPU-ready
 - Seeds default configs and never overwrites your settings; safe to re-run
 
@@ -423,7 +423,7 @@ Or download a release from **[memocpp.com](https://memocpp.com)**:
 | **Linux** (x86_64) | Simplest: [`memo.AppImage`](https://data.memocpp.com/memo.AppImage), then `chmod +x memo.AppImage && ./memo.AppImage`. Or `tar xzf memo.tar.gz && cd Memo && ./run_memo.sh` |
 | **Linux** (arm64, Raspberry Pi) | `curl -fsSL https://data.memocpp.com/get_memo_arm.sh \| bash` |
 | **Windows** | Run `Memo-Setup.exe` |
-| **macOS** (Apple Silicon) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (starts Memo and opens the app; `Memo.app` alone is only the window) |
+| **macOS** (14 or newer) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (starts Memo and opens the app; `Memo.app` alone is only the window) |
 
 [![Build Linux](https://img.shields.io/badge/Build-Linux-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-linux.yml)
 [![Build Windows](https://img.shields.io/badge/Build-Windows-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-windows.yml)

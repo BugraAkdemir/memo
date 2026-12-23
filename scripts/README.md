@@ -42,7 +42,7 @@ list too if a script here is renamed or a new one is added.
 
 | Script | Installs | Channel |
 |---|---|---|
-| `get-memo.sh` | Desktop app + backend, Linux x86_64/arm64 and macOS on Apple Silicon | Stable |
+| `get-memo.sh` | Desktop app + backend, Linux x86_64/arm64 and macOS 14 or newer | Stable |
 | `get-memo-beta.sh` | Same, beta build (updated on every push to `main`) | Beta |
 | `get-memo.ps1` | Desktop app + backend, Windows | Stable |
 | `get-memo-beta.ps1` | Same, beta | Beta |

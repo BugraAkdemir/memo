@@ -151,7 +151,7 @@ Onaylamadan önce komutun tamamı, her değişen dosya için geri alma ve neyin 
 <td valign="top">
 
 **⚡ Kendiliğinden başlayan yerel modeller**<br/>
-Yazman yeter, indirdiğin model kendiliğinden başlar. İndirmeler kaldığı yerden sürer; yerel modeller Apple Silicon Mac'lerde de çalışır.<br/>
+Yazman yeter, indirdiğin model kendiliğinden başlar. İndirmeler kaldığı yerden sürer; yerel modeller Mac'lerde de çalışır.<br/>
 <sub><a href="docs/tr/FEATURES.md">Belgeler →</a></sub>
 
 </td>
@@ -407,7 +407,7 @@ Sonra **Sohbete başla**'ya bas. Mail, ses, WhatsApp, günlük brifing ve yedekl
 <br/>
 
 - `memo` CLI'ını PATH'ine ve Flutter masaüstü uygulamasını kurar (uygulama menünde **Memo**'yu bul; Mac'te ev klasöründeki Uygulamalar klasöründe)
-- Linux x86_64 ve arm64 ile Apple Silicon Mac'lerde çalışır; uygun sürümü olmayan bir bilgisayarda bunu hiçbir şey indirmeden söyler
+- Linux x86_64 ve arm64 ile macOS 14 ya da yenisi olan Mac'lerde çalışır (macOS 13'te 5.1.0'da kal); uygun sürümü olmayan bir bilgisayarda bunu hiçbir şey indirmeden söyler
 - Motor ikililerini (`llama-server`, `vec0`) kopyalar, GPU'ya hazır
 - Varsayılan ayarları ekler ve mevcut ayarlarının üzerine asla yazmaz; yeniden çalıştırmak güvenlidir
 
@@ -431,7 +431,7 @@ Ya da **[memocpp.com](https://memocpp.com)**'dan bir sürüm indir:
 | **Linux** (x86_64) | En kolayı: [`memo.AppImage`](https://data.memocpp.com/memo.AppImage), sonra `chmod +x memo.AppImage && ./memo.AppImage`. Ya da `tar xzf memo.tar.gz && cd Memo && ./run_memo.sh` |
 | **Linux** (arm64, Raspberry Pi) | `curl -fsSL https://data.memocpp.com/get_memo_arm.sh \| bash` |
 | **Windows** | `Memo-Setup.exe` dosyasını çalıştır |
-| **macOS** (Apple Silicon) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (Memo'yu başlatır ve uygulamayı açar; tek başına `Memo.app` yalnızca penceredir) |
+| **macOS** (14 ya da yenisi) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (Memo'yu başlatır ve uygulamayı açar; tek başına `Memo.app` yalnızca penceredir) |
 
 [![Build Linux](https://img.shields.io/badge/Build-Linux-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-linux.yml)
 [![Build Windows](https://img.shields.io/badge/Build-Windows-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-windows.yml)

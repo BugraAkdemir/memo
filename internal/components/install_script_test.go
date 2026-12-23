@@ -16,7 +16,7 @@ func newFakeComputer(t *testing.T, system, machine string) fakeInstall {
 	f := newFakeInstall(t)
 	f.stub(t, "uname", "case \"$1\" in -m) echo "+machine+";; *) echo "+system+";; esac")
 	f.stub(t, "getconf", "echo 64")
-	f.stub(t, "sysctl", "echo 0")
+	f.stub(t, "sw_vers", "echo 14.0")
 	f.stub(t, "xattr", "exit 0")
 	// Remembers every address, "downloads" an empty file for -o, fails otherwise.
 	f.stub(t, "curl", `out=""; url=""
@@ -46,11 +46,13 @@ func TestInstallers_DownloadTheBuildForThisComputer(t *testing.T) {
 		{"get-memo.sh", "Linux", "aarch64", "/memo_arm.zip"},
 		{"get-memo.sh", "Darwin", "arm64", "/memo-mac.zip"},
 		{"get-memo.sh", "Linux", "armv7l", ""},
-		{"get-memo.sh", "Darwin", "x86_64", ""},
+		{"get-memo.sh", "Darwin", "x86_64", "/memo-mac.zip"},
 		{"get-memo-beta.sh", "Linux", "aarch64", "/memo_arm_beta.zip"},
 		{"get-memo-beta.sh", "Linux", "x86_64", "/memo_beta.tar.gz"},
+		{"get-memo-beta.sh", "Darwin", "x86_64", "/memo-mac_beta.zip"},
 		{"update.sh", "Linux", "arm64", "/memo_arm.zip"},
 		{"update.sh", "Linux", "x86_64", "/memo.tar.gz"},
+		{"update.sh", "Darwin", "x86_64", "/memo-mac.zip"},
 		{"update.sh", "Linux", "riscv64", ""},
 	} {
 		t.Run(tc.script+"/"+tc.system+"-"+tc.machine, func(t *testing.T) {
@@ -76,6 +78,33 @@ func TestInstallers_DownloadTheBuildForThisComputer(t *testing.T) {
 				t.Errorf("left behind: %v", left)
 			}
 		})
+	}
+}
+
+// The app does not run on macOS 13, but its backend may: nobody would notice before the
+// old Memo is gone.
+func TestInstallers_StopOnAMacThatIsTooOld(t *testing.T) {
+	for _, script := range []string{"get-memo.sh", "get-memo-beta.sh", "update.sh"} {
+		for macos, runs := range map[string]bool{"13.7.8": false, "12.0": false, "14.0": true, "26.1": true, "": true} {
+			t.Run(script+"/macOS "+macos, func(t *testing.T) {
+				f := newFakeComputer(t, "Darwin", "arm64")
+				f.stub(t, "sw_vers", "echo "+macos)
+				f.stub(t, "unzip", unpackMac)
+				out, err := f.run(t, script)
+				if runs {
+					if err != nil || f.read(t, ".memo/memo-backend") != "new\n" {
+						t.Errorf("not installed: %v\n%s", err, out)
+					}
+					return
+				}
+				if err == nil || !strings.Contains(out, "macOS 14 or newer") || !strings.Contains(out, "macOS "+macos) || !strings.Contains(out, "5.1.0") {
+					t.Errorf("the person is not told what to do (err %v):\n%s", err, out)
+				}
+				if f.exists("curl.log") || f.read(t, ".memo/memo-backend") != "x" {
+					t.Error("it went on although the app cannot run here")
+				}
+			})
+		}
 	}
 }
 

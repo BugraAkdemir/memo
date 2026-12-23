@@ -56,7 +56,9 @@ func (s *session) handleCommand(line string) bool {
 	case "/remote":
 		s.cmdRemote()
 	case "/tasklist":
-		s.cmdTaskList(args)
+		if args, ok := s.taskListArgs(strings.TrimPrefix(strings.TrimSpace(line), cmd)); ok {
+			s.cmdTaskList(args)
+		}
 	case "/mail":
 		s.cmdMail(args)
 	case "/twin":
@@ -1108,7 +1110,7 @@ func (s *session) cmdTaskList(args []string) {
 }
 
 func (s *session) cmdTaskListList() error {
-	lists, err := s.client.ListTaskLists(s.ctx)
+	lists, err := s.sortedTaskLists()
 	if err != nil {
 		fmt.Fprintf(s.out, "%s\n", red(fmt.Sprintf(t("generic_error"), err)))
 		return err
@@ -1118,7 +1120,7 @@ func (s *session) cmdTaskListList() error {
 		return nil
 	}
 	fmt.Fprintf(s.out, t("tasklist_lists_header"), bold(t("tasklist_lists_title")), len(lists))
-	for _, tl := range lists {
+	for i, tl := range lists {
 		status := tl.Status
 		switch status {
 		case "running":
@@ -1128,9 +1130,10 @@ func (s *session) cmdTaskListList() error {
 		case "paused":
 			status = yellow(status)
 		}
-		fmt.Fprintf(s.out, "  %s %s %s — %s (%d/%d)\n",
-			bold(tl.ID[:8]+"..."),
-			dim(tl.Title),
+		fmt.Fprintf(s.out, "  %s %s %s %s — %s (%d/%d)\n",
+			bold(fmt.Sprintf("%d.", i+1)),
+			tl.Title,
+			dim(shortID(tl.ID)),
 			status,
 			dim(tl.UpdatedAt),
 			tl.DoneCount,

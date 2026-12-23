@@ -305,7 +305,11 @@ var tr = map[string]string{
 	"kind_embedding":                 "embedding",
 	"kind_word_chat_model":           "modeli",
 	"kind_word_embedding_model":      "embedding modeli",
-	"tasklist_create_usage":          "Kullanım: /tasklist create <başlık> <madde1> <madde2> ...",
+	"tasklist_create_usage":          "Kullanım: /tasklist create \"başlık\" \"madde 1\" \"madde 2\" ...",
+	"tasklist_ask_title":             "Listenin başlığı: ",
+	"tasklist_ask_items":             "Her satıra bir görev yaz; boş satır bitirir.",
+	"tasklist_not_found":             "%s diye bir liste yok. Numaralar için: /tasklist list",
+	"tasklist_ambiguous":             "%s birden çok listeye uyuyor. Biraz daha uzun yaz:",
 	"tasklist_created":               "%d maddelik \"%s\" listesi oluşturuldu (ID: %s)",
 	"tasklist_show_usage":            "Kullanım: /tasklist show <id>",
 	"tasklist_summary_line":          "%s — %s (%d madde)\n",
@@ -318,7 +322,7 @@ var tr = map[string]string{
 	"tasklist_delete_usage":          "Kullanım: /tasklist delete <id>",
 	"tasklist_deleted":               "Görev listesi silindi.",
 	"tasklist_usage_general":         "Kullanılabilir: /tasklist list|create|show|start|stop|delete",
-	"tasklist_none_yet":              "Henüz görev listesi yok. Oluşturmak için: /tasklist create <başlık> <maddeler>",
+	"tasklist_none_yet":              "Henüz görev listesi yok. Oluşturmak için: /tasklist create \"başlık\" \"madde 1\" \"madde 2\"",
 	"tasklist_lists_title":           "Görev Listeleri",
 	"tasklist_lists_header":          "%s (%d liste)\n",
 	"tasklist_interactive_footer":    "\nKomutlar: /tasklist list | create <başlık> <maddeler> | show <id> | start <id> | stop <id> | delete <id>",
@@ -369,8 +373,8 @@ var tr = map[string]string{
   /gui                                    masaüstü uygulamasını açar
   /clear                                  sohbet geçmişini temizler, yeni bir sohbet başlatır
   /session [isim|numara|new|list]         bu projedeki sohbetler arasında geçiş yapar
-  /tasklist list                          tüm görev listelerini listeler
-  /tasklist create <başlık> <maddeler>    yeni görev listesi oluşturur
+  /tasklist list                          tüm görev listelerini listeler; <id> yerine sıra numarası da olur
+  /tasklist create ["başlık" "madde" ...] yeni görev listesi oluşturur (boşsa tek tek sorar)
   /tasklist show <id>                     liste detaylarını gösterir
   /tasklist start <id>                    görev listesini başlatır (otomatik çalışma)
   /tasklist stop <id>                     çalışan listeyi durdurur
@@ -583,7 +587,11 @@ var en = map[string]string{
 	"kind_embedding":                 "embedding",
 	"kind_word_chat_model":           "model",
 	"kind_word_embedding_model":      "embedding model",
-	"tasklist_create_usage":          "Usage: /tasklist create <title> <item1> <item2> ...",
+	"tasklist_create_usage":          "Usage: /tasklist create \"title\" \"item 1\" \"item 2\" ...",
+	"tasklist_ask_title":             "Title of the list: ",
+	"tasklist_ask_items":             "Type one task per line; an empty line ends the list.",
+	"tasklist_not_found":             "There is no list %s. For the numbers: /tasklist list",
+	"tasklist_ambiguous":             "%s fits more than one list. Type a little more of it:",
 	"tasklist_created":               "Created a %d-item list \"%s\" (ID: %s)",
 	"tasklist_show_usage":            "Usage: /tasklist show <id>",
 	"tasklist_summary_line":          "%s — %s (%d items)\n",
@@ -596,7 +604,7 @@ var en = map[string]string{
 	"tasklist_delete_usage":          "Usage: /tasklist delete <id>",
 	"tasklist_deleted":               "Task list deleted.",
 	"tasklist_usage_general":         "Available: /tasklist list|create|show|start|stop|delete",
-	"tasklist_none_yet":              "No task lists yet. Create one with: /tasklist create <title> <items>",
+	"tasklist_none_yet":              "No task lists yet. Create one with: /tasklist create \"title\" \"item 1\" \"item 2\"",
 	"tasklist_lists_title":           "Task Lists",
 	"tasklist_lists_header":          "%s (%d lists)\n",
 	"tasklist_interactive_footer":    "\nCommands: /tasklist list | create <title> <items> | show <id> | start <id> | stop <id> | delete <id>",
@@ -647,8 +655,8 @@ var en = map[string]string{
   /gui                                    opens the desktop app
   /clear                                  clears the chat history, starts a new chat
   /session [name|number|new|list]         switches between this project's chats
-  /tasklist list                          lists every task list
-  /tasklist create <title> <items>        creates a new task list
+  /tasklist list                          lists every task list; its number works in place of <id>
+  /tasklist create ["title" "item" ...]   creates a new task list (asks when empty)
   /tasklist show <id>                     shows a list's details
   /tasklist start <id>                    starts a task list (runs automatically)
   /tasklist stop <id>                     stops a running list

@@ -46,11 +46,12 @@ func startLlamaWithCPUFallback(ctx context.Context, srv *llama.Server, binaryPat
 // that is being loaded and, when nothing runs, the one the next chat message will
 // start.
 func (a *App) GetLocalModelStatus() llama.ServerStatus {
-	st := a.engineStatus()
 	if path := a.localModel.loadingPath(); path != "" {
-		// The process lives but cannot answer yet.
-		return llama.ServerStatus{Port: st.Port, GPU: st.GPU, ModelPath: path, Starting: localModelLabel(path)}
+		// The process may live already but cannot answer yet. The engine itself is
+		// not asked: it is busy starting and would keep the status waiting.
+		return llama.ServerStatus{ModelPath: path, Starting: localModelLabel(path)}
 	}
+	st := a.engineStatus()
 	if !st.Running && a.llamaServer != nil {
 		if spec, ok := a.rememberedLocalModel(); ok {
 			st.NextModel = localModelLabel(spec.path)

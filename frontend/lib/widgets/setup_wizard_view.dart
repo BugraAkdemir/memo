@@ -21,6 +21,7 @@ import '../providers/models_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/settings_provider.dart';
 import 'backend_unreachable_view.dart';
+import 'mail_reply_model_picker.dart' show replyWriters;
 import 'persona_picker.dart';
 import 'provider_config_dialog.dart';
 import 'setup/briefing_step.dart';
@@ -504,6 +505,9 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     hasEmbeddingModel: _hasEmbeddingModel,
     mailAccounts: mailAccounts,
     mailReplyModelSet: _replyModelSet,
+    replyWriterAvailable: replyWriters(
+      ref.watch(providerListProvider).valueOrNull,
+    ).isNotEmpty,
     briefingOn: _briefingOn,
     chatModelDownloading: _chatDownload?.running ?? false,
     embeddingDownloading: _fetchingMemoryModel,
@@ -922,6 +926,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
               child: SetupMailModelStep(
                 color: c,
                 modelSet: _replyModelSet,
+                available: snapshot.replyWriterAvailable,
                 onModelChanged: (v) => setState(() => _replyModelSet = v),
               ),
             ),

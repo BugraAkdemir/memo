@@ -6,6 +6,16 @@ import '../models/provider_config.dart';
 import '../providers/chat_provider.dart';
 import '../providers/provider_provider.dart';
 
+/// The providers that can write a mail reply. The local model and the coding
+/// agents cannot; the backend refuses them as well (decisionProviderConfig).
+List<ProviderConfig> replyWriters(Iterable<ProviderConfig>? providers) => [
+  for (final p in providers ?? const <ProviderConfig>[])
+    if (p.enabled &&
+        !ProviderDefaults.isCLIType(p.type) &&
+        !p.type.startsWith('web-'))
+      p,
+];
+
 /// The mail reply-writer selector: pick a provider, pick one of its models and
 /// save. Shared by the Settings tab and the setup wizard so both read and write
 /// the same twin reply model (`/api/twin/reply_model`). The reply writer is
@@ -153,15 +163,7 @@ class _MailReplyModelPickerState extends ConsumerState<MailReplyModelPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final providers =
-        (ref.watch(providerListProvider).valueOrNull ?? <ProviderConfig>[])
-            .where(
-              (p) =>
-                  p.enabled &&
-                  !ProviderDefaults.isCLIType(p.type) &&
-                  !p.type.startsWith('web-'),
-            )
-            .toList();
+    final providers = replyWriters(ref.watch(providerListProvider).valueOrNull);
     final selected = providers.where((p) => p.name == _provider).firstOrNull;
     final models = <String>{
       ..._catalog.where((m) => m.isNotEmpty),

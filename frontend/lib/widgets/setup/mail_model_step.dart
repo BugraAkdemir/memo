@@ -8,19 +8,23 @@ import '../mail_reply_model_picker.dart';
 import '../timezone_picker.dart';
 import 'setup_widgets.dart';
 
-/// Required once a mail account is connected: pick the model that writes reply
-/// drafts. Below it, one safe switch: prepare reply drafts for incoming mail.
+/// Required once a mail account is connected and a provider can write replies:
+/// pick the model that writes the drafts. Below it, one safe switch: prepare reply drafts for incoming mail.
 /// Drafts only: nothing is ever sent without the owner approving it, because
 /// every contact starts on the draft-only policy.
 class SetupMailModelStep extends ConsumerStatefulWidget {
   final ThemeColors color;
   final bool modelSet;
+
+  /// False while no provider could write a reply: then there is nothing to pick.
+  final bool available;
   final ValueChanged<bool> onModelChanged;
 
   const SetupMailModelStep({
     super.key,
     required this.color,
     required this.modelSet,
+    this.available = true,
     required this.onModelChanged,
   });
 
@@ -101,6 +105,16 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
   @override
   Widget build(BuildContext context) {
     final c = widget.color;
+    if (!widget.available) {
+      return SetupCard(
+        color: c,
+        child: Text(
+          L10n.t('setup_mail_model_unavailable'),
+          key: const Key('setup_mail_model_unavailable'),
+          style: TextStyle(color: c.textMain, fontSize: 13, height: 1.5),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -65,6 +65,18 @@ void main() {
       expect(missingRequiredSteps(s), [SetupStepId.mailModel]);
     });
 
+    test('nobody who could write replies: the setup can still be finished', () {
+      const s = SetupSnapshot(
+        localChatModels: 1,
+        mailAccounts: 1,
+        replyWriterAvailable: false,
+      );
+      expect(stepState(SetupStepId.mailModel, s), SetupStepState.optional);
+      expect(visibleSteps(s), contains(SetupStepId.mailModel));
+      expect(blocksNextStep(SetupStepId.mailModel, s), isFalse);
+      expect(canFinishSetup(s), isTrue);
+    });
+
     test('choosing the reply model unblocks it', () {
       const s = SetupSnapshot(
         hasActiveProvider: true,

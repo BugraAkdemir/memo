@@ -61,6 +61,10 @@ class SetupSnapshot {
   final int mailAccounts;
   final bool mailReplyModelSet;
 
+  /// There is a provider that can write mail replies. Without one there is
+  /// nothing to choose, so the choice cannot be demanded.
+  final bool replyWriterAvailable;
+
   /// A chat model is on its way. It does not complete the model step, but there
   /// is no reason to hold the person on that page meanwhile.
   final bool chatModelDownloading;
@@ -81,6 +85,7 @@ class SetupSnapshot {
     this.hasEmbeddingModel = false,
     this.mailAccounts = 0,
     this.mailReplyModelSet = false,
+    this.replyWriterAvailable = true,
     this.briefingOn = false,
     this.chatModelDownloading = false,
     this.embeddingDownloading = false,
@@ -108,7 +113,7 @@ enum SetupStepState {
 bool _required(SetupStepId id, SetupSnapshot s) => switch (id) {
   SetupStepId.model => !s.agentsOnly,
   // Mail can only be answered with a model chosen for it.
-  SetupStepId.mailModel => s.hasMail,
+  SetupStepId.mailModel => s.hasMail && s.replyWriterAvailable,
   _ => false,
 };
 

@@ -372,6 +372,7 @@ void main() {
     ),
   ];
   const account = MailAccount(id: 'g1', email: 'me@example.com');
+  const writer = ProviderConfig(type: 'groq', name: 'Groq', model: 'm', enabled: true);
 
   testWidgets(
     'no mail account: the reply-model step is not in the list at all',
@@ -385,12 +386,40 @@ void main() {
   );
 
   testWidgets(
+    'mail with a local model only: nothing can write replies, so nothing is demanded',
+    (tester) async {
+      await pumpDesktopWizard(
+        tester,
+        _Api(localModels: chatModel),
+        mail: const [account],
+        // A coding agent answers chats, but writes no mail either.
+        providers: const [
+          ProviderConfig(type: 'codex-cli', name: 'Codex', model: 'm', enabled: true),
+        ],
+      );
+      await tapStep(tester, L10n.t('setup_step_mail_model'));
+      expect(
+        find.byKey(const Key('setup_mail_model_unavailable')),
+        findsOneWidget,
+      );
+      expect(nextButton(tester).onPressed, isNotNull);
+      await tapStep(tester, L10n.t('setup_step_check'));
+      expect(find.byKey(const Key('setup_missing_required')), findsNothing);
+      expect(nextButton(tester).onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
     'a connected mail account makes the reply model required and blocks finishing',
     (tester) async {
       await pumpDesktopWizard(
         tester,
         _Api(localModels: chatModel),
         mail: const [account],
+        providers: const [writer],
       );
       expect(find.text('${L10n.t('setup_step_mail_model')} *'), findsOneWidget);
       // Jump to the reply-model page through the side list.
@@ -419,7 +448,12 @@ void main() {
     (tester) async {
       final api = _Api(localModels: chatModel)
         ..replyModel = {'provider': 'Subscriptions', 'model': 'm1'};
-      await pumpDesktopWizard(tester, api, mail: const [account]);
+      await pumpDesktopWizard(
+        tester,
+        api,
+        mail: const [account],
+        providers: const [writer],
+      );
       await tapStep(tester, '${L10n.t('setup_step_mail_model')} *');
       expect(find.byKey(const Key('setup_mail_model_ready')), findsOneWidget);
       expect(nextButton(tester).onPressed, isNotNull);
@@ -926,6 +960,7 @@ void main() {
         tester,
         api,
         mail: const [account],
+        providers: const [writer],
         saved: {setupDraftPrefsKey: draft},
       );
       expect(

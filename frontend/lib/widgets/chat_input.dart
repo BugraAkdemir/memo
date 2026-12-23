@@ -722,10 +722,11 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     // "Mesaj gönderilemedi (...)"). Catch it before it ever leaves the client
     // and show clear next steps instead — the input text is preserved so
     // nothing is lost.
-    if (!_hasActiveModel()) {
-      _showNoModelGuide();
+    if (!_hasActiveModel() && !await _localModelAvailable()) {
+      if (mounted) _showNoModelGuide();
       return;
     }
+    if (!mounted) return;
 
     _controller.clear();
     _dismissPopup();
@@ -895,14 +896,27 @@ class _ChatInputState extends ConsumerState<ChatInput> {
   }
 
   /// Whether a chat request would actually have somewhere to go: either an
-  /// API provider is active, or the local llama.cpp server is up. Read from
+  /// API provider is active, or a local model runs or is started by the message
+  /// (the backend holds the message until it is ready). Read from
   /// already-cached provider state (EngineStrip keeps both providers alive
   /// at the app-shell level) — no network round trip.
   bool _hasActiveModel() {
     final activeProviderType = ref.read(activeProviderTypeProvider).valueOrNull ?? '';
     if (activeProviderType.isNotEmpty) return true;
     if ((ref.read(activeChatCLIProviderProvider).valueOrNull ?? '').isNotEmpty) return true;
-    return ref.read(modelStatusProvider).valueOrNull?.running ?? false;
+    return ref.read(modelStatusProvider).valueOrNull?.canAnswer ?? false;
+  }
+
+  /// The cached status can be half a minute old, so a model that was downloaded
+  /// just now is asked for once before the person is told there is none.
+  Future<bool> _localModelAvailable() async {
+    try {
+      final status = await ref.read(apiClientProvider).getModelStatus();
+      if (status.canAnswer && mounted) ref.invalidate(modelStatusProvider);
+      return status.canAnswer;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _showNoModelGuide() {
@@ -1042,13 +1056,18 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         ref.invalidate(activeChatCLIProviderProvider);
         ref.invalidate(providerListProvider);
       }
+      if (selected == 'local') ref.invalidate(modelStatusProvider);
+      final switched = selected == 'local'
+          ? await localModelSwitchMessage(api)
+          : L10n.t('switched_to', {
+              'name': initial
+                  .firstWhere((entry) => entry.value == selected)
+                  .title,
+            });
       if (mounted) {
-        final name = initial
-            .firstWhere((entry) => entry.value == selected)
-            .title;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(L10n.t('switched_to', {'name': name})),
+            content: Text(switched),
             duration: const Duration(seconds: 2),
           ),
         );

@@ -60,13 +60,18 @@ final modelStatusProvider = StreamProvider.autoDispose<ServerStatus>((ref) async
       await cancellablePause(ref, const Duration(seconds: 5));
       continue;
     }
+    var loading = false;
     try {
-      yield await api.getModelStatus();
+      final status = await api.getModelStatus();
+      loading = status.starting.isNotEmpty;
+      yield status;
     } catch (e) {
       debugPrint('models: modelStatus error: ${FriendlyError.describeGeneric(e)}');
       yield const ServerStatus();
     }
-    await cancellablePause(ref, const Duration(seconds: 30));
+    // A loading model is watched closely, so "starting" turns into "running"
+    // when it does.
+    await cancellablePause(ref, Duration(seconds: loading ? 2 : 30));
   }
 });
 

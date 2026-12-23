@@ -151,6 +151,63 @@ void main() {
     expect(find.text(L10n.t('engine_no_model')), findsNothing);
   });
 
+  testWidgets('names the provider that answers, and the local model as idle beside it',
+      (tester) async {
+    await _pumpEngineStrip(
+      tester,
+      overrides: [
+        ...baseline(
+          chat: const ServerStatus(running: true, modelPath: '/models/gemma-3-4b.gguf'),
+        ),
+        activeProviderTypeProvider.overrideWith(() => _StaticActiveProvider('CustomLocal')),
+        providerListProvider.overrideWith(
+          () => _StaticProviderList(const [
+            ProviderConfig(type: 'custom', name: 'CustomLocal', model: 'cloud-model', enabled: true),
+          ]),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+
+    final cloud = find.text('cloud-model');
+    final local = find.text(
+      L10n.t('model_loaded_not_answering', {'name': 'gemma-3-4b.gguf'}),
+    );
+    expect(cloud, findsOneWidget);
+    expect(local, findsOneWidget);
+    expect(tester.getTopLeft(cloud).dx, lessThan(tester.getTopLeft(local).dx));
+    expect(find.text('gemma-3-4b.gguf'), findsNothing);
+  });
+
+  testWidgets('shows the model that is being started', (tester) async {
+    await _pumpEngineStrip(
+      tester,
+      overrides: baseline(
+        chat: const ServerStatus(starting: 'Qwen3-4B', modelPath: '/models/Qwen3-4B.gguf'),
+      ),
+    );
+    // Not pumpAndSettle: the spinner never settles.
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.text(L10n.t('model_starting_status', {'name': 'Qwen3-4B'})),
+      findsOneWidget,
+    );
+    expect(find.text(L10n.t('engine_no_model')), findsNothing);
+  });
+
+  testWidgets('names the model the first message starts', (tester) async {
+    await _pumpEngineStrip(
+      tester,
+      overrides: baseline(chat: const ServerStatus(nextModel: 'Qwen3-4B')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Qwen3-4B'), findsOneWidget);
+    expect(find.text('· ${L10n.t('engine_starts_with_message')}'), findsOneWidget);
+  });
+
   testWidgets('shows the embedding model filename when it is running',
       (tester) async {
     await _pumpEngineStrip(

@@ -19,6 +19,7 @@ import '../models/token_usage.dart';
 import 'agent_provider.dart';
 import 'auth_gate_provider.dart';
 import 'gate_guard.dart';
+import 'models_provider.dart';
 import 'provider_provider.dart';
 import 'settings_provider.dart';
 import 'quota_notice_provider.dart';
@@ -426,8 +427,26 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   // Keep routing metadata and cold-load heartbeats even when token-by-token
   // display is disabled. The content remains buffered until completion.
   Future<bool> _autoRouteActive(MemoApiClient api) async {
-    try { return await api.getActiveProvider() == kAutoRouteProviderName; }
-    catch (_) { return false; }
+    try {
+      final active = await api.getActiveProvider();
+      if (active.isNotEmpty) return active == kAutoRouteProviderName;
+      // A local model that has to be loaded first takes longer than a plain
+      // request may.
+      return !(await api.getModelStatus()).running;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The status bar reads the model status every 30 seconds; a message that
+  /// starts the local model must not leave it behind.
+  void _noteStatus(String status) {
+    final before = ref.read(streamingStatusProvider);
+    ref.read(streamingStatusProvider.notifier).state = status;
+    if (before.startsWith('model_starting:') !=
+        status.startsWith('model_starting:')) {
+      ref.invalidate(modelStatusProvider);
+    }
   }
 
   CancelToken? _cancelToken;
@@ -947,7 +966,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             } catch (_) {}
           } else if (chunk.finishReason == 'status') {
             // Pre-token status (e.g. web_search) — show in the typing line.
-            ref.read(streamingStatusProvider.notifier).state = chunk.content;
+            _noteStatus(chunk.content);
           } else if (chunk.finishReason == 'activity') {
             // Orchestra plan/specialist progress — no UI consumes this
             // anymore (the old right-side activity panel was removed), so
@@ -1006,9 +1025,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             generatedImagePath = chunk.content;
           } else {
             // First real content — clear any pre-token status (e.g. web_search).
-            if (ref.read(streamingStatusProvider).isNotEmpty) {
-              ref.read(streamingStatusProvider.notifier).state = '';
-            }
+            if (ref.read(streamingStatusProvider).isNotEmpty) _noteStatus('');
             if (chunk.content.isNotEmpty) {
               fullReply += chunk.content;
               contentDirty = true;
@@ -1270,7 +1287,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               }
             } catch (_) {}
           } else if (chunk.finishReason == 'status') {
-            ref.read(streamingStatusProvider.notifier).state = chunk.content;
+            _noteStatus(chunk.content);
           } else if (chunk.finishReason == 'activity' || chunk.finishReason == 'usage') {
             try {
               final decoded = json.decode(chunk.content);
@@ -1315,9 +1332,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               debugPrint('chat_provider: malformed browser_frame SSE chunk: $e');
             }
           } else {
-            if (ref.read(streamingStatusProvider).isNotEmpty) {
-              ref.read(streamingStatusProvider.notifier).state = '';
-            }
+            if (ref.read(streamingStatusProvider).isNotEmpty) _noteStatus('');
             fullReply += chunk.content;
             if (chunk.content.isNotEmpty) {
               // The final answer has arrived; it replaces the live text of

@@ -71,9 +71,9 @@ hafıza embedding'i için yerel, sohbet için bulut):
   gösterir.
 - Gerçek ilerlemeli, duraklat/devam ettir destekli arka plan indirme
   yöneticisi.
-- İndirildikten sonra "Modeli Başlat"a bas — yerel bir `llama-server`
-  süreci başlar, Memo doğrudan onunla konuşur, hiçbir veri makinenden
-  çıkmaz.
+- İnince yazman yeterli: Memo modeli ilk mesajında kendisi başlatır, hiçbir
+  veri makinenden çıkmaz. "Modeli Başlat" başka bir modele geçirir ve bağlam
+  boyutunu ayarlatır.
 
 ### Harici sağlayıcılar (Ayarlar → API Providers)
 "Sağlayıcı Ekle"ye tıkla ve bir tip seç. Bu sürüm itibarıyla 12 provider

@@ -22,6 +22,9 @@ class LocalModel {
   /// actually support (that used to crash llama-server outright).
   final int maxContext;
 
+  /// The context size the person chose for this model, 0 when Memo picks one.
+  final int ctxSize;
+
   const LocalModel({
     required this.repoId,
     required this.filename,
@@ -34,6 +37,7 @@ class LocalModel {
     this.supportsCode = false,
     this.tags = const [],
     this.maxContext = 0,
+    this.ctxSize = 0,
   });
 
   factory LocalModel.fromJson(Map<String, dynamic> json) => LocalModel(
@@ -48,6 +52,7 @@ class LocalModel {
         supportsCode: json['supports_code'] as bool? ?? false,
         tags: (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
         maxContext: json['max_context'] as int? ?? 0,
+        ctxSize: json['ctx_size'] as int? ?? 0,
       );
 
   /// Human-readable file size

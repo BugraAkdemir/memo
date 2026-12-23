@@ -78,33 +78,52 @@ class LlamaSettings {
   final String engineMode;
   final String binaryPath;
   final int port;
-  final int ctxSize;
   final double temperature;
   final double topP;
   final int maxTokens;
   final String effortLevel;
 
+  /// Start the local model of the last session when Memo opens.
+  final bool chatAutoStart;
+
   const LlamaSettings({
     required this.engineMode,
     required this.binaryPath,
     required this.port,
-    required this.ctxSize,
     this.temperature = 0.7,
     this.topP = 0.9,
     this.maxTokens = 0,
     this.effortLevel = '',
+    this.chatAutoStart = true,
   });
+
+  LlamaSettings copyWith({
+    String? engineMode,
+    double? temperature,
+    double? topP,
+    int? maxTokens,
+    bool? chatAutoStart,
+  }) => LlamaSettings(
+    engineMode: engineMode ?? this.engineMode,
+    binaryPath: binaryPath,
+    port: port,
+    temperature: temperature ?? this.temperature,
+    topP: topP ?? this.topP,
+    maxTokens: maxTokens ?? this.maxTokens,
+    effortLevel: effortLevel,
+    chatAutoStart: chatAutoStart ?? this.chatAutoStart,
+  );
 
   factory LlamaSettings.fromJson(Map<String, dynamic> json) {
     return LlamaSettings(
       engineMode: json['engine_mode'] ?? 'auto',
       binaryPath: json['binary_path'] ?? '',
       port: json['port'] ?? 8081,
-      ctxSize: json['ctx_size'] ?? 4096,
       temperature: (json['temperature'] as num?)?.toDouble() ?? 0.7,
       topP: (json['top_p'] as num?)?.toDouble() ?? 0.9,
       maxTokens: json['max_tokens'] as int? ?? 0,
       effortLevel: json['effort_level'] ?? '',
+      chatAutoStart: json['chat_auto_start'] as bool? ?? true,
     );
   }
 }
@@ -136,11 +155,11 @@ class LlamaSettingsNotifier extends AsyncNotifier<LlamaSettings> {
           engineMode: settings.engineMode,
           binaryPath: settings.binaryPath,
           port: settings.port,
-          ctxSize: settings.ctxSize,
           temperature: settings.temperature,
           topP: settings.topP,
           maxTokens: settings.maxTokens,
           effortLevel: settings.effortLevel,
+          chatAutoStart: settings.chatAutoStart,
         );
     state = AsyncData(settings);
   }

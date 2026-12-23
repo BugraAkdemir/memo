@@ -163,7 +163,7 @@ server:
 
 ```bash
 memo config get llama.port           # read any config.yaml key
-memo config set llama.ctx_size 8192  # write one — takes effect on restart
+memo config set llama.ctx_size 16384 # write one — takes effect on restart
 memo remote status                   # auth mode, addresses, warnings
 memo service status                  # is it running?
 ```

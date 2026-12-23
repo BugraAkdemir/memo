@@ -16,6 +16,7 @@ import '../widgets/quota_notice_card.dart';
 import '../widgets/model_picker.dart';
 import '../models/model_display.dart';
 import '../providers/chat_provider.dart';
+import '../providers/models_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/whatsapp_provider.dart';
 import '../widgets/chat_sidebar.dart';
@@ -799,11 +800,15 @@ class QuickModelDropdown extends ConsumerWidget {
             chatId: ref.read(activeChatIdProvider).valueOrNull);
         ref.read(activeProviderTypeProvider.notifier).setActive(provider);
         ref.invalidate(activeChatCLIProviderProvider);
+        if (selected == 'local') ref.invalidate(modelStatusProvider);
       }
+      final switched = selected == 'local'
+          ? await localModelSwitchMessage(api)
+          : L10n.t('switched_to', {'name': selected});
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(L10n.t('switched_to', {'name': selected == 'local' ? L10n.t('local_model') : selected})),
+            content: Text(switched),
             duration: const Duration(seconds: 2),
           ),
         );

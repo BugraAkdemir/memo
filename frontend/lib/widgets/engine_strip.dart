@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../models/local_model.dart';
@@ -33,6 +34,16 @@ class EngineStrip extends ConsumerWidget {
     return name.isEmpty ? path : name;
   }
 
+  Future<void> _stopChatModel(WidgetRef ref) async {
+    try {
+      await ref.read(apiClientProvider).stopModel();
+    } catch (e) {
+      ref.read(errorMessageProvider.notifier).state =
+          FriendlyError.describeGeneric(e);
+    }
+    ref.invalidate(modelStatusProvider);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = MemoTheme.of(context);
@@ -40,6 +51,13 @@ class EngineStrip extends ConsumerWidget {
     final emb = ref.watch(embeddingStatusProvider).valueOrNull;
 
     final chatRunning = status?.running ?? false;
+    final startingModel = status?.starting ?? '';
+    final nextModel = status?.nextModel ?? '';
+    // A server started outside Memo has a name but no file.
+    final modelPath = status?.modelPath ?? '';
+    final chatModelName = modelPath.isEmpty
+        ? (status?.modelName ?? '')
+        : _fileName(modelPath);
     final embRunning = emb?.running ?? false;
     final memoryEnabled = ref.watch(memoryEnabledProvider).valueOrNull ?? false;
     final hasEmbeddingModel =
@@ -56,6 +74,11 @@ class EngineStrip extends ConsumerWidget {
     // since it's what that chat actually sends to.
     final cliType = ref.watch(activeChatCLIProviderProvider).valueOrNull ?? '';
     final isCLIChat = cliType.isNotEmpty;
+    // The first slot names what ANSWERS. A local model that is loaded while a
+    // provider answers gets its own, clearly different entry after it.
+    final localBesideOther = chatRunning && (isCLIChat || isApiProvider);
+    final localIsIdle =
+        isCLIChat || activeProviderType != kAutoRouteProviderName;
 
     // Code Mode's plan/auto/build sub-mode for the active chat — shown here
     // (not in agent_screen.dart's own header, where it used to live) so
@@ -75,7 +98,12 @@ class EngineStrip extends ConsumerWidget {
     // model / memory warning) did — used to decide when a divider actually
     // has two neighbors to separate instead of leaving a stray line (or, as
     // reported, no gap at all) next to empty space.
-    final firstSlotHasContent = isCLIChat || chatRunning || isApiProvider || !embRunning;
+    final firstSlotHasContent = isCLIChat ||
+        isApiProvider ||
+        chatRunning ||
+        startingModel.isNotEmpty ||
+        nextModel.isNotEmpty ||
+        !embRunning;
     final secondSlotHasContent = embRunning || memoryEnabled;
 
     return Container(
@@ -118,23 +146,46 @@ class EngineStrip extends ConsumerWidget {
                 children: [
                   if (isCLIChat)
                     _CLIModeIndicator(cliType: cliType)
-                  else if (chatRunning)
-                    _LiveIndicator(
-                      icon: Icons.memory,
-                      label: _fileName(status!.modelPath),
-                      onStop: () async {
-                        await ref.read(apiClientProvider).stopModel();
-                        ref.invalidate(modelStatusProvider);
-                      },
-                    )
                   else if (isApiProvider)
                     _ApiProviderIndicator(
                       providerName: activeProviderType,
                       providers:
                           ref.watch(providerListProvider).valueOrNull ?? const [],
                     )
+                  else if (startingModel.isNotEmpty)
+                    _StartingIndicator(name: startingModel)
+                  else if (chatRunning)
+                    _LiveIndicator(
+                      icon: Icons.memory,
+                      label: chatModelName,
+                      onStop: () => _stopChatModel(ref),
+                    )
+                  else if (nextModel.isNotEmpty)
+                    _OfflineHint(
+                      title: nextModel,
+                      action: L10n.t('engine_starts_with_message'),
+                      onOpenModels: onOpenModels,
+                    )
                   else if (!embRunning)
-                    _OfflineHint(onOpenModels: onOpenModels),
+                    _OfflineHint(
+                      title: L10n.t('engine_no_model'),
+                      action: L10n.t('engine_start_model'),
+                      onOpenModels: onOpenModels,
+                    ),
+                  if (localBesideOther) ...[
+                    _divider(c.borderSoft),
+                    _LiveIndicator(
+                      icon: Icons.memory,
+                      label: localIsIdle
+                          ? L10n.t('model_loaded_not_answering',
+                              {'name': chatModelName})
+                          : chatModelName,
+                      idleHint: localIsIdle
+                          ? L10n.t('model_loaded_not_answering_tip')
+                          : null,
+                      onStop: () => _stopChatModel(ref),
+                    ),
+                  ],
                   if (embRunning) ...[
                     // The offline hint above only renders when !embRunning, so
                     // "chatRunning || isApiProvider" alone misses the case where it
@@ -267,10 +318,15 @@ class _LiveIndicator extends StatelessWidget {
   final IconData icon;
   final String label;
   final Future<void> Function() onStop;
+
+  /// Set when the model is loaded but not in use: explains why, and the dot is
+  /// not green.
+  final String? idleHint;
   const _LiveIndicator({
     required this.icon,
     required this.label,
     required this.onStop,
+    this.idleHint,
   });
 
   @override
@@ -283,19 +339,25 @@ class _LiveIndicator extends StatelessWidget {
           width: 7,
           height: 7,
           decoration: BoxDecoration(
-              color: MemoTheme.green, shape: BoxShape.circle),
+              color: idleHint == null ? MemoTheme.green : c.textDim,
+              shape: BoxShape.circle),
         ),
         const SizedBox(width: 8),
         Icon(icon, size: 15, color: c.textMuted),
         const SizedBox(width: 6),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 240),
-          child: Text(
-            label,
-            style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w500, color: c.textMain),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+        Tooltip(
+          message: idleHint ?? label,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: Text(
+              label,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: idleHint == null ? c.textMain : c.textDim),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -308,6 +370,41 @@ class _LiveIndicator extends StatelessWidget {
               child: Icon(Icons.stop_circle_outlined,
                   size: 16, color: c.textDim),
             ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The local model is being loaded.
+class _StartingIndicator extends StatelessWidget {
+  final String name;
+  const _StartingIndicator({required this.name});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = MemoTheme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 12,
+          height: 12,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: MemoTheme.accent,
+          ),
+        ),
+        const SizedBox(width: 8),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280),
+          child: Text(
+            L10n.t('model_starting_status', {'name': name}),
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w500, color: c.textMain),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
@@ -455,9 +552,16 @@ class _ApiProviderIndicator extends StatelessWidget {
   }
 }
 
+/// Nothing runs: what is the case ([title]) and what comes next ([action]).
 class _OfflineHint extends StatelessWidget {
+  final String title;
+  final String action;
   final VoidCallback onOpenModels;
-  const _OfflineHint({required this.onOpenModels});
+  const _OfflineHint({
+    required this.title,
+    required this.action,
+    required this.onOpenModels,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -476,13 +580,18 @@ class _OfflineHint extends StatelessWidget {
                   color: c.textDim, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
-            Text(
-              L10n.t('engine_no_model'),
-              style: TextStyle(fontSize: 12, color: c.textDim),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 240),
+              child: Text(
+                title,
+                style: TextStyle(fontSize: 12, color: c.textDim),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             const SizedBox(width: 10),
             Text(
-              '· ${L10n.t('engine_start_model')}',
+              '· $action',
               style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,

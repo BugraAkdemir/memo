@@ -112,7 +112,7 @@
   - Actions: Start (play icon), Config (gear), Show in Dir (folder)
   - Status: running/stopped/loading/error
 - Models filtered: mmproj/multimodal files hidden
-- Model config dialog: ctx_size, port, gpu_layers, start/stop
+- Model config dialog: context size (automatic or chosen, saved per model), GPU layers, start/stop
 
 ### 3.3 Downloading Tab
 - Active download: progress bar, speed, ETA, cancel
@@ -251,7 +251,7 @@
 - Models directory + Browse
 - GPU Layers (slider)
 - Engine mode (CPU/NVIDIA/AMD dropdown)
-- Context size (text field)
+- Start the local model when Memo opens (switch)
 - Temperature (slider)
 
 ### Memory
@@ -307,8 +307,7 @@ Five sections switched with a pill bar, each pill carrying a live count (v4.6.0)
 ## 7. MODEL CONFIG DIALOG (model_config_dialog.dart)
 
 - Title: model filename
-- Context size field
-- Port field
+- Context size (automatic, or a slider up to the model's limit)
 - GPU layers field
 - Status indicator + Start/Stop button
 - Loading state while starting

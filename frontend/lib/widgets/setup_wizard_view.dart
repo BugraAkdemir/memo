@@ -12,6 +12,7 @@ import '../models/persona_presets.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/mail_provider.dart';
+import '../providers/models_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/settings_provider.dart';
 import 'persona_picker.dart';
@@ -329,6 +330,16 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
         await ref.read(systemPromptProvider.notifier).save(_finalPrompt);
       }
       await ref.read(themeModeProvider.notifier).setMode(_selectedTheme);
+      if (!_providerConfigured && _localModelCount > 0) {
+        // "Ready to chat" must be true: have the downloaded model started.
+        try {
+          await ref.read(apiClientProvider).setActiveProvider('');
+          ref.invalidate(modelStatusProvider);
+        } catch (e) {
+          // The first message starts it as well.
+          debugPrint('setup: could not start the local model: $e');
+        }
+      }
       await ref.read(setupCompleteProvider.notifier).completeSetup();
     } catch (e) {
       if (mounted) {

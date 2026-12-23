@@ -7,6 +7,12 @@ import 'package:memo_flutter/core/l10n.dart';
 void main() {
   setUp(() => L10n.setLocale(MemoLocale.tr));
 
+  test('a sentence the backend worded is shown as it is', () {
+    const error = WordedException('Bu model için yeterli boş bellek yok.', code: 'out_of_memory');
+    expect(FriendlyError.describe(error), 'Bu model için yeterli boş bellek yok.');
+    expect(FriendlyError.describeGeneric(error), 'Bu model için yeterli boş bellek yok.');
+  });
+
   group('FriendlyError.describeGeneric', () {
     test('network-type DioExceptions collapse to one plain sentence, never the raw dump', () {
       final req = RequestOptions(path: '/x');

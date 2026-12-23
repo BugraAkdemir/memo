@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
+import 'friendly_error.dart';
 import 'l10n.dart';
 import 'sse_stream.dart';
 import '../models/browser_frame.dart';
@@ -1358,10 +1359,11 @@ class MemoApiClient {
     await _dio.post('/api/models/import', data: {'path': path});
   }
 
+  /// Starts [path] in place of the running chat model. [ctxSize] 0 keeps what
+  /// was chosen for this model before, -1 goes back to automatic.
   Future<void> startModel({
     required String path,
-    int ctxSize = 4096,
-    int port = 8081,
+    int ctxSize = 0,
     int gpuLayers = -1,
   }) async {
     try {
@@ -1370,19 +1372,23 @@ class MemoApiClient {
         data: {
           'path': path,
           'ctx_size': ctxSize,
-          'port': port,
           'gpu_layers': gpuLayers,
         },
         // The backend blocks this whole request until llama-server reports
         // ready (StartLocalModel's WaitReady budget is 180s — a large model
         // on a slow disk can genuinely take close to that on its first,
-        // OS-file-cache-cold load). The default 120s receiveTimeout would
-        // fire first and throw a "failed to start" DioException while the
-        // backend is still successfully loading it in the background —
-        // override with margin above the backend's own budget.
-        options: Options(receiveTimeout: const Duration(seconds: 200)),
+        // OS-file-cache-cold load — and the same again when the graphics card
+        // refuses the model and it is loaded on the CPU). The default 120s
+        // receiveTimeout would fire first and throw a "failed to start"
+        // DioException while the backend is still successfully loading it in
+        // the background — override with margin above the backend's own budget.
+        options: Options(receiveTimeout: const Duration(seconds: 390)),
       );
     } on DioException catch (e) {
+      final code = e.response?.headers.value(modelErrorCodeHeader) ?? '';
+      if (code.isNotEmpty) {
+        throw WordedException(_extractErrorMessage(e).trim(), code: code);
+      }
       throw Exception(_extractErrorMessage(e));
     }
   }
@@ -1401,7 +1407,11 @@ class MemoApiClient {
   }
 
   Future<void> stopModel() async {
-    await _dio.post('/api/models/stop');
+    try {
+      await _dio.post('/api/models/stop');
+    } on DioException catch (e) {
+      throw Exception(_extractErrorMessage(e).trim());
+    }
   }
 
   Future<ServerStatus> getModelStatus() async {
@@ -1423,6 +1433,7 @@ class MemoApiClient {
     double? topP,
     int? maxTokens,
     String? effortLevel,
+    bool? chatAutoStart,
   }) async {
     final data = <String, dynamic>{};
     if (engineMode != null) data['engine_mode'] = engineMode;
@@ -1433,6 +1444,7 @@ class MemoApiClient {
     if (topP != null) data['top_p'] = topP;
     if (maxTokens != null) data['max_tokens'] = maxTokens;
     if (effortLevel != null) data['effort_level'] = effortLevel;
+    if (chatAutoStart != null) data['chat_auto_start'] = chatAutoStart;
 
     await _dio.put('/api/models/config', data: data);
   }

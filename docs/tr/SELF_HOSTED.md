@@ -151,7 +151,7 @@ ulaşılabilir:
 
 ```bash
 memo config get llama.port           # herhangi bir config.yaml anahtarını oku
-memo config set llama.ctx_size 8192  # birini yaz — bir sonraki restart'ta etkili olur
+memo config set llama.ctx_size 16384 # birini yaz — bir sonraki restart'ta etkili olur
 memo remote status                   # auth modu, adresler, uyarılar
 memo service status                  # çalışıyor mu?
 ```

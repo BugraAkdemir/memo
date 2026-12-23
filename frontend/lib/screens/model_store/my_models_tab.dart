@@ -153,6 +153,9 @@ class _LocalModelCard extends ConsumerWidget {
             p.basename(status?.modelPath ?? '') == model.filename) ||
         (embStatus?.running == true &&
             p.basename(embStatus?.modelPath ?? '') == model.filename);
+    final starting = !model.isEmbedding &&
+        (status?.starting ?? '').isNotEmpty &&
+        p.basename(status?.modelPath ?? '') == model.filename;
     final installed =
         ref.watch(llamaInstalledProvider).valueOrNull ?? false;
 
@@ -237,17 +240,42 @@ class _LocalModelCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              running
+              if (starting) ...[
+                Tooltip(
+                  message: L10n.t('model_starting_status', {
+                    'name': model.filename,
+                  }),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: MemoTheme.accent,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              // A model that is still loading can be stopped as well.
+              running || starting
                   ? OutlinedButton(
                       onPressed: () async {
                         final api = ref.read(apiClientProvider);
-                        if (model.isEmbedding) {
-                          await api.stopEmbeddingModel();
-                          ref.invalidate(embeddingStatusProvider);
-                        } else {
-                          await api.stopModel();
-                          ref.invalidate(modelStatusProvider);
+                        try {
+                          if (model.isEmbedding) {
+                            await api.stopEmbeddingModel();
+                          } else {
+                            await api.stopModel();
+                          }
+                        } catch (e) {
+                          ref.read(errorMessageProvider.notifier).state =
+                              FriendlyError.describeGeneric(e);
                         }
+                        ref.invalidate(
+                          model.isEmbedding
+                              ? embeddingStatusProvider
+                              : modelStatusProvider,
+                        );
                       },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: MemoTheme.red,

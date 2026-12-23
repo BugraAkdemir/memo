@@ -480,7 +480,7 @@ class L10n {
     'friendly_error_provider_rate_limited':
         'Sağlayıcı şu anda çok fazla istek aldığı için geçici olarak sınırlıyor — bu Memo\'nun sorunu değil. Birazdan tekrar dene, ya da Ayarlar\'dan başka bir sağlayıcı/model seç.',
     'friendly_error_context_overflow':
-        'Bu model için sohbet/hafıza içeriği çok büyüdü. Ayarlar > Model Ayarları\'ndan context boyutunu artırmayı, ya da Hafıza\'yı geçici olarak kapatmayı dene.',
+        'Bu model için sohbet/hafıza içeriği çok büyüdü. Yeni bir sohbet başlat ya da Modeller ekranında modeli daha büyük bir bağlam boyutuyla başlat.',
     'friendly_error_generic': 'Bir şeyler ters gitti. Lütfen tekrar dene.',
     'gguf_tooltip':
         'GGUF: bu modelin bilgisayarında çalışması için kullanılan dosya formatı.',
@@ -638,6 +638,9 @@ class L10n {
     'cli_model_switch_tooltip': 'CLI\'ın kullandığı modeli değiştir',
     'switch_model_desc': 'Sohbet için hangi modeli kullanmak istediğini seç:',
     'switched_to': '\${name} moduna geçildi',
+    'model_starting_status': '\${name} başlatılıyor…',
+    'local_model_none_yet':
+        'Bu bilgisayarda henüz bir model yok. Modeller ekranından bir tane indir.',
     'switch_failed': 'Değiştirilemedi: \${e}',
     'providers_load_failed': 'Sağlayıcılar yüklenemedi: \${e}',
     'no_model_guide_title': 'Henüz bir model yok',
@@ -2036,6 +2039,11 @@ class L10n {
     'param_max_tokens': 'Max Tokens',
     'param_context_size': 'Context Size',
     'param_unlimited': '0 = limitsiz',
+    'ctx_size_moved':
+        'Bağlam boyutu artık her model için ayrı: Modeller ekranında "Modeli Başlat"a basınca seçilir.',
+    'chat_auto_start': 'Memo açılınca yerel modeli başlat',
+    'chat_auto_start_desc':
+        'Son kullanımda yerel model cevap verdiyse açılışta hazır olur. Kapalıyken ilk mesajında başlar.',
     'params_saved': 'Parametreler kaydedildi.',
 
     // Models
@@ -2064,6 +2072,19 @@ class L10n {
     'model_config': 'Model Ayarları',
     'ctx_size': 'Bağlam Boyutu',
     'ctx_size_of_max': '\${cur} / \${max} token',
+    'ctx_size_desc':
+        'Modelin bir seferde ne kadarını aklında tuttuğu. Büyüdükçe daha çok bellek ister. Bu model için hatırlanır.',
+    'ctx_size_auto': 'Otomatik',
+    'ctx_size_auto_desc':
+        'Memo, modele ve o anki boş belleğe uyan en büyük boyutu seçer.',
+    'model_replaces_running':
+        'Şu an çalışan \${name} modelinin yerine geçer.',
+    'model_now_answers': 'Mesajlarına artık \${name} cevap veriyor.',
+    'model_answers_undo': 'Geri al',
+    'model_loaded_not_answering': '\${name} (yüklü, cevap vermiyor)',
+    'model_loaded_not_answering_tip':
+        'Bu model bellekte duruyor ama mesajlarına seçtiğin sağlayıcı cevap veriyor. Kullanmayacaksan durdur.',
+    'engine_starts_with_message': 'ilk mesajında başlar',
     'ctx_size_max_unknown':
         'Bu modelin desteklediği maksimum bağlam boyutu tespit edilemedi — dikkatli girin, çok yüksek bir değer modelin çökmesine neden olabilir.',
     'gpu_layers': 'GPU Katmanları',
@@ -2390,8 +2411,8 @@ class L10n {
     'advanced_search_close': 'Gelişmiş aramayı kapat',
     'empty_models_intro': 'Memo\'yu çalıştırmak için:',
     'empty_step_download': 'Aşağıdan önerilen bir model indir',
-    'empty_step_start': 'İndince "Başlat"a bas',
-    'empty_step_chat': 'Sohbete başla',
+    'empty_step_start': 'İnmesini bekle, Memo kendisi başlatır',
+    'empty_step_chat': 'Sohbete ilk mesajını yaz',
     'quant_balanced': 'Dengeli — önerilen',
     'quant_small': 'Küçük boyut',
     'quant_smallest': 'En küçük boyut',
@@ -3762,7 +3783,7 @@ class L10n {
     'friendly_error_provider_rate_limited':
         'The provider is temporarily rate-limiting requests — this isn\'t a Memo problem. Try again shortly, or switch providers/models in Settings.',
     'friendly_error_context_overflow':
-        'The conversation/memory content got too large for this model. Try raising the context size in Settings > Model Settings, or turn Memory off temporarily.',
+        'The conversation/memory content got too large for this model. Start a new chat, or start the model with a larger context size on the Models screen.',
     'friendly_error_generic': 'Something went wrong. Please try again.',
     'gguf_tooltip':
         'GGUF: the file format used to run this model on your computer.',
@@ -3911,6 +3932,9 @@ class L10n {
     'cli_model_switch_tooltip': 'Switch the model this CLI uses',
     'switch_model_desc': 'Choose which model to use for chat:',
     'switched_to': 'Switched to \${name}',
+    'model_starting_status': 'Starting \${name}…',
+    'local_model_none_yet':
+        'There is no model on this computer yet. Download one on the Models screen.',
     'switch_failed': 'Failed to switch: \${e}',
     'providers_load_failed': 'Failed to load providers: \${e}',
     'no_model_guide_title': 'No model yet',
@@ -5294,6 +5318,11 @@ class L10n {
     'param_max_tokens': 'Max Tokens',
     'param_context_size': 'Context Size',
     'param_unlimited': '0 = unlimited',
+    'ctx_size_moved':
+        'The context size now belongs to each model: choose it when you press "Start Model" on the Models screen.',
+    'chat_auto_start': 'Start the local model when Memo opens',
+    'chat_auto_start_desc':
+        'If the local model answered last time, it is ready when Memo opens. When this is off, it starts with your first message.',
     'params_saved': 'Parameters saved.',
 
     'model_store': 'Model Store',
@@ -5321,6 +5350,18 @@ class L10n {
     'model_config': 'Model Config',
     'ctx_size': 'Context Size',
     'ctx_size_of_max': '\${cur} / \${max} tokens',
+    'ctx_size_desc':
+        'How much of a conversation the model keeps in mind. More takes more memory. Remembered for this model.',
+    'ctx_size_auto': 'Automatic',
+    'ctx_size_auto_desc':
+        'Memo picks the largest size that fits the model and the memory that is free.',
+    'model_replaces_running': 'Takes the place of \${name}, which is running now.',
+    'model_now_answers': '\${name} answers your messages now.',
+    'model_answers_undo': 'Undo',
+    'model_loaded_not_answering': '\${name} (loaded, not answering)',
+    'model_loaded_not_answering_tip':
+        'This model is in memory, but the provider you selected answers your messages. Stop it if you do not need it.',
+    'engine_starts_with_message': 'starts with your first message',
     'ctx_size_max_unknown':
         'This model\'s maximum supported context size could not be detected — enter a value carefully, since too high a value can crash the model.',
     'gpu_layers': 'GPU Layers',
@@ -5633,8 +5674,8 @@ class L10n {
     'advanced_search_close': 'Close advanced search',
     'empty_models_intro': 'To get Memo running:',
     'empty_step_download': 'Download a recommended model below',
-    'empty_step_start': 'Press "Start" once downloaded',
-    'empty_step_chat': 'Start chatting',
+    'empty_step_start': 'Wait until it is there, Memo starts it by itself',
+    'empty_step_chat': 'Write your first message in the chat',
     'quant_balanced': 'Balanced — recommended',
     'quant_small': 'Small size',
     'quant_smallest': 'Smallest size',

@@ -60,8 +60,21 @@ String streamPhaseLabel({
   }
   if (statusText == 'web_search') return L10n.t('searching_web');
   if (statusText == 'fetch_page') return L10n.t('reading_page');
+  final starting = startingModelName(statusText);
+  if (starting != null) {
+    return L10n.t('model_starting_status', {'name': starting});
+  }
   if (content.isNotEmpty) return L10n.t('progress_writing');
   return L10n.t('progress_thinking');
+}
+
+/// The local model a message is waiting for, when [statusText] says so
+/// (`model_starting:<name>`, internal/app/local_model.go); null otherwise.
+String? startingModelName(String statusText) {
+  const prefix = 'model_starting:';
+  return statusText.startsWith(prefix)
+      ? statusText.substring(prefix.length)
+      : null;
 }
 
 /// "m:ss" (or "h:mm:ss" past an hour).

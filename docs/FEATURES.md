@@ -29,7 +29,7 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 - Projects can be linked (`related: [[memo]]`) — a graph edge in Obsidian, and a "Related project" label for MCP agents. `memo notes vault <dir>` shows everything inside an Obsidian vault. Details: [MEMORY_NOTES.md](MEMORY_NOTES.md).
 
 ### Model-Agnostic Engine
-- **Internal Llama-Server**: Powered by `llama.cpp` for high-performance GGUF inference.
+- **Internal Llama-Server**: Powered by `llama.cpp` for high-performance GGUF inference. The model starts by itself, with your first message or when Memo opens, and its context size follows the model and the free memory unless you set it.
 - **Dedicated Embedding Server**: A second internal server runs specifically for memory indexing, ensuring chat performance remains untouched.
 - **Cross-Mode Architecture**: Use external API providers (OpenAI, Claude, Gemini) for chat while a tiny local model handles embeddings — both run independently.
 - **External Provider Support**: Seamlessly connects to LM-Studio or any OpenAI-compatible local API (Port 1234/8081).

@@ -29,7 +29,7 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 - Projeler bağlanabilir (`ilişkili: [[memo]]`): Obsidian grafiğinde bir kenar, MCP ajanlarına "Related project" etiketi. `memo notes vault <dir>` hepsini bir Obsidian vault'unda gösterir. Ayrıntı: [MEMORY_NOTES.md](MEMORY_NOTES.md).
 
 ### Modelden Bağımsız Motor
-- **Dahili Llama-Server**: Yüksek performanslı GGUF çıkarımı için `llama.cpp` tarafından desteklenir.
+- **Dahili Llama-Server**: Yüksek performanslı GGUF çıkarımı için `llama.cpp` tarafından desteklenir. Model kendiliğinden başlar (ilk mesajında ya da Memo açılınca); bağlam boyutu, sen ayarlamadıkça modele ve boş belleğe göre seçilir.
 - **Özel Embedding Sunucusu**: Hafıza indeksleme için özel çalışan ikinci bir dahili sunucu, ana sohbet performansını hiç etkilemez.
 - **Çapraz-Mod Mimarisi**: Sohbet için harici API sağlayıcılarını (OpenAI, Claude, Gemini) kullanırken, embedding'leri küçük yerel bir model bağımsız olarak halleder.
 - **Harici Sağlayıcı Desteği**: LM-Studio veya herhangi bir OpenAI uyumlu yerel API'ye (Port 1234/8081) sorunsuz bağlanır.

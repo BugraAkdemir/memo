@@ -70,8 +70,9 @@ memory embeddings, cloud for chat, for example):
 - Memo shows a compatibility badge based on your detected RAM/VRAM before
   you download.
 - Background download manager with real progress, pause/resume.
-- Hit "Start Model" once downloaded — a local `llama-server` process
-  starts and Memo talks to it directly, no data leaves your machine.
+- Once it is downloaded, just write: Memo starts the model with your first
+  message, no data leaves your machine. "Start Model" switches to another one
+  and sets its context size.
 
 ### External providers (Settings → API Providers)
 Click "Add Provider" and pick a type. As of this release, 12 provider

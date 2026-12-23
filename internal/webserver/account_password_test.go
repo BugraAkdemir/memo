@@ -38,7 +38,7 @@ func TestAccountPassword_WhoMaySetIt(t *testing.T) {
 			}
 			r := httptest.NewRequest(http.MethodPost, "/api/accounts/a-user/password", strings.NewReader(`{"new_password":"freshpw"}`))
 			r.SetPathValue("id", "a-user")
-			r.RemoteAddr = c.remoteAddr
+			r.RemoteAddr, r.Host = c.remoteAddr, "127.0.0.1:8090"
 			if c.token != "" {
 				r.Header.Set("X-Memo-Token", c.token)
 			}

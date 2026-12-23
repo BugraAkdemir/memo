@@ -20,6 +20,7 @@ import (
 func tunnelRequest(method, path string, headers map[string]string) *http.Request {
 	r := httptest.NewRequest(method, path, strings.NewReader("{}"))
 	r.RemoteAddr = "127.0.0.1:54321"
+	r.Host = "127.0.0.1:8090"
 	for k, v := range headers {
 		r.Header.Set(k, v)
 	}

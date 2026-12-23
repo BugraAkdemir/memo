@@ -73,7 +73,11 @@ Sadece `127.0.0.1`'e bağlı bir sunucu (masaüstü uygulamasının kendi yerel
 backend'i) o bilgisayardaki programlardan kimlik bilgisi istemez. Bir tünelin
 ya da kendi ters proxy'nin aktardığı istek bunlardan sayılmaz: 5.3.0'dan beri
 Memo yalnızca `127.0.0.1`'i dinlese bile kimlik bilgisi ister (proxy'n zaten
-giriş soruyorsa aşağıdaki `none` modunu seç). Ağdan
+giriş soruyorsa aşağıdaki `none` modunu seç). O bilgisayardaki tarayıcıda açık
+web sayfaları da bunlardan sayılmaz: Memo başka bir siteden gelen isteği
+reddeder. Bu yüzden proxy `Host` başlığını olduğu gibi iletmeli (nginx:
+`proxy_set_header Host $host;`), yoksa Memo'nun kendi sayfası yabancı görünür ve
+mesaj göndermek "403 forbidden" ile biter. Ağdan
 erişilebilir hale geldiği an (`--lan`, Docker'ın port yönlendirmesi,
 Tailscale, ngrok), dört auth modundan biri devreye giriyor:
 

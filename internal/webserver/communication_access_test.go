@@ -35,7 +35,7 @@ func TestCommunicationRoleSurvivesStreamingAndSynchronousChat(t *testing.T) {
 				if path == "/api/send/stream" {
 					handler = s.handleSendStream
 				}
-				req := httptest.NewRequest("POST", path, strings.NewReader(`{"message":"hello"}`))
+				req := httptest.NewRequest("POST", "http://127.0.0.1:8090"+path, strings.NewReader(`{"message":"hello"}`))
 				req.Header.Set("X-Memo-Token", token)
 				w := httptest.NewRecorder()
 				s.remoteAuthMiddleware(handler).ServeHTTP(w, req)

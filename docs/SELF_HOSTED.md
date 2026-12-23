@@ -70,7 +70,11 @@ A server bound only to `127.0.0.1` (the desktop app's own local backend)
 never requires a credential from programs on that computer. A request passed
 on by a tunnel or your own reverse proxy is not one of those: since 5.3.0 it
 needs a credential even when Memo listens on `127.0.0.1` only (if your proxy
-already asks for a login, choose `none` below). The moment it's reachable
+already asks for a login, choose `none` below). Web pages open in a browser on
+that computer are not one of those either: Memo refuses requests that come from
+another website. A proxy therefore has to pass the `Host` header on (nginx:
+`proxy_set_header Host $host;`), otherwise Memo's own page looks like a foreign
+one and sending a message ends in "403 forbidden". The moment it's reachable
 from the network (`--lan`, Docker's port mapping, Tailscale, ngrok), one of
 four auth modes applies:
 

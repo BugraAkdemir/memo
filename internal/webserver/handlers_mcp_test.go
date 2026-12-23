@@ -68,7 +68,7 @@ func TestMCPAgents_OnlyFromThisComputer(t *testing.T) {
 	s := &Server{bridge: agentBridge{&mockBridge{}, &calls, nil}}
 	run := func(h http.HandlerFunc, method, path, from, forwarded string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, nil)
-		r.RemoteAddr = from
+		r.RemoteAddr, r.Host = from, "127.0.0.1:8090"
 		if forwarded != "" {
 			r.Header.Set("X-Forwarded-For", forwarded)
 		}
@@ -84,14 +84,6 @@ func TestMCPAgents_OnlyFromThisComputer(t *testing.T) {
 		if w := run(s.handleMCPAgent, http.MethodPost, "/api/mcp/agents/codex", c.from, c.forwarded); w.Code != http.StatusForbidden {
 			t.Errorf("connect from %v: %d", c, w.Code)
 		}
-	}
-	// A web page in this computer's browser is no better.
-	page := httptest.NewRequest(http.MethodPost, "/api/mcp/agents/codex", nil)
-	page.RemoteAddr = here
-	page.Header.Set("Origin", "https://evil.example")
-	refused := httptest.NewRecorder()
-	if s.handleMCPAgent(refused, page); refused.Code != http.StatusForbidden {
-		t.Errorf("connect from a website: %d", refused.Code)
 	}
 	if len(calls) != 0 {
 		t.Fatalf("calls = %v", calls)

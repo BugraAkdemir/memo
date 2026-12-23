@@ -73,6 +73,7 @@ func TestDevGatewayRequireKey_NonLoopbackForcesKeyEvenWhenConfigOff(t *testing.T
 func TestDevGatewayRequireKey_LoopbackSkipsKeyWhenConfigOff(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	r.RemoteAddr = "127.0.0.1:54321"
+	r.Host = "127.0.0.1:8090"
 	if devGatewayRequireKey(r, false) {
 		t.Fatal("expected a genuine same-machine loopback caller to still be able to skip the key when the toggle is off")
 	}
@@ -86,6 +87,7 @@ func TestDevGatewayRequireKey_LoopbackSkipsKeyWhenConfigOff(t *testing.T) {
 func TestDevGatewayRequireKey_LoopbackButForwardedStillRequiresKey(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	r.RemoteAddr = "127.0.0.1:54321"
+	r.Host = "127.0.0.1:8090"
 	r.Header.Set("X-Forwarded-For", "203.0.113.9")
 	if !devGatewayRequireKey(r, false) {
 		t.Fatal("expected a tunnel-relayed loopback connection to still require the API key")
@@ -95,6 +97,7 @@ func TestDevGatewayRequireKey_LoopbackButForwardedStillRequiresKey(t *testing.T)
 func TestDevGatewayRequireKey_ConfiguredOnAlwaysRequiresKey(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	r.RemoteAddr = "127.0.0.1:54321"
+	r.Host = "127.0.0.1:8090"
 	if !devGatewayRequireKey(r, true) {
 		t.Fatal("expected the configured toggle=true to always require the key, even for loopback")
 	}

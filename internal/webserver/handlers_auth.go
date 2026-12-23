@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -282,7 +284,7 @@ func (s *Server) callerIsAdmin(r *http.Request) bool {
 // callerIsAdmin on purpose: a paired phone passes that one too, but a device
 // token found on a lost phone must not be enough to take over the accounts.
 func (s *Server) isLocalOwner(r *http.Request) bool {
-	if !isLoopbackIP(requestIP(r)) || isForwardedRequest(r) {
+	if !fromThisComputer(r) {
 		return false
 	}
 	cred := remoteCredential(r)
@@ -486,12 +488,12 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		// refuseSetupViaTunnel), so a visitor there gets the sign-in screen.
 		"needs_setup": s.fullBridge.NeedsSetup() && !s.viaMemoTunnel(r),
 		"auth_mode":   s.authModeFor(r),
-		// loopback mirrors remoteAuthOK's trust model exactly, including
-		// the isForwardedRequest exception — a client relayed through a
-		// local reverse proxy/tunnel to 127.0.0.1 must still see false
-		// here and go through the real login gate, not just skip it
-		// because the connection happens to be loopback at the TCP level.
-		"loopback": isLoopbackIP(requestIP(r)) && !isForwardedRequest(r),
+		// loopback mirrors remoteAuthOK's trust model exactly — a client
+		// relayed through a local reverse proxy/tunnel to 127.0.0.1 must
+		// still see false here and go through the real login gate, not just
+		// skip it because the connection happens to be loopback at the TCP
+		// level.
+		"loopback": fromThisComputer(r),
 		// install_id lets a client detect that this backend is not the one
 		// it stored its auth state against — a wipe+reinstall, or the same
 		// browser pointed at a different Memo. Opaque random value, no
@@ -505,9 +507,40 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 
 // fromThisComputer reports whether r was sent by software on the computer Memo
 // runs on. "Loopback" alone does not say that: a tunnel or proxy connects from
-// there too.
+// there too, and so does the browser for any page the person has open.
 func fromThisComputer(r *http.Request) bool {
-	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r)
+	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r) && namesThisComputer(r.Host)
+}
+
+// namesThisComputer reports whether a Host header can only mean the computer it
+// arrived at: an IP address, a name without a dot such as localhost, or this
+// computer's own name. Anybody can register any other name and point it at
+// 127.0.0.1 after the person has opened a page there (DNS rebinding). The browser
+// then takes the page for Memo's own and would let it read every answer.
+func namesThisComputer(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+	if !strings.Contains(host, ".") || net.ParseIP(host) != nil {
+		return true
+	}
+	own, err := os.Hostname()
+	return err == nil && strings.EqualFold(host, own)
+}
+
+// fromForeignPage reports whether a web page that is not Memo's own sent r. The
+// browser names the page in Origin whenever a request could change something;
+// programs send none. Without this check any page could have started the agent or
+// deleted chats: a plain form post needs no permission from Memo first. Relayed
+// requests are left to the login, because a proxy may have renamed the host.
+func fromForeignPage(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || isForwardedRequest(r) || isLoopbackOrigin(origin) {
+		return false
+	}
+	u, err := url.Parse(origin)
+	return err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host)
 }
 
 // refuseSetupWithoutCode answers a first-run setup request from another device
@@ -640,7 +673,7 @@ func (s *Server) handleSetupDecline(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	if !isLoopbackIP(requestIP(r)) || isForwardedRequest(r) {
+	if !fromThisComputer(r) {
 		http.Error(w, "loopback only", http.StatusForbidden)
 		return
 	}

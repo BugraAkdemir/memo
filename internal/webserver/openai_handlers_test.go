@@ -41,6 +41,7 @@ func TestHandleOpenAIModels_LoopbackWithConfigOffSkipsKey(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8090"
 	w := httptest.NewRecorder()
 	s.handleOpenAIModels(w, req)
 
@@ -79,6 +80,7 @@ func TestHandleOpenAIChatCompletions_LoopbackButForwardedStillRequiresKey(t *tes
 	body := strings.NewReader(`{"model":"local/qwen2.5","messages":[{"role":"user","content":"hi"}]}`)
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", body)
 	req.RemoteAddr = "127.0.0.1:54321"
+	req.Host = "127.0.0.1:8090"
 	req.Header.Set("X-Forwarded-For", "203.0.113.9")
 	w := httptest.NewRecorder()
 	s.handleOpenAIChatCompletions(w, req)

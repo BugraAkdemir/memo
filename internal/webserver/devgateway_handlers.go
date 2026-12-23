@@ -153,7 +153,7 @@ func devGatewayRequireKey(r *http.Request, configuredRequireAPIKey bool) bool {
 	if configuredRequireAPIKey {
 		return true
 	}
-	return !(isLoopbackIP(requestIP(r)) && !isForwardedRequest(r))
+	return !fromThisComputer(r)
 }
 
 // devGatewayAuthOK reports whether an incoming /v1/messages request may

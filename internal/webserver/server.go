@@ -1380,7 +1380,8 @@ func isLoopbackListen(addr string) bool {
 // proxy also connects from 127.0.0.1, so a forwarded request always goes on to
 // the mode check. Turning remote access off once left Memo's own public
 // tunnel running, and this shortcut then let the internet in with no
-// credential at all.
+// credential at all. The same goes for a request addressed to a name that is not
+// this computer's (see namesThisComputer).
 //
 //   - "none":  always passes — the deliberately insecure opt-in; callers must
 //     surface a loud warning elsewhere (see warnAuthDisabled), this function
@@ -1396,8 +1397,7 @@ func isLoopbackListen(addr string) bool {
 //   - anything else (shouldn't happen — validate() defaults empty to
 //     "token"): fails closed.
 func remoteAuthOK(listenAddr, mode string, r *http.Request, verifyDevice, validateSession func(string) bool) bool {
-	forwarded := isForwardedRequest(r)
-	if isLoopbackListen(listenAddr) && !forwarded {
+	if isLoopbackListen(listenAddr) && !isForwardedRequest(r) && namesThisComputer(r.Host) {
 		return true
 	}
 	if mode == "none" {
@@ -1421,7 +1421,7 @@ func remoteAuthOK(listenAddr, mode string, r *http.Request, verifyDevice, valida
 	// completely bypassing password/token auth. isForwardedRequest's
 	// comment explains why checking for proxy-forwarding headers here is
 	// safe to use as a "don't trust this" signal.
-	if isLoopbackIP(requestIP(r)) && !forwarded {
+	if fromThisComputer(r) {
 		return true
 	}
 	cred := remoteCredential(r)
@@ -1447,6 +1447,12 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.fullBridge == nil {
 			next.ServeHTTP(w, r)
+			return
+		}
+		// Before everything that needs no credential: the login, the first
+		// setup, the /v1 gateway, and whatever this computer may do.
+		if fromForeignPage(r) {
+			http.Error(w, "forbidden: this request comes from another website (behind your own proxy, let it pass the Host header on)", http.StatusForbidden)
 			return
 		}
 		// Worker join registration: a joining machine has no X-Memo-Token —

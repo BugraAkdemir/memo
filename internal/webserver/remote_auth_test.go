@@ -25,7 +25,7 @@ var neverPasses = func(string) bool { return false }
 // back off) must never require a credential — this is exactly today's
 // behavior for the local Flutter/CLI clients, unchanged by BUG-C1's fix.
 func TestRemoteAuthOK_LocalOnlyAlwaysPasses(t *testing.T) {
-	r := httptest.NewRequest(http.MethodGet, "/api/wipe", nil)
+	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/wipe", nil)
 	if !remoteAuthOK("127.0.0.1", "token", r, neverPasses, neverPasses) {
 		t.Fatal("expected local-only bind to pass with no credential presented")
 	}
@@ -71,6 +71,7 @@ func TestRemoteAuthOK_LoopbackSourcePasses(t *testing.T) {
 	for _, mode := range []string{"token", "password", "token_password"} {
 		r := httptest.NewRequest(http.MethodGet, "/api/wipe", nil)
 		r.RemoteAddr = "127.0.0.1:54321"
+		r.Host = "127.0.0.1:8090"
 		if !remoteAuthOK("0.0.0.0", mode, r, neverPasses, neverPasses) {
 			t.Errorf("mode %s: expected loopback request to pass with no credential", mode)
 		}
@@ -82,6 +83,7 @@ func TestRemoteAuthOK_LoopbackSourcePasses(t *testing.T) {
 func TestRemoteAuthOK_LoopbackIPv6Passes(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/api/wipe", nil)
 	r.RemoteAddr = "[::1]:54321"
+	r.Host = "127.0.0.1:8090"
 	if !remoteAuthOK("0.0.0.0", "password", r, neverPasses, neverPasses) {
 		t.Fatal("expected ::1 loopback request to pass with no credential")
 	}
@@ -113,6 +115,7 @@ func TestRemoteAuthOK_LoopbackDoesNotExemptForwardedRequest(t *testing.T) {
 	for _, h := range headers {
 		r := httptest.NewRequest(http.MethodGet, "/api/wipe", nil)
 		r.RemoteAddr = "127.0.0.1:54321"
+		r.Host = "127.0.0.1:8090"
 		r.Header.Set(h, "203.0.113.7")
 		if remoteAuthOK("0.0.0.0", "password", r, neverPasses, neverPasses) {
 			t.Errorf("header %s: expected a forwarded loopback request without credential to be rejected", h)
@@ -127,6 +130,7 @@ func TestRemoteAuthOK_LoopbackDoesNotExemptForwardedRequest(t *testing.T) {
 func TestRemoteAuthOK_LoopbackForwardedRequestStillPassesWithCredential(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/api/wipe", nil)
 	r.RemoteAddr = "127.0.0.1:54321"
+	r.Host = "127.0.0.1:8090"
 	r.Header.Set("X-Forwarded-For", "203.0.113.7")
 	r.Header.Set("Authorization", "Bearer memo-sometoken")
 	if !remoteAuthOK("0.0.0.0", "token", r, fixedCheck("memo-sometoken"), neverPasses) {
@@ -325,6 +329,7 @@ func TestHandleSetupStatus_ReportsLoopback(t *testing.T) {
 
 	local := httptest.NewRequest(http.MethodGet, "/api/setup/status", nil)
 	local.RemoteAddr = "127.0.0.1:54321"
+	local.Host = "127.0.0.1:8090"
 	wLocal := httptest.NewRecorder()
 	s.handleSetupStatus(wLocal, local)
 	if !strings.Contains(wLocal.Body.String(), `"loopback":true`) {
@@ -349,6 +354,7 @@ func TestHandleSetupStatus_ForwardedLoopbackReportsFalse(t *testing.T) {
 
 	r := httptest.NewRequest(http.MethodGet, "/api/setup/status", nil)
 	r.RemoteAddr = "127.0.0.1:54321"
+	r.Host = "127.0.0.1:8090"
 	r.Header.Set("Cf-Connecting-Ip", "203.0.113.7")
 	w := httptest.NewRecorder()
 	s.handleSetupStatus(w, r)
@@ -477,6 +483,7 @@ func TestHandleSetupDecline_LoopbackOnly(t *testing.T) {
 
 	localReq := httptest.NewRequest(http.MethodPost, "/api/setup/decline", nil)
 	localReq.RemoteAddr = "127.0.0.1:54321"
+	localReq.Host = "127.0.0.1:8090"
 	lw := httptest.NewRecorder()
 	s.handleSetupDecline(lw, localReq)
 	if lw.Code != http.StatusOK {
@@ -771,7 +778,7 @@ func TestSetup_FromAnotherDeviceNeedsTheCode(t *testing.T) {
 			} {
 				body := `{"username":"alice","password":"a-long-password","name":"phone","setup_code":"` + c.code + `"}`
 				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
-				req.RemoteAddr = c.from
+				req.RemoteAddr, req.Host = c.from, "127.0.0.1:8090"
 				if c.forwarded != "" {
 					req.Header.Set("X-Forwarded-For", c.forwarded)
 				}

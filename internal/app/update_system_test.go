@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"memo/internal/bysystem"
 	"memo/internal/updater"
 )
 
 func systemFacts() *installFacts {
 	f := facts("linux", "amd64", "/usr/lib/memo/memo-backend", nil,
-		"/usr/lib/memo/memo-backend", "/usr/lib/memo/run_memo.sh", "/usr/lib/memo/"+updater.SystemMarker)
+		"/usr/lib/memo/memo-backend", "/usr/lib/memo/run_memo.sh", "/usr/lib/memo/"+bysystem.Marker)
 	return &f
 }
 

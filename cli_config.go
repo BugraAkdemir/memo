@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/config"
 	"memo/internal/replcli"
 )
@@ -148,7 +149,7 @@ func printConfigStored(key, raw, stored string) {
 // where it is, unlike with splitFlagsAndPositional: a value may start with a
 // dash ("memo config set some.number -1").
 func splitConfigArgs(args []string) (rest []string, port int, token string, err error) {
-	port = 8090
+	port = bysystem.Port()
 	for i := 0; i < len(args); i++ {
 		name, value, hasValue := strings.Cut(args[i], "=")
 		switch name {

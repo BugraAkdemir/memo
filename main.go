@@ -22,6 +22,7 @@ import (
 
 	"memo/internal/api"
 	"memo/internal/app"
+	"memo/internal/bysystem"
 	"memo/internal/config"
 	"memo/internal/logx"
 	"memo/internal/procjob"
@@ -75,7 +76,7 @@ func main() {
 		}
 	}
 
-	port := flag.Int("port", 8090, "Backend REST API port — used both for a standalone --headless server and for the backend an interactive terminal session talks to")
+	port := flag.Int("port", bysystem.Port(), "Backend REST API port — used both for a standalone --headless server and for the backend an interactive terminal session talks to")
 	headless := flag.Bool("headless", false, "Force headless mode (no terminal REPL) even from an interactive terminal")
 	autoShutdown := flag.Bool("auto-shutdown", false, "internal: set by memo itself when it spawns a detached backend for a terminal session — shuts down once no CLI/GUI client is attached (see internal/app/clients.go). Do not set this for a standalone/service backend.")
 	desktopSession := flag.Bool("desktop-session", false, "internal: supervise desktop UI + owned headless backend cleanly across platforms")
@@ -165,12 +166,7 @@ func main() {
 	// context) — no new backend started (port already bound), but the
 	// process then blocked forever in the signal-wait loop, never exiting
 	// on its own (BUG-L1).
-	promptFlagPassed := false
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == "p" {
-			promptFlagPassed = true
-		}
-	})
+	promptFlagPassed := flagPassed("p")
 
 	// Words nothing above took. --desktop-session hands its own to the UI.
 	if rest := flag.Args(); len(rest) > 0 && !*desktopSession {
@@ -245,6 +241,16 @@ func main() {
 	statusCancel()
 
 	if !interactive {
+		if bysystem.Installed() {
+			if alreadyRunning { // the service manager would wait for this one forever
+				fmt.Fprintln(os.Stderr, "FATAL: Memo is already running at", baseURL)
+				os.Exit(1)
+			}
+			if !flagPassed("port") {
+				*port = bysystem.FreePort()
+				client = replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", *port))
+			}
+		}
 		var ownerGone atomic.Bool
 		// Headless: this process itself is the backend — either a
 		// standalone service (plain --headless, e.g. for remote access or
@@ -306,6 +312,9 @@ func main() {
 					fatalExit("backend %d portunda ayağa kalkmadı", *port)
 				}
 				log.Printf("Memo backend server running on port %d", *port)
+				if bysystem.Installed() {
+					defer bysystem.Announce(*port)()
+				}
 
 				if *lanMode {
 					if err := a.OpenNetwork(*port); err != nil {
@@ -380,10 +389,13 @@ func main() {
 	// registry (internal/app/clients.go) decides that.
 	ownBackend := !alreadyRunning
 	if ownBackend {
-		if err := spawnDetachedBackend(*port); err != nil {
+		var err error
+		if *port, err = startBackend(*port); err != nil {
 			fmt.Fprintf(os.Stderr, "FATAL: %v\n", err)
 			os.Exit(1)
 		}
+		baseURL = fmt.Sprintf("http://127.0.0.1:%d", *port)
+		client = replcli.NewClient(baseURL)
 		if !waitForBackend(client, 10*time.Second) {
 			fmt.Fprintf(os.Stderr, "FATAL: backend %d portunda ayağa kalkmadı (bkz. %s)\n", *port, config.DataPath("backend.log"))
 			os.Exit(1)
@@ -472,6 +484,12 @@ func main() {
 			// Not registered yet (or registration failed) — nothing to unregister.
 		}
 	}
+}
+
+// flagPassed reports whether a top-level flag was given, whatever its value.
+func flagPassed(name string) (passed bool) {
+	flag.Visit(func(f *flag.Flag) { passed = passed || f.Name == name })
+	return passed
 }
 
 // isInteractive reports whether stdin is an interactive terminal, including

@@ -506,9 +506,10 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 
 // fromThisComputer reports whether r was sent by software on the computer Memo
 // runs on. "Loopback" alone does not say that: a tunnel or proxy connects from
-// there too, and so does the browser for any page the person has open.
+// there too, and so does the browser for any page the person has open. On a computer
+// that several people use, a program of somebody else counts as another device.
 func fromThisComputer(r *http.Request) bool {
-	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r) && namesThisComputer(r.Host)
+	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r) && namesThisComputer(r.Host) && !fromAnotherPerson(r)
 }
 
 // namesThisComputer reports whether a Host header can only mean the computer it

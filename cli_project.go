@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/replcli"
 )
 
@@ -27,7 +28,7 @@ func runProjectCommand(args []string) int {
 		verb, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet("project", flag.ContinueOnError)
-	port := fs.Int("port", 8090, "Backend port")
+	port := fs.Int("port", bysystem.Port(), "Backend port")
 	flagArgs, positional := splitFlagsAndPositional(args, nil)
 	if err := fs.Parse(flagArgs); err != nil {
 		return 1

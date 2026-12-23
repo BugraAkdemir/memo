@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/replcli"
 )
 
@@ -27,7 +28,7 @@ func runRemoteCommand(args []string) int {
 
 	fs := flag.NewFlagSet("remote "+verb, flag.ContinueOnError)
 	fs.Usage = printRemoteUsage
-	port := fs.Int("port", 8090, "Backend port")
+	port := fs.Int("port", bysystem.Port(), "Backend port")
 	token := fs.String("token", "", tokenFlagHelp)
 	username := fs.String("username", "", "Username (set-mode/login)")
 	password := fs.String("password", "", "Password (set-mode/login, add-account)")

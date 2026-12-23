@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/replcli"
 )
 
@@ -24,7 +25,7 @@ func runAgentCommand(args []string) int {
 
 	fs := flag.NewFlagSet("agent "+verb, flag.ContinueOnError)
 	fs.Usage = printAgentUsage
-	port := fs.Int("port", 8090, "Backend port")
+	port := fs.Int("port", bysystem.Port(), "Backend port")
 	token := fs.String("token", "", tokenFlagHelp)
 	flagArgs, positional := splitFlagsAndPositional(args[1:], nil)
 	if err := fs.Parse(flagArgs); err != nil {

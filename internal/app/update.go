@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/components"
 	"memo/internal/config"
 	"memo/internal/llama"
@@ -105,7 +106,7 @@ var updatePlatforms = map[string]bool{
 
 // classifyInstall decides how this install can be updated and where it lives.
 func classifyInstall(f installFacts) (mode, dir, launcher string) {
-	if f.Exe != "" && f.Exists(filepath.Join(filepath.Dir(f.Exe), updater.SystemMarker)) {
+	if f.Exe != "" && f.Exists(filepath.Join(filepath.Dir(f.Exe), bysystem.Marker)) {
 		return updater.ModeSystem, "", ""
 	}
 	platform := f.GOOS + "-" + f.GOARCH

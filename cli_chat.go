@@ -32,9 +32,11 @@ func ensureBackendRunning(port int) (*replcli.Client, error) {
 	statusCancel()
 
 	if !alreadyRunning {
-		if err := spawnDetachedBackend(port); err != nil {
+		var err error
+		if port, err = startBackend(port); err != nil {
 			return nil, err
 		}
+		client = replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port))
 		if !waitForBackend(client, 10*time.Second) {
 			return nil, fmt.Errorf("backend %d portunda ayağa kalkmadı (bkz. %s) / backend did not come up on port %d (see %s)", port, config.DataPath("backend.log"), port, config.DataPath("backend.log"))
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"memo/internal/bysystem"
 	"memo/internal/fileutil"
 	"memo/internal/localonly"
 	"memo/internal/logx"
@@ -43,7 +44,8 @@ var (
 // the same location installer.iss pre-creates with users-full permissions.
 //
 // On Linux/macOS the historical process-relative "data" directory is kept so
-// portable (AppImage) and development runs are unaffected.
+// portable (AppImage) and development runs are unaffected. A Memo that came with
+// the system keeps it in ~/.memo: its own folder is read-only and shared.
 //
 // The MEMO_DATA_DIR environment variable overrides the resolved location.
 func DataDir() string {
@@ -124,6 +126,9 @@ func resolveDataDir() string {
 		if base != "" {
 			return filepath.Join(base, "Memo", "data")
 		}
+	}
+	if bysystem.Installed() {
+		return bysystem.DataDir()
 	}
 	return "data"
 }

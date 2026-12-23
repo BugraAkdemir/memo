@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"memo/internal/bysystem"
 )
 
 const systemdUnitName = "memo.service"
@@ -30,6 +32,11 @@ func runServiceCommand(args []string) int {
 	if len(args) < 1 {
 		printServiceUsage()
 		return 1
+	}
+
+	if bysystem.Installed() && (args[0] == "install" || args[0] == "uninstall") {
+		fmt.Println("Memo bu sistemde zaten bir hizmet. / Memo already is a service of this system.")
+		return 0
 	}
 
 	switch args[0] {

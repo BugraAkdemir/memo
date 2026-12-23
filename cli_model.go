@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/gguf"
 	"memo/internal/replcli"
 )
@@ -27,7 +28,7 @@ func runModelCommand(args []string) int {
 
 	fs := flag.NewFlagSet("model "+verb, flag.ContinueOnError)
 	fs.Usage = printModelUsage
-	port := fs.Int("port", 8090, "Backend port")
+	port := fs.Int("port", bysystem.Port(), "Backend port")
 	token := fs.String("token", "", tokenFlagHelp)
 	size := fs.Int64("size", 0, "download: expected file size in bytes (memo model files <repo> reports it) — only used to show a percentage, the download itself works without it")
 	ctxSize := fs.Int("ctx", 0, "start: context size, 0 = backend default")

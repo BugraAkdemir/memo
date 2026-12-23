@@ -12,6 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"memo/internal/bysystem"
 	"memo/internal/config"
 	"memo/internal/fileutil"
 	"memo/internal/replcli"
@@ -50,7 +51,7 @@ type doctorEnv struct {
 // is 1 when something keeps Memo from answering.
 func runDoctorCommand(args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	port := fs.Int("port", 8090, "Backend port")
+	port := fs.Int("port", bysystem.Port(), "Backend port")
 	token := fs.String("token", "", tokenFlagHelp)
 	lang := fs.String("lang", "", "tr | en")
 	if err := fs.Parse(args); err != nil {

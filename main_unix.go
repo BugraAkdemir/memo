@@ -10,3 +10,8 @@ import "syscall"
 func detachAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true}
 }
+
+// execProgram replaces this process with the program at path.
+func execProgram(path string, env []string) error {
+	return syscall.Exec(path, []string{path}, env)
+}

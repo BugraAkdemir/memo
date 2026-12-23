@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"memo/internal/bysystem"
 	"memo/internal/mail"
 	"memo/internal/memory/memcmd"
 	"memo/internal/twin"
-	"memo/internal/updater"
 	"net"
 	"net/url"
 	"os"
@@ -900,33 +900,43 @@ func (s *session) cmdGui() {
 // binary-discovery rules as the REPL's own /gui command, and having two
 // copies of them is how they drift apart.
 func LaunchGUI() error {
-	exe, err := os.Executable()
+	guiPath, err := GUIPath()
 	if err != nil {
-		return fmt.Errorf(t("exe_path_not_found"), err)
+		return err
 	}
-	name := guiBinaryName()
-	var guiPath string
-	var lastTried string
-	for _, dir := range guiSearchDirs(exe) {
-		candidate := filepath.Join(dir, name)
-		lastTried = candidate
-		if _, err := os.Stat(candidate); err == nil {
-			guiPath = candidate
-			break
-		}
-	}
-	if guiPath == "" {
-		return fmt.Errorf(t("gui_not_found"), lastTried)
-	}
-
 	cmd := exec.Command(guiPath)
 	// The Flutter build's lib/ and flutter_assets/ live next to the binary
 	// itself, not next to the CLI — run from guiPath's own directory.
 	cmd.Dir = filepath.Dir(guiPath)
+	if bysystem.Installed() {
+		cmd.Env = append(os.Environ(), GUIBackendEnv(bysystem.Port()))
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf(t("gui_start_failed"), err)
 	}
 	return nil
+}
+
+// GUIBackendEnv is the environment entry that tells the desktop app where the
+// backend listens.
+func GUIBackendEnv(port int) string {
+	return fmt.Sprintf("MEMO_BACKEND_URL=http://127.0.0.1:%d", port)
+}
+
+// GUIPath finds the bundled desktop app.
+func GUIPath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf(t("exe_path_not_found"), err)
+	}
+	var lastTried string
+	for _, dir := range guiSearchDirs(exe) {
+		lastTried = filepath.Join(dir, guiBinaryName())
+		if _, err := os.Stat(lastTried); err == nil {
+			return lastTried, nil
+		}
+	}
+	return "", fmt.Errorf(t("gui_not_found"), lastTried)
 }
 
 // guiSearchDirs returns the directories to look for the bundled GUI binary
@@ -988,7 +998,7 @@ func (s *session) findModel(name string, wantEmbedding bool) (*LocalModel, error
 // /remote's ngrok-token prompt and every agent tool permission prompt in
 // this codebase already treat carefully, never silently.
 func (s *session) cmdUpdate() {
-	if updater.BySystem() {
+	if bysystem.Installed() {
 		fmt.Fprintln(s.out, dim(t("update_by_system")))
 		return
 	}

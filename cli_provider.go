@@ -9,6 +9,7 @@ import (
 
 	"flag"
 
+	"memo/internal/bysystem"
 	"memo/internal/replcli"
 )
 
@@ -28,7 +29,7 @@ func runProviderCommand(args []string) int {
 
 	fs := flag.NewFlagSet("provider "+verb, flag.ContinueOnError)
 	fs.Usage = printProviderUsage
-	port := fs.Int("port", 8090, "Backend port")
+	port := fs.Int("port", bysystem.Port(), "Backend port")
 	token := fs.String("token", "", tokenFlagHelp)
 	ptype := fs.String("type", "", "Sağlayıcı tipi / provider type (openai, claude, gemini, grok, groq, openrouter, ollama, opencode-zen, opencode-go, custom)")
 	name := fs.String("name", "", "Görünen ad — set-active/list için benzersiz kimlik olarak kullanılır / display name — used as the unique identifier in set-active/list")

@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"memo/internal/browseropen"
+	"memo/internal/bysystem"
 	"memo/internal/config"
 	"memo/internal/llama"
 	"memo/internal/replcli"
-	"memo/internal/updater"
 )
 
 // Public endpoints the informational flags point at. Kept next to each other
@@ -153,7 +153,7 @@ func runOpenURL(label, u string) int {
 // REPL's own /update command runs; kept here as a flag so it also works
 // without starting a session first.
 func runUpdate() int {
-	if updater.BySystem() {
+	if bysystem.Installed() {
 		fmt.Println("Memo sistemle birlikte güncellenir / Memo is updated together with the system.")
 		return 0
 	}
@@ -176,6 +176,9 @@ func runUpdate() int {
 // discovery rules rather than duplicating them here.
 func runGUI() int {
 	chooseLanguage()
+	if bysystem.Installed() {
+		return becomeWindow()
+	}
 	if err := replcli.LaunchGUI(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1

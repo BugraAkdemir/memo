@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"memo/internal/bysystem"
 	"memo/internal/logx"
 )
 
@@ -18,7 +19,7 @@ import (
 func portCommand(name string, run func(port int) int) func([]string) int {
 	return func(args []string) int {
 		fs := flag.NewFlagSet(name, flag.ContinueOnError)
-		port := fs.Int("port", 8090, "Backend port")
+		port := fs.Int("port", bysystem.Port(), "Backend port")
 		if err := fs.Parse(args); err != nil {
 			return 2
 		}

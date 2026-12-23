@@ -47,7 +47,7 @@ func answerFirst(w http.ResponseWriter, r *http.Request) {
 type connKey struct{}
 
 func withConn(ctx context.Context, c net.Conn) context.Context {
-	return context.WithValue(ctx, connKey{}, c)
+	return withPerson(context.WithValue(ctx, connKey{}, c), c)
 }
 
 // otherDevices are the open connections of other devices. They belong to the

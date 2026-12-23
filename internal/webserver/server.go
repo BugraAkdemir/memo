@@ -1403,7 +1403,8 @@ func isLoopbackListen(addr string) bool {
 // the mode check. Turning remote access off once left Memo's own public
 // tunnel running, and this shortcut then let the internet in with no
 // credential at all. The same goes for a request addressed to a name that is not
-// this computer's (see namesThisComputer).
+// this computer's (see namesThisComputer) and for a program of somebody else who is
+// logged in on this computer (see fromAnotherPerson).
 //
 //   - "none":  always passes — the deliberately insecure opt-in; callers must
 //     surface a loud warning elsewhere (see warnAuthDisabled), this function
@@ -1419,7 +1420,7 @@ func isLoopbackListen(addr string) bool {
 //   - anything else (shouldn't happen — validate() defaults empty to
 //     "token"): fails closed.
 func remoteAuthOK(listenAddr, mode string, r *http.Request, verifyDevice, validateSession func(string) bool) bool {
-	if isLoopbackListen(listenAddr) && !isForwardedRequest(r) && namesThisComputer(r.Host) {
+	if isLoopbackListen(listenAddr) && !isForwardedRequest(r) && namesThisComputer(r.Host) && !fromAnotherPerson(r) {
 		return true
 	}
 	if mode == "none" {

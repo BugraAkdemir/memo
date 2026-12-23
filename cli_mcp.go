@@ -18,6 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"memo/internal/bysystem"
 	"memo/internal/logx"
 	"memo/internal/mcpinstall"
 	"memo/internal/mcpserver"
@@ -52,7 +53,7 @@ func runMCPCommand(args []string) int {
 
 	fs := flag.NewFlagSet("mcp "+verb, flag.ContinueOnError)
 	fs.Usage = printMCPUsage
-	port := fs.Int("port", 8090, "Backend port")
+	port := fs.Int("port", bysystem.Port(), "Backend port")
 	token := fs.String("token", "", "MCP client token for serve (default: $MEMO_MCP_TOKEN)")
 	groups := fs.String("groups", "", "Comma-separated tool groups for client create (default: web,memory,calendar,skills)")
 	addGroups := fs.String("add-groups", "", "client update: comma-separated groups to add to the current ones (e.g. memory_write)")
@@ -335,7 +336,7 @@ func newBridgeStarter(client *replcli.Client, port int, autoStart bool, exe stri
 	return &bridgeStarter{
 		autoStart: autoStart && !isAppImageCopy(exe),
 		running:   func(ctx context.Context) bool { return client.Status(ctx) == nil },
-		spawn:     func() error { return spawnDetachedBackend(port) },
+		spawn:     func() error { _, err := startBackend(port); return err },
 		now:       time.Now,
 	}
 }

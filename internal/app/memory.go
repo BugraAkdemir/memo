@@ -340,8 +340,8 @@ func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, tu
 	}
 
 	facts := parseExtractedFacts(reply2, turns)
-	if len(facts) == 0 {
-		return true
+	if len(facts) == 0 || a.chatDeleted(chatID) {
+		return true // nothing to keep, or the chat was deleted meanwhile
 	}
 
 	// Dedup against what's already pinned (see BUG-M6): the same durable
@@ -362,9 +362,7 @@ func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, tu
 			logx.Printf("MEMORY: skipping duplicate extracted fact: %q", truncate.Text(fact, 60))
 			continue
 		}
-		if slices.ContainsFunc(rejected, func(r string) bool {
-			return normalizeFactText(r) == key || memory.NearDuplicateContent(r, fact)
-		}) {
+		if slices.ContainsFunc(rejected, func(r string) bool { return repeatsRejected(fact, r) }) {
 			logx.Printf("MEMORY: not learning again what was deleted: %q", truncate.Text(fact, 60))
 			continue
 		}
@@ -373,6 +371,24 @@ func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, tu
 			continue
 		}
 		pinned[key] = struct{}{}
+	}
+	return true
+}
+
+// repeatsRejected reports whether fact says again what a person deleted. A
+// fact with a new word in it (another city) is a correction and may be learned.
+func repeatsRejected(fact, rejected string) bool {
+	if normalizeFactText(fact) == normalizeFactText(rejected) {
+		return true
+	}
+	if !memory.NearDuplicateContent(rejected, fact) {
+		return false
+	}
+	old := memcmd.Words(rejected)
+	for _, w := range memcmd.ContentWords(fact) {
+		if !slices.ContainsFunc(old, func(o string) bool { return memcmd.SameWord(w, o) }) {
+			return false
+		}
 	}
 	return true
 }

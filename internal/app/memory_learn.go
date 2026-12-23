@@ -116,14 +116,13 @@ func lastItems(items []learnItem) []learnItem {
 func (a *App) learnFrom(ctx context.Context, batch []learnItem) (left []learnItem) {
 	provider := a.GetActiveProvider()
 	ownModel := a.decisionSettings().DecisionEnabled
-	sm := a.getSessionManager()
 	var chats []string
 	byChat := map[string][]learnItem{}
 	for _, it := range batch {
 		if !ownModel && it.provider != provider {
 			continue
 		}
-		if it.chatID != "" && sm != nil && !sm.SessionExists(it.chatID) {
+		if a.chatDeleted(it.chatID) {
 			continue
 		}
 		if _, seen := byChat[it.chatID]; !seen {
@@ -142,6 +141,12 @@ func (a *App) learnFrom(ctx context.Context, batch []learnItem) (left []learnIte
 		}
 	}
 	return left
+}
+
+// chatDeleted reports whether the chat something was said in is gone by now.
+func (a *App) chatDeleted(chatID string) bool {
+	sm := a.getSessionManager()
+	return chatID != "" && sm != nil && !sm.SessionExists(chatID)
 }
 
 // learnLater keeps item for a quiet moment (learnWhenQuiet).

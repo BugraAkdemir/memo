@@ -259,10 +259,19 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
   static String _fold(String s) =>
       s.replaceAll(RegExp('[İIı]'), 'i').toLowerCase();
 
+  /// [_factProject], or all once that project has no facts left: its chip is
+  /// gone then, and the list must not stay empty behind it.
+  String? get _shownProject {
+    final id = _factProject;
+    if (id == null || id.isEmpty) return id;
+    return _knownFacts.any((f) => f.projectId == id) ? id : null;
+  }
+
   List<MemorySearchResult> get _visibleFacts {
     final query = _fold(_factSearchController.text.trim());
+    final project = _shownProject;
     return _knownFacts
-        .where((f) => _factProject == null || f.projectId == _factProject)
+        .where((f) => project == null || f.projectId == project)
         .where((f) => query.isEmpty || _fold(f.content).contains(query))
         .toList();
   }
@@ -839,7 +848,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
     };
     Widget chip(String label, String? project) => ChoiceChip(
       label: Text(label),
-      selected: _factProject == project,
+      selected: _shownProject == project,
       onSelected: (_) => _filterFacts(() => _factProject = project),
     );
     return Column(

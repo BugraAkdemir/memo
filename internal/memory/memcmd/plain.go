@@ -194,6 +194,12 @@ func plainForget(ts []token) (string, bool) {
 	if len(ts) < 2 {
 		return "", false
 	}
+	// "forget about the tests, just fix the build" is a message for the model.
+	for _, t := range ts[:len(ts)-1] {
+		if strings.ContainsAny(t.raw[len(t.raw)-1:], ",;.!?") {
+			return "", false
+		}
+	}
 	if n := starts(ts, "forget that", "forget about", "forget everything about", "forget anything about", "forget what you know about",
 		"forget all about", "stop remembering"); n > 0 && n < len(ts) {
 		return rawText(ts[n:]), true

@@ -23,6 +23,7 @@ class _Api extends MemoApiClient {
   _Api() : super(baseUrl: 'http://memo.test');
 
   bool learnFails = false;
+  bool projectGone = false;
   bool? learn;
   final undone = <String>[];
   final cleared = <String>[];
@@ -42,7 +43,8 @@ class _Api extends MemoApiClient {
   Future<List<MemorySearchResult>> getKnownFacts() async => [
     _fact('a', 'Köpeğimin adı Zeytin'),
     _fact('b', 'ISPARTA\'da doğdu'),
-    _fact('c', 'Deploys with make release', project: 'shop'),
+    if (!projectGone)
+      _fact('c', 'Deploys with make release', project: 'shop'),
   ];
 
   @override
@@ -145,6 +147,20 @@ void main() {
       find.text(L10n.t('memory_selection_count', {'n': '1'})),
       findsNothing,
     );
+  });
+
+  testWidgets('a filter on a project without facts left shows all again', (
+    tester,
+  ) async {
+    final api = _Api();
+    await _pump(tester, api, const MemoryTab());
+    await tester.tap(find.widgetWithText(ChoiceChip, 'shop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Köpeğimin adı Zeytin'), findsNothing);
+    api.projectGone = true;
+    await tester.tap(find.text(L10n.t('memory_known_facts_refresh_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Köpeğimin adı Zeytin'), findsOneWidget);
   });
 
   testWidgets('learning can be switched off, and goes back when that fails', (

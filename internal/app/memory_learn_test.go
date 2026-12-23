@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -66,6 +67,7 @@ func TestLearning_WaitingTextsStayBoundedAndWithTheirModel(t *testing.T) {
 func TestLearning_AChatMessageGoesFirst(t *testing.T) {
 	asked := make(chan struct{}, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // only then does the server notice a hang-up
 		asked <- struct{}{}
 		select {
 		case <-r.Context().Done():
@@ -142,6 +144,13 @@ func TestLearning_KeepsTheChatAndCanBeUndone(t *testing.T) {
 		t.Fatalf("learned again what was undone: %v", facts)
 	}
 
+	// Deleted while the model was reading: nothing is learned from it.
+	b, other := extractionApp(t, "User has a dog")
+	b.sessions = sm
+	if !b.extractAndPinFacts(ctx, "deleted-chat", "I have a dog", 1) || len(factTexts(t, other)) != 0 {
+		t.Fatalf("learned from a deleted chat: %v", factTexts(t, other))
+	}
+
 	if err := store.SaveInteraction(ctx, memory.AllProjects.InChat(chat), "my cat is ill", "sorry"); err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +159,30 @@ func TestLearning_KeepsTheChatAndCanBeUndone(t *testing.T) {
 	}
 	if n, err := a.ForgetChatMemories(chat); err != nil || n != 1 {
 		t.Fatalf("ForgetChatMemories = %d, %v", n, err)
+	}
+}
+
+// TestLearning_ACorrectionOfADeletedFactIsLearned: what a person deleted is
+// not learned again, but "Ali moved to Istanbul" is news after "Ali lives in
+// Ankara" was deleted, however alike the two lines are.
+func TestLearning_ACorrectionOfADeletedFactIsLearned(t *testing.T) {
+	ctx := context.Background()
+	for answer, learned := range map[string]bool{
+		"User's brother Ali lives in Istanbul": true,
+		"User's brother lives in Ankara":       false,
+	} {
+		a, store := extractionApp(t, answer)
+		id, _, err := store.LearnFact(ctx, memory.AllProjects, "User's brother Ali lives in Ankara", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := store.DeleteByUUIDs(ctx, []string{id}); err != nil || n != 1 {
+			t.Fatalf("DeleteByUUIDs = %d, %v", n, err)
+		}
+		a.extractAndPinFacts(ctx, "", "news about my brother", 1)
+		if facts := factTexts(t, store); facts[answer] != learned {
+			t.Errorf("%q: facts = %v, want learned = %v", answer, facts, learned)
+		}
 	}
 }
 

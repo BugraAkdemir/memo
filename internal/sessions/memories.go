@@ -36,6 +36,25 @@ func (m *Manager) SetLastMessageMemories(sessionID string, used []UsedMemory) {
 	}
 }
 
+// UsedMemoryIDs lists the memories of which an answer still keeps the text.
+func (m *Manager) UsedMemoryIDs() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	seen := map[string]bool{}
+	var ids []string
+	for _, s := range m.sessions {
+		for i := range s.Messages {
+			for _, u := range s.Messages[i].Memories {
+				if u.Text != "" && !seen[u.ID] {
+					seen[u.ID] = true
+					ids = append(ids, u.ID)
+				}
+			}
+		}
+	}
+	return ids
+}
+
 // DropMemoryTexts removes the text of deleted memories from the answers they
 // were used for, in every chat: what somebody deletes must not live on in a
 // copy. all drops every text.
@@ -91,10 +110,12 @@ func (m *Manager) TruncateFrom(id string, index int) ([]ChatMessage, error) {
 	if index < 2 && len(s.Messages) >= 2 {
 		s.KeepTitle = true
 	}
-	gone := append([]ChatMessage(nil), s.Messages[index:]...)
-	s.Messages = append([]ChatMessage(nil), s.Messages[:index]...)
+	before := s.Messages
+	gone := append([]ChatMessage(nil), before[index:]...)
+	s.Messages = append([]ChatMessage(nil), before[:index]...)
 	m.touch(s)
 	if err := m.save(s); err != nil {
+		s.Messages = before // nothing was removed on the disk either
 		return nil, err
 	}
 	for _, msg := range gone {

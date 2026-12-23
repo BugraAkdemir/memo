@@ -119,6 +119,16 @@ void main() {
     expect(_shown(container)[1], 'a, corrected');
   });
 
+  test('/remember saves nothing in Incognito and says so', () async {
+    final backend = _Backend()..incognito = true;
+    final container = await _open(backend);
+    container.read(incognitoProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(await container.read(messagesProvider.notifier).sendMessage('/remember my cat is Tekir'), isTrue);
+    expect(backend.calls('/api/memory/explicit/save'), isEmpty);
+    expect(_shown(container).last, L10n.t('memory_remember_incognito'));
+  });
+
   test('a private file stays on the screen, and nothing of it is asked from the server', () async {
     final backend = _Backend()
       ..incognito = true

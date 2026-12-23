@@ -83,6 +83,17 @@ func TestExtractPDF(t *testing.T) {
 	}
 }
 
+// "Try again" reads the kept text of a document as a text file.
+func TestExtractPDF_ItsTextCanBeReadAgain(t *testing.T) {
+	got, err := Extract(testPDF("1.4", `BT /F1 10 Tf 72 700 Td (a long enough line of text \001\002\003\004\005 end) Tj ET`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Extract([]byte(got)); err != nil || again != got {
+		t.Errorf("read again: %q, %v; want %q", again, err, got)
+	}
+}
+
 func TestExtractPDFWithoutText(t *testing.T) {
 	if got, err := Extract(testPDF("1.4", "q 612 0 0 792 0 0 cm /Im1 Do Q")); !errors.Is(err, ErrNoText) {
 		t.Errorf("scanned page: %q, %v; want ErrNoText", got, err)

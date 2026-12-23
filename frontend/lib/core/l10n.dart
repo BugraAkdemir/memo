@@ -1607,6 +1607,7 @@ class L10n {
     'memory_remembered': '✓ Hatırlayacağım: "\${text}"',
     'memory_remembered_project': '✓ "\${project}" projesinde hatırlayacağım: "\${text}"',
     'memory_remember_off': 'Hafıza kapalı, bir şey kaydetmedim. Ayarlar › Hafıza\'dan açabilirsin.',
+    'memory_remember_incognito': 'Gizli Mod açık, bu yüzden bir şey kaydetmedim. Hatırlamamı istersen önce Gizli Mod\'u kapat.',
     'memory_remember_no_project': 'Bu sohbetin projesi bulunamadı, bir şey kaydetmedim.',
     'memory_settings_save_failed': 'Hafıza ayarları kaydedilemedi',
     'memory_learned_line': 'Memo öğrendi: \${text}',
@@ -5200,6 +5201,7 @@ class L10n {
     'memory_deleted_success': '\${n} entries deleted.',
     'memory_remembered': '✓ I will remember: "\${text}"',
     'memory_remembered_project': '✓ I will remember in the project "\${project}": "\${text}"',
+    'memory_remember_incognito': 'Incognito is on, so nothing was saved. Turn it off first if I should remember this.',
     'memory_remember_off':
         'Memory is off, so nothing was saved. You can turn it on in Settings › Memory.',
     'memory_remember_no_project': 'This chat\'s project could not be found, so nothing was saved.',

@@ -22,8 +22,16 @@ const forgetPreviewMax = 10
 // handleMemoryCommand answers /remember, /forget and /unforget as a chat
 // reply without a model call; nil means the message is not one of them. The
 // desktop app answers "/remember x" and "/forget x" itself (the latter with a
-// dialog); every other surface that sends chat messages ends up here.
-func (a *App) handleMemoryCommand(chatID, userMsg string) <-chan api.StreamChunk {
+// dialog); every other surface that sends chat messages ends up here. In
+// Incognito nothing is remembered, and the open chat is not part of it.
+func (a *App) handleMemoryCommand(ctx context.Context, chatID, userMsg string) <-chan api.StreamChunk {
+	if isPrivateTurn(ctx) {
+		if cmd, ok := memcmd.Parse(userMsg); ok && cmd.Name == memcmd.Remember {
+			return replyChannel(a.t("Gizli Mod açık, bu yüzden bir şey kaydetmedim. Hatırlamamı istersen önce Gizli Mod'u kapat.",
+				"Incognito is on, so nothing was saved. Turn it off first if I should remember this."))
+		}
+		chatID = ""
+	}
 	reply, ok := a.memoryCommand(chatID, userMsg)
 	if !ok {
 		return nil
@@ -131,6 +139,7 @@ func (a *App) forgetCommand(ctx context.Context, sc memory.Scope, cmd memcmd.Com
 		if deleted == 0 {
 			return fmt.Sprintf(a.t("\"%s\" geçen bir kayıt bulamadım, bir şey silinmedi.", "I found nothing with \"%s\", so nothing was deleted."), cmd.Text), nil
 		}
+		a.dropDeletedMemoryTexts()
 		a.notifyMemoryNotes()
 		return a.forgottenReply(deleted), nil
 	}
@@ -218,6 +227,7 @@ func (a *App) DeleteExplicitMemory(pattern string) (n int, err error) {
 		return err
 	})
 	if n > 0 {
+		a.dropDeletedMemoryTexts()
 		a.notifyMemoryNotes()
 	}
 	return n, err

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"memo/internal/logx"
@@ -100,6 +101,28 @@ func (a *App) lookupMemories(ids []string) (map[string]memory.MemoryResult, erro
 func (a *App) dropMemoryTexts(ids []string, all bool) {
 	if sm := a.getSessionManager(); sm != nil {
 		sm.DropMemoryTexts(ids, all)
+	}
+}
+
+// dropDeletedMemoryTexts is dropMemoryTexts for a delete that does not say which
+// memories it took: it looks for the ones that are gone. Not under storeMu.
+func (a *App) dropDeletedMemoryTexts() {
+	sm := a.getSessionManager()
+	if sm == nil {
+		return
+	}
+	for ids := range slices.Chunk(sm.UsedMemoryIDs(), 500) {
+		found, err := a.lookupMemories(ids)
+		if err != nil {
+			return
+		}
+		gone := slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+			_, exists := found[id]
+			return exists
+		})
+		if len(gone) > 0 {
+			a.dropMemoryTexts(gone, false)
+		}
 	}
 }
 

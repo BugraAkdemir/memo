@@ -712,10 +712,11 @@ func (m *Manager) deleteMessageLocked(s *Session, index int) error {
 	if index < 0 || index >= len(s.Messages) {
 		return fmt.Errorf("message index %d out of range", index)
 	}
-	gone := s.Messages[index]
-	s.Messages = append(s.Messages[:index], s.Messages[index+1:]...)
+	before, gone := s.Messages, s.Messages[index]
+	s.Messages = append(append([]ChatMessage(nil), before[:index]...), before[index+1:]...)
 	m.touch(s)
 	if err := m.save(s); err != nil {
+		s.Messages = before // it is still on the disk and on the screen
 		return err
 	}
 	m.removeFileText(s.ID, gone)

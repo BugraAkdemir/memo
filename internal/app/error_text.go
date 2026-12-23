@@ -65,7 +65,7 @@ func (a *App) FriendlyError(raw string) string {
 	}
 	// Already a sentence written for the user: a timeout or stop notice, or a
 	// previous pass of this very function (those carry an "(HTTP n)" tag).
-	if strings.HasPrefix(text, "⏱️") || strings.HasPrefix(text, "⏹️") || strings.Contains(text, "(HTTP ") {
+	if strings.HasPrefix(text, "⏱️") || strings.HasPrefix(text, "⏹️") || strings.HasPrefix(raw, documentErrorMark) || strings.Contains(text, "(HTTP ") {
 		return raw
 	}
 	prefix := ""
@@ -186,8 +186,9 @@ func (a *App) classifyProviderError(text string) (msg string, known bool) {
 			"Model ya da adres bulunamadı. Model adı yanlış olabilir ya da bu hesapta yok; model seçiciden başka bir model dene."+tag,
 			"The model or address was not found. The model name may be wrong or unavailable to this account — try another from the model picker."+tag), true
 
-	// The agent waited for a permission answer and got none (turns from before
-	// 5.3 ended there; now the agent goes on): nothing to do with the provider, which the generic timeout below
+	// The agent waited for a permission answer and got none (turns from before 5.3
+	// ended there; now the agent goes on): nothing to do with the provider, which
+	// the generic timeout below
 	// used to blame ("the provider did not answer in time"). Before that case,
 	// and worded so a second pass matches nothing.
 	case containsAny(lower, "permission timeout", "permission timed out"):

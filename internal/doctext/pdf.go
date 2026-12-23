@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ledongthuc/pdf"
 )
@@ -44,7 +45,15 @@ func pdfText(data []byte) (text string, err error) {
 	if !readable(text) {
 		return "", ErrNoText
 	}
-	return text, nil
+	// Single characters a font has no letter for. The kept text is read again as
+	// a text file when its question is asked again, and must not look like a
+	// program then.
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, text), nil
 }
 
 // normalizePDF makes files readable that every viewer opens and the library
@@ -137,10 +146,10 @@ func (w *pdfWalker) stream(content, resources pdf.Value, ctm pdfMatrix, depth in
 		if g.font == nil || raw == "" {
 			return
 		}
-		w.place(tm.mul(g.ctm), g.size, g.textRis)
+		w.place(tm.mul(g.ctm), g.size, g.rise)
 		w.out.WriteString(g.font.enc.Decode(raw))
 		tm = pdfMatrix{1, 0, 0, 1, g.font.advance(raw, g.size, g.charSp, g.wordSp) * g.scale, 0}.mul(tm)
-		end := pdfMatrix{1, 0, 0, 1, 0, g.textRis}.mul(tm).mul(g.ctm)
+		end := pdfMatrix{1, 0, 0, 1, 0, g.rise}.mul(tm).mul(g.ctm)
 		w.endX, w.endY = end[4], end[5]
 	}
 
@@ -181,7 +190,7 @@ func (w *pdfWalker) stream(content, resources pdf.Value, ctm pdfMatrix, depth in
 		case "TL":
 			g.leading = num(args, 0)
 		case "Ts":
-			g.textRis = num(args, 0)
+			g.rise = num(args, 0)
 		case "Td":
 			moveLine(num(args, 0), num(args, 1))
 		case "TD":

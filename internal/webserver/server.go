@@ -940,6 +940,12 @@ func (s *Server) handleDeleteChat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if req.ForgetMemories {
+		// Again, for what an answer that was still running has saved meanwhile.
+		if _, err := s.fullBridge.ForgetChatMemories(req.ID); err != nil {
+			logx.Printf("chat %s: forget what was learned at the end: %v", req.ID, err)
+		}
+	}
 	writeJSON(w, map[string]string{"ok": "true"})
 }
 

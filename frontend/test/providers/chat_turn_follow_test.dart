@@ -198,6 +198,28 @@ void main() {
     expect(container.read(messagesProvider).valueOrNull!.last.content, 'the text');
   });
 
+  test('after a private message the stop button still reaches the chat that is opened next', () async {
+    final backend = _Backend()..incognito = true;
+    final container = await _open(backend);
+    container.read(incognitoProvider);
+    await _wait();
+    final send = container.read(messagesProvider.notifier).sendMessage('secret');
+    backend.sse.add(_chunk({'content': 'a private answer', 'done': true}));
+    await backend.sse.close();
+    await send;
+    await container.read(incognitoProvider.notifier).toggle();
+
+    backend.turn = {'running': true};
+    backend.saved = [_user];
+    await container.read(activeChatIdProvider.notifier).switchTo('c1');
+    await container.read(messagesProvider.future);
+    await _wait();
+    expect(container.read(chatWorkingProvider), isTrue);
+    container.read(messagesProvider.notifier).stopStreaming();
+    await _wait();
+    expect(backend.stopped, ['c1']);
+  });
+
   test('switching Incognito off ends the private answer that is being written', () async {
     final backend = _Backend()..incognito = true;
     final container = await _open(backend);

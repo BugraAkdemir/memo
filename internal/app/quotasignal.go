@@ -128,7 +128,7 @@ func (a *App) quotaNow() cliproxy.QuotaSet {
 // only when the failure is the allowance running out; a momentary rate limit, an
 // overloaded server or any other error returns nil and is shown as before.
 func (a *App) QuotaSignalForError(errText string) *models.QuotaSignal {
-	if strings.TrimSpace(errText) == "" || !taskloop.IsRateLimitErr(errors.New(errText)) {
+	if strings.TrimSpace(errText) == "" || strings.HasPrefix(errText, documentErrorMark) || !taskloop.IsRateLimitErr(errors.New(errText)) {
 		return nil
 	}
 	lower := strings.ToLower(errText)

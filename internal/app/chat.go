@@ -231,11 +231,10 @@ func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.
 	if ch := a.handleSkillCommand(ctx, skillChatID, userMsg); ch != nil {
 		return ch
 	}
-	if ch := a.handleMemoryCommand(skillChatID, userMsg); ch != nil {
+	ctx = a.withPrivacyDecided(ctx)
+	if ch := a.handleMemoryCommand(ctx, skillChatID, userMsg); ch != nil {
 		return ch
 	}
-
-	ctx = a.withPrivacyDecided(ctx)
 	if isPrivateTurn(ctx) {
 		if !a.streamMu.TryLock() {
 			errCh := make(chan api.StreamChunk, 1)
@@ -512,7 +511,7 @@ func (a *App) SendMessageStreamTo(ctx context.Context, chatID, userMsg string) <
 	if ch := a.handleSkillCommand(ctx, chatID, userMsg); ch != nil {
 		return ch
 	}
-	if ch := a.handleMemoryCommand(chatID, userMsg); ch != nil {
+	if ch := a.handleMemoryCommand(ctx, chatID, userMsg); ch != nil {
 		return ch
 	}
 	return a.sendMessageStreamInnerTo(ctx, chatID, userMsg, sm.IsAgentChat(chatID))
@@ -551,7 +550,7 @@ func (a *App) SendMessageStreamToAsAgent(ctx context.Context, chatID, userMsg st
 	if ch := a.handleSkillCommand(ctx, chatID, userMsg); ch != nil {
 		return ch
 	}
-	if ch := a.handleMemoryCommand(chatID, userMsg); ch != nil {
+	if ch := a.handleMemoryCommand(ctx, chatID, userMsg); ch != nil {
 		return ch
 	}
 	return a.sendMessageStreamInnerTo(ctx, chatID, userMsg, true)

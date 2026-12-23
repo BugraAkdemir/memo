@@ -92,6 +92,10 @@ func (a *App) memorySaveWorker() {
 		// worker.
 		func() {
 			defer recoverPanic("memorySaveWorker/saveMemorySync")
+			// Deleted meanwhile, perhaps together with all Memo learned in it.
+			if a.chatDeleted(task.scope.ChatID()) {
+				return
+			}
 			a.saveMemorySync(a.lifecycleCtx, task.scope, task.userMsg, task.reply)
 		}()
 	}
@@ -850,6 +854,9 @@ func (a *App) ClearChatHistoryMemory() (n int, err error) {
 		n, err = st.ForgetHistory(ctx)
 		return err
 	})
+	if n > 0 {
+		a.dropDeletedMemoryTexts()
+	}
 	return n, err
 }
 

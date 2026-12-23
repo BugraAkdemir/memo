@@ -922,7 +922,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     final chatId = _chatId.isNotEmpty
         ? _chatId
         : (ref.read(activeChatIdProvider).valueOrNull ?? '');
-    if (!_privateRun && chatId.isNotEmpty && ref.read(chatBusyProvider)) {
+    // [_privateRun] is about the last send, which may be long over and was
+    // perhaps made in another chat.
+    final private = _privateRun && ref.read(isSendingProvider);
+    if (!private && chatId.isNotEmpty && ref.read(chatBusyProvider)) {
       final stopping = _stopOnServer(chatId);
       _stopping = stopping;
       unawaited(stopping.whenComplete(() {
@@ -1174,6 +1177,27 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     }
   }
 
+  /// Saves [content] and returns what to say about it.
+  Future<String> _remember(String content, MemoApiClient api) async {
+    // Nothing said in Incognito is kept, and the chat that is open behind it is
+    // not where it was said.
+    if (ref.read(incognitoProvider)) return L10n.t('memory_remember_incognito');
+    final saved = await api.rememberInChat(content, _chatId);
+    if (!saved.saved) {
+      return L10n.t(
+        saved.reason == 'memory_off'
+            ? 'memory_remember_off'
+            : 'memory_remember_no_project',
+      );
+    }
+    return saved.project.isEmpty
+        ? L10n.t('memory_remembered', {'text': content})
+        : L10n.t('memory_remembered_project', {
+            'text': content,
+            'project': saved.project,
+          });
+  }
+
   /// Runs a memory command (/remember, /forget, /insight), which never goes to
   /// the model. Returns whether it worked, or null when [message] is none. The
   /// bubbles it shows exist only here: the server's chat does not have them.
@@ -1183,22 +1207,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       final content = trimmed.substring('/remember '.length).trim();
       if (content.isEmpty) return null;
       try {
-        final saved = await api.rememberInChat(content, _chatId);
-        final String answer;
-        if (!saved.saved) {
-          answer = L10n.t(
-            saved.reason == 'memory_off'
-                ? 'memory_remember_off'
-                : 'memory_remember_no_project',
-          );
-        } else if (saved.project.isNotEmpty) {
-          answer = L10n.t('memory_remembered_project', {
-            'text': content,
-            'project': saved.project,
-          });
-        } else {
-          answer = L10n.t('memory_remembered', {'text': content});
-        }
+        final answer = await _remember(content, api);
         final ts = DateTime.now().toIso8601String().substring(11, 19);
         final current = state.valueOrNull ?? [];
         state = AsyncData([

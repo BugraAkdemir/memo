@@ -255,25 +255,30 @@ func attachmentName(name string) string {
 	return name
 }
 
+// documentErrorMark begins every documentError. Such a text names the person's
+// file, and "billing.pdf" or "quota.xls" is no word of a provider: FriendlyError
+// and QuotaSignalForError leave it alone.
+const documentErrorMark = "📎 "
+
 // documentError says why a document could not be read and what to do instead.
 func (a *App) documentError(name string, err error) string {
 	switch {
 	case errors.Is(err, doctext.ErrNoText):
 		return fmt.Sprintf(a.t(
-			"⚠️ %s içinde metin yok. Taranmış bir belgeyse sayfaları resim olarak ekle; görsel okuyabilen bir model onları okur.",
-			"⚠️ There is no text in %s. If it is a scan, attach its pages as pictures; a model that can see pictures will read them."), name)
+			documentErrorMark+"%s içinde metin yok. Taranmış bir belgeyse sayfaları resim olarak ekle; görsel okuyabilen bir model onları okur.",
+			documentErrorMark+"There is no text in %s. If it is a scan, attach its pages as pictures; a model that can see pictures will read them."), name)
 	case errors.Is(err, doctext.ErrProtected):
 		return fmt.Sprintf(a.t(
-			"⚠️ %s parolayla korunuyor. Parolasız bir kopyasını ekle.",
-			"⚠️ %s is protected with a password. Attach a copy without one."), name)
+			documentErrorMark+"%s parolayla korunuyor. Parolasız bir kopyasını ekle.",
+			documentErrorMark+"%s is protected with a password. Attach a copy without one."), name)
 	case errors.Is(err, doctext.ErrDamaged):
 		return fmt.Sprintf(a.t(
-			"⚠️ %s açılamadı, dosya bozuk görünüyor. Yeniden kaydedip tekrar dene.",
-			"⚠️ %s could not be opened, the file seems to be damaged. Save it again and retry."), name)
+			documentErrorMark+"%s açılamadı, dosya bozuk görünüyor. Yeniden kaydedip tekrar dene.",
+			documentErrorMark+"%s could not be opened, the file seems to be damaged. Save it again and retry."), name)
 	default:
 		return fmt.Sprintf(a.t(
-			"⚠️ Memo %s dosyasını okuyamıyor. Okuyabildikleri: PDF, Word (.docx), metin, kod, CSV, JSON, Markdown. Excel dosyasını CSV, sunumu PDF olarak kaydedip ekle.",
-			"⚠️ Memo cannot read %s. It reads PDF, Word (.docx), text, code, CSV, JSON and Markdown. Save a spreadsheet as CSV or a presentation as PDF and attach that."), name)
+			documentErrorMark+"Memo %s dosyasını okuyamıyor. Okuyabildikleri: PDF, Word (.docx), metin, kod, CSV, JSON, Markdown. Excel dosyasını CSV, sunumu PDF olarak kaydedip ekle.",
+			documentErrorMark+"Memo cannot read %s. It reads PDF, Word (.docx), text, code, CSV, JSON and Markdown. Save a spreadsheet as CSV or a presentation as PDF and attach that."), name)
 	}
 }
 

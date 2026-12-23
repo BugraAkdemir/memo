@@ -249,6 +249,7 @@ func (a *App) UndoLearnedFact(id string) (ok bool, err error) {
 		return err
 	})
 	if ok {
+		a.dropDeletedMemoryTexts()
 		a.notifyMemoryNotes()
 	}
 	return ok, err
@@ -293,6 +294,7 @@ func (a *App) ForgetChatMemories(chatID string) (n int, err error) {
 		return err
 	})
 	if n > 0 {
+		a.dropDeletedMemoryTexts()
 		a.notifyMemoryNotes()
 	}
 	return n, err

@@ -108,11 +108,8 @@ type geminiToolDecl struct {
 type geminiFunctionDecl struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	// Parameters is already JSON Schema (the same ToolFunction.Parameters
-	// every other provider forwards as-is) — Gemini accepts the OpenAPI 3.0
-	// schema subset directly, no translation needed for Memo's own tool
-	// definitions (object/string/array/enum — nothing from JSON Schema's
-	// wider vocabulary that OpenAPI 3.0 lacks).
+	// Parameters is the tool's JSON Schema, cut down to the part of it that
+	// Gemini accepts (see geminiParameters).
 	Parameters json.RawMessage `json:"parameters,omitempty"`
 }
 
@@ -504,7 +501,7 @@ func (p *geminiProvider) buildGeminiRequest(req ChatRequest) geminiRequest {
 				FunctionCall: &geminiFunctionCall{
 					ID:   tc.ID,
 					Name: tc.Function.Name,
-					Args: tc.Function.Arguments,
+					Args: toolArgsObject(tc.Function.Arguments),
 				},
 			})
 		}
@@ -555,7 +552,7 @@ func toGeminiTools(defs []ToolDefinition) []geminiToolDecl {
 		decls = append(decls, geminiFunctionDecl{
 			Name:        d.Function.Name,
 			Description: d.Function.Description,
-			Parameters:  d.Function.Parameters,
+			Parameters:  geminiParameters(d.Function.Parameters),
 		})
 	}
 	return []geminiToolDecl{{FunctionDeclarations: decls}}

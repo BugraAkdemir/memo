@@ -256,6 +256,27 @@ func finishReasonOrDefault(finishReason string, hasToolCalls bool) string {
 	}
 }
 
+// wireArguments returns a tool call's arguments the way OpenAI clients read
+// function.arguments: a JSON string whose content is the argument object's
+// text, e.g. the bytes `"{\"location\":\"SF\"}"`. OpenAI-compatible backends
+// answer in that form already and it is passed on unchanged (encoding it once
+// more would escape the quotes twice). Claude and Gemini answer with the
+// object itself, which is wrapped here.
+func wireArguments(raw json.RawMessage) json.RawMessage {
+	text := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(text, `"`) {
+		return raw
+	}
+	if text == "" || text == "null" {
+		text = "{}"
+	}
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return json.RawMessage(`"{}"`)
+	}
+	return encoded
+}
+
 func toWireToolCalls(calls []provider.ToolCall) []map[string]any {
 	if len(calls) == 0 {
 		return nil
@@ -268,21 +289,7 @@ func toWireToolCalls(calls []provider.ToolCall) []map[string]any {
 			"type":  "function",
 			"function": map[string]any{
 				"name": tc.Function.Name,
-				// Embedded as json.RawMessage, NOT string(...) — Arguments'
-				// raw bytes are already a JSON-encoded string (OpenAI's wire
-				// format for function.arguments: a string whose *content* is
-				// the argument object's text, e.g. the byte sequence
-				// `"{\"location\":\"SF\"}"`). RawMessage.MarshalJSON passes
-				// those bytes through unchanged, so they land on the wire
-				// exactly once-encoded. Converting to a Go string first and
-				// letting json.Marshal re-encode it would escape the quotes
-				// a second time, corrupting the payload — this is exactly
-				// the invariant internal/anthropicapi's own
-				// anthropicInputToOpenAIArguments/openAIArgumentsToJSONText
-				// helpers exist to preserve when translating between wire
-				// formats; here both ends already agree, so no translation
-				// is needed, just a direct embed.
-				"arguments": tc.Function.Arguments,
+				"arguments": wireArguments(tc.Function.Arguments),
 			},
 		}
 	}
@@ -469,11 +476,7 @@ func StreamSSEFromResponse(w http.ResponseWriter, flusher http.Flusher, model st
 					"type":  "function",
 					"function": map[string]any{
 						"name": tc.Function.Name,
-						// See toWireToolCalls' comment — embedded as
-						// json.RawMessage, not stringified, to avoid
-						// double-encoding the already JSON-string-shaped
-						// wire value.
-						"arguments": tc.Function.Arguments,
+						"arguments": wireArguments(tc.Function.Arguments),
 					},
 				},
 			},

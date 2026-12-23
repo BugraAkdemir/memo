@@ -341,7 +341,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 
 ### Geliştirici API Ağ Geçidi (Kenar Çubuğu → Developer)
 - İki yerel endpoint: bir **Anthropic-uyumlu** olanı (böylece **Claude Code** gibi araçlar, `ANTHROPIC_BASE_URL` üzerinden Memo'ya karşı çalışabilir) ve bir **OpenAI-uyumlu** kardeşi (`GET /v1/models`, `POST /v1/chat/completions`), ikisi de Memo'nun yerel modeline ya da yapılandırılmış herhangi bir sağlayıcı/anahtara yönlendirilebilir.
-- `type/model-id` formatıyla (`local/qwen2.5`, `openai/gpt-4o`, ...) model seçimi. openai/custom/local/groq/openrouter/grok/opencode-zen/opencode-go sağlayıcıları için tam agentic tool calling.
+- `type/model-id` formatıyla (`local/qwen2.5`, `openai/gpt-4o`, ...) model seçimi. Claude, Gemini ve Ollama dahil bütün API sağlayıcılarıyla tam agentic tool calling.
 - **"API Anahtarı Gerektir" artık her iki gateway'de de loopback-olmayan her çağıran için zorunlu** (v4.5.0 güvenlik düzeltmesi) — önceden, uzaktan erişim açıkken ve anahtar gereksinimi kapalı bırakıldığında, OpenAI-uyumlu çift, portla erişebilen herhangi bir şey tarafından, hiçbir kimlik bilgisi olmadan erişilebilirdi.
 - Opsiyonel hafıza entegrasyonu, canlı istek günlüğü.
 

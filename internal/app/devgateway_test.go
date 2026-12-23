@@ -363,22 +363,3 @@ func TestDevGatewayChat_UseMemoryOnButGlobalMemoryOff_NoInjection(t *testing.T) 
 		t.Errorf("wire messages = %+v, want exactly the caller's own single user message untouched (global memory is off)", captured)
 	}
 }
-
-// TestDevGatewayChat_ToolsRejectedForUnsupportedProviderType is the
-// regression test for the gemini/claude/ollama gap: a tools-bearing request
-// routed to one of those types must fail clearly, rather than silently
-// dropping the tools and returning a plain-text reply the caller would
-// wrongly assume came from a tool-aware exchange.
-func TestDevGatewayChat_ToolsRejectedForUnsupportedProviderType(t *testing.T) {
-	cfgMgr := provider.NewConfigManager(filepath.Join(t.TempDir(), "providers.json"), make([]byte, 32))
-	cfgMgr.Set(provider.ProviderConfig{Type: provider.ProviderGemini, Name: "my-gemini", Model: "gemini-2.0-flash", Enabled: true})
-
-	a := &App{cfg: &config.AppConfig{}, providerCfgMgr: cfgMgr}
-	req := provider.ChatRequest{
-		Tools: []provider.ToolDefinition{{Type: "function", Function: provider.ToolFunction{Name: "get_weather"}}},
-	}
-	_, _, err := a.DevGatewayChat(context.Background(), "gemini/gemini-2.0-flash", req)
-	if err == nil {
-		t.Fatal("expected an error: gemini doesn't support tool calling through the dev gateway yet")
-	}
-}

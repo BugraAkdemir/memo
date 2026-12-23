@@ -19,6 +19,10 @@ import 'package:memo_flutter/screens/calendar_screen.dart';
 class _CalendarAdapter implements HttpClientAdapter {
   List<Map<String, dynamic>> events = [];
   final streams = <StreamController<Uint8List>>[];
+
+  /// The signed-in account may not see the calendar.
+  bool refuses = false;
+  int asked = 0;
   @override
   Future<ResponseBody> fetch(
     RequestOptions o,
@@ -42,7 +46,11 @@ class _CalendarAdapter implements HttpClientAdapter {
     }
     Object data;
     var status = 200;
-    if (o.path == '/api/calendar/events') {
+    if (o.path == '/api/calendar/events') asked++;
+    if (refuses && o.path.startsWith('/api/calendar/')) {
+      status = 403;
+      data = {'error': 'forbidden'};
+    } else if (o.path == '/api/calendar/events') {
       data = events;
     } else if (o.path == '/api/calendar/settings') {
       data = {'reminder_lead_minutes': 30};
@@ -166,6 +174,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(adapter.streams.length, greaterThan(opened));
       expect(pending.values.single['title'], 'added while paused');
+
+      // An account without the calendar permission: what was armed before does not
+      // ring on its phone, and the phone does not ask again and again.
+      adapter.refuses = true;
+      adapter.signal();
+      await tester.pumpAndSettle();
+      expect(pending, isEmpty);
+      final asked = adapter.asked;
+      await tester.pump(const Duration(seconds: 30));
+      expect(adapter.asked, asked);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

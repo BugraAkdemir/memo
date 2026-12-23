@@ -18,6 +18,7 @@ import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/learning_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
 import 'package:memo_flutter/providers/new_chat_provider.dart';
+import 'package:memo_flutter/providers/permissions_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 import 'package:memo_flutter/screens/app_shell.dart';
 import 'package:memo_flutter/screens/calendar_screen.dart';
@@ -41,6 +42,9 @@ class _ShellFakeAdapter implements HttpClientAdapter {
   List<Map<String, dynamic>> calendarNotices = [];
   final List<StreamController<Uint8List>> calendarStreams = [];
 
+  /// Refused with 403, like for an account without the permission.
+  Set<String> refused = {};
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -48,6 +52,12 @@ class _ShellFakeAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requestedPaths.add(options.path);
+
+    if (refused.contains(options.path)) {
+      return ResponseBody.fromString('{"error":"forbidden"}', 403, headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      });
+    }
 
     if (options.path == '/api/calendar/changes') {
       final c = StreamController<Uint8List>();
@@ -157,12 +167,18 @@ class _QuietAlert extends DesktopAlert {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<(_ShellFakeAdapter, MemoApiClient, ProviderContainer)> createHarness() async {
+  /// [account] is signed in; without one it is the owner on this computer.
+  Future<(_ShellFakeAdapter, MemoApiClient, ProviderContainer)> createHarness({
+    AccountPermissions? account,
+    Stream<AuthGateInfo>? gate,
+  }) async {
     SharedPreferences.setMockInitialValues({
       'memo_setup_complete': true,
       'memo_launchpad_seen': true,
       'memo_tour_seen': true,
       'memo_backend_url': 'http://memo.test',
+      if (account != null) 'memo_session_role': 'user',
+      if (account != null) memoSessionPermissionsKey: jsonEncode(account.toJson()),
     });
     final prefs = await SharedPreferences.getInstance();
     final adapter = _ShellFakeAdapter();
@@ -173,7 +189,7 @@ void main() {
         apiClientProvider.overrideWithValue(api),
         prefsProvider.overrideWithValue(prefs),
         authGateProvider.overrideWith(
-          (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
+          (ref) => gate ?? Stream.value(const AuthGateInfo(AuthGateState.ok)),
         ),
         setupCompleteProvider.overrideWith(
           (ref) => SetupCompleteNotifier(ref, prefs, confirmWithBackend: false),
@@ -373,6 +389,133 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
+
+  // The backend refuses what these pages show, so a button would lead to an error.
+  const pages = {
+    'model_store': 2,
+    'calendar_title': calendarTabIndex,
+    'tab_mail': 7,
+    'routines_title': routinesTabIndex,
+    'tab_dev_gateway': 5,
+  };
+  for (final (who, account, open) in [
+    ('the owner', null, {'model_store', 'calendar_title', 'tab_mail', 'routines_title', 'tab_dev_gateway'}),
+    ('an account with nothing ticked', const AccountPermissions(), <String>{}),
+    ('an account with the calendar', const AccountPermissions(calendar: true), {'calendar_title'}),
+    ('an account with everything', AccountPermissions.allTrue, {'model_store', 'calendar_title', 'routines_title'}),
+  ]) {
+    testWidgets('$who finds the pages it may open, and no others', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final (_, api, container) = await createHarness(account: account);
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: AppShell()),
+        ),
+      );
+      await settle();
+      // The rail: every entry has its name as a tooltip.
+      for (final page in pages.keys) {
+        expect(find.byTooltip(L10n.t(page)), open.contains(page) ? findsOneWidget : findsNothing,
+            reason: 'rail: $page');
+      }
+      expect(find.byTooltip(L10n.t('chats')), findsOneWidget);
+      expect(find.byTooltip(L10n.t('settings')), findsOneWidget);
+      expect(find.text(L10n.t('engine_open_models')),
+          open.contains('model_store') ? findsOneWidget : findsNothing);
+
+      // The command palette; it never listed the developer page.
+      container.read(commandPaletteRequestProvider.notifier).state++;
+      await settle();
+      for (final page in pages.keys.where((p) => p != 'tab_dev_gateway')) {
+        await tester.enterText(find.byKey(const Key('palette_field')), L10n.t(page));
+        await tester.pump();
+        expect(
+          find.descendant(of: find.byType(CommandPalette), matching: find.text(L10n.t('palette_kind_page'))),
+          open.contains(page) ? findsOneWidget : findsNothing,
+          reason: 'palette: $page',
+        );
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle();
+
+      // The menu of a phone.
+      tester.view.physicalSize = const Size(360, 780);
+      await settle();
+      await tester.tap(find.byIcon(Icons.menu));
+      await settle();
+      await tester.tap(find.text(L10n.t('mobile_nav_menu_tab')));
+      await settle();
+      for (final page in pages.keys) {
+        expect(
+          find.descendant(of: find.byType(Drawer), matching: find.text(L10n.t(page))),
+          open.contains(page) ? findsOneWidget : findsNothing,
+          reason: 'phone: $page',
+        );
+      }
+      expect(tester.takeException(), isNull);
+
+      await disposeHarness(tester, api, container);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
+
+  testWidgets('what the owner had open is gone when an account without it signs in', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final gate = StreamController<AuthGateInfo>()..add(const AuthGateInfo(AuthGateState.ok));
+    final (adapter, api, container) = await createHarness(gate: gate.stream);
+    final now = DateTime.now();
+    adapter.calendarEvents = [
+      {
+        'id': 'ev-1',
+        'title': 'Dentist',
+        'start_time': DateTime(now.year, now.month, now.day, 12).toUtc().toIso8601String(),
+      },
+    ];
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: AppShell()),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    await settle();
+    await tester.tap(find.byTooltip(L10n.t('calendar_title')));
+    await settle();
+    expect(find.textContaining('Dentist'), findsWidgets);
+
+    gate.add(const AuthGateInfo(AuthGateState.loginNeeded));
+    await settle();
+    final prefs = container.read(prefsProvider);
+    await prefs.setString('memo_session_role', 'user');
+    await saveMyPermissions(prefs, const AccountPermissions(memory: true));
+    adapter.refused = {'/api/calendar/events', '/api/calendar/settings'};
+    gate.add(const AuthGateInfo(AuthGateState.ok));
+    await settle();
+
+    expect(find.textContaining('Dentist', skipOffstage: false), findsNothing);
+    expect(find.byType(CalendarScreen, skipOffstage: false), findsNothing);
+    expect(find.byTooltip(L10n.t('calendar_title')), findsNothing);
+    expect(container.read(activeTabProvider), 0);
+    expect(find.byType(ChatScreen), findsOneWidget);
+
+    await disposeHarness(tester, api, container);
+    unawaited(gate.close());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('the menu button of a phone lies on nothing that a page shows', (tester) async {
     tester.view.physicalSize = const Size(390, 844);

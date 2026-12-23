@@ -27,8 +27,9 @@ import '../providers/settings_provider.dart';
 /// model are running — with one-tap stop. Surfaces state that used to be buried
 /// inside the model screen, so you always know what's powering your chat.
 class EngineStrip extends ConsumerWidget {
-  /// Jump to the Models tab (used when nothing is running yet).
-  final VoidCallback onOpenModels;
+  /// Jump to the Models tab (used when nothing is running yet). Null for an
+  /// account that may not open it: the strip then only says what is the case.
+  final VoidCallback? onOpenModels;
   const EngineStrip({super.key, required this.onOpenModels});
 
   String _fileName(String path) {
@@ -171,7 +172,7 @@ class EngineStrip extends ConsumerWidget {
                   else if (!embRunning)
                     _OfflineHint(
                       title: L10n.t('engine_no_model'),
-                      action: L10n.t('engine_start_model'),
+                      action: onOpenModels == null ? null : L10n.t('engine_start_model'),
                       onOpenModels: onOpenModels,
                     ),
                   if (localBesideOther) ...[
@@ -289,26 +290,27 @@ class EngineStrip extends ConsumerWidget {
           // on a Subscriptions model, the account's usage limits.
           const ContextRing(),
           const SizedBox(width: 4),
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              onTap: onOpenModels,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    L10n.t('engine_open_models'),
-                    style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: c.textMuted),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(Icons.chevron_right, size: 16, color: c.textMuted),
-                ],
+          if (onOpenModels != null)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: onOpenModels,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      L10n.t('engine_open_models'),
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: c.textMuted),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.chevron_right, size: 16, color: c.textMuted),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -321,6 +323,9 @@ class EngineStrip extends ConsumerWidget {
         color: color,
       );
 }
+
+MouseCursor _cursorFor(VoidCallback? onTap) =>
+    onTap == null ? MouseCursor.defer : SystemMouseCursors.click;
 
 class _LiveIndicator extends StatelessWidget {
   final IconData icon;
@@ -567,8 +572,8 @@ class _ApiProviderIndicator extends StatelessWidget {
 /// Nothing runs: what is the case ([title]) and what comes next ([action]).
 class _OfflineHint extends StatelessWidget {
   final String title;
-  final String action;
-  final VoidCallback onOpenModels;
+  final String? action;
+  final VoidCallback? onOpenModels;
   const _OfflineHint({
     required this.title,
     required this.action,
@@ -579,7 +584,7 @@ class _OfflineHint extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = MemoTheme.of(context);
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: _cursorFor(onOpenModels),
       child: GestureDetector(
         onTap: onOpenModels,
         child: Row(
@@ -601,14 +606,16 @@ class _OfflineHint extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: 10),
-            Text(
-              '· $action',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: MemoTheme.accent),
-            ),
+            if (action != null) ...[
+              const SizedBox(width: 10),
+              Text(
+                '· $action',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: MemoTheme.accent),
+              ),
+            ],
           ],
         ),
       ),
@@ -682,13 +689,13 @@ class _CodeSubModeIndicator extends ConsumerWidget {
 /// embedding model downloaded yet vs. one exists but isn't running.
 class _MemoryWarningIndicator extends StatelessWidget {
   final bool hasModel;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   const _MemoryWarningIndicator({required this.hasModel, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: _cursorFor(onTap),
       child: GestureDetector(
         onTap: onTap,
         child: Row(
@@ -707,14 +714,16 @@ class _MemoryWarningIndicator extends StatelessWidget {
                   : L10n.t('engine_memory_missing'),
               style: TextStyle(fontSize: 12, color: MemoTheme.warningOrange),
             ),
-            const SizedBox(width: 10),
-            Text(
-              '· ${hasModel ? L10n.t('engine_memory_stopped_action') : L10n.t('engine_memory_missing_action')}',
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: MemoTheme.accent),
-            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 10),
+              Text(
+                '· ${hasModel ? L10n.t('engine_memory_stopped_action') : L10n.t('engine_memory_missing_action')}',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: MemoTheme.accent),
+              ),
+            ],
           ],
         ),
       ),
@@ -728,7 +737,7 @@ class _MemoryWarningIndicator extends StatelessWidget {
 /// stays compact — with the percentage as the average of all of them.
 class _DownloadIndicator extends StatelessWidget {
   final List<DownloadProgress> downloads;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   const _DownloadIndicator({required this.downloads, required this.onTap});
 
   @override
@@ -742,7 +751,7 @@ class _DownloadIndicator extends StatelessWidget {
         : p.basename(downloads.first.filename);
 
     return MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: _cursorFor(onTap),
       child: GestureDetector(
         onTap: onTap,
         child: Row(

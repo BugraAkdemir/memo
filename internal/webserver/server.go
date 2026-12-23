@@ -146,7 +146,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/messages", s.handleMessages)
 	route("/api/messages/update", s.handleUpdateMessage)
 	route("/api/messages/delete", s.handleDeleteMessage)
-	route("/api/messages/append", s.handleAppendMessage)
+	// Live Mode writes down what was said in it. Anybody else who could write
+	// here would put words in Memo's mouth, and into its memory.
+	route("/api/messages/append", s.requirePermission(s.handleAppendMessage, hasAgentPerm))
 	// Cutting a chat back has the same access as deleting its messages (ungated).
 	// What the memories of an answer say is memory content: strict, see below.
 	route("/api/messages/truncate", s.handleTruncateMessages)
@@ -164,15 +166,16 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// Flutter-specific endpoints
 	route("/api/send/stream", s.handleSendStream)
 	// How Memo behaves and which language the backend speaks is one setting
-	// for everybody who uses this Memo, so only an admin changes it.
-	route("/api/system-prompt", s.adminWrites(s.handleSystemPrompt))
+	// for everybody who uses this Memo, so only an admin changes it. What the
+	// owner wrote there is about the owner: read by an admin only as well.
+	route("/api/system-prompt", s.adminOnly(s.handleSystemPrompt))
 	route("/api/system-prompt/reset", s.adminOnly(s.handleResetSystemPrompt))
 	route("/api/system-prompt/ui-language", s.adminWrites(s.handleUILanguage))
 	route("/api/config/key", s.adminOnly(s.handleConfigKey))
 	route("/api/system-prompt/minimal-mode", s.adminWrites(s.handleMinimalMode))
 	route("/api/system-prompt/minimal-mode/overrides", s.adminWrites(s.handleMinimalModeOverrides))
-	route("/api/incognito-prompt", s.adminWrites(s.handleIncognitoPrompt))
-	route("/api/code-mode/prompt", s.adminWrites(s.handleCodeSubModePrompt))
+	route("/api/incognito-prompt", s.adminOnly(s.handleIncognitoPrompt))
+	route("/api/code-mode/prompt", s.adminOnly(s.handleCodeSubModePrompt))
 	route("/api/code-mode/prompt/reset", s.adminOnly(s.handleResetCodeSubModePrompt))
 	// Memory permission (Faz 5.1.1, yapacam.md): strict-gated (reads
 	// included, not just writes — the point of denying it is that a
@@ -333,13 +336,14 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/send/cli-stream", s.requirePermission(s.handleSendCLIStream, hasAgentPerm))
 	route("/api/sync/settings", s.adminWrites(s.handleSyncSettings))
 	route("/api/sync/auth", s.adminOnly(s.handleSyncAuth))
-	route("/api/sync/account", s.adminWrites(s.handleSyncAccount))
+	route("/api/sync/account", s.adminOnly(s.handleSyncAccount))
 	route("/api/sync/trigger", s.adminOnly(s.handleSyncTrigger))
 	route("/api/sync/pull", s.adminOnly(s.handleSyncPull))
 	route("/api/sync/now", s.adminOnly(s.handleSyncNow))
 	route("/api/sync/disconnect", s.adminOnly(s.handleSyncDisconnect))
 	route("/api/sync/status", s.adminOnly(s.handleSyncStatus))
-	route("/api/events", s.handleEvents)
+	// Who wrote a mail and about what, titles of events, Memo's suggestions.
+	route("/api/events", s.adminOnly(s.handleEvents))
 	// Trouble with the settings file or the chat files. Everybody who can chat may
 	// read it; dismissing is written to the settings: admin-only.
 	route("/api/notices", s.handleNotices)
@@ -408,11 +412,11 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// Orchestra mode
 	route("/api/orchestra/config", s.adminWrites(s.handleOrchestraConfig))
 
-	// Proactive learning system
+	// Proactive learning system. What it learned is the owner's day.
 	route("/api/proactive/settings", s.adminWrites(s.handleProactiveSettings))
-	route("/api/proactive/pending", s.handleProactivePending)
+	route("/api/proactive/pending", s.adminOnly(s.handleProactivePending))
 	route("/api/proactive/respond", s.adminOnly(s.handleProactiveRespond))
-	route("/api/proactive/patterns", s.handleProactivePatterns)
+	route("/api/proactive/patterns", s.adminOnly(s.handleProactivePatterns))
 	route("/api/proactive/patterns/forget", s.adminOnly(s.handleProactiveForget))
 	route("/api/proactive/clear", s.adminOnly(s.handleProactiveClear))
 
@@ -439,7 +443,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/agent/turn-limit", s.requirePermission(s.handleAgentTurnLimit, hasAgentPerm))
 	route("/api/agent/permission", s.requirePermission(s.handleAgentPermission, hasAgentPerm))
 	route("/api/agent/permission/seen", s.requirePermission(s.handleAgentPermissionSeen, hasAgentPerm))
-	route("/api/agent/permissions", s.requirePermission(s.handleAgentPermissions, hasAgentPerm))
+	// Strict: its GET names commands and files.
+	route("/api/agent/permissions", s.requirePermissionStrict(s.handleAgentPermissions, hasAgentPerm))
 	route("/api/agent/auto-permission", s.requirePermission(s.handleAgentAutoPermission, hasAgentPerm))
 	// Strict: its GET names a file on this computer.
 	route("/api/agent/undo", s.requirePermissionStrict(s.handleAgentUndo, hasAgentPerm))
@@ -452,14 +457,14 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/subagents/", s.requirePermission(s.handleChatSubAgentByID, hasAgentPerm))
 
 	// Task lists: Self-Driving runs tools without asking, so starting, changing
-	// or steering a list needs the agent permission. Reading stays open for the
-	// running-task indicators every screen shows.
-	route("/api/tasklists", s.requirePermission(s.handleTaskLists, hasAgentPerm))
-	route("/api/tasklists/", s.requirePermission(s.handleTaskListByID, hasAgentPerm))
-	route("/api/taskloop/settings", s.requirePermission(s.handleTaskLoopSettings, hasAgentPerm))
-	route("/api/tasks/running", s.handleTasksRunning)
+	// or steering a list needs the agent permission. Strict (GET too): a list
+	// says what the owner has Memo do, a report what came of it.
+	route("/api/tasklists", s.requirePermissionStrict(s.handleTaskLists, hasAgentPerm))
+	route("/api/tasklists/", s.requirePermissionStrict(s.handleTaskListByID, hasAgentPerm))
+	route("/api/taskloop/settings", s.requirePermissionStrict(s.handleTaskLoopSettings, hasAgentPerm))
+	route("/api/tasks/running", s.requirePermissionStrict(s.handleTasksRunning, hasAgentPerm))
 	route("/api/mascot/activity", s.handleMascotActivity)
-	route("/api/tasks/events", s.handleTasksEvents)
+	route("/api/tasks/events", s.requirePermissionStrict(s.handleTasksEvents, hasAgentPerm))
 	route("/api/tasks/", s.requirePermission(s.handleTaskControlByID, hasAgentPerm))
 
 	// WhatsApp
@@ -486,14 +491,14 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// user on the server's own network, so an account denied agent (tool
 	// execution) access must not be able to drive it directly either —
 	// that would reach LAN hosts and this backend's own loopback-trusted
-	// API (remoteAuthOK) on its behalf. Lenient gate: status (GET) stays
-	// readable for ambient polling; every action is a POST.
+	// API (remoteAuthOK) on its behalf. Strict for the status (GET): it names
+	// the page the agent has open.
 	route("/api/browser/session/navigate", s.requirePermission(s.handleBrowserSessionNavigate, hasAgentPerm))
 	route("/api/browser/session/click", s.requirePermission(s.handleBrowserSessionClick, hasAgentPerm))
 	route("/api/browser/session/scroll", s.requirePermission(s.handleBrowserSessionScroll, hasAgentPerm))
 	route("/api/browser/session/type", s.requirePermission(s.handleBrowserSessionType, hasAgentPerm))
 	route("/api/browser/session/close", s.requirePermission(s.handleBrowserSessionClose, hasAgentPerm))
-	route("/api/browser/session/status", s.requirePermission(s.handleBrowserSessionStatus, hasAgentPerm))
+	route("/api/browser/session/status", s.requirePermissionStrict(s.handleBrowserSessionStatus, hasAgentPerm))
 	route("/api/whatsapp/stats", s.handleWhatsAppStats)
 	route("/api/whatsapp/chat-mode", s.requirePermission(s.handleWhatsAppChatMode, hasWhatsAppPerm))
 	route("/api/whatsapp/chat-stream", s.requirePermission(s.handleWhatsAppChatStream, hasWhatsAppPerm))
@@ -554,14 +559,14 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/uninstall", s.adminOnly(s.handleUninstall))
 
 	// Calendar
-	// Calendar permission (Faz 5.1.1, yapacam.md), lenient-gated.
-	// Strict (GET too): a reminder is the title of a private appointment.
+	// Calendar permission (Faz 5.1.1, yapacam.md). Strict (GET too): an event,
+	// also in a reminder, is the title of a private appointment.
 	route("/api/calendar/reminders", s.requirePermissionStrict(s.handleCalendarReminders, hasCalendarPerm))
 	route("/api/calendar/reminders/", s.requirePermissionStrict(s.handleCalendarReminders, hasCalendarPerm))
-	route("/api/calendar/events", s.requirePermission(s.handleCalendarEvents, hasCalendarPerm))
+	route("/api/calendar/events", s.requirePermissionStrict(s.handleCalendarEvents, hasCalendarPerm))
 	route("/api/calendar/changes", s.requirePermissionStrict(s.handleCalendarChanges, hasCalendarPerm))
-	route("/api/calendar/events/", s.requirePermission(s.handleCalendarEvent, hasCalendarPerm))
-	route("/api/calendar/settings", s.requirePermission(s.handleCalendarSettings, hasCalendarPerm))
+	route("/api/calendar/events/", s.requirePermissionStrict(s.handleCalendarEvent, hasCalendarPerm))
+	route("/api/calendar/settings", s.requirePermissionStrict(s.handleCalendarSettings, hasCalendarPerm))
 	// Strict (GET too): a suggestion names who wrote what in a private message.
 	route("/api/calendar/notices", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
 	route("/api/calendar/notices/", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
@@ -593,7 +598,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/dev-gateway/models", s.handleDevGatewayModels)
 	route("/api/dev-gateway/logs", s.adminOnly(s.handleDevGatewayLogs))
 	route("/api/dev-gateway/claude-code-cli", s.adminWrites(s.handleClaudeCodeCLIConnection))
-	route("/api/subscriptions", s.adminWrites(s.handleSubscriptions))
+	// Reading needs the Models permission: it names the accounts signed in to.
+	route("/api/subscriptions", s.adminWrites(s.requirePermissionStrict(s.handleSubscriptions, hasModelsPerm)))
 	route("/api/webchat", s.adminWrites(s.handleWebChat))
 	mux.HandleFunc("/v1/messages", s.handleAnthropicMessages)
 	mux.HandleFunc("/v1/chat/completions", s.handleOpenAIChatCompletions)
@@ -1502,6 +1508,7 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 		}
 		ctx := tools.WithCommunicationAccess(r.Context(), s.callerIsAdmin(r))
 		ctx = tools.WithMemoryAccess(ctx, s.callerHasPermission(r, hasMemoryPerm))
+		ctx = tools.WithCalendarAccess(ctx, s.callerHasPermission(r, hasCalendarPerm))
 		r = r.WithContext(tools.WithAgentAccess(ctx, s.callerHasPermission(r, hasAgentPerm)))
 		next.ServeHTTP(w, r)
 	})

@@ -27,6 +27,7 @@ import '../providers/models_provider.dart';
 import '../providers/new_chat_provider.dart';
 import '../providers/orchestra_provider.dart';
 import '../providers/pause_provider.dart';
+import '../providers/permissions_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/skill_provider.dart';
 import '../providers/tasklist_provider.dart';
@@ -479,6 +480,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.invalidate(mailAccountsProvider);
         ref.invalidate(mailStatsProvider);
         ref.invalidate(dataNoticesProvider);
+        // Another account may be signed in now: a page it may not open goes,
+        // with everything the account before saw there.
+        setState(() => _visitedTabs.removeWhere((tab) => !_mayOpen(tab)));
+        if (!_mayOpen(_currentIndex)) _handleTabChange(0);
       }
     });
 
@@ -555,7 +560,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                           // secondary to the actual conversation there.
                           if (!narrow)
                             EngineStrip(
-                              onOpenModels: () => _handleTabChange(2),
+                              onOpenModels: _mayOpen(2) ? () => _handleTabChange(2) : null,
                             ),
                         ],
                       ),
@@ -742,50 +747,55 @@ class _AppShellState extends ConsumerState<AppShell> {
             onTap: () => _handleTabChange(0),
           ),
 
-          _NavRailButton(
-            key: _navKeys[2],
-            icon: Icons.memory_outlined,
-            activeIcon: Icons.memory,
-            label: L10n.t('model_store'),
-            isActive: _currentIndex == 2,
-            onTap: () => _handleTabChange(2),
-          ),
+          if (_mayOpen(2))
+            _NavRailButton(
+              key: _navKeys[2],
+              icon: Icons.memory_outlined,
+              activeIcon: Icons.memory,
+              label: L10n.t('model_store'),
+              isActive: _currentIndex == 2,
+              onTap: () => _handleTabChange(2),
+            ),
 
-          _NavRailButton(
-            key: _navKeys[3],
-            icon: Icons.calendar_month_outlined,
-            activeIcon: Icons.calendar_month,
-            label: L10n.t('calendar_title'),
-            isActive: _currentIndex == calendarTabIndex,
-            onTap: () => _handleTabChange(calendarTabIndex),
-          ),
+          if (_mayOpen(calendarTabIndex))
+            _NavRailButton(
+              key: _navKeys[3],
+              icon: Icons.calendar_month_outlined,
+              activeIcon: Icons.calendar_month,
+              label: L10n.t('calendar_title'),
+              isActive: _currentIndex == calendarTabIndex,
+              onTap: () => _handleTabChange(calendarTabIndex),
+            ),
 
-          _NavRailButton(
-            key: _navKeys[7],
-            icon: Icons.mail_outline,
-            activeIcon: Icons.mail,
-            label: L10n.t('tab_mail'),
-            isActive: _currentIndex == 7,
-            onTap: () => _handleTabChange(7),
-          ),
+          if (_mayOpen(7))
+            _NavRailButton(
+              key: _navKeys[7],
+              icon: Icons.mail_outline,
+              activeIcon: Icons.mail,
+              label: L10n.t('tab_mail'),
+              isActive: _currentIndex == 7,
+              onTap: () => _handleTabChange(7),
+            ),
 
-          _NavRailButton(
-            key: _navKeys[4],
-            icon: Icons.schedule_outlined,
-            activeIcon: Icons.schedule,
-            label: L10n.t('routines_title'),
-            isActive: _currentIndex == 4,
-            onTap: () => _handleTabChange(4),
-          ),
+          if (_mayOpen(4))
+            _NavRailButton(
+              key: _navKeys[4],
+              icon: Icons.schedule_outlined,
+              activeIcon: Icons.schedule,
+              label: L10n.t('routines_title'),
+              isActive: _currentIndex == 4,
+              onTap: () => _handleTabChange(4),
+            ),
 
-          _NavRailButton(
-            key: _navKeys[5],
-            icon: Icons.code_outlined,
-            activeIcon: Icons.code,
-            label: L10n.t('tab_dev_gateway'),
-            isActive: _currentIndex == 5,
-            onTap: () => _handleTabChange(5),
-          ),
+          if (_mayOpen(5))
+            _NavRailButton(
+              key: _navKeys[5],
+              icon: Icons.code_outlined,
+              activeIcon: Icons.code,
+              label: L10n.t('tab_dev_gateway'),
+              isActive: _currentIndex == 5,
+              onTap: () => _handleTabChange(5),
+            ),
 
           // Swarm: Beta-only, and macOS has no rpc-server binary in the
           // bundled release (PLAN_memo_swarm.md Stage 0 verification).
@@ -951,41 +961,46 @@ class _AppShellState extends ConsumerState<AppShell> {
           isActive: _currentIndex == 0,
           onTap: () => _selectMobileTab(0),
         ),
-        item(
-          icon: Icons.memory_outlined,
-          activeIcon: Icons.memory,
-          label: L10n.t('model_store'),
-          isActive: _currentIndex == 2,
-          onTap: () => _selectMobileTab(2),
-        ),
-        item(
-          icon: Icons.calendar_month_outlined,
-          activeIcon: Icons.calendar_month,
-          label: L10n.t('calendar_title'),
-          isActive: _currentIndex == calendarTabIndex,
-          onTap: () => _selectMobileTab(calendarTabIndex),
-        ),
-        item(
-          icon: Icons.mail_outline,
-          activeIcon: Icons.mail,
-          label: L10n.t('tab_mail'),
-          isActive: _currentIndex == 7,
-          onTap: () => _selectMobileTab(7),
-        ),
-        item(
-          icon: Icons.schedule_outlined,
-          activeIcon: Icons.schedule,
-          label: L10n.t('routines_title'),
-          isActive: _currentIndex == 4,
-          onTap: () => _selectMobileTab(4),
-        ),
-        item(
-          icon: Icons.code_outlined,
-          activeIcon: Icons.code,
-          label: L10n.t('tab_dev_gateway'),
-          isActive: _currentIndex == 5,
-          onTap: () => _selectMobileTab(5),
-        ),
+        if (_mayOpen(2))
+          item(
+            icon: Icons.memory_outlined,
+            activeIcon: Icons.memory,
+            label: L10n.t('model_store'),
+            isActive: _currentIndex == 2,
+            onTap: () => _selectMobileTab(2),
+          ),
+        if (_mayOpen(calendarTabIndex))
+          item(
+            icon: Icons.calendar_month_outlined,
+            activeIcon: Icons.calendar_month,
+            label: L10n.t('calendar_title'),
+            isActive: _currentIndex == calendarTabIndex,
+            onTap: () => _selectMobileTab(calendarTabIndex),
+          ),
+        if (_mayOpen(7))
+          item(
+            icon: Icons.mail_outline,
+            activeIcon: Icons.mail,
+            label: L10n.t('tab_mail'),
+            isActive: _currentIndex == 7,
+            onTap: () => _selectMobileTab(7),
+          ),
+        if (_mayOpen(4))
+          item(
+            icon: Icons.schedule_outlined,
+            activeIcon: Icons.schedule,
+            label: L10n.t('routines_title'),
+            isActive: _currentIndex == 4,
+            onTap: () => _selectMobileTab(4),
+          ),
+        if (_mayOpen(5))
+          item(
+            icon: Icons.code_outlined,
+            activeIcon: Icons.code,
+            label: L10n.t('tab_dev_gateway'),
+            isActive: _currentIndex == 5,
+            onTap: () => _selectMobileTab(5),
+          ),
         if (_showSwarmNav())
           item(
             icon: Icons.hub_outlined,
@@ -1058,21 +1073,25 @@ class _AppShellState extends ConsumerState<AppShell> {
             // The new-chat screen then shows the folder button.
             await setNewChatMode(context, ref, chat, agent: true);
           },
-          onNavigateWhatsApp: () {
-            _closeLaunchpad();
-            // WhatsApp connection management moved into Settings (see
-            // settings/tabs/whatsapp_tab.dart's doc comment) — no more
-            // dedicated nav tab to jump to.
-            showDialog(
-              context: context,
-              builder: (context) =>
-                  SettingsDialog(initialTab: SettingsDialog.whatsAppTabIndex),
-            );
-          },
-          onNavigateCalendar: () {
-            _closeLaunchpad();
-            _handleTabChange(calendarTabIndex);
-          },
+          onNavigateWhatsApp: !readMyPermissions(ref.read(prefsProvider)).whatsapp
+              ? null
+              : () {
+                  _closeLaunchpad();
+                  // WhatsApp connection management moved into Settings (see
+                  // settings/tabs/whatsapp_tab.dart's doc comment) — no more
+                  // dedicated nav tab to jump to.
+                  showDialog(
+                    context: context,
+                    builder: (context) =>
+                        SettingsDialog(initialTab: SettingsDialog.whatsAppTabIndex),
+                  );
+                },
+          onNavigateCalendar: !_mayOpen(calendarTabIndex)
+              ? null
+              : () {
+                  _closeLaunchpad();
+                  _handleTabChange(calendarTabIndex);
+                },
           onSetUpTeam: () {
             _closeLaunchpad();
             showDialog(
@@ -1093,16 +1112,15 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   Widget _buildTourOverlay() {
-    final steps = <String>[
-      L10n.t('tour_step_chat'),
-      L10n.t('tour_step_models'),
-      L10n.t('tour_step_calendar'),
-    ];
+    final steps = [
+      (0, 'tour_step_chat'),
+      (2, 'tour_step_models'),
+      (calendarTabIndex, 'tour_step_calendar'),
+    ].where((step) => _mayOpen(step.$1));
     return Positioned.fill(
       child: SpotlightTour(
-        // Chats, Models, Calendar (key 1 belonged to the removed Agent tab).
-        targetKeys: [_navKeys[0], _navKeys[2], _navKeys[3]],
-        stepTexts: steps,
+        targetKeys: [for (final (tab, _) in steps) _navKeys[tab]],
+        stepTexts: [for (final (_, text) in steps) L10n.t(text)],
         onComplete: () {
           ref.read(tourSeenProvider.notifier).markSeen();
           setState(() => _showTour = false);
@@ -1145,6 +1163,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _handleTabChange(int index) {
     if (index == 1) index = 0; // the Agent tab is gone: agent chats live in Chats
+    if (!_mayOpen(index)) index = 0;
     setState(() {
       _visitedTabs.add(index);
       _currentIndex = index;
@@ -1171,6 +1190,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
   }
 
+  bool _mayOpen(int tab) => mayOpenPage(ref.read(prefsProvider), tab);
+
   bool _isWhatsAppConnected() {
     final statusAsync = ref.read(whatsAppStatusProvider);
     return statusAsync.valueOrNull?.connected ?? false;
@@ -1186,6 +1207,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// unguarded.
   bool _showSwarmNav() {
     if (!kIsWeb && Platform.isMacOS) return false;
+    if (!_mayOpen(6)) return false;
     // See betaEnabledProvider for why the backend's answer wins over the
     // local mirror (a stale local true once kept Swarm visible against a
     // backend with beta:false).

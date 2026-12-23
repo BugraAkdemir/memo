@@ -69,6 +69,9 @@ func (s *Server) routineRefused(w http.ResponseWriter, r *http.Request, reads ro
 	case reads == routine.ContextInsight && !s.callerHasPermission(r, hasMemoryPerm):
 		text = s.t("Bu rutin hafızayı okuyor. Bu hesapta hafıza izni yok.",
 			"This routine reads the memory. This account does not have the memory permission.")
+	case reads == routine.ContextCalendar && !s.callerHasPermission(r, hasCalendarPerm):
+		text = s.t("Bu rutin takvimi okuyor. Bu hesapta takvim izni yok.",
+			"This routine reads the calendar. This account does not have the calendar permission.")
 	default:
 		return false
 	}
@@ -79,7 +82,7 @@ func (s *Server) routineRefused(w http.ResponseWriter, r *http.Request, reads ro
 // routineLimits is what a chat of the caller could not touch, for a routine the
 // caller writes (see routine.Limits).
 func routineLimits(ctx context.Context) routine.Limits {
-	return routine.Limits{NoMemory: !tools.MemoryAllowed(ctx), NoMessages: !tools.CommunicationAllowed(ctx)}
+	return routine.Limits{NoMemory: !tools.MemoryAllowed(ctx), NoMessages: !tools.CommunicationAllowed(ctx), NoCalendar: !tools.CalendarAllowed(ctx)}
 }
 
 // sameWork reports whether an edit from before to after leaves alone what the

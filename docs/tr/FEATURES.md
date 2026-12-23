@@ -166,7 +166,7 @@ Ayarlar › Hafıza, Memo'nun senin hakkında bildikleriyle açılır; en üstte
 - **Sohbetten Rutinler**: Sade dilde isteyin ("her sabah 8'de bana hava durumunu hatırlat") ve Memo, uygulama içinde de mevcut olan aynı `create_routine`/`list_routines`/`cancel_routine` ajan araçlarını kullanarak konuşmadan doğrudan bir rutin oluşturur, listeler ya da iptal eder.
 - **`/auto-perm`**: O konuşma için tool-çağrısı izin sorularını otomatik-izne çeviren bir kendine-sohbet slash komutu, böylece sohbetten tetiklenen rutin/ajan eylemleri gelmeyecek bir masaüstü tıklamasını bekleyerek takılmaz.
 - **Yerel Depolama**: Tüm WhatsApp mesajları izole bir SQLite veritabanında saklanır.
-- **Başkalarının sana yazdıklarını yapay zekâ okumaz**, sen açmadıkça (Ayarlar → WhatsApp, varsayılan kapalı): açarsan bir model, içinde saat geçen birebir mesajları okur ve planları takvimine önerir. Gruplar hiç okunmaz. Anahtar, hangi modelin okuyacağını söyler.
+- **Başkalarının sana yazdıklarını yapay zekâ okumaz**, sen açmadıkça (Ayarlar → WhatsApp, varsayılan kapalı; WhatsApp için yanıt otomasyonu da okur): açarsan bir model, içinde saat geçen birebir mesajları okur ve planları takvimine önerir. Gruplar hiç okunmaz. Anahtar, hangi modelin okuyacağını söyler.
 - **Modeller, görseller ve okunabilir hatalar (v4.6.0)**: kendine-sohbet, Telegram botuyla aynı `/model` değiştiriciye, fotoğraf anlama ve düzenlemeye, görsel üretmeye (`/image`) ve sade dilde hata mesajlarına sahip — aşağıya bak. Açıklamasız gönderilen görsel eskiden atlanıyordu; artık asistana ulaşır.
 
 ### Telegram Entegrasyonu

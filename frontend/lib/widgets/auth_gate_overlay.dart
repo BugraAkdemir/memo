@@ -6,6 +6,7 @@ import '../core/api_client.dart' show minPasswordLength;
 import '../core/clipboard_copy.dart';
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
+import '../core/local_session_state.dart';
 import '../core/theme.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
@@ -662,8 +663,9 @@ class _LoginGateViewState extends ConsumerState<_LoginGateView> {
     final token = _tokenInput.text.trim();
     api.setSessionToken(token);
     // BUG-ONB3: see _enterToken's identical comment — don't let invalidate()
-    // race the fire-and-forget persistence in setSessionToken.
-    await prefs.setString('memo_remote_access_token', token);
+    // race the fire-and-forget persistence in setSessionToken. The rights of an
+    // account that was signed in here before go: its hidden pages come back.
+    await applyPairingToken(prefs, token);
     ref.invalidate(authGateProvider);
     // BUG-ONB5: see gpuInfoProvider's own comment — a one-shot
     // FutureProvider that may have cached a blocked-gate default earlier.

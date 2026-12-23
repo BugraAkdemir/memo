@@ -101,3 +101,22 @@ func TestParseCalendarDate_InvalidReturnsError(t *testing.T) {
 		t.Error("parseCalendarDate(\"\") = nil error, want error")
 	}
 }
+
+// Asking the model must be no way around the permission.
+func TestGetCalendarEvents_NeedsTheCalendarPermission(t *testing.T) {
+	old := CalendarClient
+	CalendarClient = &fakeCalendarClient{events: []CalendarEvent{{Title: "Dentist appointment", StartTime: time.Now()}}}
+	defer func() { CalendarClient = old }()
+
+	if got, err := GetCalendarEvents(WithCalendarAccess(context.Background(), false), nil, "", nil); err == nil || got != "" {
+		t.Errorf("without the permission: %q, %v; want it refused", got, err)
+	}
+	for name, ctx := range map[string]context.Context{
+		"with the permission": WithCalendarAccess(context.Background(), true),
+		"no account at all":   context.Background(),
+	} {
+		if got, err := GetCalendarEvents(ctx, nil, "", nil); err != nil || !strings.Contains(got, "Dentist appointment") {
+			t.Errorf("%s: %q, %v; want the event", name, got, err)
+		}
+	}
+}

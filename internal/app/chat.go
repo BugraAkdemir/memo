@@ -299,8 +299,10 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// incognito branch. A nudge references a learned habit pulled from
 	// persisted state, and checkAmbientNudgeOutcome would persist a
 	// confidence adjustment back to it — both are exactly the kind of
-	// cross-session leakage Incognito Mode promises not to have.
+	// cross-session leakage Incognito Mode promises not to have. The habit is the
+	// owner's, too: an account without the memory neither hears of it nor answers.
 	incog := isPrivateTurn(ctx)
+	mayNudge := !incog && tools.MemoryAllowed(ctx)
 
 	// Code Mode suppresses every Memo-initiated side call and injection, the
 	// proactive nudge (and its LLM call) included.
@@ -316,12 +318,12 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// actual reply. Gated here (not just inside checkAmbientNudgeOutcome)
 	// so a disabled/off/MinimalMode/Code-Mode/incognito setup doesn't pay for
 	// a goroutine spawn and a pending.json read on every single message.
-	if !incog && !code && a.ambientNudgingActive() {
+	if mayNudge && !code && a.ambientNudgingActive() {
 		goRecover("checkAmbientNudgeOutcome", func() { a.checkAmbientNudgeOutcome(userMsg) })
 	}
 
 	var nudge string
-	if !incog && !code {
+	if mayNudge && !code {
 		nudge = a.buildProactiveNudgeBlock(time.Now())
 	}
 	if nudge != "" {
@@ -676,8 +678,9 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 	// on the shared local inference slot, competing with this turn's reply.
 	// Minimal Mode and Code Mode both promise "no Memo-initiated side work".
 	// A routine's text is nobody's plan: it holds the calendar itself, or what
-	// other people wrote in the chat it reads.
-	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode && att == nil && !isRoutineTurn(ctx) {
+	// other people wrote in the chat it reads. An account without the calendar
+	// does not change it by writing about a plan either.
+	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode && att == nil && !isRoutineTurn(ctx) && tools.CalendarAllowed(ctx) {
 		goRecover("processMessageIntent", func() { a.processMessageIntent(userMsg, "chat", "", time.Now()) })
 	}
 

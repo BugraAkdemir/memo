@@ -108,6 +108,9 @@ func (a *App) excludedAgentTools(ctx context.Context) map[string]bool {
 	if !tools.MemoryAllowed(ctx) {
 		excluded["remember_fact"], excluded["forget_memory"] = true, true
 	}
+	if !tools.CalendarAllowed(ctx) {
+		excluded["get_calendar_events"] = true
+	}
 
 	if len(excluded) == 0 {
 		return nil

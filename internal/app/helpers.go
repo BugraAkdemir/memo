@@ -370,6 +370,8 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 		projectInstr = a.projectInstruction(chatID)
 	}
 
+	no := withheldFrom(ctx)
+
 	var systemPrompt string
 	// skillTokens is the part of systemPrompt that is active-skill instructions,
 	// tracked only so the context gauge can show it apart from the persona.
@@ -408,6 +410,8 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 			// Small local window: only what the turn cannot do without, and
 			// nothing personal (so the same prompt serves project chats too).
 			systemPrompt = a.identity.BuildCompactSystemPrompt(agentEnabled)
+		case no != identity.Withheld{}:
+			systemPrompt = a.identity.BuildLimitedSystemPrompt(no, projectChat, nil, true, agentEnabled, webSearchEnabled, a.whatsappReachable(), a.telegramReachable())
 		case projectChat:
 			// A project chat is not the person's personal assistant: no name, no
 			// learned style notes, no custom persona text that may carry them.
@@ -420,7 +424,7 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 			// Mood is fully opt-in. When the engine is disabled the model is driven
 			// solely by the configured system prompt: no directive, no neutral block,
 			// no self-interest text is injected.
-			if a.mood != nil && a.mood.Enabled() && !projectChat && !compact {
+			if a.mood != nil && a.mood.Enabled() && !projectChat && !compact && !no.Memory {
 				systemPrompt += a.mood.BuildDirective()
 				systemPrompt += a.mood.BuildSelfInterestDirective()
 			}
@@ -809,6 +813,13 @@ func copyFile(src, dst string) error {
 	return err
 }
 
+// withheldFrom is what the account behind a turn has no box for: it is neither
+// put into the request nor promised there. Everything Memo knows about its owner
+// goes with the memory.
+func withheldFrom(ctx context.Context) identity.Withheld {
+	return identity.Withheld{Memory: !tools.MemoryAllowed(ctx), Calendar: !tools.CalendarAllowed(ctx)}
+}
+
 // calendarViaTool reports whether a plain (non-agent) chat turn gets the
 // calendar as a read-only tool instead of an injected block. The model then
 // decides, in any language, whether the user's message needs it — no keyword
@@ -820,7 +831,7 @@ func copyFile(src, dst string) error {
 // single-tool executor), orchestra, browser-backed web chats (text only),
 // project chats, Minimal and Code Mode.
 func (a *App) calendarViaTool(ctx context.Context, chatID string) bool {
-	if a.calendarStore == nil || !a.calendarStore.HasEvents(ctx) || a.agentExecutor == nil || codeModeActive(ctx) || a.isProjectChat(chatID) {
+	if a.calendarStore == nil || !tools.CalendarAllowed(ctx) || !a.calendarStore.HasEvents(ctx) || a.agentExecutor == nil || codeModeActive(ctx) || a.isProjectChat(chatID) {
 		return false
 	}
 	if a.identity.GetMinimalMode() || a.GetWebSearchEnabled() {
@@ -884,7 +895,7 @@ func mentionsCalendar(msg string) bool {
 // Keep volatile dates on the current user message, preserving the system prefix.
 // Callers gate it with mentionsCalendar.
 func (a *App) upcomingCalendarContext(ctx context.Context, now time.Time) string {
-	if a.calendarStore == nil {
+	if a.calendarStore == nil || !tools.CalendarAllowed(ctx) {
 		return ""
 	}
 	// An all-day event of today began at midnight.

@@ -299,6 +299,8 @@ class AutonomyPanel extends StatelessWidget {
         const SizedBox(height: 16),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
+          // Something that is on is not hidden from somebody who came to switch it off.
+          initiallyExpanded: settings['enabled'] == true && settings['whatsapp'] == true,
           title: Text(L10n.t('reply_additional_settings')),
           subtitle: Text(L10n.t('reply_additional_help')),
           children: [

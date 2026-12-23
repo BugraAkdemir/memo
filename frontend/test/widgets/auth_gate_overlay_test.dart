@@ -13,6 +13,7 @@ import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
+import 'package:memo_flutter/providers/permissions_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 import 'package:memo_flutter/widgets/auth_gate_overlay.dart';
 
@@ -369,6 +370,27 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, L10n.t('auth_gate_sign_in')));
     await tester.pumpAndSettle();
     expect(find.text(L10n.t('auth_gate_enter_token')), findsNothing);
+  });
+
+  // A token is the owner's. The pages hidden from the account that was signed in
+  // here before stayed hidden from the owner.
+  testWidgets('token mode: a token does not keep the rights of the account before', (tester) async {
+    final adapter = _StatefulAuthAdapter({
+      '/api/setup/status': (200, {'needs_setup': false, 'auth_mode': 'token'}),
+    });
+    await pump(tester, adapter);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('memo_session_role', 'user');
+    await saveMyPermissions(prefs, const AccountPermissions());
+    expect(mayOpenPage(prefs, 3), isFalse);
+
+    adapter.authed = true;
+    await tester.enterText(find.byType(TextField).first, 'device-token');
+    await tester.tap(find.widgetWithText(ElevatedButton, L10n.t('auth_gate_sign_in')));
+    await tester.pumpAndSettle();
+    expect(prefs.getString('memo_remote_access_token'), 'device-token');
+    expect(mayOpenPage(prefs, 3), isTrue);
+    expect(readMyPermissions(prefs), AccountPermissions.allTrue);
   });
 
   testWidgets('login gate shows which server it is connecting to', (tester) async {

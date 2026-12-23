@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"memo/internal/agent/tools"
 	"memo/internal/api"
 	"memo/internal/config"
 	"memo/internal/memory"
@@ -617,6 +618,9 @@ func mergePinnedFirst(pinned, retrieved []memory.MemoryResult) []memory.MemoryRe
 }
 
 func (a *App) retrieveMemory(ctx context.Context, sc memory.Scope, query string) []memory.MemoryResult {
+	if !tools.MemoryAllowed(ctx) {
+		return nil // an account without the permission: a question is no way around it
+	}
 	a.storeMu.RLock()
 	defer a.storeMu.RUnlock()
 	if a.store == nil {

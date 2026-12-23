@@ -9,6 +9,11 @@ class MessageReading {
   final String whatsappReader;
   final String mailReader;
 
+  /// Automatic replies or drafts are on for this channel: a model reads its
+  /// messages for them, whatever the switches above say.
+  final bool whatsappReplies;
+  final bool mailReplies;
+
   /// The person has not been told yet that this is off now.
   final bool notice;
 
@@ -18,6 +23,8 @@ class MessageReading {
     this.mailMemory = false,
     this.whatsappReader = '',
     this.mailReader = '',
+    this.whatsappReplies = false,
+    this.mailReplies = false,
     this.notice = false,
   });
 
@@ -27,6 +34,8 @@ class MessageReading {
         mailMemory: json['mail_memory'] == true,
         whatsappReader: json['whatsapp_reader'] is String ? json['whatsapp_reader'] as String : '',
         mailReader: json['mail_reader'] is String ? json['mail_reader'] as String : '',
+        whatsappReplies: json['whatsapp_replies'] == true,
+        mailReplies: json['mail_replies'] == true,
         notice: json['notice'] == true,
       );
 }

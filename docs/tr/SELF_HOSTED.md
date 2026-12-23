@@ -75,10 +75,25 @@ ya da kendi ters proxy'nin aktardığı istek bunlardan sayılmaz: 5.3.0'dan ber
 Memo yalnızca `127.0.0.1`'i dinlese bile kimlik bilgisi ister (proxy'n zaten
 giriş soruyorsa aşağıdaki `none` modunu seç). O bilgisayardaki tarayıcıda açık
 web sayfaları da bunlardan sayılmaz: Memo başka bir siteden gelen isteği
-reddeder. Bu yüzden proxy `Host` başlığını olduğu gibi iletmeli (nginx:
-`proxy_set_header Host $host;`), yoksa Memo'nun kendi sayfası yabancı görünür ve
-mesaj göndermek "403 forbidden" ile biter. Ağdan
-erişilebilir hale geldiği an (`--lan`, Docker'ın port yönlendirmesi,
+reddeder.
+
+> **Kendi ters proxy'n `Host` başlığını MUTLAKA iletmeli, `X-Forwarded-For`'u
+> da.** Memo, isteğin sunucudaki bir programdan değil bir ziyaretçiden geldiğini
+> yalnızca bu başlıklardan anlar. nginx ikisini de kendiliğinden iletmez: yalın
+> bir `proxy_pass http://127.0.0.1:8090;` ile her ziyaretçi sunucunun kendisi
+> gibi görünür ve **kimseye giriş sorulmaz** (yalnız tarayıcıdan mesaj göndermek
+> "403 forbidden" ile biter). Memo bir IP adresiyle, noktasız bir adla ya da
+> sunucunun kendi adıyla açılıyorsa `Host` tek başına yetmez. nginx için:
+>
+> ```nginx
+> proxy_set_header Host $host;
+> proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+> ```
+>
+> Caddy ve Traefik ikisini de kendiliğinden gönderir. Denemek için adresi başka
+> bir cihazda gizli pencerede aç: Memo giriş sormalı.
+
+Ağdan erişilebilir hale geldiği an (`--lan`, Docker'ın port yönlendirmesi,
 Tailscale, ngrok), dört auth modundan biri devreye giriyor:
 
 | Mod | Ne kontrol eder | Ne zaman kullanılır |
@@ -107,9 +122,11 @@ proxy ya da tünelden geçiyorsa gerekir (Docker'da komutu içeride çalıştır
 `docker exec memo /app/memo remote add-device "Telefonum"`).
 
 Birden fazla hesap açılabilir, ama sohbetler ve hafıza ortaktır. Hiçbir izni
-olmayan bir hesap yalnızca sohbet edebilir: ajan araçlarını kullanamaz, görev
-başlatamaz, onay sorularını yanıtlayamaz. Herkesi etkileyen ayarları (sistem
-promptu, yetenekler, Orchestra, web araması) yalnızca yönetici değiştirir.
+olmayan bir hesap yalnızca sohbet edebilir: takvimi, hafızayı, görev listelerini,
+rutinleri ve mesajları okuyamaz (Memo da bunları ona verdiği yanıtlara katmaz),
+ajan araçlarını kullanamaz, görev başlatamaz, onay sorularını yanıtlayamaz.
+Herkesi etkileyen ayarları (sistem promptu, yetenekler, Orchestra, web araması)
+yalnızca yönetici değiştirir.
 
 > **İlk hesap:** tarayıcıda `http://<sunucu>:8090` adresini aç ya da adresi
 > telefon uygulamasına yaz ve hesabını orada oluştur. Memo bir **kurulum kodu**
@@ -185,7 +202,8 @@ gerçek doğrulamayı yapıyor.
 
 - **Henüz gömülü TLS yok.** Memo'nun kendi dinleyicisi düz HTTP. LAN'ının
   dışına çıkan trafik için, bunu TLS'i sonlandıran bir şeyin arkasına koy —
-  kendi ters proxy'n, ya da Memo'nun gömülü Tailscale/ngrok tünelleri
+  kendi ters proxy'n (2. bölümdeki iki başlıkla, yoksa kimseye giriş
+  sorulmaz), ya da Memo'nun gömülü Tailscale/ngrok tünelleri
   (ikisi de taşımayı zaten senin için şifreliyor, ekstra kurulum yok).
 - **`memo service` sadece Linux'ta** (systemd). macOS için henüz bir
   launchd unit'i yok.

@@ -166,7 +166,7 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - **Routines via Chat**: Ask in plain language ("her sabah 8'de bana hava durumunu hatırlat") and Memo creates, lists, or cancels a routine directly from the conversation, using the same `create_routine`/`list_routines`/`cancel_routine` agent tools available in-app.
 - **`/auto-perm`**: A self-chat slash command that flips tool-call permission prompts to auto-allow for that conversation, so routine/agent actions triggered from chat don't stall waiting for a desktop click that isn't coming.
 - **Local Storage**: All WhatsApp messages stored in an isolated SQLite database.
-- **No AI reads what others write to you** unless you switch it on (Settings → WhatsApp, off by default): then a model reads one-to-one messages that mention a time and suggests the plans for your calendar. Groups are never read. The switch names the model.
+- **No AI reads what others write to you** unless you switch it on (Settings → WhatsApp, off by default; reply automation for WhatsApp reads too): then a model reads one-to-one messages that mention a time and suggests the plans for your calendar. Groups are never read. The switch names the model.
 - **Models, pictures and readable errors (v4.6.0)**: the self-chat has the same `/model` switcher, photo understanding and editing, picture generation (`/image`) and plain-language error messages as the Telegram bot — see below. A picture with no caption used to be dropped; it now reaches the assistant.
 
 ### Telegram Integration

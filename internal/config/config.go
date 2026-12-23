@@ -833,32 +833,27 @@ type Account struct {
 // mutating/management actions (internal/webserver's requirePermission) —
 // plain chat itself is never gated by any of these, so an account with
 // every box left unchecked can still talk to Memo, just nothing else.
-// Memory is the one exception that also gates *reads*, not just writes
-// (internal/webserver's requirePermissionStrict) — the point of denying it
-// is that the account can't see the shared memory contents at all, not
-// merely that it can't edit them.
+// Reads that hand out private text (memory, calendar, messages, task lists,
+// routines) are gated as well (internal/webserver's requirePermissionStrict),
+// and what Memo adds to a chat turn by itself follows the same boxes
+// (internal/agent/tools' MemoryAllowed and its neighbours).
 type AccountPermissions struct {
 	// Models gates switching/testing external providers and
 	// searching/downloading/importing/starting/stopping local models —
 	// in practice, entering the Providers Settings tab or the Model Store
 	// screen in any way that changes something.
 	Models bool `yaml:"models" json:"models"`
-	// Memory gates the entire /api/memory/* surface, reads included — see
-	// this type's own doc comment for why this one differs from the rest.
+	// Memory gates the entire /api/memory/* surface, reads included, and what
+	// Memo knows about its owner in a chat: memories, habits, mood.
 	Memory bool `yaml:"memory" json:"memory"`
 	// Agent gates entering/using agent (tool-execution) chats and changing
-	// agent-mode/auto-permission settings. Known limitation: agent-mode
-	// itself is still a single global flag shared by the whole backend
-	// process (Faz 5.2 in yapacam.md is what eventually gives each account
-	// its own isolated state) — denying this stops the account from
-	// turning agent mode on itself or opening an agent chat, but if agent
-	// mode already happens to be on globally (left on by another session),
-	// a plain chat message from this account still routes through it. Not
-	// a silent gap: flagged here and in the yapacam.md/handoff entry that
-	// shipped this.
+	// agent-mode/auto-permission settings, and the task lists, reads
+	// included. Agent mode itself is a single global flag shared by the whole
+	// backend process: a message of an account without this box stays out of
+	// it, whoever switched it on (tools.AgentAllowed).
 	Agent bool `yaml:"agent" json:"agent"`
-	// Calendar gates creating/editing/deleting calendar events and
-	// changing calendar settings.
+	// Calendar gates the calendar, reads included, and what a chat message
+	// adds to it or is told from it.
 	Calendar bool `yaml:"calendar" json:"calendar"`
 	// WhatsApp gates connecting/disconnecting the WhatsApp bridge, sending
 	// messages, and the self-chat assistant toggle.

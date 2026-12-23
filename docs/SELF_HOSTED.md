@@ -72,11 +72,26 @@ on by a tunnel or your own reverse proxy is not one of those: since 5.3.0 it
 needs a credential even when Memo listens on `127.0.0.1` only (if your proxy
 already asks for a login, choose `none` below). Web pages open in a browser on
 that computer are not one of those either: Memo refuses requests that come from
-another website. A proxy therefore has to pass the `Host` header on (nginx:
-`proxy_set_header Host $host;`), otherwise Memo's own page looks like a foreign
-one and sending a message ends in "403 forbidden". The moment it's reachable
-from the network (`--lan`, Docker's port mapping, Tailscale, ngrok), one of
-four auth modes applies:
+another website.
+
+> **Your own reverse proxy MUST pass the `Host` header on, and `X-Forwarded-For`
+> too.** Only by these headers can Memo tell a visitor from a program on the
+> server. nginx passes neither on by itself: with a bare
+> `proxy_pass http://127.0.0.1:8090;` every visitor looks like the server itself
+> and **nobody is asked for a login** (only sending from a browser ends in "403
+> forbidden"). `Host` alone is not enough when Memo is opened by an IP address, a
+> name without a dot or the server's own name. For nginx:
+>
+> ```nginx
+> proxy_set_header Host $host;
+> proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+> ```
+>
+> Caddy and Traefik send both by themselves. To check, open the address on
+> another device in a private window: Memo must ask for a login.
+
+The moment it's reachable from the network (`--lan`, Docker's port mapping,
+Tailscale, ngrok), one of four auth modes applies:
 
 | Mode | What it checks | When to use it |
 |---|---|---|
@@ -107,6 +122,9 @@ On top of that, `password`/`token_password` modes support a real **multi-account
 model**: an admin account plus any number of user accounts, each with its
 own password and its own set of seven granular permissions (Models, Memory,
 Agent, Calendar, WhatsApp, Telegram, Routines) an admin can grant or deny.
+With none of them an account can only chat: it cannot read the calendar, the
+memory, task lists, routines or messages, and Memo leaves them out of its
+answers. The chats themselves are the same for every account.
 This is still access control to one shared backend, not per-account
 separate memory/data (see [§5](#5-known-limitations)) — but it's no longer
 just "how one person authenticates to their own server." Manage accounts
@@ -215,7 +233,8 @@ to — see [Memo on your phone](../obsidian-doc-en/Memo/Mobile%20App.md).
 
 - **No built-in TLS yet.** Memo's own listener is plain HTTP. For traffic
   leaving your LAN, put it behind something that terminates TLS — your own
-  reverse proxy, or Memo's built-in Tailscale/ngrok tunnels (both already
+  reverse proxy (with the two headers from section 2, otherwise nobody is asked
+  for a login), or Memo's built-in Tailscale/ngrok tunnels (both already
   encrypt the transport for you, no extra setup).
 - **`memo service` is Linux-only** (systemd). No launchd unit for macOS yet.
 - **Tailscale is switched in Settings only.** An ngrok tunnel can be opened
@@ -227,7 +246,7 @@ to — see [Memo on your phone](../obsidian-doc-en/Memo/Mobile%20App.md).
   permission-gating, not per-user data isolation. Real per-user isolation
   is a separate, not-yet-started roadmap item.
 - **Agent permission is one switch per account.** Without the `agent`
-  permission an account gets no agent tools, cannot start Self-Driving lists,
+  permission an account gets no agent tools, cannot see or start Self-Driving lists,
   cannot create, change or run routines (with `routines` it can read and delete
   them) and cannot answer approval questions, also inside somebody else's project
   chat; it can't yet scope down to individual tools (e.g. allow `write_file`

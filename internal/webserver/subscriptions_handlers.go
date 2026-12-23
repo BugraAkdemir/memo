@@ -27,8 +27,8 @@ import (
 //     machine; see cliproxy.Manager.SubmitCallbackURL.
 //
 // Wrapped in adminWrites at the route: signing an account in or out is an
-// admin action, while the read stays available to a restricted account's
-// always-built settings screen.
+// admin action, while the read, which names the accounts, needs the Models
+// permission like the screen it is for.
 func (s *Server) handleSubscriptions(w http.ResponseWriter, r *http.Request) {
 	if s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusServiceUnavailable)

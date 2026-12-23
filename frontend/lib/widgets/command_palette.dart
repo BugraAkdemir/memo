@@ -12,6 +12,7 @@ import '../core/text_fold.dart';
 import '../core/theme.dart';
 import '../models/chat.dart';
 import '../providers/chat_provider.dart';
+import '../providers/permissions_provider.dart';
 import '../providers/settings_provider.dart';
 import 'chat_sidebar.dart' show openChat, startNewChat;
 import 'settings_dialog.dart';
@@ -90,6 +91,7 @@ List<PaletteItem> paletteItems(
         kind: L10n.t('palette_kind_page'),
         run: () => openTab(tab),
       );
+  final prefs = ref.read(prefsProvider);
 
   return [
     PaletteItem(
@@ -128,10 +130,10 @@ List<PaletteItem> paletteItems(
           return openChat(ref, chat.id);
         },
       ),
-    page(Icons.memory_outlined, L10n.t('model_store'), 2),
-    page(Icons.calendar_month_outlined, L10n.t('calendar_title'), 3),
-    page(Icons.mail_outline, L10n.t('tab_mail'), 7),
-    page(Icons.schedule_outlined, L10n.t('routines_title'), 4),
+    if (mayOpenPage(prefs, 2)) page(Icons.memory_outlined, L10n.t('model_store'), 2),
+    if (mayOpenPage(prefs, 3)) page(Icons.calendar_month_outlined, L10n.t('calendar_title'), 3),
+    if (mayOpenPage(prefs, 7)) page(Icons.mail_outline, L10n.t('tab_mail'), 7),
+    if (mayOpenPage(prefs, 4)) page(Icons.schedule_outlined, L10n.t('routines_title'), 4),
     for (final (tab, name) in SettingsDialog.pages(ref))
       PaletteItem(
         icon: Icons.settings_outlined,

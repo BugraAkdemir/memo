@@ -148,11 +148,12 @@ type Channels struct {
 type Limits struct {
 	NoMemory   bool `json:"no_memory,omitempty"`
 	NoMessages bool `json:"no_messages,omitempty"` // mail, WhatsApp, Telegram, contacts
+	NoCalendar bool `json:"no_calendar,omitempty"`
 }
 
 // Plus returns what l or o forbids.
 func (l Limits) Plus(o Limits) Limits {
-	return Limits{NoMemory: l.NoMemory || o.NoMemory, NoMessages: l.NoMessages || o.NoMessages}
+	return Limits{NoMemory: l.NoMemory || o.NoMemory, NoMessages: l.NoMessages || o.NoMessages, NoCalendar: l.NoCalendar || o.NoCalendar}
 }
 
 // Routine is a single user-defined scheduled automation.

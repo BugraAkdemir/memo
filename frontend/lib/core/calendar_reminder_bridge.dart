@@ -151,18 +151,26 @@ class CalendarReminderSync {
         // Full upcoming snapshot: changing the viewed month must not cancel
         // alarms for another month, or miss an out-of-band addition.
         final now = DateTime.now().toUtc();
-        final raw = await api.getCalendarEvents(
-          // An all-day event of today began at midnight and may still ring.
-          from: now.subtract(const Duration(days: 1)),
-          to: DateTime.utc(9999),
-        );
-        final settings = await api.getCalendarSettings();
+        var events = const <CalendarReminder>[];
+        var lead = 30;
+        try {
+          final raw = await api.getCalendarEvents(
+            // An all-day event of today began at midnight and may still ring.
+            from: now.subtract(const Duration(days: 1)),
+            to: DateTime.utc(9999),
+          );
+          final settings = await api.getCalendarSettings();
+          lead = (settings['reminder_lead_minutes'] as num?)?.toInt() ?? 30;
+          events = raw
+              .map(CalendarReminder.fromJson)
+              .whereType<CalendarReminder>()
+              .toList();
+        } on DioException catch (e) {
+          // This account may not see the calendar: nothing of it rings on this
+          // phone, also not what was armed before.
+          if (e.response?.statusCode != 403) rethrow;
+        }
         if (!_alive || !_foreground) return;
-        final lead = (settings['reminder_lead_minutes'] as num?)?.toInt() ?? 30;
-        final events = raw
-            .map(CalendarReminder.fromJson)
-            .whereType<CalendarReminder>()
-            .toList();
         await _reconciler.sync(events, lead, now);
       } while (_syncRequested && _alive && _foreground);
     } catch (e) {

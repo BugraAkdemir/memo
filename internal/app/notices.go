@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"memo/internal/config"
+	"memo/internal/localonly"
 	"memo/internal/mcpserver"
 	"memo/internal/webserver"
 )
@@ -80,7 +81,9 @@ func (a *App) Notices() []webserver.Notice {
 	if err := sm.SaveError(); err != nil {
 		add(webserver.Notice{ID: noticeNotSaved, Kind: "chats_not_saved", Detail: err.Error()}, nil)
 	}
-	if len(agents) > 0 {
+	// While "Only on this computer" is on they reach nothing personal, so the notice
+	// waits until it is switched off.
+	if len(agents) > 0 && !localonly.On() {
 		add(webserver.Notice{ID: noticeAgentsMemory, Kind: "mcp_general_memory", Names: agents, AdminOnly: true}, dismissed)
 	}
 	return out

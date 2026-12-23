@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"memo/internal/config"
+	"memo/internal/localonly"
 	"memo/internal/sessions"
 )
 
@@ -86,6 +87,17 @@ func TestNotices_NameTheAgentsThatNowReachTheGeneralMemory(t *testing.T) {
 		t.Errorf("with the MCP server off: %+v", got)
 	}
 	cfg.MCP.Enabled = true
+
+	// Nor while everything stays on this computer; the notice comes when that ends.
+	localonly.Set(true)
+	t.Cleanup(func() { localonly.Set(false) })
+	if got := a.Notices(); len(got) != 0 {
+		t.Errorf("while only this computer is used: %+v", got)
+	}
+	localonly.Set(false)
+	if got := a.Notices(); len(got) != 1 {
+		t.Errorf("after the switch is off again: %+v", got)
+	}
 
 	if err := a.DismissNotice(id); err != nil {
 		t.Fatal(err)

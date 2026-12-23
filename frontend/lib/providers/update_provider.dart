@@ -176,6 +176,11 @@ class UpdateFlowNotifier extends StateNotifier<UpdateFlow> {
     _restartTicks++;
     try {
       await api.getVersion();
+      // A quick restart (Memo as a service) fits between two polls: then only an
+      // answer that is not "restarting" any more shows that this is the new Memo.
+      if (!_sawBackendDown) {
+        _sawBackendDown = !UpdateProgress.fromJson(await api.getUpdateStatus()).isRestarting;
+      }
       if (_sawBackendDown) {
         _poll?.cancel();
         state = state.copyWith(backendBack: true);

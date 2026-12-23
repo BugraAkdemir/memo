@@ -35,6 +35,16 @@ everything under `data/` (models, memory, sessions, providers) are never touched
 the list of replaced items is `updater.SwapItems`, which mirrors `get-memo.sh`.
 Progress is logged to `<install>/update.log`.
 
+**Memo as a service (`memo service install`).** systemd ends everything in a service
+together with its main program, the updater included. So the updater first starts itself
+again outside of `memo.service` (`systemd-run --user`) and at the end, also after a
+rollback, restarts the service instead of the launcher script. If it cannot leave the
+service, nothing is replaced, the service is started again and the note says to run
+`memo --update` in a terminal.
+
+**macOS older than 14.** The app is not built for it. The updater replaces nothing, starts
+the old version again and says why in the note.
+
 **Windows.** The backend downloads `memo.exe` (the Inno Setup program), verifies it,
 starts it through the shell (so the normal UAC prompt appears) and exits. The person
 finishes in the installer; it upgrades in place (stable AppId, data in ProgramData).

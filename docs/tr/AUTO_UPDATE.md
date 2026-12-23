@@ -27,6 +27,13 @@ Ayrıntılı (İngilizce) anlatım: [`../AUTO_UPDATE.md`](../AUTO_UPDATE.md). Ta
   geri konur ve eski Memo yeniden açılır; neden `update-failure.txt`'ye yazılır ve bir sonraki
   açılışta pencerede gösterilir. `config/`, `.env` ve `data/` (modeller, hafıza, sohbetler,
   sağlayıcılar) hiçbir zaman dokunulmaz.
+* **Servis olarak çalışan Memo (`memo service install`):** systemd, ana program bitince
+  servisteki her şeyi kapatır; güncelleyici de buna dahildir. Bu yüzden güncelleyici önce kendini
+  `memo.service` dışında yeniden başlatır (`systemd-run --user`) ve sonunda, geri almadan sonra da,
+  başlatıcı betik yerine servisi yeniden başlatır. Servisten çıkamazsa hiçbir şey değiştirmez,
+  servisi yeniden açar ve nota terminalde `memo --update` çalıştırmanı yazar.
+* **macOS 14'ten eskiyse:** uygulama o sürümler için derlenmiyor. Güncelleyici hiçbir şey
+  değiştirmez, eski sürümü yeniden açar ve nedenini nota yazar.
 * **Windows:** `memo.exe` (Inno Setup) indirilir, doğrulanır, kabuk üzerinden başlatılır
   (normal UAC isteği çıkar) ve Memo kapanır; kurulumu kullanıcı bitirir.
 * **Motor bileşenleri:** yeni dosyalar kurulum klasörüne değil `<veri>/components/…` altına

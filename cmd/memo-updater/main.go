@@ -12,6 +12,8 @@
 //	memo-updater apply --install DIR --work DIR --staged DIR --backup DIR \
 //	    --wait-pid N --expect V4.7.0 --health http://127.0.0.1:8090/api/version \
 //	    --launch DIR/run_memo.sh --log FILE
+//
+// A Memo that runs as a systemd service is a case of its own, see service.go.
 package main
 
 import (
@@ -26,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"memo/internal/updater"
 )
@@ -41,6 +44,10 @@ func (l *intList) Set(s string) error {
 	*l = append(*l, n)
 	return nil
 }
+
+// healthTimeout is how long the new version may take to answer. 0 is the default
+// of updater.Apply; tests shorten it.
+var healthTimeout time.Duration
 
 func main() { os.Exit(run(os.Args[1:], os.Stderr)) }
 
@@ -60,6 +67,7 @@ func run(args []string, stderr io.Writer) int {
 		healthURL = fs.String("health", "", "the backend's /api/version URL")
 		launch    = fs.String("launch", "", "the launcher script that starts Memo")
 		logPath   = fs.String("log", "", "append progress here")
+		service   = fs.Bool("service", false, "restart "+memoService+" instead of running --launch (memo-updater sets it itself, see service.go)")
 		pids      intList
 	)
 	fs.Var(&pids, "wait-pid", "a process that must exit first (repeatable)")
@@ -90,20 +98,47 @@ func run(args []string, stderr io.Writer) int {
 	}
 	logf := func(format string, a ...any) { fmt.Fprintf(logw, "memo-updater: "+format+"\n", a...) }
 
-	deps := updater.ApplyDeps{
-		Relaunch: func() (*updater.Launched, error) {
-			return updater.StartDetached(*launch, *install, os.Environ(), logw)
-		},
-		Health: updater.HTTPHealth(*healthURL),
+	relaunch := func() (*updater.Launched, error) {
+		return updater.StartDetached(*launch, *install, os.Environ(), logw)
+	}
+	refuse := macOSTooOld()
+	switch {
+	case *service:
+		if takenByOtherCopy(*work) {
+			logf("the update was already given up; nothing to do")
+			return 1
+		}
+		relaunch = func() (*updater.Launched, error) { return restartService(logf) }
+	case inMemoService():
+		// Once the old Memo is gone, systemd asks everything left in the service to
+		// stop. Ignored here, that is ignored by the programs started below as well.
+		signal.Ignore(syscall.SIGTERM)
+		err := startOutsideService(args)
+		if err == nil {
+			logf("Memo runs as %s: the update goes on outside of it", memoService)
+			return 0
+		}
+		logf("could not leave %s: %v", memoService, err)
+		if takenByOtherCopy(*work) {
+			logf("the update runs outside of it all the same")
+			return 0
+		}
+		refuse = errStuckInService
+		// Not waited for: the service starts again only when this process is gone too.
+		relaunch = func() (*updater.Launched, error) {
+			return nil, systemctl("--no-block", "restart", memoService)
+		}
 	}
 	err := updater.Apply(ctx, updater.ApplyOptions{
 		Install: *install, Staged: *staged, Backup: *backup,
-		WaitPIDs: pids, Expect: *expect, Log: logf,
-	}, deps)
+		WaitPIDs: pids, Expect: *expect, Refuse: refuse, Log: logf,
+		HealthTimeout: healthTimeout,
+	}, updater.ApplyDeps{Relaunch: relaunch, Health: updater.HTTPHealth(*healthURL)})
 
 	// The scratch directory holds the backup. Delete it only when nothing in
-	// it can still be needed: success, or a rollback that put everything back.
-	if err == nil || errors.Is(err, updater.ErrRolledBack) {
+	// it can still be needed: success, a rollback that put everything back, or an
+	// update that was refused before it moved a file.
+	if err == nil || refuse != nil || errors.Is(err, updater.ErrRolledBack) {
 		if rerr := os.RemoveAll(*work); rerr != nil {
 			logf("could not remove %s: %v", *work, rerr)
 		}

@@ -6,8 +6,10 @@ import '../core/theme.dart';
 class LaunchpadView extends StatelessWidget {
   final VoidCallback onStartChat;
   final VoidCallback onNavigateAgent;
-  final VoidCallback onNavigateWhatsApp;
-  final VoidCallback onNavigateCalendar;
+
+  /// Null for an account that may not open it: the card is not shown.
+  final VoidCallback? onNavigateWhatsApp;
+  final VoidCallback? onNavigateCalendar;
   final VoidCallback onSetUpTeam;
   final bool whatsAppConnected;
 
@@ -91,22 +93,24 @@ class LaunchpadView extends StatelessWidget {
                   actionLabel: L10n.t('launchpad_set_up_team'),
                   onTap: onSetUpTeam,
                 ),
-                _FeatureCard(
-                  icon: Icons.message_rounded,
-                  title: L10n.t('launchpad_whatsapp_title'),
-                  description: L10n.t('launchpad_whatsapp_desc'),
-                  actionLabel: whatsAppConnected
-                      ? L10n.t('launchpad_open_wa')
-                      : L10n.t('launchpad_connect_wa'),
-                  onTap: onNavigateWhatsApp,
-                ),
-                _FeatureCard(
-                  icon: Icons.calendar_month_rounded,
-                  title: L10n.t('launchpad_calendar_title'),
-                  description: L10n.t('launchpad_calendar_desc'),
-                  actionLabel: L10n.t('launchpad_open_calendar'),
-                  onTap: onNavigateCalendar,
-                ),
+                if (onNavigateWhatsApp != null)
+                  _FeatureCard(
+                    icon: Icons.message_rounded,
+                    title: L10n.t('launchpad_whatsapp_title'),
+                    description: L10n.t('launchpad_whatsapp_desc'),
+                    actionLabel: whatsAppConnected
+                        ? L10n.t('launchpad_open_wa')
+                        : L10n.t('launchpad_connect_wa'),
+                    onTap: onNavigateWhatsApp!,
+                  ),
+                if (onNavigateCalendar != null)
+                  _FeatureCard(
+                    icon: Icons.calendar_month_rounded,
+                    title: L10n.t('launchpad_calendar_title'),
+                    description: L10n.t('launchpad_calendar_desc'),
+                    actionLabel: L10n.t('launchpad_open_calendar'),
+                    onTap: onNavigateCalendar!,
+                  ),
               ],
             ),
           ],

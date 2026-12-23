@@ -64,6 +64,9 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
     if (!_may.memory && choices.contextSourceType == 'insight') {
       return L10n.t('accounts_perm_memory');
     }
+    if (!_may.calendar && choices.contextSourceType == 'calendar') {
+      return L10n.t('accounts_perm_calendar');
+    }
     return null;
   }
 
@@ -272,6 +275,10 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
     final c = MemoTheme.of(context);
     final draft = _draft;
     final mayCreate = _may.agent;
+    final examples = [
+      for (final e in routineExamples)
+        if (_lacks(RoutineChoices.fromDraft(e.toDraft())) == null) e,
+    ];
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -332,8 +339,8 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
         if (_loading)
           const Center(child: CircularProgressIndicator())
         else ...[
-          if (_routines.isEmpty && draft == null && mayCreate)
-            ..._examples(c, L10n.t('routines_examples_empty')),
+          if (_routines.isEmpty && draft == null && examples.isNotEmpty)
+            ..._examples(c, examples, L10n.t('routines_examples_empty')),
           for (final r in _routines)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -347,7 +354,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                     )
                   : _tile(r, c),
             ),
-          if (_routines.isNotEmpty && mayCreate) ...[
+          if (_routines.isNotEmpty && examples.isNotEmpty) ...[
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -356,18 +363,17 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                 label: Text(L10n.t('routines_examples')),
               ),
             ),
-            if (_showExamples) ..._examples(c, L10n.t('routines_examples_desc')),
+            if (_showExamples) ..._examples(c, examples, L10n.t('routines_examples_desc')),
           ],
         ],
       ],
     );
   }
 
-  List<Widget> _examples(ThemeColors c, String intro) => [
+  List<Widget> _examples(ThemeColors c, List<RoutineExample> examples, String intro) => [
         Text(intro, style: TextStyle(fontSize: 13, height: 1.4, color: c.textSecondary)),
         const SizedBox(height: 10),
-        for (final example in routineExamples.where(
-            (e) => _lacks(RoutineChoices.fromDraft(e.toDraft())) == null))
+        for (final example in examples)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Material(

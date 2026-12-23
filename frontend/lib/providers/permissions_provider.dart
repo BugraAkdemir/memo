@@ -36,6 +36,21 @@ AccountPermissions readMyPermissions(SharedPreferences prefs) {
   }
 }
 
+/// Whether the signed-in account may open a page of the main window, by its
+/// number in AppShell. The backend refuses what such a page shows or does, so a
+/// button for it would only lead to an error.
+bool mayOpenPage(SharedPreferences prefs, int page) {
+  final may = readMyPermissions(prefs);
+  return switch (page) {
+    2 => may.models,
+    3 => may.calendar,
+    4 => may.routines,
+    // Developer, Memo Swarm and mail are for admins.
+    5 || 6 || 7 => prefs.getString('memo_session_role') != 'user',
+    _ => true,
+  };
+}
+
 /// Persists [permissions] under [memoSessionPermissionsKey] — called by the
 /// login flow (auth_gate_overlay.dart) right after a successful password
 /// login, alongside memo_session_role/memo_session_username.

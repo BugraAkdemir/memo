@@ -335,26 +335,31 @@ void main() {
       _saved(),
       _saved(more: {'id': 'r2', 'delivery_whatsapp': true, 'whatsapp_target_jid': 'fam@g.us'}),
       _saved(more: {'id': 'r3', 'context_source': {'type': 'insight'}}),
+      _saved(more: {'id': 'r4', 'context_source': {'type': 'calendar'}}),
     ];
     await mount(tester, const RoutinesScreen());
-    expect(find.text(L10n.t('delete')), findsNWidgets(3));
+    expect(find.text(L10n.t('delete')), findsNWidgets(4));
     expect(find.text(L10n.t('routines_run_now')), findsOneWidget);
     expect(find.text(L10n.t('routines_run_and_send')), findsNothing);
-    for (final perm in ['accounts_perm_whatsapp', 'accounts_perm_memory']) {
+    for (final perm in ['accounts_perm_whatsapp', 'accounts_perm_memory', 'accounts_perm_calendar']) {
       expect(find.text(L10n.t('routines_needs_permission', {'perm': L10n.t(perm)})), findsOneWidget);
     }
     await onAPhone(tester);
 
-    // The ready-made one that looks into the memory is not offered either.
-    await tester.tap(find.text(L10n.t('routines_examples')));
-    await tester.pumpAndSettle();
-    expect(find.text(L10n.t('routines_example_morning_desc')), findsOneWidget);
-    expect(find.text(L10n.t('routines_example_week_desc')), findsNothing);
+    // Each ready-made one looks into the memory or the calendar.
+    expect(find.text(L10n.t('routines_examples')), findsNothing);
 
     await tester.tap(find.text(L10n.t('edit')));
     await tester.pumpAndSettle();
     expect(chip('Telegram'), findsOneWidget);
     expect(chip('WhatsApp'), findsNothing);
+  });
+
+  testWidgets('only the ready-made routines an account may run are offered', (tester) async {
+    await _signIn(const AccountPermissions(routines: true, agent: true, calendar: true));
+    await mount(tester, const RoutinesScreen());
+    expect(find.text(L10n.t('routines_example_morning_desc')), findsOneWidget);
+    expect(find.text(L10n.t('routines_example_week_desc')), findsNothing);
   });
 
   testWidgets('a new result is open and seen when the screen is looked at', (tester) async {

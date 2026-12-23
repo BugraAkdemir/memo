@@ -64,6 +64,24 @@ void main() {
     expect(got.agent, isFalse);
   });
 
+  test('mayOpenPage: every page for the owner and admins, the ticked ones for an account', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    Set<int> open() => {for (var page = 0; page < 8; page++) if (mayOpenPage(prefs, page)) page};
+    const all = {0, 1, 2, 3, 4, 5, 6, 7};
+    expect(open(), all);
+    await prefs.setString('memo_session_role', 'admin');
+    expect(open(), all);
+
+    await prefs.setString('memo_session_role', 'user');
+    await saveMyPermissions(prefs, const AccountPermissions());
+    expect(open(), {0, 1});
+    await saveMyPermissions(prefs, const AccountPermissions(calendar: true, routines: true));
+    expect(open(), {0, 1, 3, 4});
+    await saveMyPermissions(prefs, AccountPermissions.allTrue);
+    expect(open(), {0, 1, 2, 3, 4}); // developer, swarm and mail are for admins
+  });
+
   test('saveMyPermissions then readMyPermissions round-trips', () async {
     SharedPreferences.setMockInitialValues({'memo_session_role': 'user'});
     final prefs = await SharedPreferences.getInstance();

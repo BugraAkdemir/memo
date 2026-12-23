@@ -237,7 +237,11 @@ class ChatTasksNotifier extends StateNotifier<Map<String, ChatTaskState>> {
           .taskEventStream(cancelToken: _cancel)
           .listen(
             _onEvent,
-            onError: (_) => _scheduleReconnect(),
+            onError: (Object e) {
+              // This account may not see task lists, and will not in three
+              // seconds either. The next sign-in asks again (reconnectNow).
+              if (!_refused(e)) _scheduleReconnect();
+            },
             onDone: _scheduleReconnect,
             cancelOnError: true,
           );
@@ -245,6 +249,10 @@ class ChatTasksNotifier extends StateNotifier<Map<String, ChatTaskState>> {
       // Provider/ref torn down mid-callback — stop, don't crash the app.
     }
   }
+
+  /// In the browser the answer comes as text (sse_stream_web.dart).
+  static bool _refused(Object e) =>
+      e is DioException ? e.response?.statusCode == 403 : '$e'.contains('HTTP 403');
 
   void _onEvent(TaskChatEvent e) {
     if (!mounted || _closed) return;

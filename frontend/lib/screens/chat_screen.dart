@@ -36,6 +36,7 @@ import '../widgets/agent/subagent_pane.dart';
 import '../widgets/agent/undo_agent_edit.dart';
 import '../widgets/new_chat_landing.dart';
 import '../providers/new_chat_provider.dart';
+import '../providers/permissions_provider.dart';
 import '../widgets/agent/code_mode_toggle.dart';
 import 'tasks_screen.dart';
 import '../providers/tasklist_provider.dart';
@@ -1255,6 +1256,10 @@ class ChatTopBar extends ConsumerWidget {
 
     final isAgentChat = agentProjectPath != null && agentProjectPath!.isNotEmpty;
     final activeChatId = activeChatAsync.valueOrNull ?? '';
+    // Every account sees this chat; its task lists need the Agent permission.
+    final hasTasks = isAgentChat &&
+        activeChatId.isNotEmpty &&
+        readMyPermissions(ref.read(prefsProvider)).agent;
 
     final c = MemoTheme.of(context);
 
@@ -1374,7 +1379,7 @@ class ChatTopBar extends ConsumerWidget {
             }
           },
           itemBuilder: (_) => [
-            if (isAgentChat && activeChatId.isNotEmpty)
+            if (hasTasks)
               PopupMenuItem(
                 value: 'tasks',
                 child: _QuickModelMenuRow(
@@ -1518,14 +1523,15 @@ class ChatTopBar extends ConsumerWidget {
                       onTap: () => toggleChatCodeMode(context, ref, activeChatId, currentlyOn: on),
                     );
                   }),
-                  row(
-                    icon: Icons.checklist,
-                    label: L10n.t('taskloop_title'),
-                    isActive: false,
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => TasksScreen(initialChatId: activeChatId)),
+                  if (hasTasks)
+                    row(
+                      icon: Icons.checklist,
+                      label: L10n.t('taskloop_title'),
+                      isActive: false,
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => TasksScreen(initialChatId: activeChatId)),
+                      ),
                     ),
-                  ),
                 ],
                 if (isAgentEnabled)
                   row(

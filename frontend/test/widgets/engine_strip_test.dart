@@ -150,6 +150,24 @@ void main() {
     expect(find.text(L10n.t('engine_memory_missing')), findsNothing);
   });
 
+  testWidgets('an account that may not open the model page is not sent there', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: baseline(memoryEnabled: true),
+        child: const MaterialApp(home: Scaffold(body: EngineStrip(onOpenModels: null))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // What is the case is still said, what it cannot do is not offered.
+    expect(find.text(L10n.t('engine_no_model')), findsOneWidget);
+    expect(find.text(L10n.t('engine_memory_missing')), findsOneWidget);
+    expect(find.text(L10n.t('engine_open_models')), findsNothing);
+    expect(find.textContaining(L10n.t('engine_start_model')), findsNothing);
+    expect(find.textContaining(L10n.t('engine_memory_missing_action')), findsNothing);
+    await tester.tap(find.text(L10n.t('engine_no_model')));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('auto-approve is shown while it is on, and a tap turns it off', (tester) async {
     late _AutoApproveOn auto;
     await _pumpEngineStrip(tester, overrides: [

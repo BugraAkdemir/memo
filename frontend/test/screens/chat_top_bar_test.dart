@@ -13,6 +13,7 @@ import 'package:memo_flutter/models/provider_config.dart';
 import 'package:memo_flutter/providers/agent_provider.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
+import 'package:memo_flutter/providers/permissions_provider.dart';
 import 'package:memo_flutter/providers/provider_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 import 'package:memo_flutter/screens/chat_screen.dart';
@@ -93,12 +94,17 @@ void main() {
     List<String> effortLevels = const [],
     double height = 800,
     bool agentOn = true,
+    AccountPermissions? account,
   }) async {
     tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
+    if (account != null) {
+      await prefs.setString('memo_session_role', 'user');
+      await saveMyPermissions(prefs, account);
+    }
     L10n.setLocale(MemoLocale.en);
     final client = MemoApiClient(baseUrl: 'http://memo.test');
     adapter = _DownAdapter();
@@ -184,6 +190,25 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('${L10n.t('agent_chat_project')}proje'), findsOneWidget);
   });
+
+  // Every account sees the chat; its task lists need the Agent permission.
+  for (final (account, shown) in [
+    (null, findsOneWidget),
+    (const AccountPermissions(agent: true), findsOneWidget),
+    (const AccountPermissions(), findsNothing),
+  ]) {
+    testWidgets('the menu of an agent chat leads to its tasks: ${account?.toJson() ?? 'owner'}',
+        (tester) async {
+      for (final (width, menu) in [(1100.0, Icons.more_horiz), (390.0, Icons.more_vert)]) {
+        await pump(tester, width: width, account: account);
+        await tester.tap(find.byIcon(menu));
+        await tester.pumpAndSettle();
+        expect(find.text(L10n.t('export_chat')), findsOneWidget, reason: '$width');
+        expect(find.text(L10n.t('taskloop_title')), shown, reason: '$width');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  }
 
   group('reasoning effort on a phone', () {
     Future<void> openActions(WidgetTester tester) async {

@@ -39,10 +39,17 @@ class _Api extends MemoApiClient {
   String? project; // the empty chat's project folder
   final projectCalls = <String>[];
   final sent = <String>[];
+  bool memoryOn = true;
+  int messages = 0; // in another chat, when there are any
+
+  @override
+  Future<bool> getMemoryEnabled() async => memoryOn;
 
   @override
   Future<List<ChatSession>> listChats() async => [
         ChatSession(id: 'c1', title: project == null ? 'New Chat' : 'Agent Chat', createdAt: '', updatedAt: '', msgCount: 0, projectPath: project),
+        if (messages > 0)
+          ChatSession(id: 'c0', title: 'Older', createdAt: '', updatedAt: '', msgCount: messages),
       ];
 
   @override
@@ -72,14 +79,23 @@ void main() {
   late _Api api;
   late ProviderContainer container;
 
-  Future<void> pump(WidgetTester tester, {double width = 1200, double height = 900}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    double width = 1200,
+    double height = 900,
+    Map<String, Object> saved = const {},
+    bool memoryOn = true,
+    int messages = 0,
+  }) async {
     tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(saved);
     final prefs = await SharedPreferences.getInstance();
     L10n.setLocale(MemoLocale.en);
-    api = _Api();
+    api = _Api()
+      ..memoryOn = memoryOn
+      ..messages = messages;
     await tester.pumpWidget(ProviderScope(
       overrides: [
         prefsProvider.overrideWithValue(prefs),
@@ -141,6 +157,35 @@ void main() {
     expect(tester.takeException(), isNull);
     await mouse.removePointer();
   });
+
+  testWidgets('the first chat after the setup shows what the memory is for', (tester) async {
+    await pump(tester, saved: {'memo_first_chat': true});
+    expect(find.text(L10n.t('first_chat_title')), findsOneWidget);
+    expect(find.text(L10n.t('first_chat_try')), findsOneWidget);
+    expect(find.text(L10n.t('suggest_review_label')), findsNothing);
+    await tester.tap(find.text(L10n.t('first_chat_about_label')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field()).controller!.text, L10n.t('first_chat_about_starter'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the introduction fits a phone', (tester) async {
+    await pump(tester, width: 360, saved: {'memo_first_chat': true});
+    expect(find.text(L10n.t('first_chat_title')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (name, saved, memoryOn, messages) in [
+    ('without a setup on this device', <String, Object>{}, true, 0),
+    ('with the memory switched off', <String, Object>{'memo_first_chat': true}, false, 0),
+    ('once there has been a conversation', <String, Object>{'memo_first_chat': true}, true, 4),
+  ]) {
+    testWidgets('no introduction $name', (tester) async {
+      await pump(tester, saved: saved, memoryOn: memoryOn, messages: messages);
+      expect(find.text(L10n.t('first_chat_title')), findsNothing);
+      expect(find.text(L10n.t('suggest_review_label')), findsOneWidget);
+    });
+  }
 
   testWidgets('a request for the cursor puts it into the composer', (tester) async {
     await pump(tester);

@@ -119,6 +119,12 @@ void main() {
 
       await setup.completeSetup();
       expect(prefs.getString('memo_setup_draft'), isNull);
+      // Only the very first run introduces Memo in the first chat.
+      expect(prefs.getBool('memo_first_chat'), true);
+      await prefs.remove('memo_first_chat');
+      await setup.resetSetup();
+      await setup.completeSetup();
+      expect(prefs.getBool('memo_first_chat'), isNull);
 
       await prefs.setString('memo_setup_draft', '{}');
       await setup.resetSetup();

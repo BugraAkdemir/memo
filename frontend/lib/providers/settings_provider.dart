@@ -244,6 +244,9 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
 
   Future<void> completeSetup() async {
     await _prefs.setBool('memo_setup_complete', true);
+    if (!(_prefs.getBool('memo_setup_rerun') ?? false)) {
+      await _prefs.setBool(firstChatPrefsKey, true);
+    }
     // A finished re-run is no longer a re-run.
     await _prefs.remove('memo_setup_rerun');
     await _prefs.remove(setupDraftPrefsKey);

@@ -120,6 +120,7 @@ func (r *Router) ChatCompletion(ctx context.Context, req ChatRequest) (*ChatResp
 		resp, err := entry.ChatCompletion(ctx, req)
 		if err == nil {
 			r.resetFailCount(entry)
+			NoteResult(entry.cfg, nil)
 			return resp, nil
 		}
 
@@ -135,6 +136,7 @@ func (r *Router) ChatCompletion(ctx context.Context, req ChatRequest) (*ChatResp
 		}
 
 		r.recordFailure(entry)
+		NoteResult(entry.cfg, err)
 
 		var pErr *ProviderError
 		if strings.Contains(err.Error(), ErrRateLimited.Error()) {
@@ -167,6 +169,7 @@ func (r *Router) ChatCompletionStream(ctx context.Context, req ChatRequest) (<-c
 		ch, err := entry.ChatCompletionStream(ctx, req)
 		if err == nil {
 			r.resetFailCount(entry)
+			NoteResult(entry.cfg, nil)
 			return ch, nil
 		}
 
@@ -181,6 +184,7 @@ func (r *Router) ChatCompletionStream(ctx context.Context, req ChatRequest) (<-c
 		}
 
 		r.recordFailure(entry)
+		NoteResult(entry.cfg, err)
 		logx.Printf("PROVIDER: %s stream error: %v, falling back", entry.Name(), err)
 	}
 

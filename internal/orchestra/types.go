@@ -133,6 +133,25 @@ func DefaultConfig() OrchestraConfig {
 	}
 }
 
+// retiredDefaultModel is what Memo itself put into every new Orchestra up to
+// 5.2. The vendor no longer serves it, so a config that still carries it could
+// only answer "model not found".
+const retiredDefaultModel = "claude-sonnet-4-20250514"
+
+// replaceRetiredDefault puts today's default where the old one was never changed.
+// In memory only: the file is written the next time the person saves.
+func (c *OrchestraConfig) replaceRetiredDefault() {
+	current := provider.DefaultModels[provider.ProviderClaude]
+	if c.ChiefType == string(provider.ProviderClaude) && c.ChiefModel == retiredDefaultModel {
+		c.ChiefModel = current
+	}
+	for i := range c.Roles {
+		if c.Roles[i].ModelType == string(provider.ProviderClaude) && c.Roles[i].ModelName == retiredDefaultModel {
+			c.Roles[i].ModelName = current
+		}
+	}
+}
+
 // defaultRoles returns all built-in roles with default settings.
 func defaultRoles() []RoleConfig {
 	return []RoleConfig{

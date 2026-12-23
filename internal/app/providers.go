@@ -25,17 +25,16 @@ func (a *App) GetProviders() []provider.ProviderConfig {
 		return nil
 	}
 	configs := a.providerCfgMgr.GetAll()
-	a.providerMu.RLock()
-	router := a.providerRouter
-	a.providerMu.RUnlock()
-	if router != nil {
-		active := router.ActiveProviders()
-		activeMap := make(map[string]bool)
-		for _, cfg := range active {
-			activeMap[cfg.Name] = true
+	for i, cfg := range configs {
+		// "Connected" is something that happened: the last message or test with
+		// exactly this key and model went through. Nothing is claimed before.
+		errText, known := provider.LastResult(cfg)
+		if !cfg.Enabled || !known {
+			continue
 		}
-		for i, cfg := range configs {
-			configs[i].Connected = activeMap[cfg.Name]
+		configs[i].Connected = errText == ""
+		if errText != "" {
+			_, configs[i].Error = a.ProviderProblem(errText)
 		}
 	}
 	return configs
@@ -173,7 +172,11 @@ func (a *App) TestProviderConnection(cfg provider.ProviderConfig) error {
 	if a.providerCfgMgr == nil {
 		return fmt.Errorf("provider system not initialized")
 	}
-	return a.providerCfgMgr.TestConnection(&cfg)
+	err := a.providerCfgMgr.TestConnection(&cfg)
+	if !provider.IsOptInOnly(cfg.Type) { // nothing was tried with a web chat
+		provider.NoteResult(cfg, err)
+	}
+	return err
 }
 
 // reinitProviderAndOrchestra reloads providers.json and orchestra.json from

@@ -480,7 +480,7 @@ var DefaultModels = map[ProviderType]string{
 	ProviderGemini:        "gemini-2.0-flash",
 	ProviderGrok:          "grok-2",
 	ProviderGroq:          "openai/gpt-oss-20b",
-	ProviderClaude:        "claude-sonnet-4-20250514",
+	ProviderClaude:        "claude-sonnet-5-6",
 	ProviderOpenRouter:    "openai/gpt-4o",
 	ProviderOllama:        "llama3",
 	ProviderLlamaCPP:      "local-model",

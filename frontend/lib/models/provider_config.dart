@@ -215,7 +215,7 @@ class ProviderDefaults {
     'claude': 'Anthropic Claude — uzun bağlam ve kod için güçlü.',
     'openrouter': 'Tek anahtarla yüzlerce modele eriş.',
     'ollama': 'Bilgisayarında yerel model çalıştır — anahtar gerekmez.',
-    'opencode-zen': 'OpenCode\'un kullandığın kadar öde modeli — bazı modeller ücretsiz.',
+    'opencode-zen': 'OpenCode\'un kullandığın kadar öde modeli — ücretsiz modelleri yalnızca OpenCode uygulamasında çalışır.',
     'opencode-go': 'OpenCode\'un abonelik modeli.',
     'kilo': 'Kilo Code\'un yüzlerce modele tek anahtarla erişim sağlayan gateway\'i — bazı modeller ücretsiz.',
     'cline': 'Cline\'ın kendi API gateway\'i — Claude, Gemini, GPT ve yüzlerce model tek anahtarla, bazıları ücretsiz.',
@@ -257,16 +257,15 @@ class ProviderDefaults {
 
   /// Providers whose model browser is free-aware (each model carries a real
   /// is_free flag, server-derived from pricing or an id-suffix convention —
-  /// see fetchOpenRouterModels/fetchKiloModels/fetchOpenCodeZenModels/
-  /// fetchClineModels) — a strict subset of hasModelBrowser, since
-  /// OpenCode Go's catalog has no free models worth surfacing (see
-  /// handleOpenCodeZenModels' doc comment) and stays on the plain generic
-  /// browser. Gates the one-click "pick a free model automatically" action
+  /// see fetchOpenRouterModels/fetchKiloModels/fetchClineModels) — a strict
+  /// subset of hasModelBrowser. Gates the one-click "pick a free model automatically" action
   /// next to the model field — the whole point of this set is that a user
   /// who doesn't understand pricing/model-ID syntax can still end up on a
-  /// genuinely free model for any of these four, not just OpenRouter.
+  /// genuinely free model for any of these three, not just OpenRouter.
+  /// OpenCode Zen is not one of them: its "-free" models refuse every client
+  /// but OpenCode's own app, so the backend does not even list them.
   static bool hasFreeModelCatalog(String type) =>
-      type == 'openrouter' || type == 'kilo' || type == 'opencode-zen' || type == 'cline';
+      type == 'openrouter' || type == 'kilo' || type == 'cline';
 
   /// Providers with a real, no-cost way to get a working model — either a
   /// free-tagged model in hasFreeModelCatalog's own catalog, or (Gemini,

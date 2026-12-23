@@ -75,7 +75,8 @@ func (p *claudeProvider) Name() ProviderType { return ProviderClaude }
 func (p *claudeProvider) DisplayName() string { return "Anthropic Claude" }
 
 func (p *claudeProvider) ListModels(ctx context.Context) ([]string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/models", nil)
+	// The default page holds 20 of them.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.baseURL+"/models?limit=1000", nil)
 	if err != nil {
 		return nil, err
 	}

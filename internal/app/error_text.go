@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"memo/internal/logx"
+	"memo/internal/truncate"
 )
 
 // What a provider's failure looks like to the person chatting.
@@ -79,6 +80,49 @@ func (a *App) FriendlyError(raw string) string {
 	}
 	logx.Printf("ERROR shown to the user as %q — raw: %s", msg, text)
 	return prefix + msg
+}
+
+// ProviderProblem says what is wrong with a provider that is being set up, for
+// the place where the person has its key and model in front of them. code is
+// stable ("key", "credit", "access", "model", "network" or "other"); msg is a
+// sentence in the UI language. Unlike FriendlyError it always gives a sentence,
+// and it speaks about the provider that was tried, not about the one in use.
+func (a *App) ProviderProblem(raw string) (code, msg string) {
+	text := strings.TrimSpace(raw)
+	lower := strings.ToLower(text)
+	status := errStatus(text)
+	switch {
+	case status == 402, containsAny(lower, "insufficient_quota", "credit balance", "insufficient balance",
+		"insufficient credits", "out of credits", "billing"):
+		return "credit", a.t(
+			"Anahtar geçerli ama bu hesapta kredi ya da kullanım hakkı yok. Sağlayıcının sitesinden kredi ekleyebilirsin.",
+			"The key is valid, but this account has no credit or allowance. You can add credit on the provider's website.")
+	case status == 401, containsAny(lower, "invalid api key", "invalid_api_key", "incorrect api key", "api key not valid",
+		"api_key_invalid", "invalid x-api-key", "unauthorized", "missing authentication"):
+		return "key", a.t(
+			"Bu anahtar kabul edilmedi. Eksiksiz kopyalandığını ve doğru sağlayıcının seçili olduğunu kontrol et.",
+			"This key was not accepted. Check that it was copied completely and that the right provider is selected.")
+	case status == 403:
+		return "access", a.t(
+			"Bu hesabın bu modele erişim izni yok. Hesabını kontrol et ya da başka bir model seç.",
+			"This account is not allowed to use this model. Check the account or choose another model.")
+	case status == 404, containsAny(lower, "model not found", "model_not_found", "no such model", "unknown model"):
+		return "model", a.t(
+			"Bu model bulunamadı. Listeden başka bir model seç; özel bir adres girdiysen onu da kontrol et.",
+			"This model was not found. Choose another one from the list; if you entered your own address, check that too.")
+	case containsAny(lower, "connection refused", "no such host", "dial tcp", "connection reset", "network is unreachable",
+		"tls handshake", "certificate", "unexpected eof", "timeout", "timed out", "deadline exceeded", "unsupported protocol scheme"):
+		return "network", a.t(
+			"Bağlantı kurulamadı. İnternetini ve varsa girdiğin adresi kontrol et.",
+			"No connection. Check your internet and, if you entered one, the address.")
+	}
+	if known, ok := a.classifyProviderError(text); ok {
+		return "other", known
+	}
+	if text == "" {
+		return "other", a.t("Sağlayıcı yanıt vermedi.", "The provider did not answer.")
+	}
+	return "other", a.t("Sağlayıcı şunu söyledi: ", "The provider said: ") + truncate.Text(text, 300)
 }
 
 // classifyProviderError maps a raw failure text to a user-facing sentence.

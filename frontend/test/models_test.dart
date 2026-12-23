@@ -818,6 +818,13 @@ void main() {
       expect(ProviderDefaults.defaultModels, containsPair('ollama', 'llama3'));
     });
 
+    // OpenCode Zen's "-free" models refuse every client but OpenCode's own app.
+    test('OpenCode Zen is not offered as a free start', () {
+      expect(ProviderDefaults.hasFreeModelCatalog('opencode-zen'), false);
+      expect(ProviderDefaults.hasGenuineFreeTier('opencode-zen'), false);
+      expect(ProviderDefaults.hasFreeModelCatalog('openrouter'), true);
+    });
+
     test('needsApiKey returns correct values', () {
       expect(ProviderDefaults.needsApiKey('openai'), true);
       expect(ProviderDefaults.needsApiKey('ollama'), false);

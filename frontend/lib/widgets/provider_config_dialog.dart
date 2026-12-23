@@ -256,7 +256,6 @@ class _ProviderConfigDialogState
       final result = switch (_type) {
         'openrouter' => await api.fetchOpenRouterModels(apiKey),
         'kilo' => await api.fetchKiloModels(),
-        'opencode-zen' => await api.fetchOpenCodeZenModels(),
         'cline' => await api.fetchClineModels(),
         _ => <String, dynamic>{'status': 'error', 'error': 'unsupported type'},
       };

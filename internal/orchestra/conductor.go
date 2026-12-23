@@ -252,6 +252,7 @@ func LoadConfig(filePath string) OrchestraConfig {
 	}
 	// Ensure all built-in roles are present (merge missing roles from defaults)
 	cfg.Roles = MergeRoles(cfg.Roles)
+	cfg.replaceRetiredDefault()
 	return cfg.Sanitize()
 }
 

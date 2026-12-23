@@ -4,7 +4,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"memo/internal/provider"
@@ -56,6 +58,39 @@ func TestUpdateProvider_ExplicitModelListReplacesTheSavedOne(t *testing.T) {
 	}
 	if got := ids(); !slices.Equal(got, []string{"a", "d"}) {
 		t.Errorf("models = %v, an empty list must not wipe the saved choices", got)
+	}
+}
+
+// The card said "Connected" for every enabled provider that had not failed three
+// times in a row, a wrong key included.
+func TestGetProviders_ConnectedOnlyAfterARealAnswer(t *testing.T) {
+	a := newSendMessageTestApp(t, &capturedRequests{})
+	get := func() provider.ProviderConfig {
+		for _, p := range a.GetProviders() {
+			if p.Name == "test" {
+				return p
+			}
+		}
+		t.Fatal("provider not listed")
+		return provider.ProviderConfig{}
+	}
+	cfg := get()
+	cfg.Model = "asked-only-here" // results are kept per address, key and model
+	if err := a.providerCfgMgr.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if p := get(); p.Connected || p.Error != "" {
+		t.Errorf("before any call: connected=%v error=%q, want no claim", p.Connected, p.Error)
+	}
+	provider.NoteResult(cfg, errors.New("[custom] status 401: bad key"))
+	if p := get(); p.Connected || !strings.Contains(p.Error, "not accepted") {
+		t.Errorf("after a refused key: connected=%v error=%q", p.Connected, p.Error)
+	}
+	if err := a.TestProviderConnection(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if p := get(); !p.Connected || p.Error != "" {
+		t.Errorf("after a successful test: connected=%v error=%q", p.Connected, p.Error)
 	}
 }
 

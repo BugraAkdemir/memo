@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"memo/internal/provider"
 )
 
 func TestMergeRolesPreservesBuiltins(t *testing.T) {
@@ -199,6 +201,43 @@ func TestSaveLoadConfig(t *testing.T) {
 	}
 	if loaded.ChiefType != "openai" {
 		t.Errorf("expected openai, got %s", loaded.ChiefType)
+	}
+}
+
+// The model every new Orchestra started with up to 5.2 is no longer served. Only
+// that untouched default is replaced, never something the person chose.
+func TestLoadConfigReplacesTheRetiredDefaultModel(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "orchestra.json")
+	if err := SaveConfig(path, OrchestraConfig{
+		ChiefType: "claude", ChiefModel: retiredDefaultModel,
+		Roles: []RoleConfig{
+			{Role: RolePlanner, ModelType: "claude", ModelName: retiredDefaultModel},
+			{Role: RoleBackend, ModelType: "claude", ModelName: "claude-opus-5-6"},
+			{Role: RoleGeneral, ModelType: "my-proxy", ModelName: retiredDefaultModel},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := LoadConfig(path)
+	want := provider.DefaultModels[provider.ProviderClaude]
+	if want == retiredDefaultModel || cfg.ChiefModel != want {
+		t.Errorf("chief model = %q, want %q", cfg.ChiefModel, want)
+	}
+	for _, r := range cfg.Roles {
+		switch r.Role {
+		case RolePlanner:
+			if r.ModelName != want {
+				t.Errorf("planner model = %q, want %q", r.ModelName, want)
+			}
+		case RoleBackend:
+			if r.ModelName != "claude-opus-5-6" {
+				t.Errorf("a chosen model became %q", r.ModelName)
+			}
+		case RoleGeneral:
+			if r.ModelName != retiredDefaultModel {
+				t.Errorf("another provider's model became %q", r.ModelName)
+			}
+		}
 	}
 }
 

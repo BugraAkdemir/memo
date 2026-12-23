@@ -9,6 +9,7 @@ import (
 	"io"
 	"memo/internal/logx"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -59,7 +60,8 @@ func (p *geminiProvider) Name() ProviderType  { return ProviderGemini }
 func (p *geminiProvider) DisplayName() string { return "Google Gemini" }
 
 func (p *geminiProvider) ListModels(ctx context.Context) ([]string, error) {
-	u := fmt.Sprintf("%s/models", p.baseURL)
+	// The default page holds 50 of them.
+	u := fmt.Sprintf("%s/models?pageSize=1000", p.baseURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -71,10 +73,17 @@ func (p *geminiProvider) ListModels(ctx context.Context) ([]string, error) {
 	}
 	defer resp.Body.Close()
 
+	// A wrong key comes back as a well-formed JSON error, which used to read as
+	// "no models" instead of as the failure it is (see openAIProvider.ListModels).
+	if resp.StatusCode != http.StatusOK {
+		return nil, p.parseError(resp)
+	}
+
 	var result struct {
 		Models []struct {
-			Name        string `json:"name"`
-			DisplayName string `json:"displayName"`
+			Name        string   `json:"name"`
+			DisplayName string   `json:"displayName"`
+			Methods     []string `json:"supportedGenerationMethods"`
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -82,6 +91,9 @@ func (p *geminiProvider) ListModels(ctx context.Context) ([]string, error) {
 	}
 	models := make([]string, 0, len(result.Models))
 	for _, m := range result.Models {
+		if len(m.Methods) > 0 && !slices.Contains(m.Methods, "generateContent") {
+			continue // embeddings, live audio, video: nothing this provider can call
+		}
 		models = append(models, m.Name)
 	}
 	return models, nil

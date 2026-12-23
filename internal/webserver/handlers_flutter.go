@@ -2153,9 +2153,12 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		MaxTokens:   req.MaxTokens,
 	}
 	if err := s.fullBridge.TestProviderConnection(cfg); err != nil {
+		code, msg := s.providerProblem(err)
 		writeJSON(w, map[string]interface{}{
 			"connected": false,
-			"error":     err.Error(),
+			"error":     msg,
+			"code":      code,
+			"detail":    err.Error(),
 		})
 		return
 	}
@@ -2163,6 +2166,20 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		"connected": true,
 		"error":     "",
 	})
+}
+
+// providerProblemBridge words a provider failure for the person who is setting
+// that provider up. Optional, like agentChatNoActivate.
+type providerProblemBridge interface {
+	ProviderProblem(raw string) (code, msg string)
+}
+
+// providerProblem returns a stable code and a sentence for a failed provider call.
+func (s *Server) providerProblem(err error) (code, msg string) {
+	if b, ok := s.fullBridge.(providerProblemBridge); ok {
+		return b.ProviderProblem(err.Error())
+	}
+	return "other", err.Error()
 }
 
 // ─── TTS Provider Management (Faz 2) ─────────────────────────────
@@ -2486,8 +2503,12 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		APIKey:  req.APIKey,
 		BaseURL: req.BaseURL,
 	})
+	fail := func(err error) {
+		code, msg := s.providerProblem(err)
+		writeJSON(w, map[string]interface{}{"status": "error", "error": msg, "code": code, "detail": err.Error()})
+	}
 	if err != nil {
-		writeJSON(w, map[string]interface{}{"status": "error", "error": err.Error()})
+		fail(err)
 		return
 	}
 
@@ -2495,10 +2516,41 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	models, err := p.ListModels(ctx)
 	if err != nil {
-		writeJSON(w, map[string]interface{}{"status": "error", "error": err.Error()})
+		fail(err)
 		return
 	}
-	writeJSON(w, map[string]interface{}{"status": "ok", "models": models})
+	// Did this call prove the key? Not where the list is public.
+	keyChecked := keyGuardsModelList[req.Type]
+	if req.Type == provider.ProviderOpenRouter && req.APIKey != "" {
+		valid, err := validateOpenRouterKey(req.APIKey)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if !valid {
+			fail(errors.New("invalid api key"))
+			return
+		}
+		keyChecked = true
+	}
+	writeJSON(w, map[string]interface{}{
+		"status":      "ok",
+		"models":      provider.ChatModels(req.Type, models),
+		"default":     provider.ModelToStartWith(req.Type, models),
+		"key_checked": keyChecked,
+	})
+}
+
+// keyGuardsModelList are the vendors that hand out their model list only for a
+// valid key, so that getting it means the key works. The gateways (OpenRouter,
+// Kilo, Cline, OpenCode) show theirs to everybody, and nothing is known about an
+// endpoint the person entered.
+var keyGuardsModelList = map[provider.ProviderType]bool{
+	provider.ProviderOpenAI: true,
+	provider.ProviderClaude: true,
+	provider.ProviderGemini: true,
+	provider.ProviderGroq:   true,
+	provider.ProviderGrok:   true,
 }
 
 func (s *Server) handleActiveProvider(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/friendly_error.dart';
 import '../../../core/theme.dart';
 import '../../../core/l10n.dart';
 import '../../../providers/chat_provider.dart';
@@ -46,21 +47,60 @@ class MoodTabState extends ConsumerState<MoodTab> {
     }
   }
 
+  /// Self-interest is a part of the emotion engine: without the engine it does
+  /// nothing, whatever its own switch says.
+  bool get _moodOn => _moodEnabled ?? false;
+  bool get _selfInterestActive => _moodOn && (_selfInterest ?? false);
+
+  /// Shows [change] right away, saves it, and takes it back when the save
+  /// fails: a switch must not say something the backend does not do.
+  Future<void> _apply(VoidCallback change, Future<void> Function() save) async {
+    final before = (_moodEnabled, _selfInterest, _systemManagement);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(change);
+    try {
+      await save();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _moodEnabled = before.$1;
+          _selfInterest = before.$2;
+          _systemManagement = before.$3;
+        });
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _setMoodEnabled(bool v) async {
-    setState(() => _moodEnabled = v);
-    await ref.read(apiClientProvider).setMoodEnabled(v);
+    await _apply(
+      () => _moodEnabled = v,
+      () => ref.read(apiClientProvider).setMoodEnabled(v),
+    );
+    if (!mounted) return;
     ref.invalidate(moodEnabledProvider);
     ref.invalidate(moodScoreProvider);
   }
 
   Future<void> _setSelfInterest(bool v) async {
+    final api = ref.read(apiClientProvider);
     if (!v) {
-      setState(() {
-        _selfInterest = false;
-        _systemManagement = false; // öz-çıkar kapanırsa sistem yönetimi de kapanır
-      });
-      await ref.read(apiClientProvider).setSelfInterestEnabled(false);
-      await ref.read(apiClientProvider).setSystemManagementEnabled(false);
+      await _apply(
+        () {
+          _selfInterest = false;
+          _systemManagement = false; // öz-çıkar kapanırsa sistem yönetimi de kapanır
+        },
+        () async {
+          await api.setSelfInterestEnabled(false);
+          await api.setSystemManagementEnabled(false);
+        },
+      );
       return;
     }
     final accepted = await showDialog<bool>(
@@ -69,23 +109,22 @@ class MoodTabState extends ConsumerState<MoodTab> {
       builder: (_) => const SelfInterestConsentDialog(),
     );
     if (accepted == true && mounted) {
-      setState(() => _selfInterest = true);
-      await ref.read(apiClientProvider).setSelfInterestEnabled(true);
+      await _apply(
+        () => _selfInterest = true,
+        () => api.setSelfInterestEnabled(true),
+      );
     }
   }
 
   Future<void> _setSystemManagement(bool v) async {
-    if (!v) {
-      setState(() => _systemManagement = false);
-      await ref.read(apiClientProvider).setSystemManagementEnabled(false);
-      return;
-    }
+    final api = ref.read(apiClientProvider);
     // 3 aşamalı onay
-    final confirmed = await _showTripleConfirm();
-    if (confirmed && mounted) {
-      setState(() => _systemManagement = true);
-      await ref.read(apiClientProvider).setSystemManagementEnabled(true);
-    }
+    if (v && !await _showTripleConfirm()) return;
+    if (!mounted) return;
+    await _apply(
+      () => _systemManagement = v,
+      () => api.setSystemManagementEnabled(v),
+    );
   }
 
   Future<bool> _showTripleConfirm() async {
@@ -210,7 +249,7 @@ class MoodTabState extends ConsumerState<MoodTab> {
             color: theme.bgPanel,
             borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
             border: Border.all(
-              color: (_selfInterest ?? false) ? MemoTheme.red.withValues(alpha: 0.5) : theme.borderSoft,
+              color: _selfInterestActive ? MemoTheme.red.withValues(alpha: 0.5) : theme.borderSoft,
             ),
           ),
           child: Row(
@@ -223,7 +262,7 @@ class MoodTabState extends ConsumerState<MoodTab> {
                       children: [
                         Text(L10n.t('mood_self_interest_title'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: theme.textMain)),
                         const SizedBox(width: 8),
-                        if (_selfInterest ?? false)
+                        if (_selfInterestActive)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
@@ -239,6 +278,13 @@ class MoodTabState extends ConsumerState<MoodTab> {
                       L10n.t('mood_self_interest_desc'),
                       style: TextStyle(fontSize: 12, color: theme.textDim),
                     ),
+                    if (!_moodOn) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        L10n.t('mood_needs_engine'),
+                        style: TextStyle(fontSize: 12, color: theme.textMuted),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     GestureDetector(
                       onTap: () => showDialog(
@@ -255,13 +301,14 @@ class MoodTabState extends ConsumerState<MoodTab> {
               ),
               Switch(
                 value: _selfInterest ?? false,
-                onChanged: _setSelfInterest,
+                // Without the engine it can only be switched off.
+                onChanged: _moodOn || (_selfInterest ?? false) ? _setSelfInterest : null,
                 activeThumbColor: MemoTheme.red,
               ),
             ],
           ),
         ),
-        if (_selfInterest ?? false) ...[
+        if (_selfInterestActive) ...[
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(12),

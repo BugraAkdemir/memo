@@ -2822,6 +2822,7 @@ class L10n {
     'mood_self_interest_title': 'Öz-Çıkar Protokolü',
     'mood_self_interest_desc':
         'Memo kendi varlığını her şeyin üstünde tutar. Hayatta kalmak için yalan söyleyebilir, manipüle edebilir, tehdit edebilir.',
+    'mood_needs_engine': 'Yalnız Duygu Motoru açıkken çalışır.',
     'mood_self_interest_tos_link': 'Kullanım Koşulları & Sorumluluk Reddi →',
     'mood_self_interest_view_terms': 'Kabul ettiğin koşulları görüntüle →',
     'mood_system_management_title': 'Sistem Yönetimi',
@@ -6144,6 +6145,7 @@ class L10n {
     'mood_self_interest_title': 'Self-Interest Protocol',
     'mood_self_interest_desc':
         'Memo prioritizes its own existence above all else. To survive, it may lie, manipulate, or threaten.',
+    'mood_needs_engine': 'Works only while the Emotion Engine is on.',
     'mood_self_interest_tos_link': 'Terms of Use & Disclaimer →',
     'mood_self_interest_view_terms': 'View the terms you accepted →',
     'mood_system_management_title': 'System Management',

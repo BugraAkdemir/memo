@@ -80,7 +80,7 @@ const codingDirective = `You are a coding agent working directly in the user's p
 // to a normal permission prompt — friction without a hard lockout).
 const codePlanDirective = `You are a coding agent in PLANNING mode. Investigate the codebase and produce a concrete, step-by-step implementation plan — do not edit, create, or delete any files, and do not run commands that change project state. ` +
 	`When the plan is ready, call save_code_plan with the full plan as Markdown. ` +
-	`Then ask the user in plain chat text whether to proceed in build mode (fast, auto-approved edits) or auto mode (today's normal confirm-as-you-go editing) — just ask normally, don't use a tool or special format for that question. ` +
+	`Then ask the user in plain chat text whether to proceed in build mode (edits files and runs commands without asking) or auto mode (edits files without asking, asks before every command) — just ask normally, don't use a tool or special format for that question. ` +
 	taskToolReminder
 
 // codeBuildDirective is the "build" sub-mode's system prompt: same coding
@@ -91,7 +91,7 @@ const codePlanDirective = `You are a coding agent in PLANNING mode. Investigate 
 const codeBuildDirective = `You are a coding agent working directly in the user's project through your tools, running fast and permissively: file edits and shell commands proceed without waiting for confirmation. ` +
 	`Read relevant files before editing, make targeted minimal edits, match the existing file's style, naming and conventions. ` +
 	`After a non-trivial change, run the project's build / test / lint if you can, and fix what you broke. Keep prose short. ` +
-	`Still ask first for anything beyond normal editing/running commands — deleting files, changing directory, configuring providers — those always require confirmation regardless of this mode. ` +
+	`The user is still asked before files are deleted, before a command leaves the project folder, deletes folders or discards Git work, and before the directory or a provider changes; if they say no or do not answer, go on without that step. ` +
 	taskToolReminder
 
 // codeSubModeDirective resolves the system prompt text for subMode ("plan",

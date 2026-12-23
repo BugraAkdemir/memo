@@ -700,11 +700,7 @@ func (a *App) SetTelegramAutoApprovePermissions(enabled bool) error {
 // when a tool call needs approval — see selfchat_permission.go.
 func (a *App) telegramPermissionQuestion(ev agent.AgentEvent) string {
 	lang := tgLang(a.GetUILanguage())
-	preview := ev.Preview
-	if preview == "" {
-		preview = ev.ToolName
-	}
-	return fmt.Sprintf(tgT(lang, "tg_perm_question"), ev.ToolName, preview)
+	return fmt.Sprintf(tgT(lang, "tg_perm_question"), ev.ToolName, a.permissionPreview(ev))
 }
 
 // awaitTelegramPermissionAnswer blocks until routeTelegramPermissionAnswer

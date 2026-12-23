@@ -188,10 +188,17 @@ func (c *Client) GetWebSearchEnabled(ctx context.Context) (bool, error) {
 }
 
 // SendPermission answers a pending tool permission request with policy
-// "allow_once" or "deny_once".
+// "allow_once", "allow_session", "allow_forever" or "deny_once".
 func (c *Client) SendPermission(ctx context.Context, requestID, policy string) error {
 	return c.doJSON(ctx, http.MethodPost, "/api/agent/permission",
 		map[string]string{"request_id": requestID, "policy": policy}, nil)
+}
+
+// PermissionSeen tells the backend that a person has the question in front of
+// them, so that it waits longer than for a client nobody watches.
+func (c *Client) PermissionSeen(ctx context.Context, requestID string) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/agent/permission/seen",
+		map[string]any{"request_id": requestID, "visible": true}, nil)
 }
 
 // GetAgentAutoPermission reports whether Shift+Tab auto-permission mode

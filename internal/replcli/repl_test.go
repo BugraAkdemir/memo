@@ -328,6 +328,25 @@ func TestRun_PermissionRequest_DangerousToolHasNoSessionOption(t *testing.T) {
 	}
 }
 
+// "k" (always allow) counts only where the backend offers it.
+func TestRun_PermissionRequest_AlwaysOnlyWhenOffered(t *testing.T) {
+	for remember, want := range map[string]string{"command": "allow_forever", "": "deny_once"} {
+		event := fmt.Sprintf(`{"type":"permission_request","request_id":"req-5","tool":"run_command","danger_level":"dangerous","remember":%q,"args":{"command":"go test ./..."}}`, remember)
+		srv, calls := newTestServer(t, []string{
+			fmt.Sprintf(`data: {"content":%q,"finish_reason":"agent_event"}`, event),
+			`data: {"content":"","done":true,"finish_reason":"stop"}`,
+		})
+		var out bytes.Buffer
+		if err := Run(srv.URL, "/tmp/project", strings.NewReader("testleri çalıştır\nk\n/exit\n"), &out, false); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		srv.Close()
+		if len(*calls) != 1 || (*calls)[0]["policy"] != want {
+			t.Errorf("remember=%q: calls = %+v, want policy %q", remember, *calls, want)
+		}
+	}
+}
+
 // TestHandleAgentEvent_UpdatesSpinnerLabelInsteadOfPrintingPermanentLines is
 // a regression test: tool_executing/tool_result/tool_error/permission_denied
 // used to each Fprintln a permanent line, so a multi-tool-call turn left a

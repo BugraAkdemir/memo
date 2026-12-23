@@ -61,6 +61,7 @@ func TestHandlers_NoFullBridge(t *testing.T) {
 		{"Image", http.MethodGet, "/api/image?path=x", s.handleImage, http.StatusNotImplemented},
 		{"ExportChat", http.MethodGet, "/api/chat/export", s.handleExportChat, http.StatusNotImplemented},
 		{"GenerateTitle", http.MethodGet, "/api/chat/title", s.handleGenerateTitle, http.StatusNotImplemented},
+		{"AgentPermissionSeen", http.MethodPost, "/api/agent/permission/seen", s.handleAgentPermissionSeen, http.StatusMethodNotAllowed},
 		{"AgentUndo", http.MethodPost, "/api/agent/undo", s.handleAgentUndo, http.StatusMethodNotAllowed},
 		{"Export", http.MethodGet, "/api/export", s.handleExport, http.StatusMethodNotAllowed},
 		{"Import", http.MethodPost, "/api/import", s.handleImport, http.StatusMethodNotAllowed},

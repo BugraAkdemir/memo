@@ -771,15 +771,39 @@ func (s *Server) handleMemoryFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAgentUndo(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || s.fullBridge == nil {
-		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+	if (r.Method != http.MethodPost && r.Method != http.MethodGet) || s.fullBridge == nil {
+		http.Error(w, "GET or POST", http.StatusMethodNotAllowed)
 		return
 	}
-	if err := s.fullBridge.UndoLastAgentEdit(); err != nil {
+	var (
+		info agent.UndoInfo
+		err  error
+	)
+	if r.Method == http.MethodGet {
+		info, err = s.fullBridge.PeekAgentUndo(r.URL.Query().Get("chat_id"))
+	} else {
+		var req struct {
+			ChatID   string `json:"chat_id"`
+			ID       string `json:"id"`
+			KeepBoth bool   `json:"keep_both"`
+		}
+		// A body is optional: older clients send none.
+		if decErr := json.NewDecoder(r.Body).Decode(&req); decErr != nil && !errors.Is(decErr, io.EOF) {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		info, err = s.fullBridge.UndoAgentEdit(req.ChatID, req.ID, req.KeepBoth)
+	}
+	switch {
+	case errors.Is(err, agent.ErrNothingToUndo):
+		http.Error(w, s.t("Bu sohbette geri alınacak bir dosya değişikliği yok.", "There is no file change to undo in this chat."), http.StatusNotFound)
+	case errors.Is(err, agent.ErrUndoChanged), errors.Is(err, agent.ErrUndoStale):
+		http.Error(w, s.t("Dosya ajandan sonra değişti; üzerine yazılmadı.", "The file was changed after the agent; it was not overwritten."), http.StatusConflict)
+	case err != nil:
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+	default:
+		writeJSON(w, info)
 	}
-	writeJSON(w, map[string]string{"ok": "true"})
 }
 
 func (s *Server) handleMemoryClear(w http.ResponseWriter, r *http.Request) {
@@ -2682,16 +2706,41 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		RequestID string `json:"request_id"`
 		Policy    string `json:"policy"`
+		// Reason is what the person wrote next to a refusal; the agent reads it.
+		Reason string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	if err := s.fullBridge.HandleAgentPermission(req.RequestID, req.Policy); err != nil {
+	if err := s.fullBridge.AnswerAgentPermission(req.RequestID, req.Policy, req.Reason); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleAgentPermissionSeen: a client shows the question to a person, so it
+// waits longer. Answers how many seconds are left, for the client's countdown.
+func (s *Server) handleAgentPermissionSeen(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		RequestID string `json:"request_id"`
+		Visible   bool   `json:"visible"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	left, err := s.fullBridge.AgentPermissionSeen(req.RequestID, req.Visible)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeJSON(w, map[string]int{"wait_secs": left})
 }
 
 func (s *Server) handleAgentPermissions(w http.ResponseWriter, r *http.Request) {

@@ -431,6 +431,8 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 	pipeline.autoPermission = e.GetAutoPermission()
 	pipeline.autoPermissionFn = e.GetAutoPermission
 	pipeline.denyReason = e.takeDenyReason
+	pipeline.sessionID = sessionID
+	pipeline.turnID = generateID()
 	// What THIS client asked for on this request beats the backend-wide flags
 	// (see ClientOptions): the REPL and the desktop app share a backend.
 	co := clientOptionsFromCtx(ctx)
@@ -649,12 +651,20 @@ func (e *Executor) ClearAgentPermissions() {
 	e.permissions.ClearAll()
 }
 
-// UndoLast reverts the last agent edit.
-func (e *Executor) UndoLast() error {
+// PeekUndo describes the last file change of a chat ("" = of any chat).
+func (e *Executor) PeekUndo(sessionID string) (UndoInfo, error) {
 	if e.backup == nil {
-		return fmt.Errorf("backup manager not initialized")
+		return UndoInfo{}, ErrNothingToUndo
 	}
-	return e.backup.UndoLast()
+	return e.backup.PeekUndo(sessionID)
+}
+
+// Undo takes back the last file change of a chat; see BackupManager.Undo.
+func (e *Executor) Undo(sessionID, wantID string, keepBoth bool) (UndoInfo, error) {
+	if e.backup == nil {
+		return UndoInfo{}, ErrNothingToUndo
+	}
+	return e.backup.Undo(sessionID, wantID, keepBoth)
 }
 
 func (e *Executor) logEvent(sessionID string, ev AgentEvent) {

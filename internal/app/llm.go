@@ -454,9 +454,9 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 			budget := a.cfg.AgentMode.TurnBudgetSecs
 			a.cfgMu.RUnlock()
 			if budget > 0 {
-				var cancel context.CancelFunc
-				turnCtx, cancel = context.WithTimeout(ctx, time.Duration(budget)*time.Second)
+				limited, pause, cancel := withTurnBudget(ctx, time.Duration(budget)*time.Second)
 				defer cancel()
+				turnCtx = agent.WithPermissionPause(limited, pause)
 			}
 			// An interactive turn shows the model's text as it is written.
 			turnCtx = agent.WithLiveNarration(turnCtx)

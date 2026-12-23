@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"time"
 
 	"memo/internal/agent"
 	"memo/internal/config"
@@ -56,6 +57,25 @@ func (a *App) HandleAgentPermission(requestID string, policy string) error {
 	return a.agentExecutor.HandlePermissionResponse(requestID, agent.PermissionPolicy(policy))
 }
 
+// AnswerAgentPermission is HandleAgentPermission with what the person wrote next
+// to a refusal; the agent reads it.
+func (a *App) AnswerAgentPermission(requestID, policy, reason string) error {
+	if a.agentExecutor == nil {
+		return fmt.Errorf("agent executor not initialized")
+	}
+	return a.agentExecutor.HandlePermissionAnswer(requestID, agent.PermissionPolicy(policy), reason)
+}
+
+// AgentPermissionSeen says that a question is on a person's screen (visible) or
+// behind a hidden window, and returns how many seconds it now waits.
+func (a *App) AgentPermissionSeen(requestID string, visible bool) (int, error) {
+	if a.agentExecutor == nil {
+		return 0, fmt.Errorf("agent executor not initialized")
+	}
+	left, err := a.agentExecutor.MarkPermissionSeen(requestID, visible)
+	return int(left / time.Second), err
+}
+
 // GetAgentPermissions returns the list of recorded agent permission decisions.
 func (a *App) GetAgentPermissions() []agent.PermissionRecord {
 	if a.agentExecutor == nil {
@@ -79,12 +99,24 @@ func (a *App) ClearAgentPermissions() {
 	}
 }
 
-// UndoLastAgentEdit reverts the most recent file edit performed by the agent.
-func (a *App) UndoLastAgentEdit() error {
+// PeekAgentUndo describes the last file change the agent made in a chat ("" = in
+// any chat): what an undo would take back.
+func (a *App) PeekAgentUndo(chatID string) (agent.UndoInfo, error) {
 	if a.agentExecutor == nil {
-		return fmt.Errorf("agent not enabled or initialized")
+		return agent.UndoInfo{}, agent.ErrNothingToUndo
 	}
-	return a.agentExecutor.UndoLast()
+	return a.agentExecutor.PeekUndo(chatID)
+}
+
+// UndoAgentEdit takes that change back. id is the change the person confirmed
+// ("" = whatever is last). A file that was changed since is not overwritten:
+// with keepBoth the earlier version is written next to it, otherwise the call
+// fails with agent.ErrUndoChanged.
+func (a *App) UndoAgentEdit(chatID, id string, keepBoth bool) (agent.UndoInfo, error) {
+	if a.agentExecutor == nil {
+		return agent.UndoInfo{}, fmt.Errorf("agent not enabled or initialized")
+	}
+	return a.agentExecutor.Undo(chatID, id, keepBoth)
 }
 
 // SetAgentAutoPermission toggles the Shift+Tab auto-permission mode.

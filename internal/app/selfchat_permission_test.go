@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,6 +37,24 @@ func TestIsAffirmativeAnswer(t *testing.T) {
 		if isAffirmativeAnswer(s) {
 			t.Errorf("isAffirmativeAnswer(%q) = true, want false", s)
 		}
+	}
+}
+
+// A phone question must say what it is about, in a length that can be read, and
+// never show a key.
+func TestPermissionPreviewText(t *testing.T) {
+	if got := permissionPreviewText("en", agent.AgentEvent{ToolName: "run_command", Preview: "ls\nFolder: /x"}); got != "ls\nFolder: /x" {
+		t.Errorf("preview = %q", got)
+	}
+	if got := permissionPreviewText("en", agent.AgentEvent{ToolName: "open_app", Args: json.RawMessage(`{"app_name":"Spotify"}`)}); !strings.Contains(got, "Spotify") {
+		t.Errorf("without a preview the arguments are missing: %q", got)
+	}
+	if got := permissionPreviewText("en", agent.AgentEvent{ToolName: "configure_provider", Args: json.RawMessage(`{"api_key":"secret"}`)}); strings.Contains(got, "secret") {
+		t.Errorf("the API key is in the question: %q", got)
+	}
+	long := permissionPreviewText("en", agent.AgentEvent{ToolName: "write_file", Preview: strings.Repeat("x", permissionPreviewMax+5)})
+	if !strings.Contains(long, "5 more characters") {
+		t.Errorf("cut without saying so: %q", long[len(long)-80:])
 	}
 }
 

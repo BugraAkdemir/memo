@@ -66,6 +66,9 @@ var tr = map[string]string{
 	"permission_ask":            "%s %s bu işlemi yapmak istiyor: %s",
 	"permission_prompt_simple":  "İzin ver mi? [y/n] ",
 	"permission_prompt_session": "İzin ver mi? [y = bir kere, a = bu oturum boyunca, n = hayır] ",
+	"permission_always_command": "k = bu komuta bu projede hep izin ver (Ayarlar > Ajan İzinleri'nden kaldırılır)",
+	"permission_always_tool":    "k = bu araca bu projede hep izin ver (Ayarlar > Ajan İzinleri'nden kaldırılır)",
+	"permission_preview_cut":    "[%d satır daha var]",
 	"friendly_no_model_error":   "Önce bir model başlatmalısın: /model <isim> ile yerel bir model, ya da /connect ile harici bir sağlayıcı bağla. Yüklü modelleri görmek için /models yaz.",
 
 	// menu.go
@@ -323,6 +326,9 @@ var en = map[string]string{
 	"permission_ask":            "%s %s wants to do this: %s",
 	"permission_prompt_simple":  "Allow? [y/n] ",
 	"permission_prompt_session": "Allow? [y = once, a = for this session, n = no] ",
+	"permission_always_command": "k = always allow this command in this project (remove it in Settings > Agent Permissions)",
+	"permission_always_tool":    "k = always allow this tool in this project (remove it in Settings > Agent Permissions)",
+	"permission_preview_cut":    "[%d more lines]",
 	"friendly_no_model_error":   "You need to start a model first: /model <name> for a local model, or /connect for an external provider. Type /models to see what's installed.",
 
 	// menu.go

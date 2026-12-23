@@ -969,10 +969,21 @@ func (s *session) askPermission(ev AgentEvent) error {
 		prompt = t("permission_prompt_session")
 	}
 
+	switch ev.Remember {
+	case "command":
+		fmt.Fprintln(s.out, dim(t("permission_always_command")))
+	case "tool":
+		fmt.Fprintln(s.out, dim(t("permission_always_tool")))
+	}
+	// Best effort: an older backend has no such route and keeps its short wait.
+	_ = s.client.PermissionSeen(s.ctx, ev.RequestID)
+
 	policy := "deny_once"
 	if answer, ok := s.promptLine(bold(prompt)); ok {
 		answer = strings.ToLower(strings.TrimSpace(answer))
 		switch {
+		case ev.Remember != "" && answer == "k":
+			policy = "allow_forever"
 		case allowSession && (answer == "a" || answer == "always" || answer == "oturum"):
 			policy = "allow_session"
 		case answer == "y" || answer == "yes" || answer == "e" || answer == "evet":
@@ -992,9 +1003,20 @@ func (s *session) askPermission(ev AgentEvent) error {
 // without ever seeing which file it targets.
 func describeToolCall(ev AgentEvent) string {
 	if ev.Preview != "" {
-		return ev.Preview
+		return cutPreview(ev.Preview)
 	}
 	return previewArgs(ev.Args)
+}
+
+// cutPreview keeps a long diff from pushing the question off the screen, and
+// says how much is missing.
+func cutPreview(preview string) string {
+	const max = 60
+	lines := strings.Split(preview, "\n")
+	if len(lines) <= max {
+		return preview
+	}
+	return strings.Join(lines[:max], "\n") + "\n" + fmt.Sprintf(t("permission_preview_cut"), len(lines)-max)
 }
 
 func previewArgs(args json.RawMessage) string {

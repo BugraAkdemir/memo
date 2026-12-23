@@ -392,9 +392,12 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/agent/enabled", s.requirePermission(s.handleAgentEnabled, hasAgentPerm))
 	route("/api/agent/on-demand-tools", s.requirePermission(s.handleAgentOnDemandTools, hasAgentPerm))
 	route("/api/agent/permission", s.handleAgentPermission)
+	// Only prolongs a question that is already open, so it is as open as answering.
+	route("/api/agent/permission/seen", s.handleAgentPermissionSeen)
 	route("/api/agent/permissions", s.requirePermission(s.handleAgentPermissions, hasAgentPerm))
 	route("/api/agent/auto-permission", s.requirePermission(s.handleAgentAutoPermission, hasAgentPerm))
-	route("/api/agent/undo", s.requirePermission(s.handleAgentUndo, hasAgentPerm))
+	// Strict: its GET names a file on this computer.
+	route("/api/agent/undo", s.requirePermissionStrict(s.handleAgentUndo, hasAgentPerm))
 
 	// Normal-chat sub-agents use the same agent permission as their parent.
 	route("/api/subagents", s.requirePermission(s.handleChatSubAgents, hasAgentPerm))

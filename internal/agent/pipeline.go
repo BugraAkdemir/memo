@@ -111,6 +111,11 @@ type Pipeline struct {
 	chatSubAgentsEnabled bool
 	delegatedPermissions bool
 
+	// sessionID and turnID say whose file changes the backups are (undo is per
+	// chat). Set by the Executor; empty in a run without a chat.
+	sessionID string
+	turnID    string
+
 	// denyReason returns what the person wrote when they refused requestID
 	// ("" = nothing). Set by the Executor.
 	denyReason func(requestID string) string
@@ -755,7 +760,9 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 				if p.toolTimeout > 0 {
 					toolCtx, toolCancel = context.WithTimeout(toolCtx, p.toolTimeout)
 				}
-				result, err := p.registry.Execute(toolCtx, toolName, args, basePath, p.backup.CreateBackup)
+				backups := p.backup.Begin(p.sessionID, p.turnID, toolName, basePath)
+				result, err := p.registry.Execute(toolCtx, toolName, args, basePath, backups.Create)
+				backups.Finish()
 				if toolCancel != nil {
 					toolCancel()
 				}

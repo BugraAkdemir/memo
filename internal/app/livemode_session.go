@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"memo/internal/agent"
+	"memo/internal/agent/tools"
 	"memo/internal/livemode"
 	"memo/internal/livemode/google"
 	"memo/internal/livemode/openai_realtime"
@@ -422,8 +423,12 @@ func (a *App) resolveLivePermission(
 	awaitAnswer func(ctx context.Context) (string, bool),
 ) {
 	if autoApprove {
+		policy, reason := agent.AllowOnce, ""
+		if ev.Risk == tools.RiskOutside {
+			policy, reason = agent.DenyOnce, autoApproveStaysInside
+		}
 		for i := 0; i < 20; i++ {
-			if err := a.HandleAgentPermission(ev.RequestID, string(agent.AllowOnce)); err == nil {
+			if err := a.AnswerAgentPermission(ev.RequestID, string(policy), reason); err == nil {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -472,9 +477,15 @@ func (a *App) liveModeVoicePermissionCallbacks(injectContext func(text string) e
 	awaitAnswer func(ctx context.Context) (string, bool),
 ) {
 	buildQuestion = func(ev agent.AgentEvent) string {
+		// The first line of the preview is the command, or the file with the
+		// number of changed lines: short enough to say out loud.
+		what, _, _ := strings.Cut(a.permissionPreview(ev), "\n")
+		if r := []rune(what); len(r) > 200 {
+			what = string(r[:200]) + "…"
+		}
 		return a.t(
-			fmt.Sprintf("İzin gerekiyor: %q aracını çalıştırmak istiyorum. Onaylıyor musun?", ev.ToolName),
-			fmt.Sprintf("Permission needed: I'd like to run the %q tool. Do you approve?", ev.ToolName),
+			fmt.Sprintf("İzin gerekiyor: %q aracını çalıştırmak istiyorum (%s). Onaylıyor musun?", ev.ToolName, what),
+			fmt.Sprintf("Permission needed: I'd like to run the %q tool (%s). Do you approve?", ev.ToolName, what),
 		)
 	}
 	sendQuestion = func(text string) error {

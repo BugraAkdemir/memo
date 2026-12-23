@@ -136,11 +136,13 @@ type FullBridge interface {
 	// Agent
 	GetAgentEnabled() bool
 	SetAgentEnabled(enabled bool) error
-	HandleAgentPermission(requestID string, policy string) error
 	GetAgentPermissions() []agent.PermissionRecord
 	RevokeAgentPermission(id string) error
 	ClearAgentPermissions()
-	UndoLastAgentEdit() error
+	AnswerAgentPermission(requestID, policy, reason string) error
+	AgentPermissionSeen(requestID string, visible bool) (waitSecs int, err error)
+	PeekAgentUndo(chatID string) (agent.UndoInfo, error)
+	UndoAgentEdit(chatID, id string, keepBoth bool) (agent.UndoInfo, error)
 	SetAgentAutoPermission(enabled bool) error
 	GetAgentAutoPermission() bool
 

@@ -328,7 +328,18 @@ func (b *swarmStubBridge) HandleAgentPermission(requestID string, policy string)
 func (b *swarmStubBridge) GetAgentPermissions() []agent.PermissionRecord               { return nil }
 func (b *swarmStubBridge) RevokeAgentPermission(id string) error                       { return nil }
 func (b *swarmStubBridge) ClearAgentPermissions()                                      {}
-func (b *swarmStubBridge) UndoLastAgentEdit() error                                    { return nil }
+func (b *swarmStubBridge) AnswerAgentPermission(requestID, policy, reason string) error {
+	return nil
+}
+func (b *swarmStubBridge) AgentPermissionSeen(requestID string, visible bool) (int, error) {
+	return 60, nil
+}
+func (b *swarmStubBridge) PeekAgentUndo(chatID string) (agent.UndoInfo, error) {
+	return agent.UndoInfo{}, agent.ErrNothingToUndo
+}
+func (b *swarmStubBridge) UndoAgentEdit(chatID, id string, keepBoth bool) (agent.UndoInfo, error) {
+	return agent.UndoInfo{}, agent.ErrNothingToUndo
+}
 func (b *swarmStubBridge) SetAgentAutoPermission(enabled bool) error                   { return nil }
 func (b *swarmStubBridge) GetAgentAutoPermission() bool                                { return false }
 func (b *swarmStubBridge) SearchModels(query string) ([]modelstore.HFModelResult, error) {

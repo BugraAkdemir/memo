@@ -95,8 +95,8 @@ func TestAgentWrappers_NilExecutor(t *testing.T) {
 	// Must not panic even though there's nothing to clear.
 	a.ClearAgentPermissions()
 
-	if err := a.UndoLastAgentEdit(); err == nil {
-		t.Error("UndoLastAgentEdit: expected error with nil agentExecutor")
+	if _, err := a.UndoAgentEdit("", "", false); err == nil {
+		t.Error("UndoAgentEdit: expected error with nil agentExecutor")
 	}
 
 	if err := a.SetAgentAutoPermission(true); err == nil {
@@ -152,7 +152,7 @@ func TestAgentWrappers_WithExecutor(t *testing.T) {
 	// Must not panic on an executor with no recorded permissions.
 	a.ClearAgentPermissions()
 
-	if err := a.UndoLastAgentEdit(); err == nil {
+	if _, err := a.UndoAgentEdit("", "", false); err == nil {
 		t.Error("expected error undoing an edit when nothing was ever edited")
 	}
 }

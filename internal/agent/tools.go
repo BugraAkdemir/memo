@@ -209,6 +209,7 @@ func (r *ToolRegistry) registerBuiltins() {
 		Parameters:  json.RawMessage(`{"type":"object","properties":{"type":{"type":"string","description":"Provider type: openai, gemini, grok, groq, claude, openrouter, ollama, llama.cpp, or custom"},"name":{"type":"string","description":"Display name for this provider (defaults to type if omitted)"},"api_key":{"type":"string","description":"API key, if the provider needs one"},"base_url":{"type":"string","description":"Base URL (required for type=custom)"},"model":{"type":"string","description":"Model ID to use"},"enabled":{"type":"boolean","description":"Whether to enable it immediately (default true)"}},"required":["type","model"]}`),
 		DangerLevel: Dangerous,
 		ExecuteFn:   tools.ConfigureProvider,
+		PreviewFn:   tools.ConfigureProviderPreview,
 	})
 
 	r.Register(ToolDef{

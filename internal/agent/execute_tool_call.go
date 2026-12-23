@@ -155,7 +155,9 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 	e.emitToolCallEvent(sessionID, onEvent, AgentEvent{Type: EventToolExecuting, ToolName: toolName, Args: args, DangerLevel: toolDef.DangerLevel})
 
 	start := time.Now()
-	result, err := e.registry.Execute(ctx, toolName, args, effectiveBase, e.backup.CreateBackup)
+	backups := e.backup.Begin(sessionID, "", toolName, effectiveBase)
+	result, err := e.registry.Execute(ctx, toolName, args, effectiveBase, backups.Create)
+	backups.Finish()
 	duration := time.Since(start).Milliseconds()
 	e.permissions.ClearOnce(toolName, args)
 

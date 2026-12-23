@@ -53,7 +53,7 @@ class OrchestraConfigNotifier extends AsyncNotifier<OrchestraConfig> {
     } catch (e) {
       debugPrint('orchestra: save error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          L10n.t('orchestra_save_failed', {'e': FriendlyError.describeGeneric(e)});
+          '${L10n.t('error')}: Orchestra yapılandırması kaydedilemedi (${FriendlyError.describeGeneric(e)})';
       rethrow;
     }
   }

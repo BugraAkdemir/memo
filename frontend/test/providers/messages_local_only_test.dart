@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
@@ -102,6 +103,8 @@ void main() {
     expect(shown.length, 6);
     expect(shown[2], '/remember my cat is Tekir', reason: 'it stays where it was said');
     expect(shown.sublist(4), ['q2', 'a2']);
+    expect(shown[3], L10n.t('memory_cmd_saved', {'text': 'my cat is Tekir'}));
+    expect(shown[3], contains('my cat is Tekir'));
 
     await notifier.deleteMessage(3); // Memo's reply to /remember
     expect(backend.calls('/api/messages/delete'), isEmpty);

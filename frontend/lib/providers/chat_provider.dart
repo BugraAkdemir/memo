@@ -1109,13 +1109,14 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ChatMessage(role: 'user', content: trimmed, timestamp: ts, localOnly: true),
           ChatMessage(
             role: 'assistant',
-            content: '✓ Remembered: "$content"',
+            content: L10n.t('memory_cmd_saved', {'text': content}),
             timestamp: ts,
             localOnly: true,
           ),
         ]);
       } catch (e) {
-        ref.read(errorMessageProvider.notifier).state = 'Memory save failed: ${FriendlyError.describeGeneric(e)}';
+        ref.read(errorMessageProvider.notifier).state =
+            L10n.t('memory_cmd_save_failed', {'e': FriendlyError.describeGeneric(e)});
         return false;
       }
       return true;
@@ -1135,7 +1136,8 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ChatMessage(role: 'assistant', content: insight, timestamp: ts, localOnly: true),
         ]);
       } catch (e) {
-        ref.read(errorMessageProvider.notifier).state = 'Insight generation failed: ${FriendlyError.describeGeneric(e)}';
+        ref.read(errorMessageProvider.notifier).state =
+            L10n.t('insight_failed', {'e': FriendlyError.describeGeneric(e)});
       }
       return true;
     }
@@ -1152,14 +1154,15 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ChatMessage(
             role: 'assistant',
             content: deleted > 0
-                ? '✓ Forgot $deleted memory entry(ies) matching "$pattern"'
-                : 'No memories found matching "$pattern"',
+                ? L10n.t('memory_cmd_forgot', {'count': '$deleted', 'text': pattern})
+                : L10n.t('memory_cmd_forgot_none', {'text': pattern}),
             timestamp: ts,
             localOnly: true,
           ),
         ]);
       } catch (e) {
-        ref.read(errorMessageProvider.notifier).state = 'Memory delete failed: ${FriendlyError.describeGeneric(e)}';
+        ref.read(errorMessageProvider.notifier).state =
+            L10n.t('memory_cmd_forget_failed', {'e': FriendlyError.describeGeneric(e)});
         return false;
       }
       return true;
@@ -1966,7 +1969,7 @@ class IncognitoNotifier extends StateNotifier<bool> {
       debugPrint('chat: incognito toggle error: ${FriendlyError.describeGeneric(e)}');
       state = previous;
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Gizli mod değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('incognito_toggle_failed', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }

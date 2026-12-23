@@ -230,10 +230,12 @@ func commandDirs(home, goos string) []string {
 	if goos == "windows" {
 		return nil
 	}
-	return []string{
+	nvm, _ := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin"))
+	slices.Reverse(nvm) // the newest first
+	return append([]string{
 		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"), filepath.Join(home, ".npm-global", "bin"),
-		filepath.Join(home, ".bun", "bin"), filepath.Join(home, ".opencode", "bin"), "/opt/homebrew/bin", "/usr/local/bin",
-	}
+		filepath.Join(home, ".bun", "bin"), filepath.Join(home, ".opencode", "bin"), filepath.Join(home, ".volta", "bin"), "/opt/homebrew/bin", "/usr/local/bin",
+	}, nvm...)
 }
 
 // find locates an agent's command.

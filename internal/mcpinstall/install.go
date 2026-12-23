@@ -103,7 +103,12 @@ func New(c Clients, records, dataDir string, port int) (*Installer, error) {
 func runCommand(name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	if filepath.IsAbs(name) {
+		// An npm-installed command needs the node next to it.
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(name)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
+	return cmd.CombinedOutput()
 }
 
 // memoCommand is the program the agent will start: this one. An AppImage runs

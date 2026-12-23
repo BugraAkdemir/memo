@@ -56,9 +56,7 @@ func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, 
 		out.New = true
 		// SaveExplicit does not say which row it made: the newest one with
 		// this text.
-		if facts, err = st.ListPinned(ctx, sc); err != nil {
-			return err
-		}
+		facts, _ = st.ListPinned(ctx, sc) // it is saved, whatever this says
 		for _, f := range slices.Backward(facts) {
 			if f.Content == content {
 				out.ID = mcpserver.MemoryID(f.UUID)

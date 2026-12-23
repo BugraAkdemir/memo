@@ -85,7 +85,10 @@ func (a *App) VoiceInputStatus() models.VoiceInputStatus {
 	case ws != nil && ws.IsRunning():
 		st.State = models.VoiceReady
 	case ws != nil:
-		st.State = models.VoiceStarting // it closed unexpectedly and is started again
+		// It closed by itself; whisper.Server tries a few times to start it again.
+		st.State, st.Error = models.VoiceFailed, a.t(
+			"Ses tanıma motoru kapandı. Birazdan geri gelmezse sesli komutu kapatıp aç.",
+			"The speech engine has closed. If it does not come back in a moment, switch voice input off and on again.")
 	case failed != nil:
 		st.State, st.Error = models.VoiceFailed, failed.Error()
 	}

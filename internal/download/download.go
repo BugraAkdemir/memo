@@ -244,7 +244,7 @@ func Fetch(ctx context.Context, o Options) error {
 		err = fmt.Errorf("write file: %w", cerr)
 	}
 	if err != nil {
-		if t.have == 0 || errors.Is(err, ErrChecksum) {
+		if PartialSize(o.Dest) == 0 || errors.Is(err, ErrChecksum) {
 			RemovePartial(o.Dest)
 		}
 		return err

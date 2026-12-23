@@ -7,6 +7,7 @@ class DueReminder {
     required this.title,
     required this.start,
     required this.minutesLeft,
+    this.allDay = false,
   });
 
   final String id;
@@ -17,6 +18,7 @@ class DueReminder {
 
   /// Negative once the event has begun.
   final int minutesLeft;
+  final bool allDay;
 
   static DueReminder? fromJson(Map<String, dynamic> json) {
     final id = json['id'], start = json['start_time'], left = json['minutes_left'];
@@ -29,6 +31,7 @@ class DueReminder {
       title: title is String ? title : '',
       start: start,
       minutesLeft: left is num ? left.toInt() : 0,
+      allDay: json['all_day'] == true,
     );
   }
 
@@ -37,6 +40,7 @@ class DueReminder {
 
   /// "In 20 min · 14:30".
   String get when {
+    if (allDay) return L10n.t('reminder_today');
     final at = DateTime.parse(start).toLocal();
     final time =
         '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';

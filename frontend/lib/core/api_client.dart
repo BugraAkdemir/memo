@@ -10,6 +10,7 @@ import 'l10n.dart';
 import 'sse_stream.dart';
 import '../models/browser_frame.dart';
 import '../models/browser_install_progress.dart';
+import '../models/calendar_event.dart';
 import '../models/chat.dart';
 import '../models/cli_command.dart';
 import '../models/gpu_info.dart';
@@ -3228,26 +3229,49 @@ class MemoApiClient {
     }
   }
 
-  /// Add a manual calendar event.
-  Future<Map<String, dynamic>> addCalendarEvent(
-    String title,
-    DateTime startTime,
-    String description,
-  ) async {
+  /// Adds a calendar event, or changes it when it has an id. For one date of an
+  /// event that repeats, [all] changes the whole series.
+  Future<void> saveCalendarEvent(CalendarEvent event, {bool all = false}) async {
+    if (event.id.isEmpty) {
+      await _dio.post('/api/calendar/events', data: event.toJson());
+      return;
+    }
+    await _dio.put(
+      '/api/calendar/events/${Uri.encodeComponent(event.id)}',
+      queryParameters: {if (all) 'scope': 'all'},
+      data: event.toJson(),
+    );
+  }
+
+  /// Delete a calendar event: one date of a series, or all of it with its series id.
+  Future<void> deleteCalendarEvent(String id) async {
+    await _dio.delete('/api/calendar/events/${Uri.encodeComponent(id)}');
+  }
+
+  /// Reads an event from a sentence ("dentist Friday 3 pm"); nothing is saved.
+  Future<Map<String, dynamic>> draftCalendarEvent(String text) async {
     final res = await _dio.post(
-      '/api/calendar/events',
-      data: {
-        'title': title,
-        'start_time': startTime.toUtc().toIso8601String(),
-        'description': description,
-      },
+      '/api/calendar/draft',
+      data: {'text': text, 'now': isoWithOffset(DateTime.now())},
+      options: Options(receiveTimeout: const Duration(seconds: 90)),
     );
     return Map<String, dynamic>.from(_guard<Map>(res.data));
   }
 
-  /// Delete a calendar event.
-  Future<void> deleteCalendarEvent(String id) async {
-    await _dio.delete('/api/calendar/events/$id');
+  /// The whole calendar as an .ics file.
+  Future<String> exportCalendar() async {
+    final res = await _dio.get<String>(
+      '/api/calendar/export.ics',
+      options: Options(responseType: ResponseType.plain),
+    );
+    return res.data ?? '';
+  }
+
+  /// Adds the events of an .ics file; returns how many were added, known already
+  /// and simplified.
+  Future<Map<String, dynamic>> importCalendar(String ics) async {
+    final res = await _dio.post('/api/calendar/import', data: {'ics': ics});
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
   }
 
   /// The events to remind of now; each stays until it is dismissed.

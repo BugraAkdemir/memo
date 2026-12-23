@@ -271,6 +271,8 @@ internal/app/
 internal/calendar/
   event.go          — paket dokümantasyonu, Event struct'ı ve Source sabitleri (sohbet/whatsapp/elle)
   store.go          — SQLite tabanlı Store: takvim olayları için şema ve CRUD
+  repeat.go         — tekrarlanan etkinlikler: bir dizi bir kez saklanır, her tarihi için bir kez listelenir
+  ics.go            — .ics dosyası yazma ve okuma (RFC 5545)
   reminder.go       — ReminderLoop: yaklaşan olayları yoklar, süre öncesi bildirim üretir
   bridge.go         — AddFromIntent: bir intent.IntentResult'ı kalıcı bir takvim Event'ine çevirir
   calendar_test.go  — store kurulum/kapatma yardımcı fonksiyonu ve olay kalıcılığı testleri

@@ -320,6 +320,11 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - **Kurulduğu andan itibaren sayar**: bugünkü saati geçtikten sonra kurulan ya da açılan bir rutin yarın çalışır. Başarısız olursa üç kez daha dener (5, 15 ve 60 dakika sonra), sonra bir kez haber verir. Bilgisayar kapalıysa en çok 10 saat gecikmeyle çalışır (başkasına yazıyorsa 2 saat), sonrası atlandı diye işaretlenir.
 - **Kendi cihazınızın saat diliminde** ateşlenir (oluşturulurken yakalanır, her yeniden bağlantıda yeniden senkronlanır), böylece seyahat/DST dondurulmuş kalmak yerine kendini düzeltir.
 
+### Takvim
+- **Planlar sohbetten ya da yazarak**: Memo sözünü ettiğiniz planları ekler. Takvimde "cuma 15:00 dişçi" gibi bir satır, Memo'nun anladığıyla bir form açar; siz onaylamadan hiçbir şey eklenmez.
+- **Etkinlikler düzenlenir ve tekrarlanır**: her gün, seçilen günlerde, her ay ya da her yıl; isterseniz bir son günle. Tek bir tarih, ötekilere dokunmadan değiştirilebilir ya da çıkarılabilir.
+- **Takviminizi getirin, yanınızda götürün**: saat dilimleri, tekrarlar ve istisnalarla `.ics` içe ve dışa aktarma. Aynı dosyayı yeniden içe aktarmak hiçbir şeyi iki kez eklemez.
+
 ### Proaktif Öğrenme ve Ortamsal Dürtüler
 - Memo kullanım desenlerini fark eder (belirtilmiş bir alışkanlık, ya da belirli bir saatte yapma eğiliminde olduğunuz bir şey) ve kendiliğinden gündeme getirebilir — varsayılan olarak ince bir seviyede açık.
 - Doğrudan belirtilmiş bir alışkanlık ("her gece 9 civarı kod yazarım") anında güvenilir; pasif olarak gözlemlenen bir desen önce istatistiksel olarak ortaya çıkmalı.

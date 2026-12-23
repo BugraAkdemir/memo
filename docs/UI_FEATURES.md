@@ -151,7 +151,9 @@
 
 ## 5.1 CALENDAR SCREEN (calendar_screen.dart)
 
-- Month view + event list, add/edit events
+- Month (always shown) with the chosen day's events beside it, below it under 700 px; back to today, import and export of `.ics` files in the menu
+- A line that takes a sentence ("dentist Friday 3 pm") and opens the form with what Memo understood
+- An event opens to read; `widgets/event_form.dart` adds and edits: start, end, all day, repeat (every day, week on chosen days, month or year, with a last day). For a repeating event it asks: only this one, or all of them
 
 ## 5.2 ROUTINES SCREEN (routines_screen.dart)
 

@@ -146,14 +146,17 @@ class NotificationService {
     required String title,
     required DateTime whenUtc,
     required int minutesBefore,
+    bool allDay = false,
   }) async {
     if (!_initialized) return;
     final fireAt = tz.TZDateTime.from(whenUtc.toUtc(), tz.UTC);
     if (fireAt.isBefore(tz.TZDateTime.now(tz.UTC))) return;
 
-    final body = minutesBefore > 0
-        ? L10n.t('notif_starts_in_min', {'n': '$minutesBefore'})
-        : L10n.t('notif_starts_now');
+    final body = allDay
+        ? L10n.t('reminder_today')
+        : minutesBefore > 0
+            ? L10n.t('notif_starts_in_min', {'n': '$minutesBefore'})
+            : L10n.t('notif_starts_now');
 
     await _plugin.zonedSchedule(
       reminderId(eventId),

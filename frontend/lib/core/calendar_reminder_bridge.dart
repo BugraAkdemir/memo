@@ -42,6 +42,7 @@ class CalendarReminderSync {
         leadMinutes: lead,
       ),
       minutesBefore: lead,
+      allDay: event.allDay,
     ),
   );
 
@@ -151,7 +152,8 @@ class CalendarReminderSync {
         // alarms for another month, or miss an out-of-band addition.
         final now = DateTime.now().toUtc();
         final raw = await api.getCalendarEvents(
-          from: now,
+          // An all-day event of today began at midnight and may still ring.
+          from: now.subtract(const Duration(days: 1)),
           to: DateTime.utc(9999),
         );
         final settings = await api.getCalendarSettings();

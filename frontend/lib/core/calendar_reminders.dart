@@ -9,20 +9,35 @@ class CalendarReminder {
 
   /// When the event was written down; null when the backend did not say.
   final DateTime? createdUtc;
-  const CalendarReminder(this.id, this.title, this.startUtc, {this.createdUtc});
+
+  /// Rings in the morning of its day; [startUtc] is that moment.
+  final bool allDay;
+  const CalendarReminder(this.id, this.title, this.startUtc,
+      {this.createdUtc, this.allDay = false});
+
+  /// When the backend reminds of an all-day event, too.
+  static const _allDayHour = 9;
   static CalendarReminder? fromJson(Map<String, dynamic> json) {
     final id = json['id'], title = json['title'], start = json['start_time'];
     if (id is! String || id.isEmpty || title is! String || start is! String) {
       return null;
     }
-    final time = DateTime.tryParse(start);
+    var time = DateTime.tryParse(start);
     if (time == null) return null;
+    final allDay = json['all_day'] == true;
+    if (allDay) {
+      // The day as it is written, wherever this phone is.
+      final day = start.length < 10 ? null : DateTime.tryParse(start.substring(0, 10));
+      if (day == null) return null;
+      time = DateTime(day.year, day.month, day.day, _allDayHour);
+    }
     final created = json['created_at'];
     return CalendarReminder(
       id,
       title,
       time.toUtc(),
       createdUtc: created is String ? DateTime.tryParse(created)?.toUtc() : null,
+      allDay: allDay,
     );
   }
 }
@@ -41,6 +56,11 @@ class CalendarReminderReconciler {
   });
   Set<String> _armed = {};
   String? _fingerprint;
+
+  /// iOS keeps 64 alarms of an app and drops the rest without a word; Android
+  /// refuses more than 500. The next ones are what counts: every start of the app
+  /// and every change arms again.
+  static const maxArmed = 60;
   Future<void> _tail = Future.value();
   void invalidate() => _fingerprint = null;
   Future<void> sync(List<CalendarReminder> events, int lead, DateTime now) {
@@ -59,10 +79,13 @@ class CalendarReminderReconciler {
   ) async {
     final desired = <String, CalendarReminder>{};
     final before = <String, int>{};
-    for (final e in events) {
+    final byStart = List<CalendarReminder>.of(events)
+      ..sort((a, b) => a.startUtc.compareTo(b.startUtc));
+    for (final e in byStart) {
+      if (desired.length >= maxArmed) break;
       final minutes = NotificationService.minutesBeforeFor(
         startUtc: e.startUtc,
-        leadMinutes: lead,
+        leadMinutes: e.allDay ? 0 : lead,
         nowUtc: now,
         createdUtc: e.createdUtc,
       );

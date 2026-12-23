@@ -320,6 +320,11 @@ Multiple AI models collaborate as a team:
 - **It starts from now**: a routine made or switched on after today's time runs tomorrow. After a failure it tries again three times (5, 15 and 60 minutes later), then tells you once. If the computer was off, it runs up to 10 hours late (2 hours if it writes to somebody else), and is marked as skipped after that.
 - Fires in **your own device's timezone** (captured at creation, resynced on every reconnect), so travel/DST corrects itself instead of staying frozen.
 
+### Calendar
+- **Plans from chat, or typed in**: Memo adds the plans you mention. In the Calendar a line such as "dentist Friday 3 pm" opens a form with what Memo understood; nothing is added before you confirm.
+- **Events can be edited and repeated**: every day, on chosen weekdays, every month or year, with a last day if you want one. One date can be changed or left out without touching the rest.
+- **Bring your calendar, take it with you**: `.ics` import and export, with time zones, repeats and exceptions. Importing the same file again adds nothing twice.
+
 ### Proactive Learning & Ambient Nudges
 - Memo notices usage patterns (a stated habit, or something you tend to do at a certain time) and can bring it up on its own — on by default at a subtle level.
 - A directly-stated habit ("I code every night around 9") is trusted immediately; a passively-observed pattern needs to show up statistically first.

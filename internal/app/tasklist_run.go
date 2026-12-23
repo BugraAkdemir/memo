@@ -2,11 +2,8 @@ package app
 
 import (
 	"context"
-	"strings"
 
 	"memo/internal/agent"
-	"memo/internal/logx"
-	"memo/internal/orchestra"
 	"memo/internal/provider"
 )
 
@@ -29,6 +26,10 @@ type taskRunConfig struct {
 	// silently walking data/providers.json. Set from the list's Task.md
 	// "# sağlayıcı:" header / config default (see resolveProviderPolicy).
 	providerRoaming bool
+	// named: the person named who does the work of this list (roleChoiceFor), so
+	// nothing of a turn may go to anybody else. err: that one cannot be used.
+	named bool
+	err   error
 }
 
 type taskRunCtxKey struct{}
@@ -45,11 +46,33 @@ func taskRunConfigFromCtx(ctx context.Context) *taskRunConfig {
 	return c
 }
 
-// buildTaskRunConfig snapshots the current global provider/model into a
-// task-private executor + router. The executor reuses the shared
-// registry/permissions/audit trail but has its own router, so concurrent
-// task lists (and interactive chat) never race SyncRouter on one executor.
-func (a *App) buildTaskRunConfig() (*taskRunConfig, error) {
+// staysWithItsProvider reports whether a turn belongs to a list whose provider is
+// named: then nothing of it goes to another one on the side either, not for a
+// title, a reminder or a check of the answer.
+func staysWithItsProvider(ctx context.Context) bool {
+	if trc := taskRunConfigFromCtx(ctx); trc != nil {
+		return trc.named
+	}
+	route := subscriptionTextRouteFromCtx(ctx)
+	return route != nil && route.only
+}
+
+// buildTaskRunConfig snapshots what a list works on, the provider named for it or
+// else the current global provider/model, into a task-private executor + router.
+// The executor reuses the shared registry/permissions/audit trail but has its own
+// router, so concurrent task lists (and interactive chat) never race SyncRouter on
+// one executor.
+func (a *App) buildTaskRunConfig(listID string) (*taskRunConfig, error) {
+	if c := a.roleChoiceFor(listID, "coder"); c.Name != "" {
+		rp := a.resolveOneRoleProvider(c)
+		if rp.router == nil {
+			rp.router = provider.NewRouter(nil) // answers nothing, instead of the provider in use
+		}
+		trc := a.newTaskRunConfig(listID, rp.router, rp.name, rp.model, rp.effort)
+		trc.named, trc.err = true, rp.err
+		return trc, nil
+	}
+
 	router, model, effort, err := a.resolveAgentProvider()
 	if err != nil {
 		return nil, err
@@ -73,7 +96,13 @@ func (a *App) buildTaskRunConfig() (*taskRunConfig, error) {
 		}
 	}
 
-	exec := agent.NewTaskExecutor(a.agentExecutor, taskRouter)
+	trc := a.newTaskRunConfig(listID, taskRouter, name, model, effort)
+	trc.providerRoaming = a.resolveProviderPolicy(listID).roaming
+	return trc, nil
+}
+
+func (a *App) newTaskRunConfig(listID string, router *provider.Router, name, model, effort string) *taskRunConfig {
+	exec := agent.NewTaskExecutor(a.agentExecutor, router)
 	// A running Self-Driving task is unattended by definition — starting it is
 	// the consent. The worker turn goes through this private executor, so the
 	// bypass must live here, not only on the engine's ref-counted global
@@ -82,71 +111,36 @@ func (a *App) buildTaskRunConfig() (*taskRunConfig, error) {
 
 	return &taskRunConfig{
 		exec:           exec,
+		listID:         listID,
+		projectPath:    a.taskListProjectPath(listID),
 		providerName:   name,
 		model:          model,
 		effortLevel:    effort,
 		triedProviders: map[string]bool{name: true},
-	}, nil
+	}
 }
 
 // taskRunConfigFor returns (creating and caching if needed) the task-local
 // provider config for a running list. Wired into the engine as its
-// WorkerConfigHook.
+// WorkerConfigHook, which is called before every item.
 func (a *App) taskRunConfigFor(ctx context.Context, listID string) context.Context {
 	a.taskRunMu.RLock()
 	trc := a.taskRunCfgs[listID]
 	a.taskRunMu.RUnlock()
 
-	if trc == nil {
-		built, err := a.buildTaskRunConfig()
+	// A named provider is looked up again for every item: it may have been
+	// switched off or renamed since the last one, and then the list ends.
+	if trc == nil || trc.named || a.roleChoiceFor(listID, "coder").Name != "" {
+		built, err := a.buildTaskRunConfig(listID)
 		if err != nil {
 			// No usable provider snapshot: run the worker turn on the global
 			// path (callAgentStream will surface the same error to the user).
 			return ctx
 		}
-		built.projectPath = a.taskListProjectPath(listID)
-		built.listID = listID
-
-		// Apply the list's provider policy (Task.md "# sağlayıcı:" header /
-		// config default). "pinned" re-snapshots onto a specific enabled
-		// provider; "roaming" lets self-heal switch providers on failure.
-		pol := a.resolveProviderPolicy(listID)
-		built.providerRoaming = pol.roaming
-		if pol.pinnedLocal() {
-			r, m, _, lerr := a.localLlamaAgentRouter()
-			if lerr != nil {
-				logx.Printf("taskloop: list %s is pinned to the local model: %v", listID, lerr)
-				r = provider.NewRouter(nil) // answers nothing, instead of the active provider
-			}
-			built.exec = agent.NewTaskExecutor(a.agentExecutor, r)
-			built.exec.SetBypassPermissions(true)
-			built.providerName, built.model, built.effortLevel = orchestra.LocalModel, m, ""
-			built.triedProviders = map[string]bool{orchestra.LocalModel: true}
-			if lerr != nil {
-				return withTaskRunConfig(ctx, built) // not kept: the model may run by the next turn
-			}
-		} else if pol.pinned != "" && !strings.EqualFold(pol.pinned, built.providerName) {
-			if r, m, eff, perr := a.agentRouterFromProviderName(pol.pinned, ""); perr == nil {
-				built.exec = agent.NewTaskExecutor(a.agentExecutor, r)
-				built.exec.SetBypassPermissions(true)
-				built.providerName = pol.pinned
-				built.model = m
-				built.effortLevel = eff
-				built.triedProviders = map[string]bool{pol.pinned: true}
-			} else {
-				logx.Printf("taskloop: list %s pinned provider %q unresolved: %v (keeping %s)",
-					listID, pol.pinned, perr, built.providerName)
-			}
-		}
-
 		a.taskRunMu.Lock()
-		if existing := a.taskRunCfgs[listID]; existing != nil {
-			trc = existing
-		} else {
-			a.taskRunCfgs[listID] = built
-			trc = built
-		}
+		a.taskRunCfgs[listID] = built
 		a.taskRunMu.Unlock()
+		trc = built
 	}
 	return withTaskRunConfig(ctx, trc)
 }
@@ -191,6 +185,9 @@ func (a *App) taskModelLabel(listID string) string {
 	}
 	if _, m, _, err := a.planexecRouting(listID, "coder"); err == nil && m != "" {
 		return m
+	}
+	if c := a.roleChoiceFor(listID, "coder"); c.Name != "" {
+		return c.Name // it cannot be used, and the provider in use does not stand in for it
 	}
 	name := a.currentProviderLabel()
 	if m := a.activeProviderModel(name); m != "" {

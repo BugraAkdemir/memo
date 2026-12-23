@@ -163,8 +163,8 @@ Header reference (all optional, any order):
 |---|---|---|
 | `# bildirim:` | `sadece-bitince` \| `önemli` (default) \| `her-şey` | how chatty notifications are |
 | `# mod:` | `worker` (default) \| `planlayıcı` | worker runs each item in one turn; planlayıcı plans first, you approve, then it executes step by step |
-| `# sağlayıcı:` | `sabit` (default) \| `otomatik` \| `<provider name>` | sabit locks the task to whatever provider was active when it started (waits/retries/parks on failure, never silently switches); otomatik allows switching to another enabled provider on failure; a name pins it to one specific provider |
-| `# planlayıcı:`, `# kodlayıcı:`, `# doğrulayıcı:` | a model name | pin a specific model to the planner/coder/verifier role |
+| `# sağlayıcı:` | `sabit` (default) \| `otomatik` \| `<provider name>` | sabit locks the task to whatever provider was active when it started (waits/retries/parks on failure, never silently switches); otomatik allows switching to another enabled provider on failure; a name sends everything of the list (the work, the reviews, the closing report) to that provider and to no other one, `local` to the model on this computer; if it cannot be used, the list does not start, or stops, and says why |
+| `# planlayıcı:`, `# kodlayıcı:`, `# doğrulayıcı:` | a provider, `provider/model` or `local` | who plans, does and checks the work; without one it is the model of the chat |
 | `# hafıza:` | `açık` \| `kapalı` (default) | whether the task's own turns get memory/RAG context |
 | `# onay:` | `otomatik` | skip the plan-approval gate (planlayıcı mode only) |
 

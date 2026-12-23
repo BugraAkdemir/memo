@@ -165,8 +165,8 @@ Header referansı (hepsi opsiyonel, herhangi bir sırada):
 |---|---|---|
 | `# bildirim:` | `sadece-bitince` \| `önemli` (varsayılan) \| `her-şey` | bildirimlerin ne kadar ayrıntılı olacağı |
 | `# mod:` | `worker` (varsayılan) \| `planlayıcı` | worker her maddeyi tek bir turda çalıştırır; planlayıcı önce planlar, sen onaylarsın, sonra adım adım yürütür |
-| `# sağlayıcı:` | `sabit` (varsayılan) \| `otomatik` \| `<sağlayıcı adı>` | sabit, görevi başladığı anda aktif olan sağlayıcıya kilitler (hata durumunda bekler/dener/park eder, asla sessizce geçiş yapmaz); otomatik, hata durumunda başka etkin bir sağlayıcıya geçişe izin verir; bir isim, tek bir sağlayıcıya sabitler |
-| `# planlayıcı:`, `# kodlayıcı:`, `# doğrulayıcı:` | bir model adı | planlayıcı/kodlayıcı/doğrulayıcı rolüne belirli bir modeli sabitler |
+| `# sağlayıcı:` | `sabit` (varsayılan) \| `otomatik` \| `<sağlayıcı adı>` | sabit, görevi başladığı anda aktif olan sağlayıcıya kilitler (hata durumunda bekler/dener/park eder, asla sessizce geçiş yapmaz); otomatik, hata durumunda başka etkin bir sağlayıcıya geçişe izin verir; bir isim, listenin her şeyini (iş, denetim, kapanış raporu) yalnızca o sağlayıcıya, `local` ise bu bilgisayardaki modele gönderir; o kullanılamıyorsa liste başlamaz ya da durur ve nedenini söyler |
+| `# planlayıcı:`, `# kodlayıcı:`, `# doğrulayıcı:` | bir sağlayıcı, `sağlayıcı/model` ya da `local` | işi planlayan, yapan ve denetleyen; yazılmazsa sohbetin modeli |
 | `# hafıza:` | `açık` \| `kapalı` (varsayılan) | görevin kendi turlarının hafıza/RAG bağlamı alıp almayacağı |
 | `# onay:` | `otomatik` | plan-onay kapısını atla (sadece planlayıcı modunda) |
 

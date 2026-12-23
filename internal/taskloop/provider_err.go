@@ -130,6 +130,24 @@ func retryAfterHint(err error) int {
 	return 0
 }
 
+// ProviderUnusableError says, in the person's language, that a list cannot go on:
+// the provider it names, for itself or for one of its roles, is switched off or
+// gone, or no model runs on this computer although the list has to stay here.
+// Nothing of the list may go to another provider instead, and asking again does
+// not help, so the engine ends the list with this sentence.
+type ProviderUnusableError struct{ Text string }
+
+func (e *ProviderUnusableError) Error() string { return e.Text }
+
+// providerUnusable finds that sentence below whatever was wrapped around it.
+func providerUnusable(err error) (string, bool) {
+	var e *ProviderUnusableError
+	if errors.As(err, &e) {
+		return e.Text, true
+	}
+	return "", false
+}
+
 // ErrChatBusy marks a worker turn that never reached the model at all: the
 // list's own agent chat was already streaming something else, so the host's
 // per-chat lock rejected the turn. It is not a provider fault — no self-heal,

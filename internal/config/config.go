@@ -225,9 +225,9 @@ type TaskLoopConfig struct {
 
 	// --- v4.5.0 planner/executor mode ("planlayıcı") ---
 	// Per-role model, each "provider/model" or a bare model name. Empty means
-	// "unset" — resolveRoleModels then reads a Task.md header, an AGENTS.md
-	// directive, and finally falls back to the active provider. No role has a
-	// location bias.
+	// "unset": the active provider. What a Task.md header or an AGENTS.md
+	// directive names for a role counts before these (roleChoiceFor). No role has
+	// a location bias.
 	PlannerModel  string `yaml:"planner_model" json:"planner_model"`
 	CoderModel    string `yaml:"coder_model" json:"coder_model"`
 	VerifierModel string `yaml:"verifier_model" json:"verifier_model"`

@@ -303,6 +303,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// owner's, too: an account without the memory neither hears of it nor answers.
 	incog := isPrivateTurn(ctx)
 	mayNudge := !incog && tools.MemoryAllowed(ctx)
+	named := staysWithItsProvider(ctx) // a task list that names its provider
 
 	// Code Mode suppresses every Memo-initiated side call and injection, the
 	// proactive nudge (and its LLM call) included.
@@ -318,12 +319,12 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// actual reply. Gated here (not just inside checkAmbientNudgeOutcome)
 	// so a disabled/off/MinimalMode/Code-Mode/incognito setup doesn't pay for
 	// a goroutine spawn and a pending.json read on every single message.
-	if mayNudge && !code && a.ambientNudgingActive() {
+	if mayNudge && !code && !named && a.ambientNudgingActive() {
 		goRecover("checkAmbientNudgeOutcome", func() { a.checkAmbientNudgeOutcome(userMsg) })
 	}
 
 	var nudge string
-	if mayNudge && !code {
+	if mayNudge && !code && !named {
 		nudge = a.buildProactiveNudgeBlock(time.Now())
 	}
 	if nudge != "" {
@@ -354,7 +355,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// a subscription image model use a private chat router from that account.
 	// Other image providers retain their explicitly selected image behavior.
 	imageOnlyModel := false
-	if router, activeName, _ := a.ensureProviderRouter(); activeName != "" && router != nil {
+	if router, activeName, _ := a.ensureProviderRouter(); activeName != "" && router != nil && !named {
 		if _, _, ok := a.imageRoute(ctx, router); ok {
 			imageOnlyModel = true
 			if cfg, found := a.providerConfigByName(activeName); found && isSubsMarker(cfg) &&
@@ -400,7 +401,9 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 		}
 	}
 	if agentActive {
-		ctx = a.withDecisionReview(ctx, userMsg)
+		if !named {
+			ctx = a.withDecisionReview(ctx, userMsg)
+		}
 		onDemand := a.onDemandToolsActive(ctx) && a.compactTurnWindow(ctx) == 0
 		for i, msg := range messages {
 			if msg.Role == "system" {
@@ -419,7 +422,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 		}
 	}
 
-	orchestraEnabled := subscriptionTextRouteFromCtx(ctx) == nil && a.orchestraConductor != nil && a.orchestraConductor.Config().Enabled
+	orchestraEnabled := !named && subscriptionTextRouteFromCtx(ctx) == nil && a.orchestraConductor != nil && a.orchestraConductor.Config().Enabled
 	localModelRunning := a.llamaServer != nil && a.llamaServer.IsRunning()
 
 	a.providerMu.RLock()
@@ -445,7 +448,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 		return a.callAgentStream(agent.WithToolScope(ctx, []string{"get_calendar_events"}), messages, userMsg, sessionID)
 	}
 
-	if agentActive && (hasProvider || localModelRunning) {
+	if agentActive && (hasProvider || localModelRunning || named) {
 		if orchestraEnabled {
 			a.observerRecorder.RecordOrchestraRun(userMsg)
 			return a.callAgentWithOrchestra(ctx, messages, userMsg, sessionID)
@@ -680,7 +683,7 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 	// A routine's text is nobody's plan: it holds the calendar itself, or what
 	// other people wrote in the chat it reads. An account without the calendar
 	// does not change it by writing about a plan either.
-	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode && att == nil && !isRoutineTurn(ctx) && tools.CalendarAllowed(ctx) {
+	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode && att == nil && !isRoutineTurn(ctx) && tools.CalendarAllowed(ctx) && !staysWithItsProvider(ctx) {
 		goRecover("processMessageIntent", func() { a.processMessageIntent(userMsg, "chat", "", time.Now()) })
 	}
 

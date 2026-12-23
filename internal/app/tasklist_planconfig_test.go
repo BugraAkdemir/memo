@@ -44,6 +44,31 @@ func TestPlanTaskConfig_RoamingRunsSelfConfig(t *testing.T) {
 	}
 }
 
+// The snapshot made for this question is the one the items run on: "otomatik" must
+// still let it move to another provider, and it must know its list.
+func TestPlanTaskConfig_SnapshotKeepsRoaming(t *testing.T) {
+	a, sm := taskProvidersApp(t)
+	a.taskRunCfgs = map[string]*taskRunConfig{}
+	a.cfg.TaskLoop = config.TaskLoopConfig{PlanningSelfConfig: true}
+	tl, _ := listFromTaskMd(t, a, sm, "# mod: worker\n# sağlayıcı: otomatik\n\n- [ ] a\n")
+	_ = a.planTaskConfig(context.Background(), tl.ID, tl.ChatID, []string{"a"}) // nobody answers at that address
+	trc := taskRunConfigFromCtx(a.taskRunConfigFor(context.Background(), tl.ID))
+	if trc == nil || !trc.providerRoaming || trc.listID != tl.ID || trc.projectPath == "" {
+		t.Errorf("snapshot = %+v", trc)
+	}
+}
+
+// Who does the work is written in the file: no model is asked for a better one.
+func TestPlanTaskConfig_NamedCoderIsNotReplaced(t *testing.T) {
+	a, sm := taskProvidersApp(t)
+	a.taskRunCfgs = map[string]*taskRunConfig{}
+	a.cfg.TaskLoop = config.TaskLoopConfig{PlanningSelfConfig: true, ProviderRoaming: true}
+	tl, _ := listFromTaskMd(t, a, sm, "# mod: worker\n# kodlayıcı: home\n\n- [ ] a\n")
+	if err := a.planTaskConfig(context.Background(), tl.ID, tl.ChatID, []string{"private"}); err != nil {
+		t.Errorf("the provider in use was asked: %v", err)
+	}
+}
+
 func TestApplyPlanConfig_SwitchesProviderTaskLocal(t *testing.T) {
 	a := newSelfHealApp(t, "primary", "backup")
 	trc := a.seedTaskRunConfig("L1", "primary")

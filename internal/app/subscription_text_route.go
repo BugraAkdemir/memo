@@ -17,6 +17,7 @@ type subscriptionTextRoute struct {
 	provider      string
 	window        int
 	auto          bool
+	only          bool // the person named it: no side call of the turn goes elsewhere (staysWithItsProvider)
 	reason        string
 	cleanup       func()
 	fallback      *autoRouteFallback

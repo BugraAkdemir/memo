@@ -762,6 +762,10 @@ func (e *Engine) runPlanExec(ctx context.Context, listID string, tl *TaskList) {
 			if perr == nil {
 				break
 			}
+			if why, ok := providerUnusable(perr); ok {
+				e.failPlan(listID, why)
+				return
+			}
 			logx.Printf("TASKLOOP: planner attempt %d/%d for %s failed: %v", attempt, plannerMaxAttempts, listID, perr)
 			if attempt == plannerMaxAttempts {
 				break
@@ -888,7 +892,7 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 			if e.escalator != nil {
 				esc, parked := e.escalateStuckSteps(ctx, listID, tl, plan, maxAttempts)
 				if parked {
-					return // offline — parked in waiting-escalation, retry armed
+					return // offline (waiting-escalation, retry armed), or ended because of its provider
 				}
 				if esc {
 					if r2, gerr := e.store.GetPlan(listID); gerr == nil {
@@ -957,7 +961,12 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 
 		progressed := false
 		completed, retried := 0, 0
+		unusable := ""
 		for r := range results {
+			if why, ok := providerUnusable(r.err); ok {
+				unusable = why // no fault of the step: it goes back in line below
+				continue
+			}
 			if r.err == nil {
 				_ = e.store.SetStepDone(listID, r.id, truncateLine(r.out, 240))
 				e.emitEvent("taskloop:step_done", fmt.Sprintf("%s:%s", listID, r.id))
@@ -1012,6 +1021,13 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 			// never finishes still shows the progress it made (BUG-PLAN11).
 			e.syncItemProgress(listID, plan)
 		}
+		if unusable != "" {
+			if err := e.store.RequeueInterruptedSteps(listID); err != nil {
+				logx.Printf("TASKLOOP: requeue steps %s: %v", listID, err)
+			}
+			e.failPlan(listID, unusable)
+			return
+		}
 		if !progressed {
 			// No step advanced this wave; the top-of-loop empty-ready branch
 			// (with its escalation attempt) decides whether to stop.
@@ -1023,7 +1039,7 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 }
 
 // escalateStuckSteps re-plans the first stuck step that has run out of coder
-// attempts. Returns (escalated, parkedOffline).
+// attempts. Returns (escalated, parked); a parked list is not touched any more.
 func (e *Engine) escalateStuckSteps(ctx context.Context, listID string, tl *TaskList, plan *Plan, maxAttempts int) (bool, bool) {
 	for _, s := range plan.Steps {
 		if s.Status != "stuck" || s.Attempts < maxAttempts {
@@ -1043,6 +1059,10 @@ func (e *Engine) escalateStuckSteps(ctx context.Context, listID string, tl *Task
 		e.emitActivity(listID, "escalate", s.ID+e.txt(" takıldı → yeniden planlanıyor", " is stuck → planning it again"))
 		repl, err := e.escalator(ctx, listID, s, input)
 		if err != nil {
+			if why, ok := providerUnusable(err); ok {
+				e.failPlan(listID, why)
+				return false, true
+			}
 			if isOfflineErr(err) {
 				plan.PendingEscalation = &input
 				_ = e.store.SavePlan(listID, *plan)
@@ -1099,7 +1119,7 @@ func (e *Engine) escalationResolvedText(stepID string, replCount int) string {
 
 // resumePendingEscalation retries a parked offline escalation. Returns true if
 // it resolved (plan updated / given up cleanly), false if still offline (the
-// list is re-armed and left parked).
+// list is re-armed and left parked) or if the list ended because of its provider.
 func (e *Engine) resumePendingEscalation(ctx context.Context, listID string, tl *TaskList, plan *Plan) bool {
 	pe := *plan.PendingEscalation
 	var step PlanStep
@@ -1111,6 +1131,10 @@ func (e *Engine) resumePendingEscalation(ctx context.Context, listID string, tl 
 	}
 	repl, err := e.escalator(ctx, listID, step, pe)
 	if err != nil {
+		if why, ok := providerUnusable(err); ok {
+			e.failPlan(listID, why)
+			return false
+		}
 		if isOfflineErr(err) {
 			if e.retry != nil {
 				e.retry.Arm(listID)
@@ -1185,6 +1209,9 @@ func (e *Engine) execCfg() (maxPar, maxAttempts, stateMaxTokens int) {
 func isOfflineErr(err error) bool {
 	if err == nil {
 		return false
+	}
+	if _, ok := providerUnusable(err); ok {
+		return false // names a provider, and a name can hold any of the words below
 	}
 	s := strings.ToLower(err.Error())
 	for _, m := range []string{
@@ -1347,7 +1374,7 @@ func (e *Engine) finishPlanItems(listID string, tl *TaskList, plan *Plan) {
 
 func (e *Engine) failPlan(listID, note string) {
 	e.clearTransientFor(listID)
-	logx.Printf("TASKLOOP: plan-exec %s failed: %s", listID, note)
+	logx.Printf("TASKLOOP: list %s failed: %s", listID, note)
 	e.setNote(listID, note)
 	if err := e.store.SetStatus(listID, taskListFailed); err != nil {
 		logx.Printf("TASKLOOP: set failed %s: %v", listID, err)
@@ -1462,7 +1489,8 @@ func (e *Engine) buildPlanningPreamble(tl *TaskList) string {
 //   - cancelled: ctx was cancelled mid-item (Stop()/shutdown) — an
 //     interruption, not a failure; the caller leaves the item resumable
 //   - suspended: a rate-limit error parked the list in waiting-limit and armed
-//     the retry timer; the caller must unwind the run without a terminal state
+//     the retry timer; the caller must unwind the run without a terminal state.
+//     Also when the list was ended here already (endedForProvider)
 func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem, chatID, preamble string) (ok, cancelled, suspended bool) {
 	withPreamble := func(s string) string {
 		if preamble == "" {
@@ -1524,6 +1552,9 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				return false, true, false
 			}
 			logx.Printf("TASKLOOP: worker error on item %s round %d: %v", item.ID, round, err)
+			if e.endedForProvider(listID, item, err) {
+				return false, false, true
+			}
 			// The list's chat was busy — the turn never reached a model, so
 			// this round doesn't count. Wait for the other turn (usually the
 			// agent turn that launched the list) to finish and re-run the
@@ -1593,6 +1624,9 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				return false, true, false
 			}
 			logx.Printf("TASKLOOP: CEO review error on item %s round %d: %v", item.ID, round, ReviewErrorReason(err))
+			if e.endedForProvider(listID, item, err) {
+				return false, false, true
+			}
 			if round < maxRoundsPerItem {
 				lastFeedback = "CEO yanıtı anlaşılamadı: " + err.Error()
 				workerPrompt = withPreamble(item.Text + "\n\nÖnceki çıktı:\n" + truncate.Text(workerOutput, 2000) + "\n\nEksik/yanlış: " + lastFeedback + ". Lütfen görevi eksiksiz tamamlayıp tekrar dene.")
@@ -1630,6 +1664,21 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 
 	item.Note = e.txt("maksimum tur sayısına ulaşıldı", "the highest number of rounds was reached")
 	return false, false, false
+}
+
+// endedForProvider ends the list when err says that the provider it names cannot
+// be used: every other item would only hear the same. The item goes back in line,
+// so that starting the list again goes on with it.
+func (e *Engine) endedForProvider(listID string, item *TaskItem, err error) bool {
+	why, ok := providerUnusable(err)
+	if !ok {
+		return false
+	}
+	if err := e.store.ResetItemPending(listID, item.ID); err != nil {
+		logx.Printf("TASKLOOP: reset item %s/%s: %v", listID, item.ID, err)
+	}
+	e.failPlan(listID, why)
+	return true
 }
 
 // parkWaitingUser puts a list into waiting-user when self-heal has exhausted

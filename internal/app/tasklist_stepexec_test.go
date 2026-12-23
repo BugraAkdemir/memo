@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"memo/internal/taskloop"
 )
 
 func TestRunCheckCommand(t *testing.T) {
@@ -40,5 +43,20 @@ func TestRunCheckGrep(t *testing.T) {
 	}
 	if ok, _ := runCheckGrep(context.Background(), dir, "func Foo", "absent"); ok {
 		t.Fatal("expected fail when a present pattern is expected absent")
+	}
+}
+
+// The one who is to check the work cannot be used: that is no "looks fine".
+func TestAcceptanceCheck_UnusableVerifierDoesNotPass(t *testing.T) {
+	a, sm := taskProvidersApp(t)
+	tl, _ := listFromTaskMd(t, a, sm, "# doğrulayıcı: old\n\n- [ ] a\n")
+	step := taskloop.PlanStep{ID: "S1", AcceptanceChecks: []taskloop.AcceptanceCheck{{Kind: "fuzzy", Spec: "a private rule"}}}
+	ok, _, err := a.acceptancecheck(context.Background(), tl.ID, step)
+	var gone *taskloop.ProviderUnusableError
+	if ok || !errors.As(err, &gone) {
+		t.Errorf("check = %v, %v; want the reason that ends the list", ok, err)
+	}
+	if _, err := a.compactPlanState(context.Background(), tl.ID, "a private state"); !errors.As(err, &gone) {
+		t.Errorf("shortening the state = %v, want the reason", err)
 	}
 }

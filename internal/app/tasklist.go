@@ -190,6 +190,13 @@ func (a *App) prepareTaskListStart(listID string) error {
 				"this chat already has a Self-Driving task running: %q — stop it or wait for it to finish first"), r.Title)
 		}
 	}
+	if !a.taskloopEngine.IsRunning(listID) {
+		a.noteNamedProviders(tl)
+		if err := a.checkNamedProviders(listID, tl.Mode); err != nil {
+			a.postTaskNotStarted(tl, err)
+			return err
+		}
+	}
 	if a.taskNotifyBus != nil {
 		a.taskNotifyBus.SetLevel(listID, tl.NotifyLevel)
 	}
@@ -239,8 +246,12 @@ func (a *App) InjectTaskMessage(ctx context.Context, listID, text string) (strin
 	if err != nil {
 		return "", err
 	}
+	turnCtx, err := a.withListProvider(context.Background(), tl)
+	if err != nil {
+		return "", err
+	}
 	var sb strings.Builder
-	for chunk := range a.SendMessageStreamTo(context.Background(), tl.ChatID, text) {
+	for chunk := range a.SendMessageStreamTo(turnCtx, tl.ChatID, text) {
 		if chunk.Error != "" {
 			return sb.String(), fmt.Errorf("%s", chunk.Error)
 		}
@@ -250,6 +261,28 @@ func (a *App) InjectTaskMessage(ctx context.Context, listID, text string) (strin
 		}
 	}
 	return strings.TrimSpace(sb.String()), nil
+}
+
+// withListProvider makes a message to a list answer from the provider the list
+// names for its work, like the items do. ctx comes back as it is when it names
+// none, or when the turn ends up on the local model anyway.
+func (a *App) withListProvider(ctx context.Context, tl *taskloop.TaskList) (context.Context, error) {
+	if a.taskloopEngine == nil || !a.taskloopEngine.IsRunning(tl.ID) {
+		a.noteNamedProviders(tl) // the file may say something else since the last run
+	}
+	c := a.roleChoiceFor(tl.ID, "coder")
+	if c.Name == "" || isLocalChoice(c.Name) && a.localEngineAnswers() {
+		return ctx, nil
+	}
+	rp := a.resolveOneRoleProvider(c)
+	if rp.err != nil {
+		return ctx, rp.err
+	}
+	route := &subscriptionTextRoute{router: rp.router, provider: rp.name, model: rp.model, effort: rp.effort, only: true}
+	if cfg, ok := rp.router.SelectedConfig(); ok {
+		route.window = cfg.ContextTokens
+	}
+	return context.WithValue(ctx, subscriptionTextRouteKey{}, route), nil
 }
 
 // ListRunningTasks returns a live view of every executing task list.
@@ -324,6 +357,9 @@ func (a *App) buildTaskLoopRunWorker() taskloop.RunWorker {
 		// keeps climbing while the turn streams — a "not frozen" signal.
 		tokListID := ""
 		if trc := taskRunConfigFromCtx(ctx); trc != nil {
+			if trc.err != nil {
+				return "", trc.err
+			}
 			tokListID = trc.listID
 		}
 		if tokListID != "" {
@@ -414,6 +450,17 @@ func (a *App) buildTaskLoopRunWorker() taskloop.RunWorker {
 
 func (a *App) buildTaskLoopReviewChief() taskloop.ReviewChief {
 	return func(ctx context.Context, itemText, workerOutput string) (bool, string, error) {
+		if trc := taskRunConfigFromCtx(ctx); trc != nil {
+			verifier, err := a.planexecRoleRouter(trc.listID, "verifier")
+			if err != nil {
+				return false, "", err
+			}
+			if verifier != nil {
+				return a.reviewChiefViaLocal(ctx, itemText, workerOutput, verifier)
+			}
+			ctx = withTaskRunConfig(ctx, nil) // nobody is named for the review: the model of the chat, not of the work
+		}
+
 		a.providerMu.RLock()
 		orch := a.orchestraConductor
 		orchEnabled := orch != nil && orch.Config().Enabled
@@ -422,7 +469,7 @@ func (a *App) buildTaskLoopReviewChief() taskloop.ReviewChief {
 		if orchEnabled {
 			return a.reviewChiefViaOrchestra(ctx, itemText, workerOutput)
 		}
-		return a.reviewChiefViaLocal(ctx, itemText, workerOutput)
+		return a.reviewChiefViaLocal(ctx, itemText, workerOutput, nil)
 	}
 }
 
@@ -458,13 +505,13 @@ func (a *App) reviewChiefViaOrchestra(ctx context.Context, itemText, workerOutpu
 	return taskloop.ExtractAndParseReview(resp.Content)
 }
 
-func (a *App) reviewChiefViaLocal(ctx context.Context, itemText, workerOutput string) (bool, string, error) {
+func (a *App) reviewChiefViaLocal(ctx context.Context, itemText, workerOutput string, verifier *provider.Router) (bool, string, error) {
 	msgs := []api.Message{
 		api.NewTextMessage("system", taskloop.ChiefReviewSystemPrompt()),
 		api.NewTextMessage("user", taskloop.ChiefReviewPrompt(itemText, workerOutput)),
 	}
 
-	raw := a.callLLMForReview(ctx, msgs, categoryTaskReview)
+	raw := a.callLLMForReviewWith(ctx, msgs, categoryTaskReview, verifier)
 	if strings.HasPrefix(raw, "\u26a0") {
 		return false, "", fmt.Errorf("CEO LLM hatası: %s", raw)
 	}
@@ -484,11 +531,19 @@ func (a *App) callLLMForReview(ctx context.Context, messages []api.Message, cate
 // callLLMForReviewWith is callLLMForReview with an optional caller-supplied
 // router (a planexec verifier role's private single-provider router, model
 // already baked in). A nil router keeps the original global-provider
-// behaviour. category tags the persisted usage event (see the categoryTask*
-// constants) so a long autonomous run's review/compaction/plan-config token
-// spend shows up in /api/stats/usage instead of vanishing.
+// behaviour, except inside a turn of a list whose provider is named (the summary
+// of a long chat): that one answers. category tags the persisted usage event (see
+// the categoryTask* constants) so a long autonomous run's review/compaction/
+// plan-config token spend shows up in /api/stats/usage instead of vanishing.
 func (a *App) callLLMForReviewWith(ctx context.Context, messages []api.Message, category string, roleRouter *provider.Router) string {
 	start := time.Now()
+	if roleRouter == nil && staysWithItsProvider(ctx) {
+		if trc := taskRunConfigFromCtx(ctx); trc != nil {
+			roleRouter = trc.exec.ActiveRouter()
+		} else {
+			roleRouter = subscriptionTextRouteFromCtx(ctx).router
+		}
+	}
 
 	if roleRouter != nil {
 		pctx, cancel := context.WithTimeout(ctx, 240*time.Second)

@@ -183,6 +183,10 @@ func (a *App) dispatchTaskFinishReport(listID, event string) {
 // in-chat record is the one-line postTaskFinishMessage; the activity block
 // covers the play-by-play. Falls back to a factual roll-up.
 func (a *App) generateTaskReport(tl *taskloop.TaskList) string {
+	router, err := a.listTextRouter(tl.ID)
+	if err != nil {
+		return "" // whoever is named cannot be used: nothing of the list goes to anybody else
+	}
 	// Tool-less summary context from the transcript + item metadata.
 	var ctxb strings.Builder
 	ctxb.WriteString("GÖREV: " + tl.Title + "\n\nMADDELER:\n")
@@ -221,14 +225,14 @@ func (a *App) generateTaskReport(tl *taskloop.TaskList) string {
 		}
 	}
 
-	raw := a.callLLMForReview(context.Background(), []api.Message{
+	raw := a.callLLMForReviewWith(context.Background(), []api.Message{
 		api.NewTextMessage("system",
 			"Sen bir Self-Driving görevi bitiren asistansın. Aşağıdaki görev sonucu ve çalışma dökümünden "+
 				"kullanıcıya bir KAPANIŞ RAPORU yaz: hangi maddeler tamamlandı, hangileri takıldı ve neden, "+
 				"hangi dosyalara/değişikliklere dokunuldu, kullanıcının bilmesi gereken bir şey varsa. "+
 				"Görev maddelerinin diliyle yaz. Selamlama ve dolgu cümlesi kullanma, direkt rapora geç. En fazla ~150 kelime."),
 		api.NewTextMessage("user", ctxb.String()),
-	}, categoryTaskReview)
+	}, categoryTaskReview, router)
 	if strings.HasPrefix(raw, "⚠") {
 		return ""
 	}
@@ -260,6 +264,9 @@ func factualTaskRollup(tl *taskloop.TaskList, lang string) string {
 		if len(stuckNotes) > 0 {
 			msg += ":\n" + strings.Join(stuckNotes, "\n")
 		}
+	}
+	if tl.Note != "" { // why the list as a whole ended
+		msg += "\n" + tl.Note
 	}
 	return msg
 }

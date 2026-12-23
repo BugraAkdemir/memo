@@ -414,7 +414,9 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 		// must not be able to launch nested task loops.
 		if taskRunConfigFromCtx(ctx) == nil {
 			ctx = withCurrentChatID(ctx, sessionID)
-			if a.chatSubAgents != nil && sessionID != "" {
+			// No sub-agents for a message to a list that names its provider: the
+			// turn that picks up their result runs on the one of the chat.
+			if a.chatSubAgents != nil && sessionID != "" && !staysWithItsProvider(ctx) {
 				ctx = tools.WithChatSubAgentService(ctx, chatSubAgentAdapter{a: a, chatID: sessionID})
 				ctx = context.WithValue(ctx, chatDelegationRouteKey{}, newChatDelegationRoute(agentRouter, modelName, effortLevel))
 			}
@@ -2160,7 +2162,8 @@ func (a *App) finishStream(ctx context.Context, start time.Time, tokenCount int,
 	// extraction (already gated on memory enabled / !code), and ambient-nudge
 	// checks. The reply itself is still persisted.
 	code := codeModeActive(ctx)
-	minimal := a.identity != nil && a.identity.GetMinimalMode()
+	named := staysWithItsProvider(ctx) // a task list that names its provider: no such calls either
+	minimal := named || a.identity != nil && a.identity.GetMinimalMode()
 	// Non-empty only on an image-generation turn (see imagegen.go) — every
 	// chat path leaves it empty and persists no image, exactly as before.
 	genImage := generatedImageFromContext(ctx)
@@ -2219,7 +2222,7 @@ func (a *App) finishStream(ctx context.Context, start time.Time, tokenCount int,
 		}
 		// Captured synchronously here, not inside the goroutine — see
 		// takeNudgedPattern's doc comment for why that ordering matters.
-		if nudged := a.takeNudgedPattern(); !code && nudged != nil {
+		if nudged := a.takeNudgedPattern(); !code && !named && nudged != nil {
 			goRecover("checkAmbientNudgeSurfaced", func() { a.checkAmbientNudgeSurfaced(nudged, reply) })
 		}
 	} else {

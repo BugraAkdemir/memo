@@ -83,9 +83,11 @@
 - Stop ends the answer on the server, whatever kind of turn it is; opening another chat does not (`POST /api/chats/stop`)
 
 **Send logic:**
-- If image/file picked → sendFile(text, path) (always streamed; "Streaming" off only shows the text when it is complete)
+- If image/file picked → sendFile(text, path) to the open chat (always streamed; "Streaming" off only shows the text when it is complete); the message keeps a chip with the file's name and, for a document that was too long, how much of it was read
 - If text only → sendMessage(text)
-- WhatsApp mode → _sendWhatsApp(text)
+- WhatsApp mode → _sendWhatsApp(text); a picked file is kept and a message says that it cannot be sent there
+- What could not be sent comes back into the composer, and the conversation stays on the screen
+- Unsent text and the picked file stay with their chat when another one is opened (not in Incognito)
 
 ---
 
@@ -404,6 +406,7 @@ Five sections switched with a pill bar, each pill carrying a live count (v4.6.0)
 - GET /api/messages
 - POST /api/messages/update
 - POST /api/messages/delete
+- GET /api/notices, POST /api/notices/dismiss (card above the chat: damaged settings or chat files, chats that are not being saved)
 
 ### Sessions
 - GET /api/chats

@@ -27,6 +27,7 @@ type SessionInfo struct {
 type ChatMessage struct {
 	Role       string `json:"role"`
 	Content    string `json:"content"`
+	FileName   string `json:"file_name,omitempty"` // a document attached in the app
 	Timestamp  string `json:"timestamp"`
 	MemoryUsed int    `json:"memory_used,omitempty"`
 }

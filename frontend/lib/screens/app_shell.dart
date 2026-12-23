@@ -13,6 +13,7 @@ import '../models/agent.dart';
 import '../providers/settings_provider.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
+import '../providers/data_notice_provider.dart';
 import '../providers/gate_guard.dart';
 import '../providers/image_config_provider.dart';
 import '../providers/learning_provider.dart';
@@ -30,6 +31,7 @@ import '../widgets/settings_dialog.dart';
 import '../widgets/memo_mascot.dart';
 import '../widgets/llama_installer_view.dart';
 import '../widgets/backend_unreachable_view.dart';
+import '../widgets/data_notice_card.dart';
 import '../widgets/auth_gate_overlay.dart';
 import '../widgets/mobile_connect_screen.dart';
 import '../widgets/setup_wizard_view.dart';
@@ -344,6 +346,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.invalidate(learningPatternsProvider);
         ref.invalidate(mailAccountsProvider);
         ref.invalidate(mailStatsProvider);
+        ref.invalidate(dataNoticesProvider);
       }
     });
 
@@ -454,6 +457,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 if (_showLaunchpad) _buildLaunchpadOverlay(),
                 if (_showTour) _buildTourOverlay(),
                 LlamaInstallerOverlay(),
+                const DataNoticeCard(),
                 const BackendUnreachableOverlay(),
                 const AuthGateOverlay(),
                 const UpdatePrompt(),

@@ -141,6 +141,72 @@ class _ChatInputState extends ConsumerState<ChatInput> {
   Uint8List? _pickedImageBytes;
   String? _pickedFileName;
 
+  /// What was in the composer when Incognito was switched off. As long as it is
+  /// still that text it is not kept for later (see [_switchDraft]).
+  String? _privateText;
+
+  ComposerDraft get _draft => ComposerDraft(
+        text: _controller.text,
+        filePath: _pickedImagePath,
+        fileBytes: _pickedImageBytes,
+        fileName: _pickedFileName,
+      );
+
+  void _clearPicked() {
+    _pickedImagePath = null;
+    _pickedImageBytes = null;
+    _pickedFileName = null;
+  }
+
+  void _showDraft(ComposerDraft draft) {
+    setState(() {
+      _pickedImagePath = draft.filePath;
+      _pickedImageBytes = draft.fileBytes;
+      _pickedFileName = draft.fileName;
+    });
+    _controller.value = TextEditingValue(
+      text: draft.text,
+      selection: TextSelection.collapsed(offset: draft.text.length),
+    );
+  }
+
+  /// The one composer serves every chat. What was typed or attached in the chat
+  /// that is being left stays with that chat: it used to be deleted (the text) or
+  /// to go out with the next message of the other chat (the file).
+  void _switchDraft(String from, String to) {
+    final drafts = {...ref.read(chatDraftsProvider)};
+    final left = _draft;
+    final private = ref.read(incognitoProvider) ||
+        (_privateText != null && _privateText == left.text);
+    final chats = ref.read(chatListProvider).valueOrNull ?? const <ChatSession>[];
+    final deleted = chats.isNotEmpty && !chats.any((c) => c.id == from);
+    if (left.isEmpty || private || deleted) {
+      drafts.remove(from);
+    } else {
+      drafts[from] = left;
+    }
+    _privateText = null;
+    _showDraft(drafts.remove(to) ?? const ComposerDraft());
+    // This runs inside a provider's listener, where no other provider may change.
+    Future.microtask(() {
+      if (mounted) ref.read(chatDraftsProvider.notifier).state = drafts;
+    });
+  }
+
+  /// Gives back what could not be sent: to the composer when it is still free,
+  /// else to the chat it was meant for.
+  void _restoreDraft(String chatId, ComposerDraft draft) {
+    if (!mounted) return;
+    if ((ref.read(activeChatIdProvider).valueOrNull ?? '') == chatId) {
+      if (_draft.isEmpty) _showDraft(draft);
+    } else if (chatId.isNotEmpty && !ref.read(chatDraftsProvider).containsKey(chatId)) {
+      ref.read(chatDraftsProvider.notifier).state = {
+        ...ref.read(chatDraftsProvider),
+        chatId: draft,
+      };
+    }
+  }
+
   static const _imageExtensions = {
     'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif',
   };
@@ -689,13 +755,14 @@ class _ChatInputState extends ConsumerState<ChatInput> {
 
     // WhatsApp chat mode — route to WhatsApp stream when active
     if (ref.read(whatsAppChatModeProvider)) {
+      if (hasPickedFile) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(L10n.t('whatsapp_no_attachment'))),
+        );
+        return;
+      }
       _controller.clear();
       _dismissPopup();
-      setState(() {
-        _pickedImagePath = null;
-        _pickedImageBytes = null;
-        _pickedFileName = null;
-      });
       await _sendWhatsApp(text);
       return;
     }
@@ -726,25 +793,22 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       return;
     }
 
+    final draft = _draft;
     _controller.clear();
     _dismissPopup();
-    final fileName = _pickedFileName;
-    setState(() {
-      _pickedImagePath = null;
-      _pickedImageBytes = null;
-      _pickedFileName = null;
-    });
+    setState(_clearPicked);
 
+    var sent = false;
     try {
       if (hasPickedFile) {
-        await ref.read(messagesProvider.notifier).sendFile(
+        sent = await ref.read(messagesProvider.notifier).sendFile(
               text,
               filePath: imagePath,
               fileBytes: imageBytes,
-              fileName: fileName,
+              fileName: draft.fileName,
             );
       } else {
-        await ref.read(messagesProvider.notifier).sendMessage(text);
+        sent = await ref.read(messagesProvider.notifier).sendMessage(text);
       }
     } catch (e) {
       if (mounted) {
@@ -755,6 +819,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     }
 
     if (!mounted) return;
+    if (!sent) _restoreDraft(sendChatId, draft);
     _focusNode.requestFocus();
   }
 
@@ -1235,9 +1300,13 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     ref.listen(activeChatIdProvider, (prev, next) {
       final prevId = prev?.valueOrNull ?? '';
       final nextId = next.valueOrNull ?? '';
-      if (prevId != nextId) {
-        _controller.clear();
+      // No id yet, or none for a moment: what is typed stays where it is.
+      if (prevId != nextId && prevId.isNotEmpty && nextId.isNotEmpty) {
+        _switchDraft(prevId, nextId);
       }
+    });
+    ref.listen(incognitoProvider, (prev, next) {
+      if (prev == true && !next && !_draft.isEmpty) _privateText = _controller.text;
     });
 
     // Starter text pushed from the welcome screen — fill the field and focus.
@@ -1367,11 +1436,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   padding: EdgeInsets.zero,
                   constraints: BoxConstraints(),
                   color: MemoTheme.of(context).textDim,
-                  onPressed: () => setState(() {
-                    _pickedImagePath = null;
-                    _pickedImageBytes = null;
-                    _pickedFileName = null;
-                  }),
+                  onPressed: () => setState(_clearPicked),
                 ),
               ],
             ),

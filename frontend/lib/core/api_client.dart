@@ -13,6 +13,7 @@ import '../models/browser_install_progress.dart';
 import '../models/chat.dart';
 import '../models/chat_turn.dart';
 import '../models/cli_command.dart';
+import '../models/data_notice.dart';
 import '../models/gpu_info.dart';
 import '../models/image_config.dart';
 import '../models/live_mode_config.dart';
@@ -271,6 +272,7 @@ class MemoApiClient {
     required String path,
     required String method,
     Object? jsonBody,
+    FormData? form,
     CancelToken? cancelToken,
     Duration? dioReceiveTimeout,
   }) async* {
@@ -280,20 +282,26 @@ class MemoApiClient {
         if (v != null) headers[k] = v.toString();
       });
       if (method == 'GET') headers.remove('content-type');
+      Object? body = jsonBody == null ? null : jsonEncode(jsonBody);
+      if (form != null) {
+        headers.removeWhere((k, _) => k.toLowerCase() == 'content-type');
+        headers['content-type'] = 'multipart/form-data; boundary=${form.boundary}';
+        body = await form.readAsBytes();
+      }
       final base = _dio.options.baseUrl;
       final url = '${base.endsWith('/') ? base.substring(0, base.length - 1) : base}$path';
       yield* platformByteStream(
         url: url,
         method: method,
         headers: headers,
-        body: jsonBody == null ? null : jsonEncode(jsonBody),
+        body: body,
         cancelSignal: cancelToken?.whenCancel.then<void>((_) {}),
       ).transform(utf8.decoder).transform(const LineSplitter());
       return;
     }
     final response = await _dio.request(
       path,
-      data: jsonBody,
+      data: form ?? jsonBody,
       options: Options(
         method: method,
         responseType: ResponseType.stream,
@@ -643,6 +651,21 @@ class MemoApiClient {
       return (_guard<List>(res.data)).cast<Map<String, dynamic>>();
     }
     return [];
+  }
+
+  /// Trouble with the settings or chat files the person should know about.
+  Future<List<DataNotice>> getNotices() async {
+    final res = await _dio.get('/api/notices');
+    final data = res.data;
+    if (data is! List) return const [];
+    return [
+      for (final n in data)
+        if (n is Map<String, dynamic>) DataNotice.fromJson(n),
+    ];
+  }
+
+  Future<void> dismissNotice(String id) async {
+    await _dio.post('/api/notices/dismiss', data: {'id': id});
   }
 
   /// Get all chats list.
@@ -1897,33 +1920,29 @@ class MemoApiClient {
   /// Send a file (image or document) with SSE streaming. Exactly one of
   /// [filePath] (desktop's real filesystem path) or [fileBytes] (web, which has
   /// no filesystem to point a path at — see chat_input.dart's picker handlers)
-  /// is expected to be non-null.
+  /// is expected to be non-null. [chatId] as in [sendMessageStream].
   Stream<StreamChunk> sendFileStream(
     String message, {
     String? filePath,
     Uint8List? fileBytes,
     String? fileName,
+    String? chatId,
     CancelToken? cancelToken,
   }) async* {
     try {
       final formData = FormData.fromMap({
         'message': message,
+        if (chatId != null && chatId.isNotEmpty) 'chat_id': chatId,
         'file': filePath != null
             ? await MultipartFile.fromFile(filePath, filename: fileName)
             : MultipartFile.fromBytes(fileBytes!, filename: fileName),
       });
-      final response = await _dio.post(
-        '/api/send_file/stream',
-        data: formData,
-        options: Options(responseType: ResponseType.stream),
+      final lineStream = _sseLines(
+        path: '/api/send_file/stream',
+        method: 'POST',
+        form: formData,
         cancelToken: cancelToken,
       );
-
-      final stream = response.data.stream;
-      final lineStream = stream
-          .cast<List<int>>()
-          .transform(utf8.decoder)
-          .transform(const LineSplitter());
 
       await for (final line in lineStream) {
         if (!line.startsWith('data: ')) continue;

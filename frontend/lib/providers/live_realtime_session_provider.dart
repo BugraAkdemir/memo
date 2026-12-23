@@ -274,7 +274,12 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
     if ((_ref.read(activeChatIdProvider).valueOrNull ?? '') == _chatId &&
         _ref.read(incognitoProvider) == _private) {
       _ref.read(messagesProvider.notifier).addMessage(
-            ChatMessage(role: role, content: text, timestamp: DateTime.now().toIso8601String()),
+            ChatMessage(
+              role: role,
+              content: text,
+              timestamp: DateTime.now().toIso8601String(),
+              localOnly: _private,
+            ),
           );
     }
     if (_private) return;

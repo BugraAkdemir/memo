@@ -5,6 +5,18 @@ class ChatMessage {
   final String? thinking;
   final String? imagePath;
   final String? filePath;
+
+  /// The document this message came with, as the person called it.
+  final String fileName;
+
+  /// How much of that document the model got to read, in percent; 0 = all of it.
+  final int fileReadPercent;
+
+  /// Only on this screen, never on the server: a private (Incognito) message, or
+  /// the bubble of a command like /remember. Positions the server is asked about
+  /// do not count these.
+  final bool localOnly;
+
   final String timestamp;
   final String sentAt;
   final List<dynamic>? agentEvents;
@@ -25,6 +37,9 @@ class ChatMessage {
     this.thinking,
     this.imagePath,
     this.filePath,
+    this.fileName = '',
+    this.fileReadPercent = 0,
+    this.localOnly = false,
     required this.timestamp,
     this.sentAt = '',
     this.agentEvents,
@@ -42,6 +57,8 @@ class ChatMessage {
         thinking: json['thinking'] as String?,
         imagePath: json['image_path'] as String?,
         filePath: json['file_path'] as String?,
+        fileName: json['file_name'] as String? ?? '',
+        fileReadPercent: (json['file_read_pct'] as num?)?.toInt() ?? 0,
         timestamp: json['timestamp'] as String? ?? '',
         sentAt: json['sent_at'] as String? ?? '',
         agentEvents: json['agent_events'] as List<dynamic>?,
@@ -53,12 +70,34 @@ class ChatMessage {
     tokensPerSecond: (json['tokens_per_second'] as num?)?.toDouble() ?? 0.0,
   );
 
+  ChatMessage withContent(String newContent) => ChatMessage(
+        role: role,
+        content: newContent,
+        thinking: thinking,
+        imagePath: imagePath,
+        filePath: filePath,
+        fileName: fileName,
+        fileReadPercent: fileReadPercent,
+        localOnly: localOnly,
+        timestamp: timestamp,
+        sentAt: sentAt,
+        agentEvents: agentEvents,
+        memoryUsed: memoryUsed,
+        routeProvider: routeProvider,
+        routeModel: routeModel,
+        tokens: tokens,
+        durationSecs: durationSecs,
+        tokensPerSecond: tokensPerSecond,
+      );
+
   Map<String, dynamic> toJson() => {
         'role': role,
         'content': content,
         if (thinking != null) 'thinking': thinking,
         if (imagePath != null) 'image_path': imagePath,
         if (filePath != null) 'file_path': filePath,
+        if (fileName.isNotEmpty) 'file_name': fileName,
+        if (fileReadPercent > 0) 'file_read_pct': fileReadPercent,
         'timestamp': timestamp,
         if (sentAt.isNotEmpty) 'sent_at': sentAt,
         if (agentEvents != null) 'agent_events': agentEvents,
@@ -73,7 +112,16 @@ class ChatMessage {
   bool get isUser => role == 'user';
   bool get isAssistant => role == 'assistant';
   bool get hasImage => imagePath != null && imagePath!.isNotEmpty;
-  bool get hasFile => filePath != null && filePath!.isNotEmpty;
+  bool get hasFile => fileLabel.isNotEmpty;
+
+  /// The attached document's name for the chip under the message. Older chats
+  /// only have the path of the temp file it was uploaded as.
+  String get fileLabel {
+    if (fileName.isNotEmpty) return fileName;
+    final base = (filePath ?? '').split(RegExp(r'[/\\]')).last;
+    return base.replaceFirst(RegExp(r'^memo_web_\d+_'), '');
+  }
+
   bool get hasThinking => thinking != null && thinking!.isNotEmpty;
 }
 

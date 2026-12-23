@@ -145,6 +145,64 @@ class _MessageMarkdown extends StatelessWidget {
   }
 }
 
+/// The document a message came with. The name used to be gone after the reply, and
+/// a file sent without a message left an empty bubble.
+class _FileChip extends StatelessWidget {
+  const _FileChip({
+    required this.name,
+    required this.readPercent,
+    required this.ink,
+    required this.gap,
+  });
+
+  final String name;
+  final int readPercent;
+  final Color? ink;
+  final bool gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = ink ?? MemoTheme.of(context).textMain;
+    return Padding(
+      padding: EdgeInsets.only(top: 2, bottom: gap ? 8 : 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+              border: Border.all(color: color.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.insert_drive_file_outlined, size: 16, color: color),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (readPercent > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              L10n.t('file_read_partly', {'n': '$readPercent'}),
+              style: TextStyle(fontSize: 12, color: color.withValues(alpha: 0.85)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Scrollable list of chat messages with markdown rendering.
 class ChatMessageList extends StatefulWidget {
   final List<ChatMessage> messages;
@@ -578,6 +636,13 @@ class _MessageBubbleState extends State<_MessageBubble> {
                 borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
                 child: ChatImage(path: widget.message.imagePath!),
               ),
+            ),
+          if (widget.message.hasFile)
+            _FileChip(
+              name: widget.message.fileLabel,
+              readPercent: widget.message.fileReadPercent,
+              ink: ink,
+              gap: widget.message.content.isNotEmpty,
             ),
           if (widget.message.content.isNotEmpty)
             _MessageMarkdown(

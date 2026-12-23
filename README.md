@@ -381,7 +381,8 @@ The first launch opens the **setup wizard**: connect a model (local, API key or 
 <summary><b>📦 What the installer does</b></summary>
 <br/>
 
-- Installs the `memo` CLI on your PATH and the Flutter desktop app (find **Memo** in your app menu)
+- Installs the `memo` CLI on your PATH and the Flutter desktop app (find **Memo** in your app menu; on a Mac in the Applications folder of your home folder)
+- Runs on Linux x86_64 and arm64 and on Macs with Apple Silicon, and says so before downloading anything on a computer it has no build for
 - Copies the engine binaries (`llama-server`, `vec0`), GPU-ready
 - Seeds default configs and never overwrites your settings; safe to re-run
 
@@ -404,7 +405,7 @@ Or download a release from **[memocpp.com](https://memocpp.com)**:
 |----------|-------------|
 | **Linux** | `tar xzf memo.tar.gz -d Memo && cd Memo && ./run_memo.sh` |
 | **Windows** | Run `Memo-Setup.exe` |
-| **macOS** | `unzip memo-mac.zip -d Memo && cd Memo && ./run_memo.sh` |
+| **macOS** (Apple Silicon) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (starts Memo and opens the app; `Memo.app` alone is only the window) |
 
 [![Build Linux](https://img.shields.io/badge/Build-Linux-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-linux.yml)
 [![Build Windows](https://img.shields.io/badge/Build-Windows-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-windows.yml)

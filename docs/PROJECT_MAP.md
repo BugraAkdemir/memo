@@ -936,7 +936,7 @@ get-memo.sh           — Linux/macOS için tek satır curl yükleyicisi (stable
 get-memo-beta.sh      — get-memo.sh'in beta kanalı (her main push'unda güncellenir)
 get-memo.ps1          — Windows için tek satır yükleyici; Inno Setup yükleyicisini indirip çalıştırır
 get-memo-beta.ps1     — get-memo.ps1'in beta kanalı
-get_memo_arm.sh       — Linux arm64 (Raspberry Pi) için tam kurulum (CLI+backend+masaüstü)
+get_memo_arm.sh       — Linux arm64 (ekransız Raspberry Pi) için servis kurulumu (CLI + systemd ile backend)
 get-memo-server.sh    — self-hosted, sadece sunucu kurulumu (masaüstü yok), stable kanal
 get-memo-server-beta.sh — get-memo-server.sh'in beta kanalı
 ```

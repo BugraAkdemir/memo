@@ -153,6 +153,14 @@ func (a *App) UninstallMemo(keepMemory bool) (string, error) {
 		return backup, err
 	}
 	os.Remove(filepath.Join(home, ".local", "bin", "memo"))
+	// The starter scripts/get-memo.sh puts into ~/Applications on a Mac; without
+	// ~/.memo it would do nothing.
+	for _, name := range []string{"Memo.app", "Memo AI.app"} {
+		starter := filepath.Join(home, "Applications", name)
+		if _, err := os.Stat(filepath.Join(starter, "Contents", "MacOS", "memo-launcher")); err == nil {
+			os.RemoveAll(starter)
+		}
+	}
 	if err := os.RemoveAll(memoHome); err != nil {
 		return backup, a.uninstallRemoveError(memoHome, backup, err)
 	}

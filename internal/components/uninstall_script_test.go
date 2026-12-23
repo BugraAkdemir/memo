@@ -80,7 +80,12 @@ func (f fakeInstall) exists(rel string) bool {
 
 func (f fakeInstall) uninstall(t *testing.T, script string) (string, error) {
 	t.Helper()
-	cmd := exec.Command("bash", filepath.Join(scriptsDir(t), script), "--yes")
+	return f.run(t, script, "--yes")
+}
+
+func (f fakeInstall) run(t *testing.T, script string, args ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", append([]string{filepath.Join(scriptsDir(t), script)}, args...)...)
 	cmd.Dir = f.home
 	cmd.Env = []string{"HOME=" + f.home, "PATH=" + f.stubs + string(os.PathListSeparator) + os.Getenv("PATH"), "TERM=dumb"}
 	out, err := cmd.CombinedOutput()

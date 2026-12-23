@@ -389,7 +389,8 @@ flowchart TD
 <summary><b>📦 Kurulum betiği ne yapar</b></summary>
 <br/>
 
-- `memo` CLI'ını PATH'ine ve Flutter masaüstü uygulamasını kurar (uygulama menünde **Memo**'yu bul)
+- `memo` CLI'ını PATH'ine ve Flutter masaüstü uygulamasını kurar (uygulama menünde **Memo**'yu bul; Mac'te ev klasöründeki Uygulamalar klasöründe)
+- Linux x86_64 ve arm64 ile Apple Silicon Mac'lerde çalışır; uygun sürümü olmayan bir bilgisayarda bunu hiçbir şey indirmeden söyler
 - Motor ikililerini (`llama-server`, `vec0`) kopyalar, GPU'ya hazır
 - Varsayılan ayarları ekler ve mevcut ayarlarının üzerine asla yazmaz; yeniden çalıştırmak güvenlidir
 
@@ -412,7 +413,7 @@ Ya da **[memocpp.com](https://memocpp.com)**'dan bir sürüm indir:
 |----------|---------|
 | **Linux** | `tar xzf memo.tar.gz -d Memo && cd Memo && ./run_memo.sh` |
 | **Windows** | `Memo-Setup.exe` dosyasını çalıştır |
-| **macOS** | `unzip memo-mac.zip -d Memo && cd Memo && ./run_memo.sh` |
+| **macOS** (Apple Silicon) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (Memo'yu başlatır ve uygulamayı açar; `Memo.app` tek başına yalnızca penceredir) |
 
 [![Build Linux](https://img.shields.io/badge/Build-Linux-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-linux.yml)
 [![Build Windows](https://img.shields.io/badge/Build-Windows-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-windows.yml)

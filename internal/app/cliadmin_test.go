@@ -292,11 +292,20 @@ func TestUninstallMemo_KeepsTheMemoryAndSaysWhere(t *testing.T) {
 	config.ResetForTests()
 	t.Cleanup(config.ResetForTests)
 	writeTestFile(t, filepath.Join(dataDir, "memory", "memory.db"), "data")
+	writeTestFile(t, filepath.Join(home, "Applications", "Memo.app", "Contents", "MacOS", "memo-launcher"), "#!/bin/bash")
+	otherApp := filepath.Join(home, "Applications", "Memo AI.app", "Contents", "MacOS", "Other")
+	writeTestFile(t, otherApp, "not ours")
 
 	a := &App{}
 	backup, err := a.UninstallMemo(true)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Applications", "Memo.app")); !os.IsNotExist(err) {
+		t.Errorf("the starter on a Mac should be gone, stat err = %v", err)
+	}
+	if _, err := os.Stat(otherApp); err != nil {
+		t.Errorf("another program was removed: %v", err)
 	}
 	if got, err := os.ReadFile(filepath.Join(backup, "memory.db")); err != nil || string(got) != "data" {
 		t.Errorf("backup in %q = %q, %v", backup, got, err)

@@ -542,8 +542,10 @@ func extractZipToBin(zipPath, destDir string, logger func(string)) error {
 		name := filepath.Base(f.Name)
 		lname := strings.ToLower(name)
 
-		// Only extract the server binaries and required DLLs
-		if name != "llama-server.exe" && name != "rpc-server.exe" && !strings.HasSuffix(lname, ".dll") {
+		// Only extract the server binaries and the libraries they need (.dll on
+		// Windows, .dylib on macOS)
+		isServerBin := name == "llama-server.exe" || name == "rpc-server.exe" || name == "llama-server" || name == "rpc-server"
+		if !isServerBin && !strings.HasSuffix(lname, ".dll") && !strings.HasSuffix(lname, ".dylib") {
 			continue
 		}
 

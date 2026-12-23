@@ -42,11 +42,11 @@ list too if a script here is renamed or a new one is added.
 
 | Script | Installs | Channel |
 |---|---|---|
-| `get-memo.sh` | Desktop app + backend, Linux/macOS | Stable |
+| `get-memo.sh` | Desktop app + backend, Linux x86_64/arm64 and macOS on Apple Silicon | Stable |
 | `get-memo-beta.sh` | Same, beta build (updated on every push to `main`) | Beta |
 | `get-memo.ps1` | Desktop app + backend, Windows | Stable |
 | `get-memo-beta.ps1` | Same, beta | Beta |
-| `get_memo_arm.sh` | Desktop app + backend, Linux arm64 (Raspberry Pi) | Stable |
+| `get_memo_arm.sh` | Backend as a systemd service reachable from the network + CLI, Linux arm64 (a Raspberry Pi without a screen) | Stable |
 | `get-memo-server.sh` | **Server only** (backend + CLI + engine, no desktop app) — for self-hosting on a Pi/home server/VPS | Stable |
 | `get-memo-server-beta.sh` | Same, beta — currently the only way to try self-hosting features not in a tagged release yet | Beta |
 | `update.sh` | Updates an existing install in place, data/config preserved | — |
@@ -67,3 +67,6 @@ list too if a script here is renamed or a new one is added.
 that `get-memo*.sh`, `get_memo_arm.sh` and `update.sh` embed: it brings older engine folders (llama.cpp,
 whisper.cpp, the Subscriptions connector) up to the versions announced in the update beacon while the installer
 runs. Edit `engine_refresh.sh`, re-embed the block in all six scripts, and run `go test ./internal/components`.
+
+The `# >>> memo-mac-app` block (what a Mac gets) is the same in `get-memo.sh`, `get-memo-beta.sh` and `update.sh`; the
+same test package compares them and runs the installers and uninstallers against a throw-away home folder.

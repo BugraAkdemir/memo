@@ -2,6 +2,7 @@ package llama
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -58,6 +59,54 @@ func TestCopyFile_MissingSource(t *testing.T) {
 	err := copyFile(filepath.Join(dir, "does-not-exist"), filepath.Join(dir, "dest"), 0o644)
 	if err == nil {
 		t.Fatal("expected an error copying a nonexistent source file")
+	}
+}
+
+// A Mac engine without its .dylib files does not start.
+func TestExtract_KeepsTheLibrariesOfAMacEngine(t *testing.T) {
+	names := []string{"build/bin/llama-server", "build/bin/libllama.dylib", "build/bin/libggml-metal.dylib"}
+	var zipped, tarred bytes.Buffer
+	zw := zip.NewWriter(&zipped)
+	gz := gzip.NewWriter(&tarred)
+	tw := tar.NewWriter(gz)
+	for _, name := range append([]string{"build/bin/README.md"}, names...) {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: 1, Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []io.Closer{zw, tw, gz} {
+		if err := c.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		data    []byte
+		extract func(string, string, func(string)) error
+	}{{"e.zip", zipped.Bytes(), extractZipToBin}, {"e.tar.gz", tarred.Bytes(), extractTarGzToBin}} {
+		dir := t.TempDir()
+		archive := filepath.Join(t.TempDir(), tc.name)
+		if err := os.WriteFile(archive, tc.data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := tc.extract(archive, dir, func(string) {}); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		for _, name := range names {
+			if _, err := os.Stat(filepath.Join(dir, filepath.Base(name))); err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+		}
 	}
 }
 

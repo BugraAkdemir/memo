@@ -183,6 +183,14 @@ rm -rf "$MEMO_HOME"
 echo -e "  ${RED}▸${NC} CLI wrapper"
 rm -f "$HOME/.local/bin/memo"
 
+# The starter get-memo.sh puts there on a Mac, never another app of that name.
+for app in "$HOME/Applications/Memo.app" "$HOME/Applications/Memo AI.app"; do
+    if [ -f "$app/Contents/MacOS/memo-launcher" ]; then
+        echo -e "  ${RED}▸${NC} $app"
+        rm -rf "$app"
+    fi
+done
+
 echo -e "  ${RED}▸${NC} App menu entry"
 rm -f "$HOME/.local/share/applications/memo.desktop"
 

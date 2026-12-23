@@ -837,6 +837,9 @@ func TestGuiSearchDirs(t *testing.T) {
 }
 
 func TestGuiSearchDirs_RootDoesNotRepeat(t *testing.T) {
+	if got := guiBinaryNameFor("darwin"); got != "Memo.app/Contents/MacOS/Memo" {
+		t.Errorf("guiBinaryNameFor(darwin) = %q, not what build-macos.yml ships", got)
+	}
 	got := guiSearchDirs("/memo")
 	if len(got) != 1 || got[0] != "/" {
 		t.Errorf("guiSearchDirs(%q) = %v, want [\"/\"]", "/memo", got)

@@ -42,42 +42,65 @@ APP_NAME="Memo"
 MEMO_HOME="$HOME/.memo"
 
 os="$(uname -s)"
-case "$os" in
-    Linux)  url="$DOMAIN/memo_beta.tar.gz" ;;
-    Darwin) url="$DOMAIN/memo-mac_beta.zip" ;;
+arch="$(uname -m)"
+# Intel programs under Rosetta see x86_64 on an Apple Silicon Mac too.
+if [ "$os" = "Darwin" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = "1" ]; then arch="arm64"; fi
+case "$os/$arch" in
+    Linux/x86_64|Linux/amd64)  url="$DOMAIN/memo_beta.tar.gz" ;;
+    Linux/aarch64|Linux/arm64) url="$DOMAIN/memo_arm_beta.zip" ;;
+    Darwin/arm64)              url="$DOMAIN/memo-mac_beta.zip" ;;
+    Darwin/*)
+        echo -e "${RED}Memo for Mac is built for Apple Silicon (M1 and newer); this Mac has an Intel processor.${NC}" >&2
+        echo -e "You can still use a Memo that runs on another computer: https://github.com/BugraAkdemir/memo" >&2
+        exit 1
+        ;;
+    Linux/*)
+        echo -e "${RED}There is no Memo for this processor ($arch). It needs a 64-bit Intel, AMD or ARM computer.${NC}" >&2
+        exit 1
+        ;;
     *)
         echo -e "${RED}Unsupported OS: $os${NC}" >&2
         exit 1
         ;;
 esac
+# A 32-bit system (Raspberry Pi OS still offers one) can run on a 64-bit processor.
+if [ "$os" = "Linux" ] && [ "$(getconf LONG_BIT 2>/dev/null || echo 64)" = "32" ]; then
+    echo -e "${RED}This system is 32-bit, Memo needs a 64-bit one (for a Raspberry Pi: Raspberry Pi OS 64-bit).${NC}" >&2
+    exit 1
+fi
 
 # ── detect mode ──────────────────────────────────────────────────────────────
 IS_UPDATE=false
 if [ -d "$MEMO_HOME" ]; then
     IS_UPDATE=true
     echo -e "${YELLOW}Existing install detected — updating...${NC}"
-    # Stop running instance so binary files aren't locked
-    if curl -s -X POST "http://localhost:8090/api/shutdown" --max-time 3 >/dev/null 2>&1; then
-        echo -e "  ${GREEN}▸${NC} Stopped running backend"
-    else
-        pkill -TERM -f "memo-backend" 2>/dev/null || true
-        pkill -TERM -f "llama-server" 2>/dev/null || true
-    fi
-    sleep 2
 else
     echo -e "${BOLD}Fresh install — setting up...${NC}"
 fi
 
 # ── dependencies ─────────────────────────────────────────────────────────────
-for bin in curl; do
+need="curl"
+case "$url" in *.zip) need="curl unzip" ;; esac
+for bin in $need; do
     command -v "$bin" >/dev/null 2>&1 || {
         echo -e "${RED}Error: '$bin' not found. Install it and try again.${NC}" >&2
         exit 1
     }
 done
 
+# ── free space ───────────────────────────────────────────────────────────────
+# The download, the unpacked files and the installed copy are all on this disk for a
+# moment; about five times the download in total.
+size_kb="$(curl -fsSIL --max-time 20 "${url}?cachebust=$(date +%s)" 2>/dev/null | tr -d '\r' | awk 'tolower($1)=="content-length:"{s=$2} END{print int(s/1024)}' || true)"
+free_kb="$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}' || true)"
+if [ "${size_kb:-0}" -gt 0 ] && [ "${free_kb:-0}" -gt 0 ] && [ "$free_kb" -lt $((size_kb * 5)) ]; then
+    echo -e "${RED}Not enough free space: Memo needs about $((size_kb * 5 / 1024)) MB in $HOME, there are $((free_kb / 1024)) MB.${NC}" >&2
+    exit 1
+fi
+
 # ── download ─────────────────────────────────────────────────────────────────
-work_dir="$(mktemp -d)"
+# Not in /tmp: on many systems that is memory, and too small for this.
+work_dir="$(mktemp -d "$HOME/.memo-download.XXXXXX")"
 trap 'rm -rf "$work_dir"' EXIT
 
 archive="$work_dir/$(basename "$url")"
@@ -95,19 +118,39 @@ echo ""
 
 # ── extract ──────────────────────────────────────────────────────────────────
 echo -e "${BOLD}Extracting...${NC}"
-case "$os" in
-    Linux)  tar xzf "$archive" -C "$work_dir" ;;
-    Darwin)
-        command -v unzip >/dev/null 2>&1 || {
-            echo -e "${RED}Error: 'unzip' not found.${NC}" >&2
-            exit 1
-        }
-        unzip -o "$archive" -d "$work_dir"
-        ;;
+case "$archive" in
+    *.zip) unzip -q -o "$archive" -d "$work_dir" ;;
+    *)     tar xzf "$archive" -C "$work_dir" ;;
 esac
 
 src="$work_dir/$APP_NAME"
 [ -d "$src" ] || src="$work_dir"
+
+# Check before anything of an existing install is touched.
+if [ "$os" = "Darwin" ] && { [ ! -d "$src/Memo.app" ] || [ ! -f "$src/run_memo.command" ]; }; then
+    echo -e "${RED}The Mac app is missing in the download, so nothing was installed. Please report it:${NC}" >&2
+    echo -e "${RED}https://github.com/BugraAkdemir/memo/issues${NC}" >&2
+    exit 1
+fi
+
+# ── stop a running Memo (its files are about to be replaced) ─────────────────
+# Only now, when the new version is downloaded and complete, and only programs from
+# Memo's own folder. A service is stopped by systemd, which would start it again otherwise.
+HAD_SERVICE=false
+stop_memo() {
+    if [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 \
+        && systemctl --user is-active --quiet memo.service 2>/dev/null; then
+        HAD_SERVICE=true
+        systemctl --user stop memo.service >/dev/null 2>&1 || true
+    # -f: an answer like "401, sign in first" has stopped nothing.
+    elif ! curl -fs -X POST "http://localhost:8090/api/shutdown" --max-time 3 >/dev/null 2>&1; then
+        pkill -TERM -f "$MEMO_HOME/memo-backend" 2>/dev/null || true
+        pkill -TERM -f "$MEMO_HOME/bin/memo --headless" 2>/dev/null || true
+        pkill -TERM -f "$MEMO_HOME/.*llama-server" 2>/dev/null || true
+    fi
+    sleep 2
+}
+if $IS_UPDATE; then stop_memo; fi
 
 # ── install / update ─────────────────────────────────────────────────────────
 echo ""
@@ -327,6 +370,61 @@ if [ -f "$src/memo_flutter" ]; then
     [ -d "$src/data/flutter_assets" ] && cp -rf "$src/data/flutter_assets" "$MEMO_HOME/data/flutter_assets"
 fi
 
+# >>> memo-mac-app (the same in get-memo.sh, get-memo-beta.sh and update.sh)
+# Memo.app is only the window: started alone it finds no Memo behind it. So it stays beside
+# the backend in ~/.memo, where run_memo.command starts both and the in-app updater replaces
+# both, and ~/Applications gets a small "Memo" that runs that command.
+install_mac_app() { # <unpacked release>
+    local release="$1" app="$HOME/Applications/Memo.app" icon
+    rm -rf "$MEMO_HOME/Memo.app"
+    cp -R "$release/Memo.app" "$MEMO_HOME/Memo.app"
+    cp -f "$release/run_memo.command" "$MEMO_HOME/run_memo.command"
+    chmod +x "$MEMO_HOME/run_memo.command"
+    xattr -dr com.apple.quarantine "$MEMO_HOME/Memo.app" "$MEMO_HOME/memo-backend" "$MEMO_HOME/binaries" 2>/dev/null || true
+
+    # Another program with the same name is not ours to replace.
+    if [ -e "$app" ] && ! grep -aq "com.bugrakaptan.memo" "$app/Contents/Info.plist" 2>/dev/null; then
+        app="$HOME/Applications/Memo AI.app"
+    fi
+    rm -rf "$app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    cat > "$app/Contents/MacOS/memo-launcher" <<LAUNCHER
+#!/bin/bash
+# Started from the Finder there is no shell profile, so add the usual program folders.
+export PATH="\$PATH:/opt/homebrew/bin:/usr/local/bin:\$HOME/.local/bin"
+exec "$MEMO_HOME/run_memo.command"
+LAUNCHER
+    chmod +x "$app/Contents/MacOS/memo-launcher"
+    icon="$MEMO_HOME/Memo.app/Contents/Resources/AppIcon.icns"
+    if [ -f "$icon" ]; then cp -f "$icon" "$app/Contents/Resources/AppIcon.icns"; fi
+    # LSUIElement: the Dock shows Memo's own window, not this starter as well.
+    # LSArchitecturePriority: without it macOS offers to install Rosetta for a script.
+    cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>Memo</string>
+	<key>CFBundleIdentifier</key><string>com.bugrakaptan.memo.launcher</string>
+	<key>CFBundleExecutable</key><string>memo-launcher</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>LSUIElement</key><true/>
+	<key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
+	<key>NSMicrophoneUsageDescription</key><string>Memo uses the microphone for voice messages and conversations.</string>
+</dict>
+</plist>
+PLIST
+    MAC_APP="$app"
+}
+# <<< memo-mac-app
+MAC_APP=""
+if [ "$os" = "Darwin" ]; then
+    echo -e "  ${GREEN}▸${NC} Desktop app"
+    install_mac_app "$src"
+fi
+
 # Runner script
 if [ -f "$src/run_memo.sh" ]; then
     echo -e "  ${GREEN}▸${NC} Launcher"
@@ -377,6 +475,8 @@ chmod +x "$HOME/.local/bin/memo"
 case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     *)
+        # A new Mac has no .zshrc yet, and then nothing would put memo on the PATH.
+        if [ "$os" = "Darwin" ] && [ ! -e "$HOME/.zshrc" ]; then touch "$HOME/.zshrc"; fi
         for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
             if [ -f "$rc" ] && ! grep -q '\.local/bin' "$rc" 2>/dev/null; then
                 printf '\n%s\n' 'export PATH="$HOME/.local/bin:$PATH" # added by Memo' >> "$rc"
@@ -389,19 +489,20 @@ case ":$PATH:" in
         ;;
 esac
 
-# ── app menu entry ───────────────────────────────────────────────────────────
-echo -e "  ${GREEN}▸${NC} App menu entry"
-DESKTOP_DIR="$HOME/.local/share/applications"
-ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
-mkdir -p "$DESKTOP_DIR" "$ICON_DIR"
+# ── app menu entry (Linux) ───────────────────────────────────────────────────
+if [ "$os" = "Linux" ]; then
+    echo -e "  ${GREEN}▸${NC} App menu entry"
+    DESKTOP_DIR="$HOME/.local/share/applications"
+    ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
+    mkdir -p "$DESKTOP_DIR" "$ICON_DIR"
 
-if [ -f "$src/icon.png" ]; then
-    cp "$src/icon.png" "$ICON_DIR/memo.png"
-elif [ -f "$src/data/flutter_assets/assets/icon.png" ]; then
-    cp "$src/data/flutter_assets/assets/icon.png" "$ICON_DIR/memo.png"
-fi
+    if [ -f "$src/icon.png" ]; then
+        cp "$src/icon.png" "$ICON_DIR/memo.png"
+    elif [ -f "$src/data/flutter_assets/assets/icon.png" ]; then
+        cp "$src/data/flutter_assets/assets/icon.png" "$ICON_DIR/memo.png"
+    fi
 
-cat > "$DESKTOP_DIR/memo.desktop" <<DESKTOP
+    cat > "$DESKTOP_DIR/memo.desktop" <<DESKTOP
 [Desktop Entry]
 Name=$APP_NAME
 Comment=Local AI Memory Shell
@@ -412,10 +513,19 @@ Terminal=false
 Type=Application
 Categories=Utility;Development;
 DESKTOP
-chmod +x "$DESKTOP_DIR/memo.desktop"
+    chmod +x "$DESKTOP_DIR/memo.desktop"
 
-command -v update-desktop-database >/dev/null 2>&1 && \
-    update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+    command -v update-desktop-database >/dev/null 2>&1 && \
+        update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+fi
+
+if $HAD_SERVICE; then
+    if systemctl --user start memo.service >/dev/null 2>&1; then
+        echo -e "  ${GREEN}▸${NC} Memo's background service runs again"
+    else
+        echo -e "  ${YELLOW}⚠${NC}  Start Memo's background service yourself: ${CYAN}systemctl --user start memo${NC}"
+    fi
+fi
 
 # ── done ─────────────────────────────────────────────────────────────────────
 echo ""
@@ -428,7 +538,16 @@ else
     echo -e "${GREEN}${BOLD}  Installation complete! ${YELLOW}(BETA)${NC}"
     echo ""
     echo -e "  ${BOLD}Terminal:${NC}  ${CYAN}memo${NC}"
-    echo -e "  ${BOLD}Desktop:${NC}   find ${CYAN}Memo${NC} in your app menu"
+    if [ "$os" = "Darwin" ]; then
+        echo -e "  ${BOLD}Desktop:${NC}   open ${CYAN}Memo${NC} in $(dirname "$MAC_APP") (Finder, Spotlight or Launchpad)"
+        echo -e "             if no window appears: ${CYAN}$MEMO_HOME/run_memo.command${NC}"
+    else
+        echo -e "  ${BOLD}Desktop:${NC}   find ${CYAN}Memo${NC} in your app menu"
+        if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+            echo -e "  ${BOLD}Server:${NC}    without a screen, Memo runs as a service you open in a browser:"
+            echo -e "             ${CYAN}memo service install --lan${NC}"
+        fi
+    fi
 fi
 echo -e "  ${BOLD}Guide:${NC}     ${BLUE}https://memocpp.com/guide${NC}"
 

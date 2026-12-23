@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"memo/internal/logx"
@@ -2116,7 +2117,7 @@ func FormatMemoriesForPrompt(memories []MemoryResult) string {
 	}
 	var sb strings.Builder
 	sb.WriteString("\n--- RELEVANT MEMORIES ---\n")
-	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess.\n")
+	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess. If two memories contradict each other, the one with the later recorded_at is current.\n")
 	for i, m := range memories {
 		age := formatMemoryAge(m.Timestamp)
 		imp := importanceLabel(m.Importance)
@@ -2149,7 +2150,7 @@ func FormatMemoriesUserOnly(memories []MemoryResult) string {
 	}
 	var sb strings.Builder
 	sb.WriteString("\n--- RELEVANT MEMORIES ---\n")
-	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess.\n")
+	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess. If two memories contradict each other, the one with the later recorded_at is current.\n")
 	for i, m := range memories {
 		age := formatMemoryAge(m.Timestamp)
 		imp := importanceLabel(m.Importance)
@@ -2184,9 +2185,26 @@ func FormatMemoriesUserOnly(memories []MemoryResult) string {
 	return sb.String()
 }
 
+// SaveExplicit saves content as a pinned fact.
 func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string) error {
+	_, err := s.saveExplicit(ctx, sc, content, tags, "", false)
+	return err
+}
+
+// ReplacePinned saves content as a pinned fact that takes the place of the
+// one with oldUUID: the new one is saved in the same pool and the old one is
+// marked replaced in the same step, still visible and restorable under
+// "Recently deleted". byPerson says a person asked for exactly this; without
+// it a fact the person wrote or edited is never replaced — the new one is
+// then saved next to it. replaced reports which of the two happened. Empty
+// tags keep the old fact's.
+func (s *Store) ReplacePinned(ctx context.Context, sc Scope, oldUUID, content, tags string, byPerson bool) (replaced bool, err error) {
+	return s.saveExplicit(ctx, sc, content, tags, oldUUID, byPerson)
+}
+
+func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUUID string, byPerson bool) (replaced bool, err error) {
 	if s.scopeUnavailable(sc) {
-		return fmt.Errorf("memory.SaveExplicit: project memory is unavailable")
+		return false, fmt.Errorf("memory.SaveExplicit: project memory is unavailable")
 	}
 	projectID := sc.WriteProjectID()
 	timestamp := time.Now().UTC().Format(time.RFC3339)
@@ -2210,7 +2228,24 @@ func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string
 		embedding = emb
 		embedBlob = floatsToBlob(emb)
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
+	took := false // the old fact's place
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		took = false
+		var oldID int64
+		tags := tags
+		if oldUUID != "" {
+			var oldTags string
+			var edited bool
+			err := tx.QueryRow(`SELECT id, tags, user_edited FROM memories
+				WHERE uuid = ? AND source = 'explicit' AND pending_deletion = 0`, oldUUID).Scan(&oldID, &oldTags, &edited)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("read the replaced fact: %w", err)
+			}
+			took = err == nil && (byPerson || machineMade(oldTags, edited))
+			if took && tags == "" {
+				tags = oldTags
+			}
+		}
 		res, err := tx.Exec(
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
@@ -2239,8 +2274,26 @@ func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string
 				return fmt.Errorf("insert fts: %w", err)
 			}
 		}
-		return nil
+		if !took {
+			return nil
+		}
+		if s.hasProjectID {
+			if _, err := tx.Exec("UPDATE memories SET project_id = (SELECT project_id FROM memories WHERE id = ?) WHERE id = ?", oldID, rowID); err != nil {
+				return err
+			}
+		}
+		if byPerson {
+			if _, err := tx.Exec("UPDATE memories SET user_edited = 1 WHERE id = ?", rowID); err != nil {
+				return err
+			}
+		}
+		_, err = s.retireRows(tx, []int64{oldID}, retirement{reason: ReasonReplaced, replacedBy: uuid, changeID: "replace_" + uuid})
+		return err
 	})
+	if err != nil {
+		return false, err
+	}
+	return took, nil
 }
 
 // DeleteByUUIDs deletes exactly the rows named by uuids — the

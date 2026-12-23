@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"memo/internal/logx"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"memo/internal/config"
 	"memo/internal/memory"
 	"memo/internal/memory/mdmirror"
+	"memo/internal/memory/memcmd"
 	"memo/internal/models"
 	"memo/internal/truncate"
 )
@@ -188,11 +191,21 @@ Rules:
 - One fact per line, nothing else. No numbering, no markdown, no explanation.
 - Each fact must be a short, self-contained, third-person statement
   (e.g. "User's dog is named Zeytin", not "my dog is named Zeytin").
-- If nothing is worth remembering long-term, output exactly: NONE`
+- If nothing is worth remembering long-term, output exactly: NONE
+
+You may also get a numbered list of facts that are already known.
+- Never repeat a known fact.
+- If the new messages make a known fact outdated or correct it (a new city,
+  job, amount, date, name), output one line: REPLACE <number>: <the new fact>
+- Use REPLACE only when the old fact is no longer true. A second fact about
+  the same subject (another pet, another hobby) is a plain line.`
 
 const (
 	maxExtractedFactsPerTurn = 5
 	maxExtractedFactLength   = 300
+	// maxKnownFactsOffered is how many of the closest known facts extraction
+	// sees, so it can say which one a new statement replaces.
+	maxKnownFactsOffered = 15
 )
 
 // extractAndPinFacts is fired off in its own goroutine by its caller (see
@@ -289,14 +302,24 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 	bgCtx, done := a.beginBackgroundLLMCall(ctx)
 	defer done()
 
+	known := a.closestKnownFacts(ctx, userMsg)
+	input := fmt.Sprintf("User messages:\n%s", userMsg)
+	if len(known) > 0 {
+		var b strings.Builder
+		b.WriteString("Known facts:\n")
+		for i, k := range known {
+			fmt.Fprintf(&b, "%d. %s\n", i+1, strings.Join(strings.Fields(k.Content), " "))
+		}
+		input = b.String() + "\n" + input
+	}
 	msgs := []api.Message{
 		api.NewTextMessage("system", factExtractionSystemPrompt),
-		api.NewTextMessage("user", fmt.Sprintf("User messages:\n%s", userMsg)),
+		api.NewTextMessage("user", input),
 	}
 	var reply2 string
 	if a.decisionSettings().DecisionEnabled {
 		var err error
-		reply2, err = a.callDecisionModel(bgCtx, factExtractionSystemPrompt, fmt.Sprintf("User messages:\n%s", userMsg), 512)
+		reply2, err = a.callDecisionModel(bgCtx, factExtractionSystemPrompt, input, 512)
 		if err != nil {
 			logx.Printf("MEMORY: decision extraction unavailable: %v", err)
 			reply2 = a.callLLM(bgCtx, msgs, categoryFactExtraction)
@@ -325,18 +348,107 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 	// Refetched once per call (not cached) so it also catches duplicates
 	// created within this same batch of facts.
 	pinned := a.pinnedFactTexts(ctx)
-	for _, fact := range facts {
+	for _, line := range facts {
+		fact, old := resolveReplacement(line, known)
+		if fact == "" {
+			continue
+		}
 		key := normalizeFactText(fact)
 		if _, dup := pinned[key]; dup {
 			logx.Printf("MEMORY: skipping duplicate extracted fact: %q", truncate.Text(fact, 60))
 			continue
 		}
-		if err := a.SaveExplicitMemory(fact, "auto-extracted"); err != nil {
+		if err := a.saveLearnedFact(ctx, fact, old); err != nil {
 			logx.Printf("MEMORY: failed to pin extracted fact: %v", err)
 			continue
 		}
 		pinned[key] = struct{}{}
 	}
+}
+
+// closestKnownFacts returns the general pool's pinned facts closest to what
+// was just said. Project facts are left out: a personal statement never
+// replaces those.
+func (a *App) closestKnownFacts(ctx context.Context, userMsg string) []memory.MemoryResult {
+	a.storeMu.RLock()
+	store := a.store
+	a.storeMu.RUnlock()
+	if store == nil {
+		return nil
+	}
+	kctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	known, err := store.GetPinnedFactsRanked(kctx, memory.ProjectScope(""), userMsg, maxKnownFactsOffered)
+	if err != nil {
+		logx.Printf("MEMORY: known facts for extraction: %v", err)
+		return nil
+	}
+	return known
+}
+
+var replaceLineRe = regexp.MustCompile(`(?i)^replace\s*[#<\[]?(\d+)[>\]]?\s*[:\-–]\s*(.+)$`)
+
+// resolveReplacement reads one extracted line: a plain fact, or "REPLACE n:
+// fact" naming the known fact it makes outdated. old is that fact's id, ""
+// when the line replaces nothing — also when the number was not offered or
+// the two have no word in common, because then the model has mixed up the
+// numbers and the new fact is simply saved next to the old one.
+func resolveReplacement(line string, known []memory.MemoryResult) (fact, old string) {
+	m := replaceLineRe.FindStringSubmatch(line)
+	if m == nil {
+		if strings.HasPrefix(strings.ToLower(line), "replace ") {
+			return "", "" // a broken instruction, not a fact
+		}
+		return line, ""
+	}
+	fact = strings.TrimSpace(m[2])
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n < 1 || n > len(known) || !sameSubject(known[n-1].Content, fact) {
+		return fact, ""
+	}
+	return fact, known[n-1].ID
+}
+
+// subjectStop are words every extracted fact has, which say nothing about
+// what it is about.
+var subjectStop = map[string]bool{"user": true, "the": true, "has": true, "and": true, "kullanici": true, "kullanicinin": true, "bir": true}
+
+func sameSubject(a, b string) bool {
+	words := map[string]bool{}
+	for _, w := range memcmd.Words(a) {
+		if len([]rune(w)) > 2 && !subjectStop[w] {
+			words[w] = true
+		}
+	}
+	for _, w := range memcmd.Words(b) {
+		if words[w] {
+			return true
+		}
+	}
+	return false
+}
+
+// saveLearnedFact pins a fact Memo picked up itself. With old it takes that
+// fact's place, unless a person wrote or edited the old one: then both stay,
+// and the newer one counts (see the note in FormatMemoriesUserOnly).
+func (a *App) saveLearnedFact(ctx context.Context, fact, old string) error {
+	a.storeMu.RLock()
+	store := a.store
+	a.storeMu.RUnlock()
+	if store == nil {
+		return fmt.Errorf("memory store not initialized")
+	}
+	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	replaced, err := store.ReplacePinned(sctx, memory.AllProjects, old, fact, "auto-extracted", false)
+	if err != nil {
+		return err
+	}
+	if replaced {
+		logx.Printf("MEMORY: a newer statement replaced fact %s", old)
+	}
+	a.notifyMemoryNotes()
+	return nil
 }
 
 // pinnedFactTexts returns the normalized text of every currently pinned
@@ -917,13 +1029,10 @@ func (a *App) ListConversationMemories(limit, offset int) ([]memory.MemoryResult
 	return a.store.ListConversationMemories(ctx, limit, offset)
 }
 
-// UpdatePinnedFact rewrites a pinned fact's content in place, from the
-// Settings > Memory tab's inline edit — saves the new content FIRST and
-// only removes the old row once that succeeds, never the other order: if
-// the embedding call (SaveExplicit's first step) fails after the old row
-// was already deleted, the edit would silently lose the fact instead of
-// just leaving a harmless stale duplicate for the user to notice and
-// clean up. oldID must be the pinned fact's own uuid (from GetKnownFacts),
+// UpdatePinnedFact rewrites a pinned fact's content, from the Settings >
+// Memory tab's inline edit: the new text takes the old one's place in one
+// step (Store.ReplacePinned), and the old text stays under "Recently
+// deleted". oldID must be the pinned fact's own uuid (from GetKnownFacts),
 // not a pattern.
 //
 // A fact that is in the memory notes is edited there instead — in its
@@ -946,13 +1055,8 @@ func (a *App) UpdatePinnedFact(oldID, content, tags string) error {
 		return fmt.Errorf("memory store not initialized")
 	}
 	defer a.notifyMemoryNotes()
-	if err := a.store.SaveExplicit(ctx, memory.AllProjects, content, tags); err != nil {
-		return err
-	}
-	if _, err := a.store.DeleteByUUIDs(ctx, []string{oldID}); err != nil {
-		logx.Printf("MEMORY: UpdatePinnedFact: new fact saved but old row %s could not be removed: %v", oldID, err)
-	}
-	return nil
+	_, err := a.store.ReplacePinned(ctx, memory.AllProjects, oldID, content, tags, true)
+	return err
 }
 
 // ExportMemories exports all memories as JSON bytes.

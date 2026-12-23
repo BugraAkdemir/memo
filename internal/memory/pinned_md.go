@@ -147,9 +147,12 @@ func (s *Store) UpdatePinned(ctx context.Context, rowID int64, w PinnedWrite) er
 	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		if textChanged {
+			// The new text was said now: when two facts disagree, the later
+			// one counts.
 			if _, err := tx.Exec(`UPDATE memories SET content = ?, user_msg = ?, embedding = ?, tags = ?,
-				md_id = ?, md_hash = ?, md_note = ? WHERE id = ?`,
-				w.Content, w.Content, blob, w.Tags, w.MDID, w.MDHash, w.MDNote, rowID); err != nil {
+				timestamp = ?, md_id = ?, md_hash = ?, md_note = ? WHERE id = ?`,
+				w.Content, w.Content, blob, w.Tags, time.Now().UTC().Format(time.RFC3339),
+				w.MDID, w.MDHash, w.MDNote, rowID); err != nil {
 				return err
 			}
 			if err := s.deleteIndexRows(tx, rowID); err != nil {

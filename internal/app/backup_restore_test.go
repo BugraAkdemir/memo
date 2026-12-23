@@ -73,12 +73,12 @@ func TestRestore_NothingOldIsWrittenBack(t *testing.T) {
 // TestRestore_DoesNotOpenTheNetwork: settings of another computer, or of a time
 // when remote access was on, must not make this one reachable at the next start.
 func TestRestore_DoesNotOpenTheNetwork(t *testing.T) {
-	everything := config.RemoteAccessConfig{Enabled: true, KeepOpen: true, NgrokMode: true, TunnelMode: "tailscale"}
+	everything := config.RemoteAccessConfig{Enabled: true, KeepOpen: true, NgrokMode: true, TunnelMode: "tailscale", AuthMode: "none"}
 	set := func(t *testing.T, a *App, want config.RemoteAccessConfig) {
 		t.Helper()
 		if err := a.updateConfig(func(cfg *config.AppConfig) {
 			ra := &cfg.RemoteAccess
-			ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.TunnelMode = want.Enabled, want.KeepOpen, want.NgrokMode, want.TunnelMode
+			ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.TunnelMode, ra.AuthMode = want.Enabled, want.KeepOpen, want.NgrokMode, want.TunnelMode, want.AuthMode
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -87,8 +87,9 @@ func TestRestore_DoesNotOpenTheNetwork(t *testing.T) {
 		name string
 		here config.RemoteAccessConfig // before the restore, and wanted after it
 	}{
-		{"nothing is open here", config.RemoteAccessConfig{TunnelMode: "lan"}},
-		{"only the network is open here", config.RemoteAccessConfig{Enabled: true, KeepOpen: true, TunnelMode: "lan"}},
+		{"nothing is open here", config.RemoteAccessConfig{TunnelMode: "lan", AuthMode: "none"}},
+		// The backup would also switch the sign-in off for everybody in it.
+		{"only the network is open here", config.RemoteAccessConfig{Enabled: true, KeepOpen: true, TunnelMode: "lan", AuthMode: "token"}},
 		{"everything is open here too", everything},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,8 +111,8 @@ func TestRestore_DoesNotOpenTheNetwork(t *testing.T) {
 				t.Fatalf("after the restart: prompt %q, err %v", cfg.Identity.SystemRole, err)
 			}
 			ra := cfg.RemoteAccess
-			if ra.Enabled != c.here.Enabled || ra.KeepOpen != c.here.KeepOpen || ra.NgrokMode != c.here.NgrokMode || ra.TunnelMode != c.here.TunnelMode {
-				t.Errorf("after the restart: enabled %v, keep open %v, ngrok %v, tunnel %q; want %+v", ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.TunnelMode, c.here)
+			if ra.Enabled != c.here.Enabled || ra.KeepOpen != c.here.KeepOpen || ra.NgrokMode != c.here.NgrokMode || ra.TunnelMode != c.here.TunnelMode || ra.AuthMode != c.here.AuthMode {
+				t.Errorf("after the restart: enabled %v, keep open %v, ngrok %v, tunnel %q, sign-in %q; want %+v", ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.TunnelMode, ra.AuthMode, c.here)
 			}
 		})
 	}

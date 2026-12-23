@@ -357,7 +357,8 @@ var closedNetwork = map[string]string{"enabled": "false", "keep_open": "false", 
 // keepNetworkClosed takes remote access out of the settings of a backup, except
 // for what is switched on in the settings they replace as well. Who reaches Memo
 // is decided on the computer it runs on: a backup restored on another one, or
-// after remote access was turned off, must not open it at the next start.
+// after remote access was turned off, must not open it at the next start, nor
+// switch the sign-in off for a network that stays open.
 func keepNetworkClosed(blob []byte, target string) []byte {
 	var doc, current yaml.Node
 	if err := yaml.Unmarshal(blob, &doc); err != nil {
@@ -366,13 +367,20 @@ func keepNetworkClosed(blob []byte, target string) []byte {
 	if b, err := os.ReadFile(target); err == nil {
 		_ = yaml.Unmarshal(b, &current) // unreadable: nothing counts as switched on
 	}
-	now, changed := remoteAccessValues(&current), false
-	for key, value := range remoteAccessValues(&doc) {
+	now, restored, changed := remoteAccessValues(&current), remoteAccessValues(&doc), false
+	for key, value := range restored {
 		closed, opens := closedNetwork[key]
 		if !opens || value.Value == closed || (now[key] != nil && now[key].Value == value.Value) {
 			continue
 		}
 		*value = yaml.Node{Kind: yaml.ScalarNode, Value: closed}
+		changed = true
+	}
+	has := func(values map[string]*yaml.Node, key, value string) bool {
+		return values[key] != nil && values[key].Value == value
+	}
+	if has(restored, "keep_open", "true") && has(restored, "auth_mode", "none") && now["auth_mode"] != nil && !has(now, "auth_mode", "none") {
+		*restored["auth_mode"] = yaml.Node{Kind: yaml.ScalarNode, Value: now["auth_mode"].Value}
 		changed = true
 	}
 	if !changed {

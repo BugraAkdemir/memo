@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"memo/internal/agent/tools"
 	"memo/internal/logx"
 	"os"
 	"path/filepath"
@@ -424,11 +425,6 @@ func freeName(path string) string {
 	}
 }
 
-const (
-	folderBackupMaxFiles = 2000
-	folderBackupMaxBytes = 100 * 1024 * 1024
-)
-
 // copyFolder copies a folder with its files. It refuses one that is too large to
 // keep a copy of, so that nothing is deleted that undo could not bring back.
 func copyFolder(src, dst string) error {
@@ -460,8 +456,8 @@ func copyFolder(src, dst string) error {
 		}
 		files++
 		size += info.Size()
-		if files > folderBackupMaxFiles || size > folderBackupMaxBytes {
-			return fmt.Errorf("the folder is too large to keep a copy of for undo (more than %d files or %d MB); delete its parts one by one", folderBackupMaxFiles, folderBackupMaxBytes/(1024*1024))
+		if files > tools.FolderBackupMaxFiles || size > tools.FolderBackupMaxBytes {
+			return tools.ErrFolderTooLarge()
 		}
 		if err := copyFile(path, to); err != nil {
 			return err

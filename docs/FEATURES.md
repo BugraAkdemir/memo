@@ -219,7 +219,7 @@ Memo acts as an AI agent with full computer control:
 
 ### Security Sandbox
 - **Path Traversal Protection:** Symlink resolution, `..` blocking, project root confinement
-- **Command Blacklist:** 43 dangerous patterns blocked (`rm -rf /`, `sudo`, fork bombs, etc. — grown from an earlier "23")
+- **Blocked commands:** programs that can ruin the computer never run (`rm -rf /`, `sudo`, `mkfs`, `shutdown`, inline code, fork bombs …) and Memo says why in a sentence. What counts is the program a line runs, not a word in it: `dart format lib` or `grep -rn shutdown .` are ordinary work; Windows-only rules apply on Windows
 - **Rate Limiting:** 30 tool calls/minute, 5s cooldown per command
 
 ### Agent Pipeline

@@ -45,8 +45,8 @@ func (m *Manager) ExecuteTool(ctx context.Context, skillName, toolName string, a
 		return "", fmt.Errorf("skill tool %q/%q has no command configured", skillName, toolName)
 	}
 
-	if pattern, blocked := tools.CheckDestructivePatterns(toolSpec.Command); blocked {
-		return "", fmt.Errorf("skill tool command is blacklisted for safety: %s", pattern)
+	if reason, blocked := tools.CheckDestructivePatterns(toolSpec.Command); blocked {
+		return "", fmt.Errorf(tools.T("Memo bu becerinin komutunu çalıştırmaz: %s.", "Memo does not run the command of this skill: %s."), reason)
 	}
 
 	if len(args) == 0 {

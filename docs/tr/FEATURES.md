@@ -219,7 +219,7 @@ Memo, tam bilgisayar kontrolüne sahip bir yapay zeka ajanı olarak davranır:
 
 ### Güvenlik Sandbox'ı
 - **Path Traversal Koruması:** Symlink çözümlemesi, `..` engelleme, proje kökü sınırlaması.
-- **Komut Kara Listesi:** 43 tehlikeli desen engellenir (`rm -rf /`, `sudo`, fork bomb'ları, vb.).
+- **Engellenen komutlar:** bilgisayara zarar verebilecek programlar hiç çalışmaz (`rm -rf /`, `sudo`, `mkfs`, `shutdown`, komutun içine gömülmüş kod, fork bomb …) ve Memo nedenini bir cümleyle söyler. Bakılan şey satırın çalıştırdığı programdır, içindeki bir kelime değil: `dart format lib` ya da `grep -rn shutdown .` sıradan iştir; yalnız Windows'a özgü kurallar Windows'ta geçerlidir.
 - **Rate Limiting:** Dakikada 30 tool çağrısı, komut başına 5sn bekleme.
 
 ### Ajan Pipeline'ı

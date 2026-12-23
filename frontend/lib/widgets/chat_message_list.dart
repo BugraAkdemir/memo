@@ -228,6 +228,12 @@ class ChatMessageList extends StatefulWidget {
   /// Asks an edited question again. Everything after it is removed.
   final void Function(int index, String newContent)? onEditAndSend;
 
+  /// Shows the memories that went into an answer.
+  final void Function(int index)? onShowMemories;
+
+  /// "Remember this" on a message.
+  final void Function(String text)? onRemember;
+
   /// The chat these messages belong to: another one opens at its end.
   final String chatId;
 
@@ -258,6 +264,8 @@ class ChatMessageList extends StatefulWidget {
     this.onDelete,
     this.onAskAgain,
     this.onEditAndSend,
+    this.onShowMemories,
+    this.onRemember,
     this.taskActivity,
     this.streamTiming,
     this.modelRoute,
@@ -452,6 +460,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
               onDelete: widget.onDelete,
               onAskAgain: widget.onAskAgain,
               onEditAndSend: widget.onEditAndSend,
+              onShowMemories: widget.onShowMemories,
+              onRemember: widget.onRemember,
               isLast: !hasStreaming &&
                   !showTyping &&
                   index == widget.messages.length - 1,
@@ -572,6 +582,8 @@ class _MessageBubble extends StatefulWidget {
   final void Function(int index)? onDelete;
   final void Function(int index)? onAskAgain;
   final void Function(int index, String newContent)? onEditAndSend;
+  final void Function(int index)? onShowMemories;
+  final void Function(String text)? onRemember;
 
   /// The newest message of the chat, and nothing is being written after it.
   final bool isLast;
@@ -588,6 +600,8 @@ class _MessageBubble extends StatefulWidget {
     this.onDelete,
     this.onAskAgain,
     this.onEditAndSend,
+    this.onShowMemories,
+    this.onRemember,
     this.isLast = false,
     this.later = 0,
   });
@@ -650,6 +664,10 @@ class _MessageBubbleState extends State<_MessageBubble> {
     final items = <PopupMenuEntry<String>>[
       if (widget.message.content.isNotEmpty) item('copy', Icons.copy, 'copy'),
       if (_canAskAgain) item('again', Icons.refresh, 'ask_again'),
+      if (widget.onRemember != null &&
+          widget.message.content.isNotEmpty &&
+          !widget.message.localOnly)
+        item('remember', Icons.bookmark_add_outlined, 'remember_this'),
       if (widget.onEdit != null) item('edit', Icons.edit_outlined, 'edit'),
       if (widget.onDelete != null) item('delete', Icons.delete_outline, 'delete'),
       if (stats.isNotEmpty)
@@ -671,6 +689,8 @@ class _MessageBubbleState extends State<_MessageBubble> {
         await _copy();
       case 'again':
         widget.onAskAgain?.call(widget.index);
+      case 'remember':
+        widget.onRemember?.call(widget.message.content);
       case 'edit':
         await _showEditDialog();
       case 'delete':
@@ -854,7 +874,23 @@ class _MessageBubbleState extends State<_MessageBubble> {
                     onTap: (_) => widget.onAskAgain?.call(widget.index),
                   ),
                 if (!isUser && widget.message.memoryUsed > 0)
-                  _MemoryUsedIndicator(count: widget.message.memoryUsed),
+                  MessageActionButton(
+                    key: const Key('message_memories'),
+                    icon: SvgPicture.asset(
+                      'lib/icon/slash/brain.svg',
+                      width: 14,
+                      height: 14,
+                      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                    ),
+                    label: '${widget.message.memoryUsed}',
+                    tooltip: L10n.t('memory_used_tooltip', {
+                      'n': '${widget.message.memoryUsed}',
+                    }),
+                    color: color,
+                    onTap: widget.onShowMemories == null || widget.message.localOnly
+                        ? null
+                        : (_) => widget.onShowMemories?.call(widget.index),
+                  ),
                 MessageActionButton(
                   key: const Key('message_more'),
                   icon: const Icon(Icons.more_horiz),
@@ -1182,44 +1218,6 @@ class _TypingIndicator extends StatelessWidget {
                 ),
               ],
             ),
-    );
-  }
-}
-
-/// Tiny "N memories used" marker next to an assistant reply's timestamp.
-/// Deliberately not styled like _AgentStatusBadge's colored pills below —
-/// this rides in the same hover-only metadata row as the timestamp/copy
-/// button (never shown inline with the message text itself), plain
-/// dim-colored icon + number, no background, no border. The point is quiet
-/// confirmation that memory actually contributed to this specific reply
-/// (previously invisible — see LATENCY memory.retrieve log lines, which
-/// only ever reached a terminal, never the UI), not another attention-
-/// grabbing badge competing with the agent tool badges above it.
-class _MemoryUsedIndicator extends StatelessWidget {
-  final int count;
-
-  const _MemoryUsedIndicator({required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = MemoTheme.of(context).textDim;
-    return Tooltip(
-      message: L10n.t('memory_used_tooltip', {'n': '$count'}),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 11,
-            height: 11,
-            child: SvgPicture.asset(
-              'lib/icon/slash/brain.svg',
-              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-            ),
-          ),
-          const SizedBox(width: 3),
-          Text('$count', style: TextStyle(fontSize: 10, color: color)),
-        ],
-      ),
     );
   }
 }

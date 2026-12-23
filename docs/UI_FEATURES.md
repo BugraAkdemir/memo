@@ -46,7 +46,7 @@
 - Right-aligned, accentMuted bg (6% gold)
 - Image preview (if hasImage): Image.file, 480px max, rounded
 - Markdown content (MarkdownBody)
-- Timestamp (always visible) and a "…" button with the message menu: copy, edit, delete. Editing a question offers "Save and send" (asks it again, everything after it is removed) and "Only save"
+- Timestamp (always visible) and a "…" button with the message menu: copy, "Remember this" (saves the text as a memory), edit, delete. Editing a question offers "Save and send" (asks it again, everything after it is removed) and "Only save"
 
 **Assistant bubble:**
 - Left-aligned, avatar (M logo)
@@ -54,7 +54,9 @@
 - Thinking toggle (collapsible section)
 - Agent event cards (streaming tool calls)
 - Markdown content
-- Action row: copy, try again (newest answer only, also a failed or stopped one), the "…" menu, timestamp. Always visible on touch devices and on the newest answer, elsewhere under the pointer or when the keyboard is on it; its place is reserved, so the text never moves. Tokens, duration and speed are in the menu and in the timestamp's tooltip. No "try again" in Claude Code/Codex chats, in Incognito and while the chat is busy
+- Action row: copy, try again (newest answer only, also a failed or stopped one), memories used (a brain with their number), the "…" menu, timestamp. Always visible on touch devices and on the newest answer, elsewhere under the pointer or when the keyboard is on it; its place is reserved, so the text never moves. Tokens, duration and speed are in the menu and in the timestamp's tooltip. No "try again" in Claude Code/Codex chats, in Incognito and while the chat is busy
+
+**Memories used** (`widgets/memory/answer_memories_sheet.dart`): a sheet with the memories that went into that answer: text, kind (fact, earlier chat, mail), date, and whether it was changed or deleted since. Each can be corrected or forgotten there; correcting something from an earlier chat saves the new sentence as a fact and deletes the old entry. A link opens Settings › Memory. Answers from before 5.3 show only the number; Incognito has none.
 
 **Streaming bubble:**
 - Real-time content from streamingContentProvider

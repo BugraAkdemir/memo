@@ -18,7 +18,7 @@ const _messages = [
     durationSecs: 1.5,
   ),
   ChatMessage(role: 'user', content: 'And of France?', timestamp: '10:02'),
-  ChatMessage(role: 'assistant', content: 'Paris', timestamp: '10:03'),
+  ChatMessage(role: 'assistant', content: 'Paris', timestamp: '10:03', memoryUsed: 2),
 ];
 
 void main() {
@@ -46,6 +46,8 @@ void main() {
           onDelete: (i) => calls.add('delete $i'),
           onAskAgain: canAsk ? (i) => calls.add('again $i') : null,
           onEditAndSend: canAsk ? (i, text) => calls.add('send $i $text') : null,
+          onShowMemories: (i) => calls.add('memories $i'),
+          onRemember: (text) => calls.add('remember $text'),
         ),
       ),
     ));
@@ -140,6 +142,17 @@ void main() {
     await tester.tap(find.text(L10n.t('edit_message_only_save')));
     await tester.pump(const Duration(milliseconds: 400));
     expect(calls.last, 'save 0 What is the capital?');
+  });
+
+  testWidgets('memories used and "Remember this" are one tap away', (tester) async {
+    await pump(tester, platform: TargetPlatform.android);
+    await tester.tap(find.byKey(const Key('message_memories')));
+    expect(calls, ['memories 3']);
+    await tester.tap(find.byKey(const Key('message_more')).at(1));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text(L10n.t('remember_this')));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(calls.last, 'remember Ankara');
   });
 
   testWidgets('an answer can only be saved, and its menu shows its figures', (tester) async {

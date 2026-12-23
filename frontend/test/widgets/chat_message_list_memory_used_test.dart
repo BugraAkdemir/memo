@@ -40,6 +40,14 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.text('evet, adin Ahmet'), findsOneWidget);
+      // A phone has no pointer to hover with: the number is simply there.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('message_memories')),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 
@@ -66,6 +74,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('message_memories')), findsNothing);
     },
   );
 }

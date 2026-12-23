@@ -32,28 +32,32 @@ class MessageActionButton extends StatelessWidget {
   /// A short text next to the icon, such as a number.
   final String label;
 
-  /// Called with the place on the screen where a menu could open.
-  final void Function(Offset position) onTap;
+  /// Called with the place on the screen where a menu could open. Null: the icon
+  /// only tells something.
+  final void Function(Offset position)? onTap;
 
   @override
   Widget build(BuildContext context) {
     final touch = isTouchDevice(context);
     final size = touch ? 36.0 : 28.0;
+    final tapped = onTap;
     return Tooltip(
       message: tooltip,
       child: Semantics(
-        button: true,
+        button: tapped != null,
         label: tooltip,
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-            onTap: () {
-              final box = context.findRenderObject();
-              onTap(box is RenderBox
-                  ? box.localToGlobal(Offset(0, box.size.height))
-                  : Offset.zero);
-            },
+            onTap: tapped == null
+                ? null
+                : () {
+                    final box = context.findRenderObject();
+                    tapped(box is RenderBox
+                        ? box.localToGlobal(Offset(0, box.size.height))
+                        : Offset.zero);
+                  },
             child: ConstrainedBox(
               constraints: BoxConstraints(minWidth: size, minHeight: size),
               child: Padding(

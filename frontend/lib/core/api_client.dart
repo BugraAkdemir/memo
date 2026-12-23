@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import 'l10n.dart';
 import 'sse_stream.dart';
+import '../models/answer_memory.dart';
 import '../models/browser_frame.dart';
 import '../models/browser_install_progress.dart';
 import '../models/chat.dart';
@@ -826,6 +827,36 @@ class MemoApiClient {
       name: attachment['name'] as String,
       bytes: base64Decode(attachment['data'] as String),
     );
+  }
+
+  /// The memories that went into the answer at [index] of [chatId]. Needs the
+  /// memory permission.
+  Future<List<AnswerMemory>> getAnswerMemories(String chatId, int index) async {
+    final res = await _dio.get(
+      '/api/messages/memories',
+      queryParameters: {'chat_id': chatId, 'index': index},
+    );
+    final data = res.data;
+    if (data is! List) return const [];
+    return [
+      for (final e in data)
+        if (e is Map) AnswerMemory.fromJson(Map<String, dynamic>.from(e)),
+    ];
+  }
+
+  /// Saves [text] into the memory that [chatId] reads. Returns '' when it was
+  /// saved, else why not: 'memory_off' or 'no_project'.
+  Future<String> rememberText(String text, {required String chatId}) async {
+    final res = await _dio.post(
+      '/api/memory/explicit/save',
+      data: {'content': text, if (chatId.isNotEmpty) 'chat_id': chatId},
+    );
+    final data = res.data;
+    if (data is Map && data['ok'] == false) {
+      final reason = data['reason'];
+      return reason is String && reason.isNotEmpty ? reason : 'memory_off';
+    }
+    return '';
   }
 
   /// Appends role/content to [chatId]'s history (without one, the active

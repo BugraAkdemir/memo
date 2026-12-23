@@ -13,6 +13,7 @@ import '../models/provider_models.dart';
 import '../widgets/chat_model_selection.dart';
 export '../widgets/chat_model_selection.dart' show providerModelPickerEntries;
 import '../widgets/quota_notice_card.dart';
+import '../widgets/memory/answer_memories_sheet.dart';
 import '../widgets/model_picker.dart';
 import '../widgets/orchestra_switch.dart';
 import '../models/model_display.dart';
@@ -340,6 +341,12 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                         .read(messagesProvider.notifier)
                         .askAgain(index, newText: text)
                     : null,
+                onShowMemories: (index) {
+                  final saved = ref.read(messagesProvider.notifier).savedIndexOf(index);
+                  if (saved == null) return;
+                  showAnswerMemories(context, chatId: taskChatId, index: saved);
+                },
+                onRemember: (text) => rememberMessage(context, ref, text),
               );
             },
           ),

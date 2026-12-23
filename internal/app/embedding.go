@@ -142,11 +142,13 @@ func (a *App) launchEmbeddingLocked(ctx context.Context, modelPath string, gpuLa
 	a.cfgMu.RUnlock()
 	a.clientMu.Lock()
 	a.embeddingClient = api.NewClient(embBaseURL, timeoutSeconds)
+	a.embeddingModelFile = filepath.Base(modelPath)
 	embClient := a.embeddingClient
 	a.clientMu.Unlock()
 
+	a.fitEmbeddingDimension(ctx, embClient, embeddingModel)
+	a.rememberEmbeddingModel(modelPath)
 	a.reinitMemoryStore(embClient, embeddingModel)
-	a.backfillMemoryVectors()
 	logx.Printf("Embedding server ready on %s", embBaseURL)
 
 	return nil
@@ -218,11 +220,74 @@ func (a *App) reconnectEmbeddingIfAlreadyRunning() {
 	baseURL := a.llamaEmbedServer.GetBaseURL()
 	logx.Printf("MEMORY: found an already-running embedding server on %s, reconnecting memory store to it", baseURL)
 	embClient := api.NewClient(baseURL, timeoutSeconds)
+	// Started by an earlier Memo process, so it runs the model Memo starts.
+	modelFile := a.chosenEmbeddingFile()
 	a.clientMu.Lock()
 	a.embeddingClient = embClient
+	a.embeddingModelFile = modelFile
 	a.clientMu.Unlock()
+	parent := a.lifecycleCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	a.fitEmbeddingDimension(parent, embClient, embeddingModel)
 	a.reinitMemoryStore(embClient, embeddingModel)
-	a.backfillMemoryVectors()
+}
+
+// fitEmbeddingDimension asks the running model how long its vectors are and
+// remembers that before the memory store opens. The size used to stay at the
+// bundled model's 768 whatever was started, so with any other size the model
+// showed as running while no conversation got a vector.
+func (a *App) fitEmbeddingDimension(ctx context.Context, client *api.Client, model string) {
+	pctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	emb, err := client.CreateEmbedding(pctx, model, "memo")
+	if err != nil || len(emb) == 0 {
+		logx.Printf("WARN: could not read the embedding model's vector size: %v", err)
+		return
+	}
+	a.cfgMu.RLock()
+	have := a.cfg.Memory.EmbeddingDimension
+	a.cfgMu.RUnlock()
+	if have == len(emb) {
+		return
+	}
+	logx.Printf("MEMORY: the embedding model makes vectors of %d numbers (was %d)", len(emb), have)
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Memory.EmbeddingDimension = len(emb)
+	}); err != nil {
+		logx.Printf("WARN: saving the embedding size: %v", err)
+	}
+}
+
+// rememberEmbeddingModel makes the next start use the model that runs now. It
+// used to go back to the bundled one, and with another model every memory is
+// embedded again.
+func (a *App) rememberEmbeddingModel(modelPath string) {
+	a.cfgMu.RLock()
+	same := a.cfg.Memory.EmbeddingModelPath == modelPath
+	a.cfgMu.RUnlock()
+	if same {
+		return
+	}
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Memory.EmbeddingModelPath = modelPath
+	}); err != nil {
+		logx.Printf("WARN: remembering the embedding model: %v", err)
+	}
+}
+
+// chosenEmbeddingFile is the file name of the model Memo last started, or
+// would start, for memory.
+func (a *App) chosenEmbeddingFile() string {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	for _, p := range []string{a.cfg.Memory.EmbeddingModelPath, a.cfg.Memory.EmbeddingModelFile} {
+		if p != "" {
+			return filepath.Base(p)
+		}
+	}
+	return ""
 }
 
 // superviseEmbedding retries at a fixed, bounded rate, never in a hot crash loop.
@@ -268,10 +333,13 @@ func (a *App) startupEmbeddingModel() {
 	filename := a.cfg.Memory.EmbeddingModelFile
 	modelsDir := a.cfg.Llama.ModelsDir
 	embGPULayers := a.cfg.Llama.EmbeddingGPULayers
+	chosen := a.cfg.Memory.EmbeddingModelPath
 	a.cfgMu.RUnlock()
 	modelPath := a.embeddingPath
 	if modelPath != "" {
 		embGPULayers = a.embeddingLayers
+	} else if _, err := os.Stat(chosen); chosen != "" && err == nil {
+		modelPath = chosen
 	} else {
 		if filename == "" {
 			return

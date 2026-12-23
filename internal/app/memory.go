@@ -30,6 +30,9 @@ func isEmbeddingBackendDown(err error) bool {
 	if err == nil {
 		return false
 	}
+	if errors.Is(err, memory.ErrNoEmbeddingModel) {
+		return true
+	}
 	msg := err.Error()
 	return strings.Contains(msg, "connection refused") ||
 		strings.Contains(msg, "connect: connection refused") ||
@@ -706,11 +709,22 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	memCfg := a.cfg.Memory
 	a.cfgMu.RUnlock()
 
+	// Only the dedicated embedding server's model is known by name; any other
+	// client here is the placeholder used while that server is not running.
+	a.clientMu.RLock()
+	dedicated := client != nil && client == a.embeddingClient
+	modelFile := ""
+	if dedicated {
+		modelFile = a.embeddingModelFile
+	}
+	a.clientMu.RUnlock()
+
 	embeddingFunc := memory.NewEmbeddingFunc(client, model)
 	newStore, err := memory.NewStore(memory.StoreConfig{
 		Dir:                 memCfg.PersistDir,
 		Dimension:           memCfg.EmbeddingDimension,
 		EmbeddingFunc:       embeddingFunc,
+		EmbeddingModel:      modelFile,
 		DreamSettings:       a.dreamSettings,
 		RecencyHalfLifeDays: memCfg.RecencyHalfLifeDays,
 		SnapshotDir:         config.DataPath("backups"),
@@ -735,17 +749,11 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	}
 	a.store = newStore
 	a.storeMu.Unlock()
-	logx.Info("Memory store re-initialized")
-}
-
-// backfillMemoryVectors embeds the memories that were saved while no
-// embedding model was there. Called once one is.
-func (a *App) backfillMemoryVectors() {
-	a.storeMu.RLock()
-	defer a.storeMu.RUnlock()
-	if a.store != nil {
-		a.store.KickBackfill()
+	if dedicated {
+		// Embed what was saved while no model was there, or by another one.
+		newStore.KickBackfill()
 	}
+	logx.Info("Memory store re-initialized")
 }
 
 // DebugMemorySearch searches memory WITHOUT similarity filter — for

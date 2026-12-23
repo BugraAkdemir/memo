@@ -236,6 +236,10 @@ type App struct {
 	memorySaveWg    sync.WaitGroup
 	events          *eventRing
 
+	// embeddingModelFile is the file name of the model behind embeddingClient
+	// (clientMu).
+	embeddingModelFile string
+
 	// factExtractBuf batches user messages for auto fact-extraction so the
 	// narrow extraction LLM call fires once per Memory.FactExtractionEveryNTurns
 	// turns instead of after every single saved turn. See queueFactExtraction.

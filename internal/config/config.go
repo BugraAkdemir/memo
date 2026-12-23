@@ -995,6 +995,11 @@ type MemoryConfig struct {
 	// plain cosine. A config without it predates that and holds a value on
 	// the old (1+cosine)/2 scale; Load converts it (migrateSimilarityScale).
 	SimilarityScale string `yaml:"similarity_scale" json:"-"`
+	// EmbeddingModelPath is the model file that last ran for memory; it is
+	// started again next time. Empty or gone: the bundled
+	// default (EmbeddingModelFile). EmbeddingDimension follows the model
+	// that actually runs (App.fitEmbeddingDimension).
+	EmbeddingModelPath string `yaml:"embedding_model_path" json:"embedding_model_path"`
 
 	// Dream periodically rewrites the pinned-facts set as a whole, merging
 	// facts about the same topic into fewer, denser ones (e.g. four separate

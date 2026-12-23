@@ -23,7 +23,8 @@ Settings › Memory is six focused sections switched with a pill bar (each pill 
 - **Recently Deleted** — everything deleted, replaced or merged stays restorable for 30 days, with the reason it left. Only "Clear all memory" is final.
 - **`/forget <word>`** first shows what contains that whole word and deletes only what you confirm: a checklist in the app; in the terminal, Telegram and WhatsApp a list, then `/forget! <word>` to delete and `/unforget` to undo. Old chat messages are searched only when you add `+chats`.
 - **Dream** is the background pass that merges facts Memo saved twice in different words. The model has to name the lines each merged line replaces; everything else stays as it is, and an answer that is empty, cut off or loses a name or number changes nothing. Lines you wrote or edited, rules, decisions and sources are never offered to it. Settings › Dream lists what every run changed and can undo it.
-- "Remember this" works on every setup, including a cloud-only one with no embedding model.
+- "Remember this" works on every setup, including a cloud-only one with no embedding model. Conversations are kept there too: keyword search finds them, and they are embedded in the background once a model runs.
+- Any embedding model works, whatever its vector size. After a switch Memo embeds all memories again in the background; nothing is deleted.
 
 ### Memory notes — the important memory as linked Markdown (new)
 - Rules, decisions, facts you saved, AI notes and sources live as **linked Markdown notes**: `data/memory/notes/` for general memory, `<project>/.memo/memory/` per Memo project, a hub note per folder, as many notes as you like. Chat history and mail stay in search only.

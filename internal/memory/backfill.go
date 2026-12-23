@@ -204,3 +204,66 @@ func (s *Store) setEmbedding(ctx context.Context, id int64, content string, emb 
 		return s.writeVecRow(tx, id, emb)
 	})
 }
+
+// ErrNoEmbeddingModel: the model this database's vectors came from is not
+// running. Memories are saved without a vector and found by keyword.
+var ErrNoEmbeddingModel = errors.New("the embedding model is not running")
+
+// adoptEmbeddingModel compares the model behind this store with the one the
+// stored vectors came from. Vectors of two models cannot be compared, even
+// with the same length: old memories would silently stop matching. So the
+// vectors of another model, and those of another length, are dropped — they
+// are derived from the text, which is untouched — and BackfillEmbeddings
+// builds new ones.
+//
+// A store that does not know its model (the placeholder before the embedding
+// server is up, or after it was stopped) neither compares against nor adds
+// to vectors of a known one; it works by keyword.
+func (s *Store) adoptEmbeddingModel(ctx context.Context) {
+	var prev string
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM _metadata WHERE key = 'embedding_model'").Scan(&prev)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		logx.Printf("MEMORY: reading the embedding model: %v", err)
+		return
+	}
+	if s.model == "" {
+		if prev != "" {
+			s.embed = func(context.Context, string) ([]float32, error) { return nil, ErrNoEmbeddingModel }
+		}
+		return
+	}
+	switched := prev != "" && prev != s.model
+	var dropped int64
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		q := "UPDATE memories SET embedding = NULL WHERE embedding IS NOT NULL"
+		var args []any
+		if !switched {
+			// The first start that records the model: what is there came from
+			// it, except vectors that cannot have.
+			q += " AND LENGTH(embedding) != ?"
+			args = append(args, s.dim*4)
+		}
+		res, err := tx.Exec(q, args...)
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		if switched && s.useVec {
+			if _, err := tx.Exec("DELETE FROM vec_memories"); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec("INSERT OR REPLACE INTO _metadata(key, value) VALUES ('embedding_model', ?)", s.model); err != nil {
+			return err
+		}
+		dropped = n
+		return nil
+	})
+	if err != nil {
+		logx.Printf("MEMORY: switching to embedding model %s: %v", s.model, err)
+		return
+	}
+	if dropped > 0 {
+		logx.Printf("MEMORY: embedding model is now %s, %d memories are embedded again in the background", s.model, dropped)
+	}
+}

@@ -35,6 +35,7 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
 
   bool _starting = false;
   String? _selectedEmbeddingPath;
+  String _runningEmbeddingPath = '';
   String _statusMessage = '';
 
   @override
@@ -44,17 +45,46 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
     // max, whichever is smaller — never start above what's known-safe.
     final maxContext = widget.model.maxContext;
     _ctxSize = maxContext > 0 ? (4096 < maxContext ? 4096 : maxContext) : 4096;
-    // Pre-select the first embedding model if available
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final models = ref.read(localModelsProvider).valueOrNull ?? [];
-      final embeddingModels = models.where((m) => m.isEmbedding).toList();
-      if (embeddingModels.isNotEmpty && mounted) {
-        setState(() {
-          _selectedEmbeddingPath = embeddingModels.first.path;
-        });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _preselectEmbedding());
+  }
+
+  /// Pre-selects the embedding model that already runs, the first one
+  /// otherwise. Always taking the first silently switched the memory model on
+  /// every chat model start, and another model means embedding all memories
+  /// again.
+  Future<void> _preselectEmbedding() async {
+    var running = '';
+    try {
+      final status = await ref.read(apiClientProvider).getEmbeddingStatus();
+      if (status.running) running = status.modelPath;
+    } catch (_) {
+      // Not reachable: fall back to the first one.
+    }
+    if (!mounted) return;
+    final models = ref.read(localModelsProvider).valueOrNull ?? [];
+    final embeddingModels = models.where((m) => m.isEmbedding).toList();
+    setState(() {
+      _runningEmbeddingPath = running;
+      if (_selectedEmbeddingPath != null) return; // picked meanwhile
+      if (embeddingModels.any((m) => m.path == running)) {
+        _selectedEmbeddingPath = running;
+      } else if (embeddingModels.isNotEmpty) {
+        _selectedEmbeddingPath = embeddingModels.first.path;
       }
     });
   }
+
+  /// Starting [path] would replace the embedding model that runs now.
+  bool _switchesEmbedding(String? path) =>
+      path != null && _runningEmbeddingPath.isNotEmpty && path != _runningEmbeddingPath;
+
+  Widget _switchWarning() => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          L10n.t('embedding_switch_warning'),
+          style: TextStyle(fontSize: 11, color: MemoTheme.warningOrange),
+        ),
+      );
 
   @override
   void dispose() {
@@ -365,7 +395,10 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
                         ),
                       ),
               ),
+              if (_switchesEmbedding(_selectedEmbeddingPath)) _switchWarning(),
             ],
+            if (isEmbeddingModel && _switchesEmbedding(widget.model.path))
+              _switchWarning(),
 
             SizedBox(height: 24),
 

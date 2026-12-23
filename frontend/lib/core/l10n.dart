@@ -2172,6 +2172,8 @@ class L10n {
     'starting': 'başlıyor...',
     'embedding_hint':
         'Embedding modeli, sohbet geçmişinizi vektör veritabanına dönüştürerek benzer anıları bulmanızı sağlar.',
+    'embedding_switch_warning':
+        'Başka bir hafıza modeline geçiyorsun. Memo bütün hafızaları arka planda yeniden işler; bitene kadar eskileri yalnız kelimeyle bulur. Hiçbir şey silinmez.',
     'no_embedding_model':
         'Henüz bir embedding modeli yüklenmemiş. Lütfen bir GGUF modeli seçin.',
     'no_embedding_selection':
@@ -5458,6 +5460,8 @@ class L10n {
     'starting': 'starting...',
     'embedding_hint':
         'The embedding model converts your chat history into a vector database to find similar memories.',
+    'embedding_switch_warning':
+        'You are switching to another memory model. Memo processes all memories again in the background; until then it finds the older ones by keyword only. Nothing is deleted.',
     'no_embedding_model':
         'No embedding model loaded yet. Please select a GGUF model.',
     'no_embedding_selection':

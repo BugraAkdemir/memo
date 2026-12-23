@@ -48,6 +48,7 @@ type Store struct {
 	dreamFn       DreamFunc
 	dreamSettings DreamSettingsFunc
 	dim           int
+	model         string // see StoreConfig.EmbeddingModel
 	dir           string
 	dbPath        string
 	mu            sync.RWMutex
@@ -102,6 +103,12 @@ type StoreConfig struct {
 	Dimension     int
 	EmbeddingFunc EmbeddingFunc
 
+	// EmbeddingModel names the model behind EmbeddingFunc (its file name). The
+	// database remembers which model its vectors came from; when that is
+	// another one they are dropped and rebuilt (adoptEmbeddingModel). Empty
+	// means unknown.
+	EmbeddingModel string
+
 	// DreamSettings, if set, starts runDreamScheduler — nil leaves Dream
 	// entirely unscheduled (still callable directly via RunDreamNow, e.g.
 	// from tests, without ever running automatically).
@@ -155,6 +162,7 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 		db:                  db,
 		embed:               cfg.EmbeddingFunc,
 		dim:                 cfg.Dimension,
+		model:               cfg.EmbeddingModel,
 		dir:                 cfg.Dir,
 		dbPath:              dbPath,
 		forceGoFallback:     cfg.ForceGoFallback,
@@ -315,6 +323,8 @@ func (s *Store) initSchema() error {
 		if err := s.ensureVecMetadata(ctx); err != nil {
 			logx.Printf("MEMORY: metadata init: %v", err)
 		}
+		// Before the migration below, so it cannot index old vectors.
+		s.adoptEmbeddingModel(ctx)
 
 		var migrated string
 		if err := s.db.QueryRowContext(ctx,
@@ -355,6 +365,7 @@ func (s *Store) initSchema() error {
 	} else {
 		s.useVec = false
 		logx.Printf("MEMORY: vec0 not available (%v), using Go fallback", vecErr)
+		s.adoptEmbeddingModel(ctx)
 	}
 
 	var existingDim int

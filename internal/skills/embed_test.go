@@ -29,10 +29,14 @@ func TestMemoSystemFS_ContainsSkillMd(t *testing.T) {
 // line ends unless .gitattributes says otherwise. These texts are embedded and compared
 // with files on the person's computer, or searched for a whole line.
 func TestEmbeddedTexts_KeepTheirLineEndsInAWindowsCheckout(t *testing.T) {
+	// Source unpacked inside somebody else's repository is no checkout either.
+	if err := exec.Command("git", "ls-files", "--error-unmatch", "embed_test.go").Run(); err != nil {
+		t.Skipf("not a git checkout: %v", err)
+	}
 	for _, dir := range []string{"internal/mcpserver/skill", "internal/project/templates", "internal/skills/memo-system"} {
 		out, err := exec.Command("git", "-C", "../..", "ls-files", "--eol", "--", dir).Output()
 		if err != nil {
-			t.Skipf("not a git checkout: %v", err)
+			t.Fatal(err)
 		}
 		files := strings.Split(strings.TrimSpace(string(out)), "\n")
 		for _, f := range files {

@@ -254,6 +254,9 @@ func (a *App) openNetwork(port int, withNgrok bool) error {
 	if err := a.saveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
+	if withNgrok && !a.ngrokWanted() {
+		return nil // turned off while it was downloaded
+	}
 	if err := rebindWebServer(ws, port, "0.0.0.0"); err != nil {
 		return err
 	}
@@ -266,10 +269,9 @@ func (a *App) openNetwork(port int, withNgrok bool) error {
 // closeRemoteAccess is SetRemoteAccess(false). A failed config save is
 // reported, but only after the doors are shut.
 func (a *App) closeRemoteAccess(ws *webserver.Server, port int) error {
-	a.stopTailscale()
-	a.stopNgrok()
-	a.setTunnelOpenedLAN(false)
 	a.remoteAccessEnabled = false
+	// Before the tunnels are stopped: one that is just coming up looks here
+	// whether it is still wanted (ngrokWanted, tailscaleWanted).
 	saveErr := a.updateConfig(func(cfg *config.AppConfig) {
 		cfg.RemoteAccess.Enabled = false
 		cfg.RemoteAccess.KeepOpen = false
@@ -279,6 +281,9 @@ func (a *App) closeRemoteAccess(ws *webserver.Server, port int) error {
 		cfg.RemoteAccess.NgrokMode = false
 		cfg.RemoteAccess.TunnelMode = "lan"
 	})
+	a.stopTailscale()
+	a.stopNgrok()
+	a.setTunnelOpenedLAN(false)
 	if !ws.IsRunning() || ws.GetPort() != port || ws.GetListenAddr() != "127.0.0.1" {
 		if err := rebindWebServer(ws, port, "127.0.0.1"); err != nil {
 			return err
@@ -303,9 +308,12 @@ func rebindWebServer(ws *webserver.Server, port int, addr string) error {
 // Enabled alone opens nothing, because 5.2 left it on after Tailscale was
 // turned off.
 func (a *App) resumeRemoteAccess() {
-	a.cfgMu.RLock()
-	ra := a.cfg.RemoteAccess
-	a.cfgMu.RUnlock()
+	settings := func() config.RemoteAccessConfig {
+		a.cfgMu.RLock()
+		defer a.cfgMu.RUnlock()
+		return a.cfg.RemoteAccess
+	}
+	ra := settings()
 	if !ra.Enabled {
 		if ra.NgrokMode || ra.TunnelMode == "tailscale" {
 			// 5.2 also left the tunnels noted as on when everything was turned
@@ -319,12 +327,12 @@ func (a *App) resumeRemoteAccess() {
 		}
 		return
 	}
-	a.remoteAccessEnabled = ra.KeepOpen
 	if ra.NgrokMode && ra.NgrokToken != "" {
-		a.remoteAccessEnabled = true
 		a.setTunnelOpenedLAN(!ra.KeepOpen)
 		a.startNgrok(ra.Port, ra.NgrokToken)
+		ra = settings() // the download may have taken minutes
 	}
+	a.remoteAccessEnabled = ra.Enabled && (ra.KeepOpen || ra.NgrokMode && ra.NgrokToken != "")
 }
 
 // provisionFirstDevice creates a first device token when remote access opens
@@ -367,13 +375,10 @@ func (a *App) SetNgrokMode(enabled bool, port int, ngrokToken string) error {
 	if !enabled {
 		return a.closeAfterTunnel(a.stopNgrok, port)
 	}
-	openedLAN := a.networkClosed() || a.isTunnelOpenedLAN() || a.roomOpenedLAN()
+	// Noted before the download: ngrok can be turned off while that runs.
+	a.setTunnelOpenedLAN(a.networkClosed() || a.isTunnelOpenedLAN() || a.roomOpenedLAN())
 	a.forgetSwarmLAN() // the tunnel closes it from now on, also after the room
-	if err := a.openNetwork(port, true); err != nil {
-		return err
-	}
-	a.setTunnelOpenedLAN(openedLAN)
-	return nil
+	return a.openNetwork(port, true)
 }
 
 // closeAfterTunnel stops one tunnel and returns the network listener to what
@@ -450,13 +455,27 @@ func (a *App) isTunnelOpenedLAN() bool {
 	return a.tunnelOpenedLAN
 }
 
+// ngrokWanted reports whether the settings still ask for the ngrok tunnel. Its
+// first start downloads the program, which can take minutes, and remote access
+// can be turned off meanwhile.
+func (a *App) ngrokWanted() bool {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg.RemoteAccess.Enabled && a.cfg.RemoteAccess.NgrokMode
+}
+
+var installNgrok = ngrok.Install // replaced in tests
+
 // startNgrok replaces a running ngrok tunnel with a new one. Failures are
 // logged; the status shows that no ngrok address exists.
 func (a *App) startNgrok(port int, token string) {
 	a.stopNgrok()
-	binPath, err := ngrok.Install(config.DataDir())
+	binPath, err := installNgrok(config.DataDir())
 	if err != nil {
 		logx.Printf("[ngrok] Install error: %v", err)
+		return
+	}
+	if !a.ngrokWanted() {
 		return
 	}
 	mgr := ngrok.NewManager(binPath)
@@ -464,21 +483,27 @@ func (a *App) startNgrok(port int, token string) {
 		logx.Printf("[ngrok] Start error: %v", err)
 		return
 	}
-	a.tunnelMu.Lock()
-	a.ngrokServer = mgr
-	a.tunnelMu.Unlock()
+	a.replaceNgrok(mgr)
+	if !a.ngrokWanted() {
+		a.stopNgrok()
+	}
 }
 
 // stopNgrok tears the ngrok tunnel down if there is one.
-func (a *App) stopNgrok() {
+func (a *App) stopNgrok() { a.replaceNgrok(nil) }
+
+// replaceNgrok makes mgr the ngrok tunnel and stops the one there was. That can
+// also be the one of a second start that was faster: forgotten, it would stay up
+// after remote access is turned off.
+func (a *App) replaceNgrok(mgr *ngrok.Manager) {
 	a.tunnelMu.Lock()
-	mgr := a.ngrokServer
-	a.ngrokServer = nil
+	old := a.ngrokServer
+	a.ngrokServer = mgr
 	a.tunnelMu.Unlock()
-	if mgr == nil {
+	if old == nil {
 		return
 	}
-	if err := mgr.Stop(); err != nil {
+	if err := old.Stop(); err != nil {
 		logx.Printf("[ngrok] Stop error: %v", err)
 	}
 }

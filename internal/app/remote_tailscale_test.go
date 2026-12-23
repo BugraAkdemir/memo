@@ -11,10 +11,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
 	"memo/internal/config"
+	"memo/internal/ngrok"
 	"memo/internal/tunnel"
 	"memo/internal/webserver"
 )
@@ -26,6 +30,7 @@ type fakeTunnel struct {
 	starts  int
 	url     string // "" = a public (Funnel) address
 	onStart func()
+	onStop  func()
 }
 
 func (f *fakeTunnel) Start(tunnel.TailscaleConfig) error {
@@ -43,6 +48,10 @@ func (f *fakeTunnel) Stop() {
 	f.mu.Lock()
 	f.running = false
 	f.mu.Unlock()
+	if do := f.onStop; do != nil {
+		f.onStop = nil
+		do()
+	}
 }
 
 func (f *fakeTunnel) IsRunning() bool {
@@ -107,18 +116,36 @@ func startAgain(t *testing.T, a *App) *App {
 	return next
 }
 
-// fakeNgrok puts a program that only waits in the place of ngrok.
-func fakeNgrok(t *testing.T) {
+// fakeNgrok puts a program that only waits in the place of ngrok, at bin. running
+// tells how many of them there are.
+func fakeNgrok(t *testing.T) (bin string, running func() int) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in is a shell script")
 	}
-	bin := config.DataPath("binaries", runtime.GOOS, "ngrok")
+	bin = config.DataPath("binaries", runtime.GOOS, "ngrok")
 	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" != http ] || exec sleep 60\n"), 0o700); err != nil {
+	// The first call only stores the key; it waits while there is a file ".wait".
+	script := `#!/bin/sh
+: > "$0.called"
+if [ "$1" = http ]; then echo $$ >> "$0.pids"; exec sleep 60; fi
+while [ -e "$0.wait" ]; do sleep 0.02; done
+`
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
+	}
+	return bin, func() int {
+		n := 0
+		pids, _ := os.ReadFile(bin + ".pids")
+		for _, line := range strings.Fields(string(pids)) {
+			pid, _ := strconv.Atoi(line)
+			if p, err := os.FindProcess(pid); err == nil && p.Signal(syscall.Signal(0)) == nil {
+				n++
+			}
+		}
+		return n
 	}
 }
 
@@ -278,6 +305,140 @@ func TestRestart_NgrokTurnedOffAfterwards(t *testing.T) {
 	}
 }
 
+// duringDownload runs do once while ngrok is downloaded.
+func duringDownload(t *testing.T, do func()) {
+	t.Helper()
+	t.Cleanup(func() { installNgrok = ngrok.Install })
+	installNgrok = func(dir string) (string, error) {
+		installNgrok = ngrok.Install
+		do()
+		return ngrok.Install(dir)
+	}
+}
+
+// TestNgrok_TurnedOffDuringTheDownload: the first start downloads ngrok, which
+// can take minutes. What was turned off meanwhile must not come up at the end.
+func TestNgrok_TurnedOffDuringTheDownload(t *testing.T) {
+	const closed, open = "127.0.0.1", "0.0.0.0"
+	for _, c := range []struct {
+		name string
+		own  bool // the person had opened the network before
+		off  netStep
+		want string
+	}{
+		{"remote access", false, byPerson(false), closed},
+		{"only ngrok", false, byNgrok(false), closed},
+		{"remote access, with the person's own network", true, byPerson(false), closed},
+		{"only ngrok, with the person's own network", true, byNgrok(false), open},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			bin, _ := fakeNgrok(t)
+			t.Cleanup(a.stopNgrok)
+			if c.own {
+				if err := a.SetRemoteAccess(true, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			duringDownload(t, func() {
+				if err := c.off(a); err != nil {
+					t.Errorf("turning off: %v", err)
+				}
+			})
+			if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(bin + ".called"); a.TunnelUp() || err == nil {
+				t.Error("ngrok was started after it was turned off")
+			}
+			if got := a.getWebServer().GetListenAddr(); got != c.want {
+				t.Errorf("listening on %s, want %s", got, c.want)
+			}
+			if ra := a.cfg.RemoteAccess; ra.Enabled != (c.want == open) || ra.NgrokMode {
+				t.Errorf("settings: enabled %v, ngrok %v", ra.Enabled, ra.NgrokMode)
+			}
+		})
+	}
+
+	t.Run("at the start of Memo", func(t *testing.T) {
+		a, _ := newRemoteSwitchTestApp(t)
+		fakeNgrok(t)
+		t.Cleanup(a.stopNgrok)
+		set := func(on bool) {
+			if err := a.updateConfig(func(cfg *config.AppConfig) {
+				ra := &cfg.RemoteAccess
+				ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.NgrokToken = on, on, on, "token"
+			}); err != nil {
+				t.Error(err)
+			}
+		}
+		set(true)
+		duringDownload(t, func() { set(false) })
+		a.resumeRemoteAccess()
+		if a.TunnelUp() || a.remoteAccessEnabled {
+			t.Errorf("tunnel up %v, network opened %v", a.TunnelUp(), a.remoteAccessEnabled)
+		}
+	})
+}
+
+func TestNgrok_TurnedOffWhileItStarts(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	bin, _ := fakeNgrok(t)
+	t.Cleanup(a.stopNgrok)
+	if err := os.WriteFile(bin+".wait", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.SetNgrokMode(true, 0, "token") }()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(bin + ".called"); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("ngrok was not started")
+		}
+	}
+	if err := a.SetRemoteAccess(false, 0); err != nil {
+		t.Error(err)
+	}
+	if err := os.Remove(bin + ".wait"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if got := a.getWebServer().GetListenAddr(); a.TunnelUp() || got != "127.0.0.1" {
+		t.Errorf("tunnel up %v, listening on %s, want everything closed", a.TunnelUp(), got)
+	}
+}
+
+// TestNgrok_TwoStartsAtOnce: the app gives up waiting after two minutes, and the
+// person presses "start" again. Turning off must end both tunnels.
+func TestNgrok_TwoStartsAtOnce(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	_, running := fakeNgrok(t)
+	t.Cleanup(a.stopNgrok)
+	duringDownload(t, func() {
+		if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+			t.Errorf("second start: %v", err)
+		}
+	})
+	if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.TunnelUp() {
+		t.Fatal("setup: no tunnel")
+	}
+	if err := a.SetRemoteAccess(false, 0); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); running() > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d ngrok still running after remote access was turned off", running())
+		}
+	}
+}
+
 // TestOpenNetwork_BringsNoOldTunnelBack: 5.2 left the tunnels switched on in the
 // settings when remote access was turned off. Somebody who pairs a phone later is
 // told that Memo is not reachable from the internet.
@@ -431,6 +592,26 @@ func TestStartTailscale_TurnedOffMeanwhile(t *testing.T) {
 	}
 	if ft.IsRunning() {
 		t.Error("the tunnel came up after remote access was turned off")
+	}
+}
+
+// TestTurnOff_AStartEndsAtThatMoment: the start of a tunnel runs in the
+// background for minutes and can end while remote access is being turned off.
+func TestTurnOff_AStartEndsAtThatMoment(t *testing.T) {
+	a, ft := newRemoteSwitchTestApp(t)
+	if err := a.SetTailscaleMode(true, "", "", false, 0); err != nil {
+		t.Fatal(err)
+	}
+	ft.onStop = func() {
+		if err := a.startTailscale(0, false); err == nil {
+			t.Error("the tunnel was started again while it was being turned off")
+		}
+	}
+	if err := a.SetRemoteAccess(false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if ft.IsRunning() {
+		t.Error("the tunnel stayed up after remote access was turned off")
 	}
 }
 

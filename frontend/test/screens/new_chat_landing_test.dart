@@ -142,6 +142,15 @@ void main() {
     await mouse.removePointer();
   });
 
+  testWidgets('a request for the cursor puts it into the composer', (tester) async {
+    await pump(tester);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    container.read(composerFocusRequestProvider.notifier).state++;
+    await tester.pump();
+    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets('an empty new chat: switch on top, composer in the MIDDLE, suggestions below it', (tester) async {
     await pump(tester);
     expect(chatSeg(), findsOneWidget);

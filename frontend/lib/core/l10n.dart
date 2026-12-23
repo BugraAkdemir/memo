@@ -2500,6 +2500,11 @@ class L10n {
     'launchpad_calendar_desc':
         'Konuşmalarından planlarını yakalar, otomatik etkinlik oluşturur ve hatırlatmalarla sana haber verir.',
     'launchpad_start_chat': 'Sohbete Başla',
+    'launchpad_just_chat': 'Hemen sohbete başla',
+    'launchpad_start_agent': 'Ajanı Başlat',
+    'launchpad_set_up_team': 'Ekip Kur',
+    'launchpad_open_calendar': 'Takvimi Aç',
+    'launchpad_open_wa': 'WhatsApp Ayarları',
     'launchpad_connect_wa': 'WhatsApp\'a Bağlan',
 
     // Tour
@@ -5799,6 +5804,11 @@ class L10n {
     'launchpad_calendar_desc':
         'Automatically detects plans from conversations, creates events, and sends you reminders when it\'s time.',
     'launchpad_start_chat': 'Start Chat',
+    'launchpad_just_chat': 'Just start chatting',
+    'launchpad_start_agent': 'Start the Agent',
+    'launchpad_set_up_team': 'Set Up a Team',
+    'launchpad_open_calendar': 'Open the Calendar',
+    'launchpad_open_wa': 'WhatsApp Settings',
     'launchpad_connect_wa': 'Connect WhatsApp',
 
     // Tour

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -23,8 +24,8 @@ import (
 // single synchronous call: rate limit, permission check (bypassPermissions/
 // autoPermission still apply, same as RunStream), and — the one place this
 // can't just inline RunStream's logic — an async permission wait built the
-// exact same way RunStream's own waitFn is (e.mu/pendingPerms, 60s
-// auto-deny), so a caller resolves a pending request exactly the same way
+// exact same way RunStream's own waitFn is (e.mu/pendingPerms, a refusal
+// when nobody answers in time), so a caller resolves a pending request exactly the same way
 // as any other agent-mode permission prompt: Executor.HandlePermissionResponse
 // (App.HandleAgentPermission). onEvent receives the same AgentEvent types
 // RunStream's onEvent would (tool_executing/tool_result/tool_error/
@@ -84,25 +85,30 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 	}
 
 	permRes := e.permissions.Check(toolName, args, toolDef.DangerLevel, effectiveBase)
-	if e.GetBypassPermissions() || e.GetAutoPermission() {
+	explicitlyDenied := !permRes.Allowed && !permRes.NeedPrompt
+	risk := commandRisk(toolName, args, effectiveBase)
+	if permRes.Allowed && !permRes.Exact && risk.Kind != "" {
+		permRes = PermissionResult{NeedPrompt: true} // see Pipeline.RunStream
+	}
+	if (e.GetBypassPermissions() || e.GetAutoPermission()) && !explicitlyDenied {
 		permRes.NeedPrompt = false
 		permRes.Allowed = true
 	}
 
+	approvedOutside := permRes.Exact
+	reason := ""
 	if permRes.NeedPrompt {
 		reqID := generateID()
 		var preview string
 		if toolDef.PreviewFn != nil {
-			preview, _ = toolDef.PreviewFn(args, effectiveBase)
+			var err error
+			if preview, err = toolDef.PreviewFn(args, effectiveBase); err != nil {
+				// The call cannot work, so there is nothing to ask.
+				e.emitToolCallEvent(sessionID, onEvent, AgentEvent{Type: EventToolError, ToolName: toolName, Args: args, Error: err.Error()})
+				return "", err
+			}
 		}
-		ev := AgentEvent{
-			Type:        EventPermissionRequest,
-			RequestID:   reqID,
-			ToolName:    toolName,
-			Args:        args,
-			DangerLevel: toolDef.DangerLevel,
-			Preview:     preview,
-		}
+		ev := permissionEvent(reqID, toolDef, args, effectiveBase, preview, risk)
 
 		// Register the pending request BEFORE emitting the event: a caller's
 		// onEvent handler can answer synchronously (HandleAgentPermission /
@@ -110,24 +116,37 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 		// in pendingPerms. Emitting first left a window where a fast
 		// responder got "permission request not found" — flaky under -race
 		// in CI (TestExecuteToolCall_WaitsForHandlePermissionResponse).
-		resCh := e.registerPending(reqID, ev)
+		req := e.registerPending(reqID, ev)
 		defer e.unregisterPending(reqID)
 
 		e.emitToolCallEvent(sessionID, onEvent, ev)
 
-		policy, err := e.awaitPermission(ctx, resCh)
+		policy, err := e.awaitPermission(ctx, req)
+		if errors.Is(err, ErrPermissionTimeout) {
+			e.emitToolCallEvent(sessionID, onEvent, AgentEvent{Type: EventPermissionDenied, ToolName: toolName, Args: args})
+			return "", errors.New(unansweredToolText)
+		}
 		if err != nil {
 			e.emitToolCallEvent(sessionID, onEvent, AgentEvent{Type: EventToolError, ToolName: toolName, Error: err.Error()})
 			return "", err
 		}
-		e.permissions.HandleResponse(toolName, args, policy)
+		reason = e.takeDenyReason(reqID)
+		policy = grantedPolicy(policy, ev)
+		e.permissions.HandleResponse(toolName, args, policy, effectiveBase)
 		permRes.Allowed = policy != DenyOnce && policy != DenyForever
+		approvedOutside = permRes.Allowed
 	}
 
 	if !permRes.Allowed {
 		e.permissions.ClearOnce(toolName, args)
 		e.emitToolCallEvent(sessionID, onEvent, AgentEvent{Type: EventPermissionDenied, ToolName: toolName, Args: args})
+		if reason != "" {
+			return "", fmt.Errorf("permission denied; the user wrote: %s", reason)
+		}
 		return "", fmt.Errorf("permission denied")
+	}
+	if approvedOutside {
+		ctx = tools.WithCommandApproved(ctx)
 	}
 
 	// Args, like every other event here: the live task card renders this one
@@ -159,36 +178,25 @@ func (e *Executor) emitToolCallEvent(sessionID string, onEvent func(AgentEvent),
 	}
 }
 
-// registerPending records a pending permission request and returns the
-// channel HandlePermissionResponse will deliver the answer on. Must be
-// called (and its unregisterPending deferred) before the caller emits the
-// permission_request event — see the call site in ExecuteToolCall.
-func (e *Executor) registerPending(requestID string, ev AgentEvent) <-chan PermissionPolicy {
-	resCh := make(chan PermissionPolicy, 1)
+// registerPending records a pending permission request; the answer from
+// HandlePermissionResponse arrives on its ResCh. Must be called (and its
+// unregisterPending deferred) before the caller emits the permission_request
+// event — see the call site in ExecuteToolCall.
+func (e *Executor) registerPending(requestID string, ev AgentEvent) *PermissionRequest {
+	req := &PermissionRequest{ID: requestID, Event: ev, ResCh: make(chan PermissionPolicy, 1)}
 	e.mu.Lock()
-	e.pendingPerms[requestID] = &PermissionRequest{ID: requestID, Event: ev, ResCh: resCh}
+	wait := permissionWait
+	if e.permWait > 0 {
+		wait = e.permWait
+	}
+	req.deadline = time.Now().Add(wait)
+	e.pendingPerms[requestID] = req
 	e.mu.Unlock()
-	return resCh
+	return req
 }
 
 func (e *Executor) unregisterPending(requestID string) {
 	e.mu.Lock()
 	delete(e.pendingPerms, requestID)
 	e.mu.Unlock()
-}
-
-// awaitPermission blocks until resCh (from registerPending) receives an
-// answer, or auto-denies after 60s.
-func (e *Executor) awaitPermission(ctx context.Context, resCh <-chan PermissionPolicy) (PermissionPolicy, error) {
-	permTimer := time.NewTimer(60 * time.Second)
-	defer permTimer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return DenyOnce, ctx.Err()
-	case <-permTimer.C:
-		return DenyOnce, fmt.Errorf("permission timed out")
-	case policy := <-resCh:
-		return policy, nil
-	}
 }

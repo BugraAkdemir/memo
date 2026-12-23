@@ -233,7 +233,12 @@ func extractPathTokens(command string) []string {
 // first offending token found, if any.
 func commandTargetsProtectedPath(command, workingDir, basePath string) (string, bool) {
 	homeDir, _ := os.UserHomeDir()
+	// "cd frontend && cat ../README.md" never leaves the project.
+	relativeOK := relativePathsStayInside(command, workingDir, basePath)
 	for _, tok := range extractPathTokens(command) {
+		if relativeOK && !strings.HasPrefix(tok, "~") && !filepath.IsAbs(tok) {
+			continue
+		}
 		resolved := tok
 		if strings.HasPrefix(resolved, "~") {
 			if homeDir == "" {
@@ -532,14 +537,11 @@ func FormatCommandOutput(runErr error, timedOut bool, stdout, stderr string) str
 	return result.String()
 }
 
-func RunCommand(ctx context.Context, argsJSON json.RawMessage, basePath string, createBackup func(string) error) (string, error) {
-	var args RunCommandArgs
-	if err := json.Unmarshal(argsJSON, &args); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
-	}
-
+// checkCommand applies run_command's fixed limits, the ones no approval lifts,
+// and resolves the working directory. approved is true when a person allowed
+// this exact command after being told that it leaves the project folder.
+func checkCommand(args RunCommandArgs, basePath string, approved bool) (workingDir string, err error) {
 	// Resolve CWD
-	var workingDir string
 	if args.CWD != "" {
 		if filepath.IsAbs(args.CWD) {
 			workingDir = args.CWD
@@ -589,6 +591,66 @@ func RunCommand(ctx context.Context, argsJSON json.RawMessage, basePath string, 
 	// "cat ~/.ssh/id_rsa" from reading straight through it (BUG-M7).
 	if target, blocked := commandTargetsProtectedPath(args.Command, workingDir, basePath); blocked {
 		return "", fmt.Errorf("access denied: command references %q, outside the project directory — only %s is accessible.%s", target, basePath, OutsideSandboxHint)
+	}
+
+	// "cd .." or a bare "cd" reaches the same places without naming them. A
+	// person who saw the command may allow it; nothing else can.
+	if !approved {
+		if target, blocked := commandWalksOut(args.Command, workingDir, basePath); blocked {
+			return "", fmt.Errorf("access denied: %q leaves the project directory — only %s is accessible.%s", target, basePath, OutsideSandboxHint)
+		}
+	}
+	return workingDir, nil
+}
+
+// CommandRefusal returns the error run_command gives for this call whatever the
+// person answers, or nil. Asking about such a call would be pointless.
+func CommandRefusal(argsJSON json.RawMessage, basePath string) error {
+	var args RunCommandArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	_, err := checkCommand(args, basePath, true)
+	return err
+}
+
+// RunCommandPreview is what a permission question shows: the whole command, the
+// folder it runs in, and a warning when it leaves the project or deletes much.
+func RunCommandPreview(argsJSON json.RawMessage, basePath string) (string, error) {
+	var args RunCommandArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	if err := CommandRefusal(argsJSON, basePath); err != nil {
+		return "", err
+	}
+	dir := basePath
+	if args.CWD != "" {
+		dir = args.CWD
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(basePath, dir)
+		}
+	}
+	text := args.Command + "\n" + fmt.Sprintf(T("Klasör: %s", "Folder: %s"), dir)
+	switch risk := AssessCommand(argsJSON, basePath); risk.Kind {
+	case RiskOutside:
+		text += "\n" + fmt.Sprintf(T("Dikkat: proje klasörünün dışına çıkıyor (%s)", "Warning: it leaves the project folder (%s)"), risk.Detail)
+	case RiskDestructive:
+		text += "\n" + fmt.Sprintf(T("Dikkat: kalıcı olarak siliyor ya da geri alıyor (%s); Memo bunu geri alamaz", "Warning: it deletes or discards for good (%s); Memo cannot undo it"), risk.Detail)
+	case RiskOpaque:
+		text += "\n" + fmt.Sprintf(T("Dikkat: bir metni komut olarak çalıştırıyor (%s)", "Warning: it runs a piece of text as commands (%s)"), risk.Detail)
+	}
+	return text, nil
+}
+
+func RunCommand(ctx context.Context, argsJSON json.RawMessage, basePath string, createBackup func(string) error) (string, error) {
+	var args RunCommandArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	workingDir, err := checkCommand(args, basePath, commandApproved(ctx))
+	if err != nil {
+		return "", err
 	}
 
 	// PrepareCommand honors the caller's own deadline (e.g. the pipeline's

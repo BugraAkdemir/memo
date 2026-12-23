@@ -126,6 +126,7 @@ void main() {
     await poll(tester);
     expect(alert.cleared, greaterThan(0));
     await tester.pumpWidget(const SizedBox());
+    await tester.pump();
   });
 
   testWidgets('several at once: the first one, and how many more', (tester) async {
@@ -143,6 +144,7 @@ void main() {
     expect(find.text(L10n.t('reminder_more', {'n': '2'})), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+    await tester.pump();
   });
 
   testWidgets('an answer that did not arrive leaves the reminder up', (tester) async {
@@ -155,6 +157,7 @@ void main() {
     await tester.pump();
     expect(find.text('Dentist'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+    await tester.pump();
   });
 
   test('the time is said in words that fit', () {

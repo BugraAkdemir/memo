@@ -68,6 +68,12 @@ func TestSingleModelRouter_PinsOneProvider(t *testing.T) {
 	if got := router.AllConfigs(); len(got) != 1 || got[0].Name != "alpha" {
 		t.Errorf("an unregistered model goes to %+v, want the provider in use", got)
 	}
+	if err := a.providerCfgMgr.Set(provider.ProviderConfig{Type: provider.ProviderCustom, Name: "off", BaseURL: "http://127.0.0.1:1", Model: "off-model"}); err != nil {
+		t.Fatal(err)
+	}
+	if router, err := a.singleModelRouter("off-model"); err == nil {
+		t.Errorf("the model of a provider that is switched off is asked at %+v", router.AllConfigs())
+	}
 	a.activeProviderName = "" // the local model
 	if _, err := a.singleModelRouter("typed-in-model"); err == nil {
 		t.Error("an unregistered model was sent to a provider although the local model is in use")

@@ -11,7 +11,6 @@ import (
 
 	"memo/internal/api"
 	"memo/internal/config"
-	"memo/internal/logx"
 	"memo/internal/observer"
 	"memo/internal/proactive"
 )
@@ -20,16 +19,17 @@ import (
 // into the App: the injected Chief decider, the suggestion emitter, the live
 // proactivity level, and the bridge methods the web/mobile layer calls.
 
-// proactiveDecide is the engine's Decider: it asks the main model (Chief),
-// routing through orchestra/provider/local exactly like a normal chat turn.
+// proactiveDecide is the engine's Decider: it asks the decision model or the one
+// of single model mode when one is chosen and nothing else when that fails (see
+// buildLearningDecider), otherwise the main model (Chief), routing through
+// orchestra/provider/local exactly like a normal chat turn.
 func (a *App) proactiveDecide(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
 	userPrompt += "\n\nMesaj dili: " + a.t("Türkçe", "İngilizce (English)")
-	if a.decisionSettings().DecisionEnabled {
-		if result, err := a.callDecisionModel(ctx, systemPrompt, userPrompt, 512); err == nil {
-			return result, nil
-		} else {
-			logx.Printf("DECISION: proactive falling back: %v", err)
-		}
+	if reply, chosen, err := a.askDecisionModel(ctx, systemPrompt, userPrompt); chosen {
+		return reply, err
+	}
+	if cfg := a.decisionSettings(); cfg.SingleModelEnabled && cfg.ModelID != "" {
+		return a.callSingleModel(ctx, cfg.ModelID, systemPrompt, userPrompt)
 	}
 	msgs := []api.Message{
 		{Role: "system", Content: systemPrompt},

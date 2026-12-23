@@ -47,20 +47,17 @@ func (a *App) initLearning(ctx context.Context) {
 	logx.Info("Intent extractor initialized")
 }
 
-// buildLearningDecider returns the Decider for both the intent extractor and
-// (optionally) the proactive engine. When single model mode is enabled it calls
-// the chosen model directly; otherwise it routes through Orchestra/callLLM.
+// buildLearningDecider returns the Decider for the intent extractor: the decision
+// model or the model of single model mode when one is chosen, otherwise
+// Orchestra/callLLM. A chosen model that does not answer is an error and nothing
+// else is asked: the message may be somebody else's, and a plan that is not found
+// once is harmless.
 func (a *App) buildLearningDecider() intent.Decider {
 	return func(ctx context.Context, system, user string) (string, error) {
-		cfg := a.decisionSettings()
-		if cfg.DecisionEnabled {
-			if result, err := a.callDecisionModel(ctx, system, user, 512); err == nil {
-				return result, nil
-			} else {
-				logx.Printf("DECISION: intent falling back: %v", err)
-			}
+		if reply, chosen, err := a.askDecisionModel(ctx, system, user); chosen {
+			return reply, err
 		}
-		decide := intent.BuildDecider(cfg,
+		decide := intent.BuildDecider(a.decisionSettings(),
 			func(ctx context.Context, prompt string) (string, error) {
 				result := a.callLLM(ctx, []api.Message{{Role: "user", Content: prompt}}, categoryLearning)
 				if isLLMErrorReply(result) {
@@ -75,7 +72,8 @@ func (a *App) buildLearningDecider() intent.Decider {
 // singleModelRouter pins the provider that has modelID: one the model is
 // registered with, else the provider in use (a typed-in id needs no
 // registration). The request must not walk through every provider that happens
-// to be set up, and with the local model in use an unknown id goes nowhere.
+// to be set up, and with the local model in use an unknown id goes nowhere. Nor
+// does a model whose own provider cannot be asked, e.g. is switched off.
 func (a *App) singleModelRouter(modelID string) (*provider.Router, error) {
 	active := a.GetActiveProvider()
 	var match, inUse *provider.ProviderConfig
@@ -89,12 +87,32 @@ func (a *App) singleModelRouter(modelID string) (*provider.Router, error) {
 		}
 	}
 	if match == nil {
+		if name := a.providerWithModel(modelID); name != "" {
+			return nil, fmt.Errorf("single model call: %q belongs to the provider %q, which cannot be asked", modelID, name)
+		}
 		match = inUse
 	}
 	if match == nil {
 		return nil, fmt.Errorf("single model call: no provider has the model %q", modelID)
 	}
 	return provider.NewRouter([]provider.ProviderConfig{*match}), nil
+}
+
+// providerWithModel names a provider modelID is registered with, switched on or
+// not; "" when it is a typed-in id.
+func (a *App) providerWithModel(modelID string) string {
+	a.providerMu.RLock()
+	cfgMgr := a.providerCfgMgr
+	a.providerMu.RUnlock()
+	if cfgMgr == nil {
+		return ""
+	}
+	for _, p := range cfgMgr.GetAll() {
+		if p.Model == modelID || p.ModelKind(modelID) != "" {
+			return p.Name
+		}
+	}
+	return ""
 }
 
 // callSingleModel calls a specific model by ID, bypassing Orchestra and the

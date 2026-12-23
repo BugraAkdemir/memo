@@ -3,12 +3,15 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"memo/internal/config"
+	"memo/internal/intent"
 	"memo/internal/provider"
 )
 
@@ -111,5 +114,114 @@ func TestDecisionAgentRoutingPreservesExplicitAgentChats(t *testing.T) {
 				t.Fatalf("decisions=%d want=%d", calls, tc.decisions)
 			}
 		})
+	}
+}
+
+// jobTestApp has three providers: "test" is in use, "home" is asked at homeURL
+// and "old" is switched off. Whatever the one in use gets lands in reqs.
+func jobTestApp(t *testing.T, reqs *capturedRequests, homeURL string, chosen config.LearningConfig) *App {
+	t.Helper()
+	a := newSendMessageTestApp(t, reqs)
+	config.ResetForTests()
+	t.Cleanup(config.ResetForTests)
+	for _, p := range []provider.ProviderConfig{
+		{Name: "home", BaseURL: homeURL, Model: "llama3", Enabled: true},
+		{Name: "old", BaseURL: homeURL, Model: "old-model"},
+	} {
+		p.Type = provider.ProviderCustom
+		if err := a.providerCfgMgr.Set(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.cfg.Learning = chosen
+	a.cfg.Memory.AutoFactExtraction = true
+	a.store = newExtractionTestStore(t)
+	a.lifecycleCtx = context.Background()
+	a.intentExtractor = intent.NewExtractor(a.buildLearningDecider())
+	return a
+}
+
+// A friend's message went to the cloud provider in use whenever the model the
+// person had chosen to read messages did not answer. The same holds for all that
+// is given to a chosen model in the background.
+func TestChosenModel_NothingElseReadsTheText(t *testing.T) {
+	const said = "dinner with Ali tomorrow at 19:00"
+	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusInternalServerError)
+	}))
+	defer home.Close()
+
+	type job struct {
+		name string
+		run  func(a *App)
+	}
+	plan := job{"a plan in a friend's message", func(a *App) {
+		a.processIntent(intentMessage{Text: said, Source: intent.SourceWhatsApp, Contact: "Ali", At: time.Now()})
+	}}
+	suggestion := job{"a suggestion", func(a *App) {
+		if reply, err := a.proactiveDecide(context.Background(), "decide", said); (err == nil) != (a.cfg.Learning == config.LearningConfig{}) {
+			t.Errorf("proactiveDecide = %q, %v", reply, err)
+		}
+	}}
+	facts := job{"facts about the person", func(a *App) {
+		if !a.extractAndPinFacts(context.Background(), "", said, 1) {
+			t.Error("the text would be read again, although no chat message got in the way")
+		}
+	}}
+	for _, tc := range []struct {
+		name   string
+		chosen config.LearningConfig
+		jobs   []job
+		reads  bool // the provider in use gets the text
+	}{
+		{"the decision model does not answer",
+			config.LearningConfig{DecisionEnabled: true, DecisionProvider: "home", DecisionModel: "llama3"}, []job{plan, suggestion, facts}, false},
+		{"the provider of the decision model is switched off",
+			config.LearningConfig{DecisionEnabled: true, DecisionProvider: "old", DecisionModel: "old-model"}, []job{plan, suggestion, facts}, false},
+		{"the single model does not answer",
+			config.LearningConfig{SingleModelEnabled: true, ModelID: "llama3"}, []job{plan, suggestion}, false},
+		{"the provider of the single model is switched off",
+			config.LearningConfig{SingleModelEnabled: true, ModelID: "old-model"}, []job{plan, suggestion}, false},
+		{"nothing is chosen", config.LearningConfig{}, []job{plan, suggestion, facts}, true},
+	} {
+		for _, j := range tc.jobs {
+			t.Run(tc.name+"/"+j.name, func(t *testing.T) {
+				reqs := &capturedRequests{}
+				j.run(jobTestApp(t, reqs, home.URL, tc.chosen))
+				if got := reqs.containsAny(said); got != tc.reads {
+					t.Errorf("the provider in use got the text = %v, want %v:\n%s", got, tc.reads, reqs)
+				}
+			})
+		}
+	}
+}
+
+// Nothing stands in for the chosen model, so a slow one gets the time it needs
+// and a long mail is read from its beginning instead of not at all.
+func TestAskDecisionModel_SlowModelAndLongText(t *testing.T) {
+	limit := decisionCallTimeout
+	decisionCallTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { decisionCallTimeout = limit })
+	asked := &capturedRequests{}
+	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked.add(string(body))
+		time.Sleep(200 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"User has a dog"},"finish_reason":"stop"}]}`))
+	}))
+	defer home.Close()
+	reqs := &capturedRequests{}
+	a := jobTestApp(t, reqs, home.URL, config.LearningConfig{DecisionEnabled: true, DecisionProvider: "home", DecisionModel: "llama3"})
+
+	a.extractAndPinFacts(context.Background(), "", "I have a dog. "+strings.Repeat("ş", decisionInputMax)+" the end", 1)
+	if facts := factTexts(t, a.store); len(facts) != 1 || !facts["User has a dog"] {
+		t.Errorf("facts = %v, want the one of the chosen model", facts)
+	}
+	if !asked.containsAny("I have a dog. ş") || asked.containsAny("the end") {
+		t.Errorf("the chosen model did not get the beginning of the text")
+	}
+	if reqs.containsAny("I have a dog") {
+		t.Error("the provider in use got the text")
 	}
 }

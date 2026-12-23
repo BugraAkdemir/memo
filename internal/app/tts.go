@@ -67,7 +67,9 @@ func (a *App) GetTTSFillerSound() ([]byte, error) {
 //
 // If Live Mode's active engine is "elevenlabs" or "custom", that engine's
 // own saved config is tried first (synthesizeViaLiveModeEngine) — see
-// docs/plans/PLAN_live_mode_v2.md's Phase 5. Any other active engine
+// docs/plans/PLAN_live_mode_v2.md's Phase 5 — and nothing but the local Piper
+// synthesizer stands in for it while it is the person's choice
+// (voiceStaysWith). Any other active engine
 // (including "local", and "google_live"/"openai_realtime", which don't use
 // this discrete-turn call at all — see their own realtime session clients
 // in later phases) falls through to the pre-existing behavior unchanged:
@@ -77,6 +79,7 @@ func (a *App) GetTTSFillerSound() ([]byte, error) {
 // (internal/app/llm.go), simplified to two tiers since TTS has no Orchestra
 // equivalent.
 func (a *App) SynthesizeSpeech(text string) ([]byte, error) {
+	var engineErr error
 	engine := livemode.EngineType(a.GetLiveModeConfig().ActiveEngine)
 	switch engine {
 	case livemode.EngineElevenLabs, livemode.EngineCustom:
@@ -86,13 +89,16 @@ func (a *App) SynthesizeSpeech(text string) ([]byte, error) {
 		if err == nil {
 			return audio, nil
 		}
-		logx.Printf("TTS: Live Mode engine failed, falling back to external provider(s)/local Piper: %v", err)
+		logx.Printf("TTS: Live Mode engine failed: %v", err)
+		if a.voiceStaysWith(engine) {
+			engineErr = err
+		}
 	}
 
 	a.ttsRouterMu.RLock()
 	router := a.ttsRouter
 	a.ttsRouterMu.RUnlock()
-	if router != nil && router.HasActiveProvider() {
+	if engineErr == nil && router != nil && router.HasActiveProvider() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		audio, err := router.Synthesize(ctx, text)
 		cancel()
@@ -106,6 +112,9 @@ func (a *App) SynthesizeSpeech(text string) ([]byte, error) {
 	s := a.ttsSynthesizer
 	a.ttsMu.RUnlock()
 	if s == nil {
+		if engineErr != nil {
+			return nil, fmt.Errorf("TTS: the %s engine of Live Mode failed: %w", engine, engineErr)
+		}
 		return nil, fmt.Errorf("TTS: not enabled or not configured")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

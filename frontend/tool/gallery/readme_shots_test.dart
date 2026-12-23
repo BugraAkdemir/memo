@@ -210,6 +210,14 @@ void main() {
   }
 
   shot('chat');
+  for (final (design, brightness) in const [
+    (MemoDesign.page, Brightness.light),
+    (MemoDesign.soft, Brightness.light),
+    (MemoDesign.studio, Brightness.dark),
+    (MemoDesign.console, Brightness.dark),
+  ]) {
+    shot('design_${design.name}', appearance: Appearance(design: design), brightness: brightness);
+  }
   shot('memory', act: (tester, _) async {
     unawaited(showDialog<void>(
       context: tester.element(find.byType(AppShell)),

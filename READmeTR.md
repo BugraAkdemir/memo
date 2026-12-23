@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.2.0 yayında** (4 Aralık 2026). [Sürüm notlarını](versinNote/tr/v5.2.0.md) oku ya da [yeniliklere](#yenilikler) geç.
+> **v5.3.0 yayında** (23 Aralık 2026). [Sürüm notlarını](versinNote/tr/v5.3.0.md) oku ya da [yeniliklere](#yenilikler) geç.
 
 ---
 
@@ -99,75 +99,83 @@ Tamamen **senin** makinende çalışır. Haftalar önceki konuşmaları hatırla
 ---
 
 <a id="yenilikler"></a>
-## v5.2'de neler yeni
+## v5.3'te neler yeni
+
+<div align="center">
+  <img src="docs/assets/screen/design-page.png" alt="Sayfa tasarımında Memo" width="49%"/>
+  <img src="docs/assets/screen/design-soft.png" alt="Yumuşak tasarımda Memo" width="49%"/>
+  <img src="docs/assets/screen/design-studio.png" alt="Stüdyo tasarımında Memo" width="49%"/>
+  <img src="docs/assets/screen/design-console.png" alt="Konsol tasarımında Memo" width="49%"/>
+  <p><sub>Aynı sohbet Sayfa, Yumuşak, Stüdyo ve Konsol tasarımında. Klasik aşağıdaki resimlerde.</sub></p>
+</div>
 
 <table>
 <tr>
 <td width="33%" valign="top">
 
-**🔌 Kod ajanların için Memo (MCP)**<br/>
-Claude Code, Codex, Cursor, VS Code ve diğerleri Memo'nun hafızasını, takvimini, ücretsiz web aramasını ve skill'lerini kullanır. Varsayılan olarak hafızanı okur ve oraya yazarlar (tek tıkla kapanır); göndermek her zaman senin onayınla. Memo'yu kur, sonra <code>memo mcp setup</code> çalıştır<br/>
+**🎨 Beş tasarım**<br/>
+Klasik, Sayfa, Yumuşak, Stüdyo ya da Konsol; hepsi açık ve koyu modda, kendi rengi ve yazı boyutuyla. Ayarlar → Görünüm'de tek dokunuş.<br/>
+<sub><a href="docs/UI_FEATURES.md">Belgeler →</a></sub>
+
+</td>
+<td width="33%" valign="top">
+
+**🛡 Yalnızca bu bilgisayarda**<br/>
+Tek anahtar bütün bulut modellerini kapatır; model adının yanındaki işaret yazdıklarının nereye gittiğini hep söyler. Hiçbir sağlayıcı sessizce başkasının yerine geçmez.<br/>
+<sub><a href="docs/tr/FEATURES.md">Belgeler →</a></sub>
+
+</td>
+<td width="33%" valign="top">
+
+**🧠 Görüp düzeltebildiğin hafıza**<br/>
+Bir yanıtın hangi anıları kullandığını gör, düzelt ya da unuttur; silineni 30 gün geri getir. Hayatında değişen şey, eskiden doğru olanın yerini alır.<br/>
+<sub><a href="docs/tr/FEATURES.md">Belgeler →</a></sub>
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**💬 Süren yanıtlar**<br/>
+Başka sohbete geç, telefonu kilitle, Wi-Fi kopsun: döndüğünde yanıt orada. PDF ve Word dosyaları, arama, sabitleme, <code>Ctrl+K</code>, yeniden deneme ve geri alma da var.<br/>
+<sub><a href="versinNote/tr/v5.3.0.md">Notlar →</a></sub>
+
+</td>
+<td valign="top">
+
+**🤖 Yaptığını gösteren ajan**<br/>
+Onaylamadan önce komutun tamamı, her değişen dosya için geri alma ve neyin neden takıldığını düz cümleyle söyleyen görev listeleri.<br/>
+<sub><a href="docs/tr/FEATURES.md">Belgeler →</a></sub>
+
+</td>
+<td valign="top">
+
+**⚡ Kendiliğinden başlayan yerel modeller**<br/>
+Yazman yeter, indirdiğin model kendiliğinden başlar. İndirmeler kaldığı yerden sürer; yerel modeller Apple Silicon Mac'lerde de çalışır.<br/>
+<sub><a href="docs/tr/FEATURES.md">Belgeler →</a></sub>
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🔌 Daha çok kod ajanı için Memo (MCP)**<br/>
+Claude Code, Codex, Cursor, VS Code, Gemini CLI, Antigravity, opencode ya da Zed tek basışla bağlanır. <code>memo mcp doctor</code> birinin Memo'ya neden ulaşamadığını söyler.<br/>
 <sub><a href="docs/tr/MCP.md">Belgeler →</a></sub>
 
 </td>
-<td width="33%" valign="top">
-
-**📝 Markdown hafıza notları**<br/>
-Kurallar, kararlar, bilgiler ve kaynaklar proje başına birbirine bağlı notlar olarak durur. Obsidian'da ya da herhangi bir editörde düzenle; arama birkaç saniyede güncellenir.<br/>
-<sub><a href="docs/tr/MEMORY_NOTES.md">Belgeler →</a></sub>
-
-</td>
-<td width="33%" valign="top">
-
-**✉️ Yenilenen mail ekranı**<br/>
-Yeni mail görünümü; bültenler düzen bozulmadan açılır, görseller senin seçtiğin gibi yüklenir.<br/>
-<sub><a href="versinNote/tr/v5.2.0.md">Notlar →</a></sub>
-
-</td>
-</tr>
-<tr>
 <td valign="top">
 
-**🌅 Araç destekli sabah brifingi**<br/>
-Özel brifing maddeleri salt-okunur/web araçlarını çalıştırıp kapsamlı raporlar üretebilir; uygulama, Telegram, WhatsApp veya maile gelir.<br/>
-<sub><a href="docs/DIGITAL_TWIN_AND_MAIL.md">Doküman →</a></sub>
+**📅 Takvim, rutinler ve tek duraklatma**<br/>
+Tekrarlanan etkinlikler, "cuma 15:00 dişçi", .ics dosyaları, masaüstünde hatırlatma, düzenlenebilen rutinler ve Memo'nun kendiliğinden yaptığı her şeyi duraklatan tek anahtar.<br/>
+<sub><a href="docs/tr/FEATURES.md">Belgeler →</a></sub>
 
 </td>
 <td valign="top">
 
-**✉️ Mail ve Dijital İkiz**<br/>
-Gmail, Outlook ya da herhangi bir IMAP hesabı. Injection kalkanı, sır taraması, senin üslubunla yanıtlar, onay ve geri alma süresi.<br/>
-<sub><a href="docs/DIGITAL_TWIN_AND_MAIL.md">Doküman →</a></sub>
-
-</td>
-<td valign="top">
-
-**📁 Projeler ve küresel skill'ler**<br/>
-Klasörler kendi kurallarına ve hafızasına sahip; herhangi bir sohbetten, Telegram veya WhatsApp'tan GitHub/<code>npx skills add</code> ile skill kur.<br/>
-<sub><a href="docs/tr/PROJECT_FOLDER.md">Doküman →</a></sub>
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**🧩 Alt ajanlar ve canlı ajan**<br/>
-İşi arka plandaki alt ajanlara devret; metin, düşünce ve araç çağrıları sırayla akar, uzun turlar görevi unutmaz.<br/>
-<sub><a href="docs/CHAT_SUBAGENTS.md">Doküman →</a></sub>
-
-</td>
-<td valign="top">
-
-**🧭 Kurulum sihirbazı ve Ayarlar**<br/>
-Kaldığı yerden süren sihirbaz, 8 gruplu Ayarlar menüsü, sadeleşen sohbet çubukları, abonelik hak takibi ve gelişmiş tarayıcı yedeği.<br/>
-<sub><a href="docs/SETUP_WIZARD.md">Doküman →</a></sub>
-
-</td>
-<td valign="top">
-
-**🔄 Kendini günceller**<br/>
-Uygulamanın içinden imzalı güncelleme ve otomatik geri alma; llama.cpp, whisper.cpp ve CLIProxyAPI bağımsız yenilenir.<br/>
-<sub><a href="docs/tr/AUTO_UPDATE.md">Doküman →</a></sub>
+**🏠 Telefon, aile ve yedekler**<br/>
+Telefonu QR kodla eşleştir, aileye yalnız sohbet edebilen hesaplar ver, son yedi günden birine dön. Kalanını <code>memo doctor</code> denetler.<br/>
+<sub><a href="docs/tr/SELF_HOSTED.md">Belgeler →</a></sub>
 
 </td>
 </tr>
@@ -187,7 +195,7 @@ Uygulamanın içinden imzalı güncelleme ve otomatik geri alma; llama.cpp, whis
 
 **Canlı hissettiren bir sohbet.** Token token akış ve tam Markdown: renklendirilmiş kod, tablolar, görseller. Bir dosya (metin, PDF, kod) ya da görsel bırak. `/` ile palete ulaş (kurulu skill'ler artı `/remember`, `/forget`, `/model`, `/orchestra`) ya da mikrofona basılı tutarak whisper.cpp ile **cihaz üstünde** sesli giriş yap. Web aramasını aç; yanıtlar canlı sonuçlarla zenginleşir, API anahtarı gerekmez.
 
-**Ölümsüz RAG hafıza.** Her konuşma 768 boyutlu bir vektöre gömülür ve `sqlite-vec` ANN indeksi ile FTS5'in bulunduğu SQLite'ta saklanır. Yeni bir şey sorduğunda Memo en ilgili geçmiş konuşmaları isteme ekler; model zaten bilir. Pinecone yok, embedding API'si yok, bulut vektör veritabanı yok.
+**Ölümsüz RAG hafıza.** Her konuşma bir vektöre gömülür ve `sqlite-vec` ANN indeksi ile FTS5'in bulunduğu SQLite'ta saklanır. Yeni bir şey sorduğunda Memo en ilgili geçmiş konuşmaları isteme ekler; model zaten bilir. Pinecone yok, embedding API'si yok, bulut vektör veritabanı yok.
 
 </td>
 <td align="center" width="38%">
@@ -484,7 +492,7 @@ flowchart TB
     UI["<b>Flutter istemcisi</b><br/>Linux · Windows · macOS · Android · iOS · web<br/>Sohbet · Ajan · Mail ve İkiz · Orchestra · Ayarlar · Model Mağazası"]
     UI <-- "REST + SSE · :8090<br/>(ya da LAN / ngrok / Tailscale)" --> API
 
-    subgraph BE["Go backend · 65 paket · 260+ rota"]
+    subgraph BE["Go backend · 80+ paket · 320+ rota"]
       direction TB
       API["HTTP API · kimlik doğrulama · ağ geçidi (/v1)"]
       subgraph CORE["Çekirdek"]
@@ -525,7 +533,7 @@ flowchart TB
 | ✨ [Özellik kataloğu](docs/tr/FEATURES.md) · [Arayüz özellikleri](docs/UI_FEATURES.md) | 🔌 [API referansı](docs/tr/API_REFERENCE.md) |
 | ✉️ [Mail ve Dijital İkiz](docs/DIGITAL_TWIN_AND_MAIL.md) · [Kurulum sihirbazı](docs/SETUP_WIZARD.md) | 🔒 [Mail güvenliği](docs/MAIL_SECURITY.md) · [Telemetri](docs/TELEMETRY.md) |
 | 📁 [Proje klasörleri](docs/tr/PROJECT_FOLDER.md) · [Alt ajanlar](docs/CHAT_SUBAGENTS.md) · [MCP sunucusu](docs/tr/MCP.md) · [Hafıza notları](docs/tr/MEMORY_NOTES.md) | 🔄 [Otomatik güncelleme](docs/tr/AUTO_UPDATE.md) · [Kendi sunucunda barındırma](docs/tr/SELF_HOSTED.md) |
-| 🛣 [Yol haritası](docs/tr/ROADMAP.md) · [Bilinen sorunlar](docs/tr/BILINEN_SORUNLAR.md) | 🎨 [Tasarım sistemi](frontend/DESIGN.md) · [Sürüm notları](versinNote/tr/v5.2.0.md) |
+| 🛣 [Yol haritası](docs/tr/ROADMAP.md) · [Bilinen sorunlar](docs/tr/BILINEN_SORUNLAR.md) | 🎨 [Tasarım sistemi](frontend/DESIGN.md) · [Sürüm notları](versinNote/tr/v5.3.0.md) |
 
 Gezilebilir bir bilgi tabanı mı istiyorsun? **`obsidian-doc/Memo`** (Türkçe) ya da **`obsidian-doc-en/Memo`** (English) klasörünü bir [Obsidian](https://obsidian.md) kasası olarak aç. Tam kılavuz: [memocpp.com/tr/guide](https://memocpp.com/tr/guide).
 

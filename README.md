@@ -28,7 +28,7 @@
 <br/><br/>
 
 <b>
-<a href="#whats-new-in-v52">What's new</a> &nbsp;·&nbsp;
+<a href="#whats-new-in-v53">What's new</a> &nbsp;·&nbsp;
 <a href="#features">Features</a> &nbsp;·&nbsp;
 <a href="#digital-twin--mail">Digital Twin</a> &nbsp;·&nbsp;
 <a href="#privacy-and-security">Privacy</a> &nbsp;·&nbsp;
@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.2.0 is out** (December 4, 2026). Read the [release notes](versinNote/v5.2.0.md) or jump to [what's new](#whats-new-in-v52).
+> **v5.3.0 is out** (December 23, 2026). Read the [release notes](versinNote/v5.3.0.md) or jump to [what's new](#whats-new-in-v53).
 
 ---
 
@@ -98,75 +98,83 @@ It runs entirely on **your** machine. It remembers conversations from weeks ago.
 
 ---
 
-## What's new in v5.2
+## What's new in v5.3
+
+<div align="center">
+  <img src="docs/assets/screen/design-page.png" alt="Memo in the Page design" width="49%"/>
+  <img src="docs/assets/screen/design-soft.png" alt="Memo in the Soft design" width="49%"/>
+  <img src="docs/assets/screen/design-studio.png" alt="Memo in the Studio design" width="49%"/>
+  <img src="docs/assets/screen/design-console.png" alt="Memo in the Console design" width="49%"/>
+  <p><sub>The same chat in Page, Soft, Studio and Console. Classic is in the pictures below.</sub></p>
+</div>
 
 <table>
 <tr>
 <td width="33%" valign="top">
 
-**🔌 Memo for your coding agents (MCP)**<br/>
-Claude Code, Codex, Cursor, VS Code and more use Memo's memory, calendar, free web search and skills. They read and save memory by default (one tick blocks it); sending always needs your approval. Install Memo, then run <code>memo mcp setup</code><br/>
+**🎨 Five designs**<br/>
+Classic, Page, Soft, Studio or Console, each in light and dark with its own colour and text size. One tap in Settings → Appearance.<br/>
+<sub><a href="docs/UI_FEATURES.md">Docs →</a></sub>
+
+</td>
+<td width="33%" valign="top">
+
+**🛡 Only on this computer**<br/>
+One switch blocks every cloud model, and a mark next to the model's name always says where your words go. No provider silently stands in for another.<br/>
+<sub><a href="docs/FEATURES.md">Docs →</a></sub>
+
+</td>
+<td width="33%" valign="top">
+
+**🧠 A memory you can see and correct**<br/>
+See which memories an answer used, fix or forget them, and bring deleted ones back for 30 days. What changed in your life replaces what was true before.<br/>
+<sub><a href="docs/FEATURES.md">Docs →</a></sub>
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**💬 Answers that go on**<br/>
+Open another chat, lock the phone, lose the Wi-Fi: the answer is there when you come back. Plus PDF and Word files, search, pins, <code>Ctrl+K</code>, try again and undo.<br/>
+<sub><a href="versinNote/v5.3.0.md">Notes →</a></sub>
+
+</td>
+<td valign="top">
+
+**🤖 An agent that shows its work**<br/>
+The exact command before you allow it, the changed files with an undo for each, and task lists that say in plain words what is stuck and why.<br/>
+<sub><a href="docs/FEATURES.md">Docs →</a></sub>
+
+</td>
+<td valign="top">
+
+**⚡ Local models that just start**<br/>
+Write, and the downloaded model starts by itself. Downloads continue where they stopped, and Macs with Apple Silicon run local models too.<br/>
+<sub><a href="docs/FEATURES.md">Docs →</a></sub>
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🔌 Memo for more coding agents (MCP)**<br/>
+One press connects Claude Code, Codex, Cursor, VS Code, Gemini CLI, Antigravity, opencode or Zed. <code>memo mcp doctor</code> says why one does not reach Memo.<br/>
 <sub><a href="docs/MCP.md">Docs →</a></sub>
 
 </td>
-<td width="33%" valign="top">
-
-**📝 Memory notes in Markdown**<br/>
-Rules, decisions, facts and sources live as linked notes per project. Edit them in Obsidian or any editor; search follows within seconds.<br/>
-<sub><a href="docs/MEMORY_NOTES.md">Docs →</a></sub>
-
-</td>
-<td width="33%" valign="top">
-
-**✉️ Redesigned mail screen**<br/>
-A new mail view; newsletters render without layout breaks, and images load as you choose.<br/>
-<sub><a href="versinNote/v5.2.0.md">Notes →</a></sub>
-
-</td>
-</tr>
-<tr>
 <td valign="top">
 
-**🌅 Tool-powered briefing**<br/>
-Morning Briefing custom items can now run safe read-only/web tools and produce full-length reports, delivered to the app, Telegram, WhatsApp or mail.<br/>
-<sub><a href="docs/DIGITAL_TWIN_AND_MAIL.md">Docs →</a></sub>
+**📅 Calendar, routines and one pause**<br/>
+Repeating events, "dentist Friday 3 pm", .ics files, reminders on the desktop, routines you can edit, and one switch that pauses everything Memo does by itself.<br/>
+<sub><a href="docs/FEATURES.md">Docs →</a></sub>
 
 </td>
 <td valign="top">
 
-**✉️ Mail & Digital Twin**<br/>
-Gmail, Outlook or any IMAP account. Injection shield, secret scan, replies in your style, approval and undo window.<br/>
-<sub><a href="docs/DIGITAL_TWIN_AND_MAIL.md">Docs →</a></sub>
-
-</td>
-<td valign="top">
-
-**📁 Projects & global skills**<br/>
-Folders get their own rules and memory; install skills globally via GitHub or <code>npx skills add</code> from any chat, Telegram or WhatsApp.<br/>
-<sub><a href="docs/PROJECT_FOLDER.md">Docs →</a></sub>
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-**🧩 Sub-agents & live agent**<br/>
-Hand work to background sub-agents; text, thinking and tool calls stream in order while long turns keep the task.<br/>
-<sub><a href="docs/CHAT_SUBAGENTS.md">Docs →</a></sub>
-
-</td>
-<td valign="top">
-
-**🧭 Setup wizard & Settings**<br/>
-Resumable setup wizard, 8-group Settings sidebar, decluttered chat bars, subscription allowance tracking, and upgraded browser fallback.<br/>
-<sub><a href="docs/SETUP_WIZARD.md">Docs →</a></sub>
-
-</td>
-<td valign="top">
-
-**🔄 Updates itself**<br/>
-Signed updates from inside the app with automatic rollback, plus independent engine updates (llama.cpp, whisper.cpp, CLIProxyAPI).<br/>
-<sub><a href="docs/AUTO_UPDATE.md">Docs →</a></sub>
+**🏠 Phone, family and backups**<br/>
+Pair a phone with a QR code, give the family accounts that can only chat, go back to any of the last seven days. <code>memo doctor</code> checks the rest.<br/>
+<sub><a href="docs/SELF_HOSTED.md">Docs →</a></sub>
 
 </td>
 </tr>
@@ -184,7 +192,7 @@ Signed updates from inside the app with automatic rollback, plus independent eng
 
 **A chat that feels alive.** Token-by-token streaming with full Markdown: highlighted code, tables, images. Drop in a file (text, PDF, code) or an image. Hit `/` for the palette (installed skills plus `/remember`, `/forget`, `/model`, `/orchestra`) or hold the mic for **on-device** voice input via whisper.cpp. Toggle web search and replies are enriched with live results, with no API key.
 
-**Immortal RAG memory.** Every exchange is embedded into a 768-dimension vector and stored in SQLite with `sqlite-vec` ANN indexing plus FTS5. Ask something new and Memo injects the most relevant past conversations, so the model already knows. No Pinecone, no embeddings API, no cloud vector database.
+**Immortal RAG memory.** Every exchange is embedded into a vector and stored in SQLite with `sqlite-vec` ANN indexing plus FTS5. Ask something new and Memo injects the most relevant past conversations, so the model already knows. No Pinecone, no embeddings API, no cloud vector database.
 
 </td>
 <td align="center" width="38%">
@@ -475,7 +483,7 @@ flowchart TB
     UI["<b>Flutter client</b><br/>Linux · Windows · macOS · Android · iOS · web<br/>Chat · Agent · Mail & Twin · Orchestra · Settings · Model Store"]
     UI <-- "REST + SSE · :8090<br/>(or LAN / ngrok / Tailscale)" --> API
 
-    subgraph BE["Go backend · 65 packages · 260+ routes"]
+    subgraph BE["Go backend · 80+ packages · 320+ routes"]
       direction TB
       API["HTTP API · auth · gateway (/v1)"]
       subgraph CORE["Core"]
@@ -515,7 +523,7 @@ flowchart TB
 | ✨ [Features catalog](docs/FEATURES.md) · [UI features](docs/UI_FEATURES.md) | 🔌 [API reference](docs/API_REFERENCE.md) |
 | ✉️ [Mail & Digital Twin](docs/DIGITAL_TWIN_AND_MAIL.md) · [Setup wizard](docs/SETUP_WIZARD.md) | 🔒 [Mail security](docs/MAIL_SECURITY.md) · [Telemetry](docs/TELEMETRY.md) |
 | 📁 [Project folders](docs/PROJECT_FOLDER.md) · [Sub-agents](docs/CHAT_SUBAGENTS.md) · [MCP server](docs/MCP.md) · [Memory notes](docs/MEMORY_NOTES.md) | 🔄 [Auto-update](docs/AUTO_UPDATE.md) · [Self-hosting](docs/SELF_HOSTED.md) |
-| 🛣 [Roadmap](docs/ROADMAP.md) · [Known issues](docs/KNOWN_ISSUES.md) | 🎨 [Design system](frontend/DESIGN.md) · [Release notes](versinNote/v5.2.0.md) |
+| 🛣 [Roadmap](docs/ROADMAP.md) · [Known issues](docs/KNOWN_ISSUES.md) | 🎨 [Design system](frontend/DESIGN.md) · [Release notes](versinNote/v5.3.0.md) |
 
 Prefer a browsable knowledge base? Open **`obsidian-doc-en/Memo`** (English) or **`obsidian-doc/Memo`** (Türkçe) as an [Obsidian](https://obsidian.md) vault. Full guide: [memocpp.com/guide](https://memocpp.com/guide).
 

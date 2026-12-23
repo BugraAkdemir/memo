@@ -703,13 +703,14 @@ class _MessageBubbleState extends State<_MessageBubble> {
     final index = widget.index;
     final save = widget.onEdit;
     final send = widget.onEditAndSend;
+    final dialog = EditMessageDialog(
+      text: widget.message.content,
+      canSend: send != null && widget.message.isUser && !widget.message.localOnly,
+      removes: widget.later,
+    );
     final result = await showDialog<EditedMessage>(
       context: context,
-      builder: (_) => EditMessageDialog(
-        text: widget.message.content,
-        canSend: send != null && widget.message.isUser && !widget.message.localOnly,
-        removes: widget.later,
-      ),
+      builder: (_) => dialog,
     );
     if (result == null || result.text.isEmpty) return;
     if (result.send) {
@@ -720,6 +721,8 @@ class _MessageBubbleState extends State<_MessageBubble> {
   }
 
   Future<void> _showDeleteConfirm() async {
+    final index = widget.index;
+    final delete = widget.onDelete;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -738,9 +741,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
         ],
       ),
     );
-    if (confirmed == true) {
-      widget.onDelete?.call(widget.index);
-    }
+    if (confirmed == true) delete?.call(index);
   }
 
   @override

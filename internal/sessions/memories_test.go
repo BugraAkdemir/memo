@@ -50,6 +50,33 @@ func TestTruncateFrom(t *testing.T) {
 	}
 }
 
+// What could not be removed on the disk is still in the chat: the person would
+// lose the answer without getting a new one.
+func TestRemovingMessagesThatCannotBeSavedKeepsThem(t *testing.T) {
+	m, dir := newTestManager(t)
+	id := m.NewChat()
+	m.AddMessageToSession(id, "user", "first", "", "")
+	m.AddMessageToSession(id, "assistant", "one", "", "")
+	path := filepath.Join(dir, id+".json")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	// A directory that is not empty cannot be replaced, also not by root.
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.TruncateFrom(id, 0); err == nil {
+		t.Error("TruncateFrom reported success")
+	}
+	if err := m.DeleteMessageInSession(id, 0); err == nil {
+		t.Error("DeleteMessageInSession reported success")
+	}
+	msgs := m.GetActiveMessagesForSession(id)
+	if len(msgs) != 2 || msgs[0].Content != "first" || msgs[1].Content != "one" {
+		t.Errorf("the chat is %+v, want both messages", msgs)
+	}
+}
+
 func TestMemoriesOfAnAnswer(t *testing.T) {
 	m, dir := newTestManager(t)
 	id := m.NewChat()

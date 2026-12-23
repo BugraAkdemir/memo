@@ -916,7 +916,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     final chatId = _chatId.isNotEmpty
         ? _chatId
         : (ref.read(activeChatIdProvider).valueOrNull ?? '');
-    if (!_privateRun && chatId.isNotEmpty && ref.read(chatBusyProvider)) {
+    // [_privateRun] is about the last send, which may be long over and was
+    // perhaps made in another chat.
+    final private = _privateRun && ref.read(isSendingProvider);
+    if (!private && chatId.isNotEmpty && ref.read(chatBusyProvider)) {
       final stopping = _stopOnServer(chatId);
       _stopping = stopping;
       unawaited(stopping.whenComplete(() {

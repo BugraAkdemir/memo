@@ -9,6 +9,7 @@ import (
 
 	"memo/internal/api"
 	"memo/internal/config"
+	"memo/internal/doctext"
 	"memo/internal/provider"
 	"memo/internal/sessions"
 )
@@ -89,6 +90,20 @@ func TestAttachedDocument_UnreadableIsRefusedAndSendsNothing(t *testing.T) {
 	}
 	if srv.requests.String() != "" {
 		t.Error("the bytes of the file went to the model")
+	}
+}
+
+// The name of a file is not something a provider said.
+func TestDocumentError_IsNotMistakenForAProvidersError(t *testing.T) {
+	a := &App{cfg: &config.AppConfig{}}
+	for _, err := range []error{doctext.ErrNoText, doctext.ErrProtected, doctext.ErrDamaged, doctext.ErrUnsupported} {
+		msg := a.documentError("billing quota 429.pdf", err)
+		if !strings.Contains(msg, "billing quota 429.pdf") || a.FriendlyError(msg) != msg {
+			t.Errorf("%v: %q became %q", err, msg, a.FriendlyError(msg))
+		}
+		if sig := a.QuotaSignalForError(msg); sig != nil {
+			t.Errorf("%v: taken for an empty allowance: %+v", err, sig)
+		}
 	}
 }
 

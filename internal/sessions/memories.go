@@ -91,10 +91,12 @@ func (m *Manager) TruncateFrom(id string, index int) ([]ChatMessage, error) {
 	if index < 2 && len(s.Messages) >= 2 {
 		s.KeepTitle = true
 	}
-	gone := append([]ChatMessage(nil), s.Messages[index:]...)
-	s.Messages = append([]ChatMessage(nil), s.Messages[:index]...)
+	before := s.Messages
+	gone := append([]ChatMessage(nil), before[index:]...)
+	s.Messages = append([]ChatMessage(nil), before[:index]...)
 	m.touch(s)
 	if err := m.save(s); err != nil {
+		s.Messages = before // nothing was removed on the disk either
 		return nil, err
 	}
 	for _, msg := range gone {

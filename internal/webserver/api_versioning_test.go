@@ -39,6 +39,30 @@ func waitForListening(t *testing.T, port int) {
 	t.Fatalf("server on port %d never started listening", port)
 }
 
+// The goroutine of a stopped server once marked the one that took its place as
+// stopped too. Nobody could stop that one any more: remote access stayed open
+// although it was switched off.
+func TestRestart_TheNewServerCountsAsRunning(t *testing.T) {
+	s := New(&mockBridge{})
+	if err := s.StartHTTPWithAddr(0, "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Stop() })
+	port := s.GetPort()
+	for i := range 10 {
+		if err := s.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.StartHTTPWithAddr(port, "127.0.0.1"); err != nil {
+			t.Fatalf("restart %d: %v", i, err)
+		}
+		time.Sleep(5 * time.Millisecond) // the old goroutine ends
+		if !s.IsRunning() {
+			t.Fatalf("restart %d: the new server counts as stopped", i)
+		}
+	}
+}
+
 // TestAPIVersioning_V1AliasesMirrorUnversionedRoutes is the regression test
 // for TD-2 (BUG_REPORT.md): every "/api/..." route registered in
 // StartHTTPWithAddr must also answer under the mirrored "/api/v1/..."

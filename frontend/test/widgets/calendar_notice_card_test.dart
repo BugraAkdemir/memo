@@ -49,7 +49,10 @@ Future<_Api> _pump(WidgetTester tester, List<Map<String, dynamic>> notices) asyn
       ],
       child: const MaterialApp(
         home: Scaffold(
-          body: Stack(children: [_Gate(), NoticeStack(children: [CalendarNoticeCard()])]),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [_Gate(), NoticeStack(children: [CalendarNoticeCard()])],
+          ),
         ),
       ),
     ),

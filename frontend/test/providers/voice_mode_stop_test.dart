@@ -72,10 +72,11 @@ class _Messages extends MessagesNotifier {
   Future<List<ChatMessage>> build() async => const [];
 
   @override
-  Future<void> sendMessage(String message) async {
+  Future<bool> sendMessage(String message) async {
     sent++;
     final text = await answer.future;
     state = AsyncData([_message('user', message), _message('assistant', text)]);
+    return true;
   }
 }
 

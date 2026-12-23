@@ -233,8 +233,8 @@ class _TopBar extends StatelessWidget {
         ),
       ],
     );
-    final address = Wrap(
-      alignment: WrapAlignment.end,
+    Widget address(WrapAlignment alignment) => Wrap(
+      alignment: alignment,
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 12,
       runSpacing: 8,
@@ -276,13 +276,13 @@ class _TopBar extends StatelessWidget {
         builder: (context, constraints) => constraints.maxWidth < 560
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [status, const SizedBox(height: 8), address],
+                children: [status, const SizedBox(height: 8), address(WrapAlignment.start)],
               )
             : Row(
                 children: [
                   Flexible(child: status),
                   const SizedBox(width: 12),
-                  Flexible(child: address),
+                  Flexible(child: address(WrapAlignment.end)),
                 ],
               ),
       ),
@@ -436,17 +436,25 @@ class _ReferenceSection extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(border: Border(bottom: BorderSide(color: theme.borderSoft))),
-                child: Row(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 6,
                   children: [
-                    Expanded(
-                      child: Text(
-                        L10n.t('dev_gateway_reference_title'),
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: theme.textMain),
-                      ),
+                    Text(
+                      L10n.t('dev_gateway_reference_title'),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: theme.textMain),
                     ),
-                    _apiBadge(L10n.t('dev_gateway_reference_anthropic_badge')),
-                    const SizedBox(width: 6),
-                    _apiBadge(L10n.t('dev_gateway_reference_openai_badge')),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _apiBadge(L10n.t('dev_gateway_reference_anthropic_badge')),
+                        _apiBadge(L10n.t('dev_gateway_reference_openai_badge')),
+                      ],
+                    ),
                   ],
                 ),
               ),

@@ -46,7 +46,14 @@ func TestMirror_PicksUpNoteEditsAndMemoWrites(t *testing.T) {
 	reports := make(chan Report, 32)
 	m := startMirror(t, e, &ready, reports)
 
-	waitFor(t, "startup export", func() bool { return e.pinned("p-memo")["Deploy cuma yapılmaz"].MDID != "" })
+	select {
+	case <-reports: // the notes are written, not only the ids in the store
+	case <-time.After(5 * time.Second):
+		t.Fatal("no startup export")
+	}
+	if e.pinned("p-memo")["Deploy cuma yapılmaz"].MDID == "" {
+		t.Fatal("the exported entry has no id")
+	}
 
 	// The user edits the note: picked up by polling within seconds.
 	e.edit(1, "memo - Kurallar", "Deploy cuma yapılmaz", "Deploy hiçbir gün yapılmaz")

@@ -689,7 +689,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 			logx.Error("Flutter server error", "err", err)
 		}
 		s.mu.Lock()
-		s.running = false
+		if s.srv == srv { // else a new one took its place and is running
+			s.running = false
+		}
 		s.mu.Unlock()
 	}()
 

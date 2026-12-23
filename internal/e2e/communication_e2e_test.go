@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net"
+	"net/http"
 	netmail "net/mail"
 	"net/textproto"
 	"strings"
@@ -75,6 +76,18 @@ func TestCommunicationMailSendWithAgentOffKeepsPermissionsAndNativeTransport(t *
 		}
 	})
 	h.SetAgentEnabled(false)
+	// What was written to whom is kept only for the follow-up radar or for
+	// reply automation.
+	var before struct {
+		Preferences twin.Preferences `json:"preferences"`
+	}
+	decodeInto(t, h.getJSON("/api/twin/state"), &before)
+	before.Preferences.Radar.Enabled = true
+	saved := h.postJSON("/api/twin/preferences", before.Preferences)
+	saved.Body.Close()
+	if saved.StatusCode != http.StatusOK {
+		t.Fatalf("switch the radar on: %d", saved.StatusCode)
+	}
 	sawAccounts, sawSend := false, false
 	h.Fake.Script = func(_ int, req FakeChatRequest) FakeChatResponse {
 		if len(req.Tools) == 0 {

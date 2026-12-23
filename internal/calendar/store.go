@@ -66,10 +66,6 @@ func NewStore(dir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("calendar: schema: %w", err)
 	}
-	if err := addDeletedAt(db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("calendar: schema: %w", err)
-	}
 	return &Store{db: db}, nil
 }
 

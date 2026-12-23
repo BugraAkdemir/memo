@@ -192,6 +192,7 @@ void main() {
           );
           expect(read, ['morning:2026-11-03']);
           // A card that was already read is not reported again.
+          await tester.ensureVisible(find.text(meetingTitle));
           await tester.tap(find.text(meetingTitle));
           await tester.pumpAndSettle();
           expect(

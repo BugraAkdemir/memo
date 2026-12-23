@@ -160,9 +160,12 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
     expect(find.text(label), findsNothing);
+  });
+
+  testWidgets('the wide bar says in words where the words go', (tester) async {
     await pump(tester, width: 1400);
     expect(tester.takeException(), isNull);
-    expect(find.text(label), findsOneWidget);
+    expect(find.text(L10n.t('dest_sent_to', {'vendor': 'OpenRouter'})), findsOneWidget);
   });
 
   testWidgets('a very long project folder name still fits on a phone', (tester) async {

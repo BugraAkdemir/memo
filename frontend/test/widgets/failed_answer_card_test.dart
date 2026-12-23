@@ -1,0 +1,176 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/models/chat.dart';
+import 'package:memo_flutter/models/orchestra_config.dart';
+import 'package:memo_flutter/models/provider_config.dart';
+import 'package:memo_flutter/providers/auth_gate_provider.dart';
+import 'package:memo_flutter/providers/chat_provider.dart';
+import 'package:memo_flutter/providers/only_this_computer_provider.dart';
+import 'package:memo_flutter/providers/orchestra_provider.dart';
+import 'package:memo_flutter/providers/provider_provider.dart';
+import 'package:memo_flutter/providers/settings_provider.dart';
+import 'package:memo_flutter/providers/tasklist_provider.dart';
+import 'package:memo_flutter/widgets/failed_answer_card.dart';
+
+const _failed = [
+  ChatMessage(role: 'user', content: 'hello?', timestamp: ''),
+  ChatMessage(role: 'assistant', content: 'Half an ans\n\n⚠️ The provider has a problem.', timestamp: ''),
+];
+
+class _Api extends MemoApiClient {
+  _Api() : super(baseUrl: 'http://memo.test');
+  final switches = <String>[];
+
+  @override
+  Future<String> getActiveProvider() async => 'Cloud';
+  @override
+  Future<List<ProviderConfig>> getProviders() async => const [
+        ProviderConfig(type: 'openai', name: 'Cloud', model: 'big', enabled: true),
+        ProviderConfig(type: 'ollama', name: 'Ollama', model: 'llama3', enabled: true, onThisComputer: true),
+        ProviderConfig(type: 'codex-cli', name: 'Codex', model: 'codex', enabled: true),
+      ];
+  @override
+  Future<void> setProviderModel(String name, String model, {bool activate = false}) async =>
+      switches.add('$name/$model');
+  @override
+  Future<void> setActiveProvider(String type) async {}
+  @override
+  Future<void> setChatCLIProvider(String chatId, String cliProvider) async {}
+}
+
+class _Messages extends MessagesNotifier {
+  _Messages(this.messages, this.sent);
+  final List<ChatMessage> messages;
+  final List<String> sent;
+  @override
+  Future<List<ChatMessage>> build() async => messages;
+  @override
+  Future<void> sendMessage(String message) async => sent.add(message);
+}
+
+class _Chat extends ActiveChatIdNotifier {
+  @override
+  Future<String> build() async => 'c1';
+}
+
+class _Orchestra extends OrchestraConfigNotifier {
+  _Orchestra(this.on);
+  final bool on;
+  @override
+  Future<OrchestraConfig> build() async => OrchestraConfig(enabled: on);
+}
+
+class _OnlyHere extends OnlyThisComputerNotifier {
+  _OnlyHere(this.on);
+  final bool on;
+  @override
+  Future<OnlyThisComputer?> build() async => OnlyThisComputer(enabled: on);
+}
+
+class _Active extends ActiveProviderNotifier {
+  @override
+  Future<String> build() async => 'Cloud';
+}
+
+Finder get button => find.text(L10n.t('failed_answer_other_model'));
+
+void main() {
+  Future<(_Api, List<String>)> pump(
+    WidgetTester tester, {
+    List<ChatMessage> messages = _failed,
+    bool orchestra = false,
+    bool onlyHere = false,
+  }) async {
+    L10n.setLocale(MemoLocale.en);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final api = _Api();
+    final sent = <String>[];
+    tester.view.physicalSize = const Size(360, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        prefsProvider.overrideWithValue(prefs),
+        authGateProvider.overrideWith(
+          (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
+        ),
+        activeChatIdProvider.overrideWith(_Chat.new),
+        messagesProvider.overrideWith(() => _Messages(messages, sent)),
+        orchestraConfigProvider.overrideWith(() => _Orchestra(orchestra)),
+        onlyThisComputerProvider.overrideWith(() => _OnlyHere(onlyHere)),
+        activeProviderTypeProvider.overrideWith(_Active.new),
+        chatTaskForProvider.overrideWith((ref, chatId) => null),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(
+          body: Align(alignment: Alignment.bottomCenter, child: FailedAnswerCard()),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    return (api, sent);
+  }
+
+  testWidgets('asks the same question again with the model that is picked', (tester) async {
+    final (api, sent) = await pump(tester);
+    expect(tester.takeException(), isNull);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('Codex'), findsNothing, reason: 'an agent is not another model');
+    await tester.tap(find.text('llama3'));
+    await tester.pumpAndSettle();
+    expect(api.switches, ['Ollama/llama3']);
+    expect(sent, ['hello?']);
+  });
+
+  testWidgets('closing the list changes and sends nothing', (tester) async {
+    final (api, sent) = await pump(tester);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(api.switches, isEmpty);
+    expect(sent, isEmpty);
+  });
+
+  testWidgets('a question with a picture is not sent without it', (tester) async {
+    final (api, sent) = await pump(tester, messages: [
+      const ChatMessage(role: 'user', content: 'what is this?', imagePath: '/x.png', timestamp: ''),
+      _failed.last,
+    ]);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('llama3'));
+    await tester.pumpAndSettle();
+    expect(api.switches, hasLength(1));
+    expect(sent, isEmpty);
+  });
+
+  testWidgets('with "Only on this computer" no cloud model is offered', (tester) async {
+    await pump(tester, onlyHere: true);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('llama3'), findsOneWidget);
+    expect(find.text('big'), findsNothing);
+  });
+
+  testWidgets('stays away while Orchestra chooses the models', (tester) async {
+    await pump(tester, orchestra: true);
+    expect(button, findsNothing);
+  });
+
+  testWidgets('stays away after a good answer', (tester) async {
+    await pump(tester, messages: const [
+      ChatMessage(role: 'user', content: 'hello?', timestamp: ''),
+      ChatMessage(role: 'assistant', content: 'Hi! ⚠️ is a warning sign.', timestamp: ''),
+    ]);
+    expect(button, findsNothing);
+  });
+}

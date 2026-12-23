@@ -13,6 +13,7 @@ import '../models/provider_models.dart';
 import '../widgets/chat_model_selection.dart';
 import '../widgets/words_destination_badge.dart';
 export '../widgets/chat_model_selection.dart' show providerModelPickerEntries;
+import '../widgets/failed_answer_card.dart';
 import '../widgets/quota_notice_card.dart';
 import '../widgets/model_picker.dart';
 import '../models/model_display.dart';
@@ -318,6 +319,8 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                     ),
                     // Quota notice (allowance ran out / running low) — only when there is one.
                     const QuotaNoticeCard(),
+                    // The last answer failed: ask again with another model.
+                    const FailedAnswerCard(),
                     if (activeId != null) SubagentTray(chatId: activeId),
                     // ─── Input ────────────────────────────────
                     composer,

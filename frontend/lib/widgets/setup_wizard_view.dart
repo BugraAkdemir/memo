@@ -216,41 +216,37 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   /// provider instead — the wizard used to only ever offer the local-model
   /// path, forcing a multi-GB download even for someone who just wants to
   /// plug in an OpenAI/Gemini/Claude key. Reuses the same dialog Settings →
-  /// Providers uses to add one, then activates whichever provider it created
-  /// (diffed against the pre-dialog list, since the dialog only returns a
-  /// bool) so the wizard's own "ready" state reflects it immediately.
-  Future<void> _connectProvider() async {
-    Set<String> before = {};
+  /// Providers uses to add one, then activates the provider it saved, so the
+  /// wizard's own "ready" state reflects it immediately.
+  Future<void> _connectProvider({String? type}) async {
     try {
-      before = (await ref.read(
-        providerListProvider.future,
-      )).map((p) => p.name).toSet();
-    } catch (_) {
-      // Fall through — the diff below then treats every provider as "new",
-      // which just means we (re-)activate whichever one comes back first.
+      // The dialog picks a free name from this list.
+      await ref.read(providerListProvider.future);
+    } catch (e) {
+      debugPrint('setup: could not read the saved providers: $e');
     }
     if (!mounted) return;
 
+    String? saved;
     final added = await showDialog<bool>(
       context: context,
-      builder: (_) => const ProviderConfigDialog(),
+      builder: (_) => ProviderConfigDialog(
+        initialType: type,
+        onSaved: (name) => saved = name,
+      ),
     );
-    if (added != true || !mounted) return;
+    final name = saved;
+    if (added != true || name == null || !mounted) return;
 
     ref.invalidate(providerListProvider);
     try {
-      final after = await ref.read(providerListProvider.future);
-      final fresh = after.where((p) => !before.contains(p.name));
-      if (fresh.isNotEmpty) {
-        final name = fresh.first.name;
-        await ref.read(apiClientProvider).setActiveProvider(name);
-        ref.read(activeProviderTypeProvider.notifier).setActive(name);
-        if (mounted) {
-          setState(() {
-            _providerConfigured = true;
-            _activeProviderName = name;
-          });
-        }
+      await ref.read(apiClientProvider).setActiveProvider(name);
+      ref.read(activeProviderTypeProvider.notifier).setActive(name);
+      if (mounted) {
+        setState(() {
+          _providerConfigured = true;
+          _activeProviderName = name;
+        });
       }
     } catch (_) {
       // Provider was saved either way (updateProvider already succeeded

@@ -253,11 +253,11 @@ void main() {
               builder: (_) => const Scaffold(body: BackupRestoreTab()),
             ),
           ),
-          child: const Text('settings'),
+          child: const Icon(Icons.settings),
         ),
       ),
     );
-    await tester.tap(find.text('settings'));
+    await tester.tap(find.byIcon(Icons.settings).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text(L10n.t('backup_restore_btn_short')));
     await tester.pumpAndSettle();

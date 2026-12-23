@@ -338,7 +338,7 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
       await _api.pullSync(withoutCopy: withoutCopy);
       // Watched from here on, so its end is noticed even when it is quick.
       _sync = {..._sync, 'op': 'restore'};
-      if (!mounted) return _followRestore();
+      if (!mounted) return await _followRestore();
       setState(() {});
       await _loadSyncStatus();
     } catch (e) {

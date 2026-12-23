@@ -3,10 +3,61 @@
 package app
 
 import (
+	"context"
+	"slices"
 	"testing"
 
 	"memo/internal/provider"
 )
+
+// The list that comes with a save is the list: a removed model stays removed.
+func TestUpdateProvider_ExplicitModelListReplacesTheSavedOne(t *testing.T) {
+	a := newSendMessageTestApp(t, &capturedRequests{})
+	ctx, cancel := context.WithCancel(context.Background())
+	a.lifecycleCtx = ctx
+	t.Cleanup(cancel)
+
+	ids := func() (out []string) {
+		cfg, _ := a.providerConfigByName("mine")
+		for _, m := range cfg.Models {
+			out = append(out, m.ID)
+		}
+		return out
+	}
+	cfg := provider.ProviderConfig{
+		Type: provider.ProviderCustom, Name: "mine", BaseURL: "http://127.0.0.1:1", Model: "a", ContextTokens: 1000,
+		Models: []provider.ConfiguredModel{{ID: "a"}, {ID: "b"}, {ID: "c"}},
+	}
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("models = %v", got)
+	}
+	cfg.Models = []provider.ConfiguredModel{{ID: "a"}}
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("models = %v after b and c were removed", got)
+	}
+	// The model in use belongs to the list, whatever the client sent.
+	cfg.Model = "d"
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a", "d"}) {
+		t.Errorf("models = %v, want the one in use added", got)
+	}
+	// An empty list is what a client sends for a provider that never had one.
+	cfg.Models = []provider.ConfiguredModel{}
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a", "d"}) {
+		t.Errorf("models = %v, an empty list must not wipe the saved choices", got)
+	}
+}
 
 // TestIsSessionProviderName covers the check reinitProviderAndOrchestra uses
 // to stop a previously-active per-session provider (Claude Code CLI / Codex

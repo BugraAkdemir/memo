@@ -2059,6 +2059,10 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			TopP        float64               `json:"top_p"`
 			MaxTokens   int                   `json:"max_tokens"`
 			EffortLevel string                `json:"effort_level"`
+			// Both are missing in what older clients and the terminal send; the
+			// saved value stays then (UpdateProvider does it for the models).
+			Models        []provider.ConfiguredModel `json:"models"`
+			ContextTokens *int                       `json:"context_tokens"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
@@ -2070,12 +2074,23 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			APIKey:      req.APIKey,
 			BaseURL:     req.BaseURL,
 			Model:       req.Model,
+			Models:      req.Models,
 			Enabled:     req.Enabled,
 			Priority:    req.Priority,
 			Temperature: req.Temperature,
 			TopP:        req.TopP,
 			MaxTokens:   req.MaxTokens,
 			EffortLevel: req.EffortLevel,
+		}
+		if req.ContextTokens != nil {
+			cfg.ContextTokens = max(0, *req.ContextTokens)
+		} else {
+			for _, old := range s.fullBridge.GetProviders() {
+				if old.Name == cfg.Name {
+					cfg.ContextTokens = old.ContextTokens
+					break
+				}
+			}
 		}
 		if err := s.fullBridge.UpdateProvider(cfg); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

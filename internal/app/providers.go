@@ -46,8 +46,14 @@ func (a *App) UpdateProvider(cfg provider.ProviderConfig) error {
 	if a.providerCfgMgr == nil {
 		return fmt.Errorf("provider system not initialized")
 	}
-	// Older clients send only the active model. Preserve their earlier choices.
-	if cfg.Models == nil {
+	// A list the client sent replaces the saved one, so that a removed model is
+	// gone; the model in use is always part of it. Older clients send only the
+	// active model: preserve their earlier choices.
+	if len(cfg.Models) > 0 {
+		if cfg.Model != "" && cfg.ModelKind(cfg.Model) == "" {
+			cfg.Models = append(cfg.Models, provider.ConfiguredModel{ID: cfg.Model})
+		}
+	} else {
 		for _, old := range a.providerCfgMgr.GetAll() {
 			if old.Name == cfg.Name {
 				cfg.Models = append([]provider.ConfiguredModel(nil), old.Models...)

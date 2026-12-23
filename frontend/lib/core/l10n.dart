@@ -611,6 +611,23 @@ class L10n {
     'agent_undo_changed_create':
         'Bu dosyayı ajan oluşturdu ama sonra değişti, o yüzden silinmez. Dosya kalsın ve bu değişiklik listeden çıksın mı?',
     'agent_undo_failed': 'Geri alma başarısız: \${e}',
+    'changes_title': 'Değişen dosyalar',
+    'changes_more': 've \${n} dosya daha',
+    'changes_open': 'Farkları gör',
+    'changes_undo': 'Hepsini geri al',
+    'changes_undo_one': 'Bu dosyayı geri al',
+    'changes_undo_title': 'Değişiklikler geri alınsın mı?',
+    'changes_undo_ask':
+        'Bu yanıtta değişen dosyalar önceki hâline döner. Daha sonra değişmiş dosyalara dokunulmaz.',
+    'changes_undone': 'Geri alındı: \${files}',
+    'changes_kept': 'Sonradan değiştiği için dokunulmadı: \${files}',
+    'changes_state_undone': 'Geri alındı',
+    'changes_created': 'yeni',
+    'changes_deleted': 'silindi',
+    'changes_folder': 'Klasör silindi. Geri alınca içindekilerle birlikte geri gelir.',
+    'changes_no_text': 'Bu dosya satır satır gösterilemiyor.',
+    'changes_later': 'Bu dosya bu yanıttan sonra yeniden değişti.',
+    'changes_commands': 'Komutların değiştirdiği dosyalar bu listede görünmez.',
 
     // Agent mode toggle
     'agent_mode_section': 'Agent Modu',
@@ -3967,6 +3984,24 @@ class L10n {
     'agent_undo_changed_create':
         'The agent created this file, but it was changed since, so it is not deleted. Leave it and drop this change from the list?',
     'agent_undo_failed': 'Undo failed: \${e}',
+    'changes_title': 'Changed files',
+    'changes_more': 'and \${n} more',
+    'changes_open': 'Show changes',
+    'changes_undo': 'Undo all',
+    'changes_undo_one': 'Undo this file',
+    'changes_undo_title': 'Undo these changes?',
+    'changes_undo_ask':
+        'The files this reply changed go back to how they were. Files that were changed later are left alone.',
+    'changes_undone': 'Undone: \${files}',
+    'changes_kept': 'Left alone because it was changed later: \${files}',
+    'changes_state_undone': 'Undone',
+    'changes_created': 'new',
+    'changes_deleted': 'deleted',
+    'changes_folder':
+        'The folder was deleted. Undo brings it back with everything in it.',
+    'changes_no_text': 'This file cannot be shown line by line.',
+    'changes_later': 'This file was changed again after this reply.',
+    'changes_commands': 'Files changed by commands are not in this list.',
 
     'agent_mode_section': 'Agent Mode',
     'agent_mode_off_label': 'Agent Mode Disabled',

@@ -212,6 +212,7 @@ Memo, tam bilgisayar kontrolüne sahip bir yapay zeka ajanı olarak davranır:
 - **Soru, ne olacağını gösterir:** komutun tamamı ve çalışacağı klasör ya da dosya ve değişen satırlar, gerçek sayılarla. Kısaltılan yer bunu söyler ve dokununca açılır.
 - **Cevaplar:** bir kez izin ver, hep izin ver (bu komuta ya da bu dosya aracına, bu projede; Ayarlar › Ajan İzinleri'nden kaldırılır), reddet, reddet ve nedenini yaz (ajan okur). Mesaj göndermek, dosya silmek ve projeden çıkmak her seferinde sorulur.
 - **Cevap vermemek "şimdi değil" demektir:** ajana söylenir, o adım olmadan devam eder. Ekrandaki soru 15 dakika, gizli pencerenin arkasındaki 5 dakika, kimsenin görmediği 60 saniye bekler; bu süre turun süresinden sayılmaz. Masaüstü penceresi öne gelir, tepsi menüsü Memo'nun beklediğini söyler; telefona bildirim düşer.
+- **Değişen dosyalar kartı:** dosya değiştiren bir yanıt, değişen dosyaların listesiyle biter (eklenen ve silinen satırlar); farklar bir dokunuşla açılır, hepsi ya da tek dosya geri alınabilir.
 - **Geri alma sohbete aittir:** dosyanın adını söyler ve önce sorar, sonradan değişmiş bir dosyanın üzerine asla yazmaz (ikisini de saklayabilirsin), silinen dosya ve klasörleri de geri getirir. Kabuk komutlarını kapsamaz.
 - **6 Politika Tipi:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever.
 - **Oturum Kalıcılığı:** İzinler `data/permissions.json`'da saklanır.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"memo/internal/logx"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -713,8 +714,15 @@ func (l *agentEventLog) add(ev interface{}) {
 		return
 	}
 	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now, ok := ev.(agent.AgentEvent); ok && now.Type == agent.EventFileChanges {
+		// Each one replaces the shorter list the turn sent before.
+		l.events = slices.DeleteFunc(l.events, func(old interface{}) bool {
+			e, ok := old.(agent.AgentEvent)
+			return ok && e.Type == agent.EventFileChanges && e.TurnID == now.TurnID
+		})
+	}
 	l.events = append(l.events, ev)
-	l.mu.Unlock()
 }
 
 // snapshot returns a defensive copy — the caller (finishStream, eventually

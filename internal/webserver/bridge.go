@@ -143,6 +143,8 @@ type FullBridge interface {
 	AgentPermissionSeen(requestID string, visible bool) (waitSecs int, err error)
 	PeekAgentUndo(chatID string) (agent.UndoInfo, error)
 	UndoAgentEdit(chatID, id string, keepBoth bool) (agent.UndoInfo, error)
+	AgentTurnChanges(chatID, turnID string) ([]agent.FileDiff, error)
+	UndoAgentTurn(chatID, turnID, name string) (agent.TurnUndo, error)
 	SetAgentAutoPermission(enabled bool) error
 	GetAgentAutoPermission() bool
 

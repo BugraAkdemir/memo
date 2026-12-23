@@ -110,6 +110,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `DELETE` | `/api/agent/permissions` | Revoke (with `?id=`) or clear all permissions |
 | `GET` | `/api/agent/undo?chat_id=` | The chat's last file change by the agent: `{id, path, name, action, time, changed_since}`; 404 when there is none. Needs the agent permission |
 | `POST` | `/api/agent/undo` | `{chat_id?, id?, keep_both?}` takes that change back. 409 when the file was changed since (or `id` is no longer the last change); `keep_both` then leaves the file and writes the earlier version next to it (`kept_as`) |
+| `GET` | `/api/agent/changes?chat_id=&turn_id=` | What one agent turn changed: `[{name, action, added, removed, folder?, no_text?, diff, changed_since?}]`. `turn_id` comes from the turn's `file_changes` event; 404 when nothing is recorded any more. Files changed by shell commands are not in it. Needs the agent permission |
+| `POST` | `/api/agent/changes` | `{chat_id, turn_id, name?}` puts these files (or the one named) back to how they were before the turn: `{restored, kept}`. Files changed after the turn are left alone and listed in `kept` |
 
 ### 💚 WhatsApp
 | Method | Endpoint | Description |

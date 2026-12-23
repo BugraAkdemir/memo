@@ -669,7 +669,7 @@ func (e *Executor) Undo(sessionID, wantID string, keepBoth bool) (UndoInfo, erro
 
 func (e *Executor) logEvent(sessionID string, ev AgentEvent) {
 	if ev.Type == EventPermissionRequest || ev.Type == EventFinalResponse ||
-		ev.Type == EventNarrationDelta || ev.Type == EventNarration {
+		ev.Type == EventNarrationDelta || ev.Type == EventNarration || ev.Type == EventFileChanges {
 		return // we only log tool executions (results/errors); model text is not an audit event
 	}
 

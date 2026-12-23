@@ -8,10 +8,12 @@ import '../core/clipboard_copy.dart';
 import '../core/theme.dart';
 import '../models/chat.dart';
 import '../models/agent.dart';
+import '../models/agent_timeline.dart';
 import '../models/task_list.dart';
 import '../core/l10n.dart';
 import '../core/mention_style.dart';
 import 'agent/agent_timeline.dart';
+import 'agent/changes_card.dart';
 import 'agent/task_activity_block.dart';
 import 'chat_image.dart';
 import 'code_block.dart';
@@ -585,6 +587,14 @@ class _MessageBubbleState extends State<_MessageBubble> {
               apiBaseUrl: widget.apiBaseUrl,
               isUser: isUser,
             ),
+          if (!isUser && widget.message.agentEvents != null)
+            for (final turn
+                in fileChangesByTurn(widget.message.agentEvents!).entries)
+              ChangesCard(
+                key: ValueKey('changes-${turn.key}'),
+                turnId: turn.key,
+                files: turn.value,
+              ),
           if (_hovering || (isUser && showTime)) ...[
             const SizedBox(height: 6),
             Wrap(

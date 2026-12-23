@@ -2676,6 +2676,37 @@ class MemoApiClient {
     return AgentUndoInfo.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
+  /// What the agent turn [turnId] of [chatId] changed, with the changed lines.
+  Future<List<AgentFileChange>> agentTurnChanges(
+    String chatId,
+    String turnId,
+  ) async {
+    final res = await _dio.get(
+      '/api/agent/changes',
+      queryParameters: {'chat_id': chatId, 'turn_id': turnId},
+    );
+    return AgentFileChange.listFromJson(res.data);
+  }
+
+  /// Puts these files (or only [name]) back to how they were before the turn.
+  /// Files that were changed after it are left alone and returned as kept.
+  Future<({List<String> restored, List<String> kept})> undoAgentTurn(
+    String chatId,
+    String turnId, {
+    String name = '',
+  }) async {
+    final res = await _dio.post(
+      '/api/agent/changes',
+      data: {'chat_id': chatId, 'turn_id': turnId, 'name': name},
+    );
+    final data = res.data;
+    List<String> names(String key) => [
+          if (data is Map && data[key] is List)
+            for (final n in data[key] as List) '$n',
+        ];
+    return (restored: names('restored'), kept: names('kept'));
+  }
+
   /// Get auto-permission mode (Shift+Tab).
   Future<bool> getAgentAutoPermission() async {
     final res = await _dio.get('/api/agent/auto-permission');

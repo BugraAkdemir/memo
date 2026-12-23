@@ -94,6 +94,7 @@ type BackupScope struct {
 	bm    *BackupManager
 	entry BackupEntry // the fields shared by every backup of the call
 	ids   []string
+	paths []string // what was backed up, also when nothing came of it
 }
 
 // Begin starts the backups of one tool call of a chat. Create is the createBackup
@@ -112,6 +113,7 @@ func (s *BackupScope) Create(path string) error {
 		return err
 	}
 	s.ids = append(s.ids, id)
+	s.paths = append(s.paths, path)
 	return nil
 }
 
@@ -301,13 +303,18 @@ func (bm *BackupManager) lastLocked(sessionID string) int {
 	return old
 }
 
-func (e BackupEntry) undoInfo() UndoInfo {
-	info := UndoInfo{ID: e.ID, Path: e.FilePath, Name: e.FilePath, Action: e.Action, Tool: e.Tool, Time: e.Timestamp}
+// displayName is the path inside the project, or the full path.
+func (e BackupEntry) displayName() string {
 	if e.Project != "" {
 		if rel, err := filepath.Rel(e.Project, e.FilePath); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			info.Name = rel
+			return rel
 		}
 	}
+	return e.FilePath
+}
+
+func (e BackupEntry) undoInfo() UndoInfo {
+	info := UndoInfo{ID: e.ID, Path: e.FilePath, Name: e.displayName(), Action: e.Action, Tool: e.Tool, Time: e.Timestamp}
 	now := fileState(e.FilePath)
 	switch {
 	case now == e.beforeState() && now != "" && now != stateFolder:

@@ -341,6 +341,12 @@ func (b *swarmStubBridge) PeekAgentUndo(chatID string) (agent.UndoInfo, error) {
 func (b *swarmStubBridge) UndoAgentEdit(chatID, id string, keepBoth bool) (agent.UndoInfo, error) {
 	return agent.UndoInfo{}, agent.ErrNothingToUndo
 }
+func (b *swarmStubBridge) AgentTurnChanges(chatID, turnID string) ([]agent.FileDiff, error) {
+	return nil, agent.ErrNothingToUndo
+}
+func (b *swarmStubBridge) UndoAgentTurn(chatID, turnID, name string) (agent.TurnUndo, error) {
+	return agent.TurnUndo{}, agent.ErrNothingToUndo
+}
 func (b *swarmStubBridge) SetAgentAutoPermission(enabled bool) error                   { return nil }
 func (b *swarmStubBridge) GetAgentAutoPermission() bool                                { return false }
 func (b *swarmStubBridge) SearchModels(query string) ([]modelstore.HFModelResult, error) {

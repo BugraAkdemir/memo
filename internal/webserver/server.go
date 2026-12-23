@@ -398,6 +398,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/agent/auto-permission", s.requirePermission(s.handleAgentAutoPermission, hasAgentPerm))
 	// Strict: its GET names a file on this computer.
 	route("/api/agent/undo", s.requirePermissionStrict(s.handleAgentUndo, hasAgentPerm))
+	// Strict as well: its GET shows the content of files.
+	route("/api/agent/changes", s.requirePermissionStrict(s.handleAgentChanges, hasAgentPerm))
 
 	// Normal-chat sub-agents use the same agent permission as their parent.
 	route("/api/subagents", s.requirePermission(s.handleChatSubAgents, hasAgentPerm))

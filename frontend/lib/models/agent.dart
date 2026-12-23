@@ -26,6 +26,10 @@ class AgentEvent {
   /// How long the question waits before the agent goes on without an answer.
   final int? waitSecs;
 
+  // Set on file_changes only: the turn, and the files it has changed so far.
+  final String? turnId;
+  final List<AgentFileChange> files;
+
   const AgentEvent({
     required this.type,
     this.requestId,
@@ -42,6 +46,8 @@ class AgentEvent {
     this.riskDetail,
     this.remember,
     this.waitSecs,
+    this.turnId,
+    this.files = const [],
   });
 
   factory AgentEvent.fromJson(Map<String, dynamic> json) => AgentEvent(
@@ -60,6 +66,8 @@ class AgentEvent {
         riskDetail: json['risk_detail'] as String?,
         remember: json['remember'] as String?,
         waitSecs: json['wait_secs'] as int?,
+        turnId: json['turn_id'] as String?,
+        files: AgentFileChange.listFromJson(json['files']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -78,6 +86,67 @@ class AgentEvent {
         if (riskDetail != null) 'risk_detail': riskDetail,
         if (remember != null) 'remember': remember,
         if (waitSecs != null) 'wait_secs': waitSecs,
+        if (turnId != null) 'turn_id': turnId,
+        if (files.isNotEmpty) 'files': [for (final f in files) f.toJson()],
+      };
+}
+
+/// One file or folder an agent turn changed.
+class AgentFileChange {
+  /// Path inside the project, or the full path.
+  final String name;
+
+  /// 'modify', 'create' or 'delete'.
+  final String action;
+  final int added;
+  final int removed;
+  final bool folder;
+
+  /// No lines to show: a picture, a very large file, a version that is no
+  /// longer kept.
+  final bool noText;
+
+  /// The changed lines ('+', '-' or ' ' in front); only when they were asked for.
+  final String diff;
+
+  /// The file is not as the turn left it any more.
+  final bool changedSince;
+
+  const AgentFileChange({
+    required this.name,
+    this.action = 'modify',
+    this.added = 0,
+    this.removed = 0,
+    this.folder = false,
+    this.noText = false,
+    this.diff = '',
+    this.changedSince = false,
+  });
+
+  factory AgentFileChange.fromJson(Map<String, dynamic> json) => AgentFileChange(
+        name: json['name'] as String? ?? '',
+        action: json['action'] as String? ?? 'modify',
+        added: (json['added'] as num?)?.toInt() ?? 0,
+        removed: (json['removed'] as num?)?.toInt() ?? 0,
+        folder: json['folder'] as bool? ?? false,
+        noText: json['no_text'] as bool? ?? false,
+        diff: json['diff'] as String? ?? '',
+        changedSince: json['changed_since'] as bool? ?? false,
+      );
+
+  static List<AgentFileChange> listFromJson(dynamic json) => [
+        if (json is List)
+          for (final f in json)
+            if (f is Map) AgentFileChange.fromJson(Map<String, dynamic>.from(f)),
+      ];
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'action': action,
+        'added': added,
+        'removed': removed,
+        if (folder) 'folder': folder,
+        if (noText) 'no_text': noText,
       };
 }
 

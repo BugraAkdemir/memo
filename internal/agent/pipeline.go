@@ -40,7 +40,7 @@ type AgentEvent struct {
 	Content     string          `json:"content,omitempty"`
 	Preview     string          `json:"preview,omitempty"`
 
-	// The rest is set on permission_request only.
+	// Cwd to WaitSecs are set on permission_request only.
 
 	// Cwd is the folder the tool works in.
 	Cwd string `json:"cwd,omitempty"`
@@ -54,6 +54,10 @@ type AgentEvent struct {
 	// WaitSecs is how long the question waits unless a client says somebody is
 	// looking at it (Executor.MarkPermissionSeen).
 	WaitSecs int `json:"wait_secs,omitempty"`
+
+	// TurnID and Files are set on file_changes only (see changes.go).
+	TurnID string       `json:"turn_id,omitempty"`
+	Files  []FileChange `json:"files,omitempty"`
 }
 
 // AgentProvider is an interface that wraps ChatCompletion.
@@ -115,6 +119,8 @@ type Pipeline struct {
 	// chat). Set by the Executor; empty in a run without a chat.
 	sessionID string
 	turnID    string
+	// changes lists the files this turn changed so far (reportChanges).
+	changes []FileChange
 
 	// denyReason returns what the person wrote when they refused requestID
 	// ("" = nothing). Set by the Executor.
@@ -785,6 +791,7 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 						Content:    result,
 					})
 				}
+				p.reportChanges(backups, onEvent)
 			}
 		}
 

@@ -119,6 +119,24 @@ func (a *App) UndoAgentEdit(chatID, id string, keepBoth bool) (agent.UndoInfo, e
 	return a.agentExecutor.Undo(chatID, id, keepBoth)
 }
 
+// AgentTurnChanges lists the files one agent turn of a chat changed, with the
+// changed lines.
+func (a *App) AgentTurnChanges(chatID, turnID string) ([]agent.FileDiff, error) {
+	if a.agentExecutor == nil {
+		return nil, agent.ErrNothingToUndo
+	}
+	return a.agentExecutor.TurnDiffs(chatID, turnID)
+}
+
+// UndoAgentTurn puts them back to how they were before the turn (name limits it
+// to one file). Files changed after the turn are left alone.
+func (a *App) UndoAgentTurn(chatID, turnID, name string) (agent.TurnUndo, error) {
+	if a.agentExecutor == nil {
+		return agent.TurnUndo{}, agent.ErrNothingToUndo
+	}
+	return a.agentExecutor.UndoTurn(chatID, turnID, name)
+}
+
 // SetAgentAutoPermission toggles the Shift+Tab auto-permission mode.
 func (a *App) SetAgentAutoPermission(enabled bool) error {
 	if a.agentExecutor == nil {

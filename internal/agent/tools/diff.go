@@ -159,6 +159,16 @@ func cutLine(s string) string {
 	return string(r[:previewMaxLineRunes]) + fmt.Sprintf(T(" [satırın %d karakteri daha var]", " [%d more characters on this line]"), n-previewMaxLineRunes)
 }
 
+// DiffOf is the difference of two texts as changePreview shows it, with the
+// number of added and removed lines.
+func DiffOf(oldText, newText string) (diff string, added, removed int) {
+	lines, added, removed := diffLines(oldText, newText)
+	if len(lines) == 0 {
+		return "", 0, 0
+	}
+	return renderDiff(lines, previewMaxLines), added, removed
+}
+
 // changePreview is what a permission question shows for a file change: the path,
 // the real number of added and removed lines, and the diff.
 func changePreview(path, oldText, newText string) string {

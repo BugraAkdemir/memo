@@ -212,6 +212,7 @@ Memo acts as an AI agent with full computer control:
 - **The question shows what will happen:** the whole command and its folder, or the file and its changed lines with real counts. What is shortened says so and opens with a tap.
 - **Answers:** allow once, always allow (this command, or this file tool, in this project; removable in Settings › Agent Permissions), deny, deny and say why (the agent reads it). Sending messages, deleting files and leaving the project are asked every time.
 - **No answer means "not now":** the agent is told and goes on without the step. A question on screen waits 15 minutes, behind a hidden window 5, unseen 60 seconds; that time does not count against the turn. The desktop window comes forward and the tray menu says that Memo waits; a phone gets a notification.
+- **Changes card:** a reply that changed files ends with the list of them (lines added and removed); the differences open with a tap, and all of it or one file can be taken back.
 - **Undo is per chat:** it names the file and asks first, never overwrites a file that was changed since (you can keep both), and also brings back deleted files and folders. Shell commands are not covered.
 - **6 Policy Types:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever
 - **Session Persistence:** Permissions stored in `data/permissions.json`

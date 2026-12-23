@@ -218,6 +218,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/telemetry/consent", s.adminOnly(s.handleTelemetryConsent))
 	route("/api/telemetry/reset-id", s.adminOnly(s.handleTelemetryResetID))
 	route("/api/telemetry/delete", s.adminOnly(s.handleTelemetryDelete))
+	// "Only on this computer": the chat's privacy badge reads it for everybody,
+	// only an admin turns it.
+	route("/api/privacy/only-this-computer", s.adminWrites(s.handleOnlyThisComputer))
 	route("/api/image", s.handleImage)
 	route("/api/chat/export", s.handleExportChat)
 	route("/api/chat/title", s.handleGenerateTitle)

@@ -105,3 +105,5 @@ web_search:
 
 active_provider: ""
 beta: false
+# Block every model that does not run on this computer (Settings > Privacy)
+only_this_computer: false

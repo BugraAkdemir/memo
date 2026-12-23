@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"memo/internal/logx"
 	"time"
@@ -11,6 +12,7 @@ import (
 	// for why it can't be imported by internal/provider directly.
 	_ "memo/internal/agentcli"
 	"memo/internal/config"
+	"memo/internal/localonly"
 	"memo/internal/orchestra"
 	"memo/internal/provider"
 	"memo/internal/telemetry"
@@ -26,6 +28,7 @@ func (a *App) GetProviders() []provider.ProviderConfig {
 	}
 	configs := a.providerCfgMgr.GetAll()
 	for i, cfg := range configs {
+		configs[i].OnThisComputer = provider.OnThisComputer(cfg)
 		// "Connected" is something that happened: the last message or test with
 		// exactly this key and model went through. Nothing is claimed before.
 		errText, known := provider.LastResult(cfg)
@@ -186,7 +189,8 @@ func (a *App) TestProviderConnection(cfg provider.ProviderConfig) error {
 		return fmt.Errorf("provider system not initialized")
 	}
 	err := a.providerCfgMgr.TestConnection(&cfg)
-	if !provider.IsOptInOnly(cfg.Type) { // nothing was tried with a web chat
+	var blocked *localonly.Error
+	if !provider.IsOptInOnly(cfg.Type) && !errors.As(err, &blocked) { // else nothing was tried
 		provider.NoteResult(cfg, err)
 	}
 	return err

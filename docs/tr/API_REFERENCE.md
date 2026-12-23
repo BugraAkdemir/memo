@@ -156,6 +156,11 @@ Resmî derlemelerde varsayılan olarak açık; kaynak derlemelerde sen açmadık
 | `/api/telemetry/reset-id` | `POST` | Yeni bir rastgele kurulum kimliği üret |
 | `/api/telemetry/delete` | `POST` | Bu kurulum kimliğiyle tutulan verinin silinmesini iste |
 
+### 🔒 Yalnızca bu bilgisayarda
+| Endpoint | Metot | Açıklama |
+| :--- | :--- | :--- |
+| `/api/privacy/only-this-computer` | `GET`/`PUT` | `{"enabled": bool}` — açıkken bu bilgisayarda çalışmayan hiçbir modele bir şey gönderilmez; engellenen istek bunu söyleyen bir cümleyle biter. Yanıtta `local_model_on_this_computer` da vardır (`api.base_url` başka bir bilgisayarı gösteriyorsa false). Yazma yalnız yöneticiye |
+
 ### 🔄 Uygulama içi güncelleme — bkz. [`AUTO_UPDATE.md`](AUTO_UPDATE.md)
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |

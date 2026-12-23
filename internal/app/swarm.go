@@ -17,6 +17,7 @@ import (
 	"memo/internal/api"
 	"memo/internal/config"
 	"memo/internal/llama"
+	"memo/internal/localonly"
 	"memo/internal/logx"
 	"memo/internal/swarm"
 )
@@ -246,6 +247,9 @@ func (a *App) HostSwarmSetShare(id string, pct float64) error {
 func (a *App) HostSwarmStart(ctxSize int) error {
 	if err := a.requireSwarmBeta(); err != nil {
 		return err
+	}
+	if localonly.On() {
+		return a.onlyThisComputerError(a.t("Swarm'daki diğer bilgisayarlar", "the other computers of the Swarm"))
 	}
 
 	a.swarmMu.Lock()

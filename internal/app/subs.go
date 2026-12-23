@@ -24,7 +24,7 @@ import (
 // It is a Name, not a ProviderType: the sidecar speaks plain OpenAI, so it IS a
 // custom provider, and the name is how Memo tells it apart from one the user
 // added by hand.
-const subsProviderName = "Subscriptions"
+const subsProviderName = provider.SubscriptionsName
 
 // subsGatewayPrefix is the "type" half of the dev gateway's "type/model-id"
 // strings for sidecar models ("subs/claude-sonnet-4-6"). It is not a

@@ -156,6 +156,11 @@ type AppConfig struct {
 	// this flag. Live Mode graduated the same way (see LiveModeConfig) —
 	// its own Enabled toggle, no longer gated by Beta.
 	Beta bool `yaml:"beta" json:"beta"`
+
+	// OnlyThisComputer blocks every model that does not run on this computer:
+	// cloud providers, CLI agents, web chats, voice services, Orchestra roles,
+	// helper calls and fallbacks. Enforced in internal/localonly.
+	OnlyThisComputer bool `yaml:"only_this_computer" json:"only_this_computer"`
 }
 
 // ImageConfig drives automatic image routing: a plain text-model chat turn that

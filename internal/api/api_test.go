@@ -3,12 +3,15 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"memo/internal/localonly"
 )
 
 func TestNewTextMessage(t *testing.T) {
@@ -376,6 +379,28 @@ func TestChatCompletionStream_ErrorSurfacesCleanMessage(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "exceeds the available context size") {
 		t.Errorf("error lost the actual message: %v", err)
+	}
+}
+
+// api.base_url can point at a server on another computer.
+func TestClient_OnlyThisComputer(t *testing.T) {
+	t.Cleanup(func() { localonly.Set(false) })
+	localonly.Set(true)
+	c := NewClient("http://llm.example.invalid/v1", 1)
+	ctx := context.Background()
+	msgs := []Message{NewTextMessage("user", "private")}
+	var blocked *localonly.Error
+	if _, err := c.ChatCompletion(ctx, msgs, 0, 1, 8); !errors.As(err, &blocked) {
+		t.Errorf("ChatCompletion: %v", err)
+	}
+	if _, err := c.ChatCompletionStream(ctx, msgs, 0, 1, 8); !errors.As(err, &blocked) {
+		t.Errorf("ChatCompletionStream: %v", err)
+	}
+	if _, err := c.CreateEmbedding(ctx, "m", "private"); !errors.As(err, &blocked) {
+		t.Errorf("CreateEmbedding: %v", err)
+	}
+	if _, err := c.TranscribeAudio(ctx, []byte("private"), "a.wav"); !errors.As(err, &blocked) {
+		t.Errorf("TranscribeAudio: %v", err)
 	}
 }
 

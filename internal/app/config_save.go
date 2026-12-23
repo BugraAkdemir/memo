@@ -1,6 +1,9 @@
 package app
 
-import "memo/internal/config"
+import (
+	"memo/internal/config"
+	"memo/internal/localonly"
+)
 
 // updateConfig changes the live settings and writes them to disk as one step.
 //
@@ -25,6 +28,7 @@ func (a *App) updateConfig(change func(cfg *config.AppConfig)) error {
 		return nil
 	}
 	change(a.cfg)
+	localonly.Set(a.cfg.OnlyThisComputer)
 	return config.Save(a.cfg)
 }
 

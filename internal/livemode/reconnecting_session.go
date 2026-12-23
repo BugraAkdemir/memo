@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"memo/internal/localonly"
 	"memo/internal/logx"
 )
 
@@ -69,6 +70,9 @@ func NewReconnectingSession(factory SessionFactory) *ReconnectingSession {
 }
 
 func (r *ReconnectingSession) Start(ctx context.Context) error {
+	if err := r.allowed(); err != nil {
+		return err
+	}
 	r.ctx, r.cancel = context.WithCancel(ctx)
 
 	inner := r.factory()
@@ -165,11 +169,21 @@ func (r *ReconnectingSession) setInner(s Session) {
 	r.mu.Unlock()
 }
 
+// allowed ends a running conversation when "Only on this computer" is turned on:
+// every session behind this wrapper is a voice service on the internet.
+func (r *ReconnectingSession) allowed() error { return localonly.Check("the voice service", "") }
+
 func (r *ReconnectingSession) SendAudio(pcm []byte) error {
+	if err := r.allowed(); err != nil {
+		return err
+	}
 	return r.getInner().SendAudio(pcm)
 }
 
 func (r *ReconnectingSession) InjectContext(text string) error {
+	if err := r.allowed(); err != nil {
+		return err
+	}
 	return r.getInner().InjectContext(text)
 }
 

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"memo/internal/localonly"
 	"memo/internal/logx"
 	"memo/internal/truncate"
 )
@@ -84,13 +85,16 @@ func (a *App) FriendlyError(raw string) string {
 
 // ProviderProblem says what is wrong with a provider that is being set up, for
 // the place where the person has its key and model in front of them. code is
-// stable ("key", "credit", "access", "model", "network" or "other"); msg is a
+// stable ("key", "credit", "access", "model", "network", "blocked" or "other"); msg is a
 // sentence in the UI language. Unlike FriendlyError it always gives a sentence,
 // and it speaks about the provider that was tried, not about the one in use.
 func (a *App) ProviderProblem(raw string) (code, msg string) {
 	text := strings.TrimSpace(raw)
 	lower := strings.ToLower(text)
 	status := errStatus(text)
+	if to, ok := localonly.Blocked(text); ok {
+		return "blocked", a.onlyThisComputerText(to)
+	}
 	switch {
 	case status == 402, containsAny(lower, "insufficient_quota", "credit balance", "insufficient balance",
 		"insufficient credits", "out of credits", "billing"):
@@ -129,6 +133,9 @@ func (a *App) ProviderProblem(raw string) (code, msg string) {
 // known is false when nothing about the text says it is a provider/transport
 // failure this function understands.
 func (a *App) classifyProviderError(text string) (msg string, known bool) {
+	if to, ok := localonly.Blocked(text); ok {
+		return a.onlyThisComputerText(to), true
+	}
 	lower := strings.ToLower(text)
 	status := errStatus(text)
 	tag := ""

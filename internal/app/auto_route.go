@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"memo/internal/api"
 	"memo/internal/llama"
+	"memo/internal/localonly"
 	"memo/internal/modelcatalog"
 	"memo/internal/provider"
 	"memo/internal/routecatalog"
@@ -122,7 +123,7 @@ func (a *App) autoRouteCandidates(ctx context.Context) []routeCandidate {
 			gen, hasGen := imageGeneratorFor(cfg)
 			probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 			for _, id := range ids {
-				if id == "" || seen[id] {
+				if id == "" || seen[id] || provider.Allowed(cfg, id) != nil {
 					continue
 				}
 				seen[id] = true
@@ -312,6 +313,9 @@ func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision,
 	needsTools := forceAgent || codeModeActive(ctx) || a.GetAgentEnabled() || a.GetWebSearchEnabled()
 	all := a.autoRouteCandidates(ctx)
 	cs := eligibleRouteCandidates(all, need, vision, needsTools, code)
+	if len(cs) == 0 && localonly.On() {
+		return ctx, a.onlyThisComputerError(a.t("Auto Route'un bulut modelleri", "the cloud models of Auto Route"))
+	}
 	if len(cs) == 0 {
 		return ctx, errors.New(a.t("Auto Route için bu isteğe uygun bağlı model yok. Bir API, abonelik veya yerel sohbet modeli ekle.", "No connected model can handle this Auto Route request. Add an API, subscription or local chat model."))
 	}

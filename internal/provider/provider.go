@@ -338,6 +338,9 @@ type ProviderConfig struct {
 	// Connection check result (not persisted)
 	Connected bool   `json:"connected,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// OnThisComputer is filled in for the app (see the function of that name):
+	// what is sent to this provider does not leave the computer. Not persisted.
+	OnThisComputer bool `json:"on_this_computer,omitempty"`
 }
 
 func (c ProviderConfig) ModelKind(id string) string {
@@ -527,8 +530,16 @@ func RegisterConstructor(pt ProviderType, fn ConstructorFunc) {
 	externalConstructors[pt] = fn
 }
 
-// NewProvider creates a provider by type.
+// NewProvider creates a provider by type. While "Only on this computer" is on it
+// refuses one that would send something away (see Allowed).
 func NewProvider(cfg ProviderConfig) (Provider, error) {
+	if err := Allowed(cfg, cfg.Model); err != nil {
+		return nil, err
+	}
+	return newProvider(cfg)
+}
+
+func newProvider(cfg ProviderConfig) (Provider, error) {
 	switch cfg.Type {
 	case ProviderOpenAI, ProviderCustom:
 		return newOpenAIProvider(cfg)

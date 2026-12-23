@@ -6,6 +6,7 @@ import (
 	"memo/internal/logx"
 
 	"memo/internal/config"
+	"memo/internal/localonly"
 	"memo/internal/orchestra"
 	"memo/internal/provider"
 )
@@ -37,6 +38,9 @@ func (a *App) orchestraErrText(err error) string {
 			"Orchestra'da seçili sağlayıcı (%s) Memo'da ekli değil ya da kapalı. Orchestra ayarlarından başka bir model seç ya da bu sağlayıcıyı ekle.",
 			"The provider chosen in Orchestra (%s) is not set up in Memo or is switched off. Choose another model in the Orchestra settings or add this provider."), missing.Wanted)
 	}
+	if to, ok := localonly.Blocked(err.Error()); ok {
+		return a.onlyThisComputerText(to)
+	}
 	return err.Error()
 }
 
@@ -44,6 +48,9 @@ func (a *App) orchestraErrText(err error) string {
 // instance is used for a configured one; "local" is the model running on this
 // computer.
 func (a *App) orchestraProvider(cfg provider.ProviderConfig) (provider.Provider, error) {
+	if err := provider.Allowed(cfg, ""); err != nil {
+		return nil, err
+	}
 	var router *provider.Router
 	name := cfg.Name
 	if cfg.Type == provider.ProviderLlamaCPP && orchestra.IsLocal(cfg.Name) {

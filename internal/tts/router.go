@@ -52,7 +52,7 @@ func (r *Router) UpdateConfigs(configs []ProviderConfig) {
 			logx.Printf("TTS: invalid provider config for %s: %v", cfg.Type, err)
 			continue
 		}
-		p, err := NewProvider(cfg)
+		p, err := newProvider(cfg) // allowed is asked before each request
 		if err != nil {
 			logx.Printf("TTS: failed to create provider %s: %v", cfg.Type, err)
 			continue
@@ -104,6 +104,10 @@ func (r *Router) Synthesize(ctx context.Context, text string) ([]byte, error) {
 
 	var lastErr error
 	for _, entry := range entries {
+		if err := allowed(entry.cfg); err != nil {
+			lastErr = err
+			continue
+		}
 		audio, err := entry.Synthesize(ctx, text, entry.cfg.Voice)
 		if err == nil {
 			r.resetFailCount(entry)

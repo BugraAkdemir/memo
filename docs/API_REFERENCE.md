@@ -77,10 +77,10 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### 🔌 External Providers
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/providers` | List all provider configs. `connected` is true only after a message or test with exactly that key and model went through; `error` says in words why the last one failed |
+| `GET` | `/api/providers` | List all provider configs. `connected` is true only after a message or test with exactly that key and model went through; `error` says in words why the last one failed; `on_this_computer` is true when nothing sent to it leaves the computer |
 | `PUT` | `/api/providers` | Add/update a provider config. `models` (`[{"id"}]`) replaces the saved list, `context_tokens` the context window; leave either out to keep it. `original_name` renames the provider of that name: whatever uses it (active provider, Orchestra, decisions, pictures, mail replies) moves along; a taken name answers 409 |
 | `DELETE` | `/api/providers` | Delete a provider config |
-| `POST` | `/api/providers/test` | Test provider connection with one short message. A failure carries `error` (a sentence in the UI language), `code` (`key`, `credit`, `access`, `model`, `network`, `other`) and `detail` (the provider's own words) |
+| `POST` | `/api/providers/test` | Test provider connection with one short message. A failure carries `error` (a sentence in the UI language), `code` (`key`, `credit`, `access`, `model`, `network`, `blocked` when "Only on this computer" is on, `other`) and `detail` (the provider's own words) |
 | `GET` | `/api/providers/active` | Get active provider type |
 | `PUT` | `/api/providers/active` | Set active provider |
 | `GET` | `/api/providers/effort-levels` | Reasoning-effort levels for the active model, if supported |
@@ -354,6 +354,11 @@ On by default in official builds; off in source builds unless enabled. The reads
 | `POST` | `/api/telemetry/consent` | `{share: true|false}` — switch daily sharing on or off |
 | `POST` | `/api/telemetry/reset-id` | Make a new random install ID |
 | `POST` | `/api/telemetry/delete` | Ask for the data held under this install ID to be deleted |
+
+### 🔒 Only on this computer
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET`/`PUT` | `/api/privacy/only-this-computer` | `{"enabled": bool}` — while on, nothing is sent to a model that does not run on this computer; a blocked request fails with a sentence that says so. The answer also carries `local_model_on_this_computer` (false when `api.base_url` points at another computer). Writing is admin only |
 
 ### 🔄 In-app updates — see [`AUTO_UPDATE.md`](AUTO_UPDATE.md)
 | Method | Endpoint | Description |

@@ -104,6 +104,7 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"POST", "/api/telemetry/consent"},
 		{"POST", "/api/telemetry/reset-id"},
 		{"POST", "/api/telemetry/delete"},
+		{"PUT", "/api/privacy/only-this-computer"},
 		{"GET", "/api/twin/events"},
 		{"GET", "/api/v1/twin/events"},
 		{"POST", "/api/twin/approve_action"},

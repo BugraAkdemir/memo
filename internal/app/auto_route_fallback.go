@@ -104,6 +104,11 @@ func (f *autoRouteFallback) advance(ctx context.Context) error {
 func budgetAutoRouteRequest(req provider.ChatRequest, c routeCandidate) (provider.ChatRequest, error) {
 	req.Model = c.cfg.Model
 	req.EffortLevel = c.cfg.EffortLevel
+	// The candidate was made at the start of the turn; the switch can have been
+	// turned since.
+	if err := provider.Allowed(c.cfg, ""); err != nil {
+		return req, err
+	}
 	if c.window <= 0 {
 		return req, nil
 	}

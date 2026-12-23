@@ -55,7 +55,7 @@ func (r *Router) UpdateConfigs(configs []ProviderConfig) {
 			logx.Printf("PROVIDER: invalid config for %s: %v", cfg.Type, err)
 			continue
 		}
-		p, err := NewProvider(cfg)
+		p, err := newProvider(cfg) // Allowed is asked before each request
 		if err != nil {
 			logx.Printf("PROVIDER: failed to create %s: %v", cfg.Type, err)
 			continue
@@ -117,6 +117,10 @@ func (r *Router) ChatCompletion(ctx context.Context, req ChatRequest) (*ChatResp
 
 	var lastErr error
 	for _, entry := range entries {
+		if err := Allowed(entry.cfg, req.Model); err != nil {
+			lastErr = err
+			continue
+		}
 		resp, err := entry.ChatCompletion(ctx, req)
 		if err == nil {
 			r.resetFailCount(entry)
@@ -166,6 +170,10 @@ func (r *Router) ChatCompletionStream(ctx context.Context, req ChatRequest) (<-c
 
 	var lastErr error
 	for _, entry := range entries {
+		if err := Allowed(entry.cfg, req.Model); err != nil {
+			lastErr = err
+			continue
+		}
 		ch, err := entry.ChatCompletionStream(ctx, req)
 		if err == nil {
 			r.resetFailCount(entry)
@@ -201,7 +209,10 @@ func (r *Router) CheckConnection(ctx context.Context) []ProviderConfig {
 	for _, entry := range entries {
 		cfg := entry.cfg
 		// Simple test: list models or basic chat
-		_, err := entry.ListModels(ctx)
+		err := Allowed(cfg, cfg.Model)
+		if err == nil {
+			_, err = entry.ListModels(ctx)
+		}
 		if err != nil {
 			cfg.Connected = false
 			cfg.Error = err.Error()
@@ -381,7 +392,7 @@ func (r *Router) HealthCheck(ctx context.Context, interval time.Duration) {
 			r.mu.RUnlock()
 
 			for _, entry := range entries {
-				if !entry.disabled {
+				if !entry.disabled || Allowed(entry.cfg, "") != nil {
 					continue
 				}
 				// Try to re-enable and test

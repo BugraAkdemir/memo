@@ -34,6 +34,7 @@ import '../providers/tasklist_provider.dart';
 import '../providers/voice_mode_provider.dart';
 import '../providers/whatsapp_provider.dart';
 import 'orchestra_config_dialog.dart';
+import 'orchestra_switch.dart';
 import 'slash_menu.dart';
 import 'chat_model_selection.dart';
 import 'model_picker.dart';
@@ -1101,10 +1102,13 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         ref.invalidate(activeChatCLIProviderProvider);
         ref.invalidate(providerListProvider);
       }
+      final name = initial
+          .firstWhere((entry) => entry.value == selected)
+          .title;
+      final forCLI = selectedProvider != null &&
+          ProviderDefaults.isCLIType(selectedProvider.type);
+      if (!forCLI && mounted && await orchestraStaysOn(context, ref, name)) return;
       if (mounted) {
-        final name = initial
-            .firstWhere((entry) => entry.value == selected)
-            .title;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(L10n.t('switched_to', {'name': name})),
@@ -1502,6 +1506,9 @@ class _ChatInputState extends ConsumerState<ChatInput> {
             final whisperEnabled =
                 ref.watch(whisperEnabledProvider).valueOrNull ?? false;
             final recState = ref.watch(recordingProvider);
+            // A Claude Code / Codex chat never goes through Orchestra.
+            final orchestraHere = orchestraEnabled &&
+                (ref.watch(activeChatCLIProviderProvider).valueOrNull ?? '').isEmpty;
             final caps = resolveModelInputCapabilities(
               activeProvider:
                   ref.watch(activeProviderTypeProvider).valueOrNull ?? '',
@@ -1512,23 +1519,23 @@ class _ChatInputState extends ConsumerState<ChatInput> {
               localStatus: ref.watch(modelStatusOnceProvider).valueOrNull,
               localModels:
                   ref.watch(localModelsProvider).valueOrNull ?? const [],
-              orchestraEnabled: orchestraEnabled,
+              orchestraEnabled: orchestraHere,
             );
             final actions = <Widget>[
-              if (caps.supportsImages) ...[
+              if (caps.supportsImages || orchestraHere) ...[
                 _InputIconButton(
                   icon: Icons.image_outlined,
-                  tooltip: L10n.t('attach_image'),
-                  disabled: false,
+                  tooltip: L10n.t(orchestraHere ? 'orchestra_not_available' : 'attach_image'),
+                  disabled: orchestraHere,
                   onTap: () => _pickAttachment(FileType.image),
                 ),
                 const SizedBox(width: 4),
               ],
-              if (caps.supportsFiles) ...[
+              if (caps.supportsFiles || orchestraHere) ...[
                 _InputIconButton(
                   icon: Icons.attach_file,
-                  tooltip: L10n.t('attach_file'),
-                  disabled: false,
+                  tooltip: L10n.t(orchestraHere ? 'orchestra_not_available' : 'attach_file'),
+                  disabled: orchestraHere,
                   onTap: () => _pickAttachment(FileType.any),
                 ),
                 const SizedBox(width: 4),
@@ -1541,28 +1548,8 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                     : L10n.t('orchestra_toggle_off'),
                 disabled: false,
                 iconColor: orchestraEnabled ? MemoTheme.accent : null,
-                onTap: () async {
-                  if (orchestraEnabled) {
-                    // Already enabled → open config dialog
-                    _showOrchestraConfig();
-                  } else {
-                    // Toggle on with a single tap
-                    try {
-                      final api = ref.read(apiClientProvider);
-                      final current = await api.getOrchestraConfig();
-                      await api.updateOrchestraConfig(current.copyWith(enabled: true));
-                      ref.invalidate(orchestraConfigProvider);
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(L10n.t('orchestra_enable_failed', {'e': FriendlyError.describeGeneric(e)})),
-                          ),
-                        );
-                      }
-                    }
-                  }
-                },
+                onTap: () => switchOrchestra(context, ref, on: !orchestraEnabled),
+                onLongPress: _showOrchestraConfig,
               ),
               // Mic toggle for voice keyboard — shown only when Whisper STT is
               // enabled (or a capture/transcription is actively in flight).
@@ -2077,10 +2064,14 @@ class _InputIconButton extends StatelessWidget {
   final bool disabled;
   final Color? iconColor;
 
+  /// Also the right mouse button.
+  final VoidCallback? onLongPress;
+
   const _InputIconButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.onLongPress,
     this.disabled = false,
     this.iconColor,
   });
@@ -2091,6 +2082,8 @@ class _InputIconButton extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: disabled ? null : onTap,
+        onLongPress: disabled ? null : onLongPress,
+        onSecondaryTap: disabled ? null : onLongPress,
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.all(8),

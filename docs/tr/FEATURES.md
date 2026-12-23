@@ -292,6 +292,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 ### Frontend Kontrolleri
 - **Ayarlar Sekmesi:** Aç/kapa, şef modeli yapılandır, rollere model ata.
 - **Yapılandırma Dialog'u:** Model seçimi, sistem promptu düzenleme, özel rol desteğiyle rol editörü.
+- **Mesaj kutusundaki düğme:** ilk dokunuş Orchestra'nın ne yaptığını ve her mesajın birkaç model çağrısı yaptığını söyler; açıkken bir dokunuş hemen kapatır (Geri al ile), uzun basış ya da sağ tık ayarları açar
 - **Slash Komutu:** `/orchestra on`, `/orchestra off`, `/orchestra config`, `/orchestra status`.
 
 ---

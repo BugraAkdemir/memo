@@ -6,6 +6,7 @@ import '../../../providers/provider_provider.dart';
 import '../../../models/orchestra_config.dart';
 import '../../../providers/orchestra_provider.dart';
 import '../../orchestra_config_dialog.dart';
+import '../../orchestra_switch.dart';
 import '../../svg_icon.dart';
 import '../../../core/friendly_error.dart';
 
@@ -117,8 +118,7 @@ class OrchestraTab extends ConsumerWidget {
                   scale: 0.8,
                   child: Switch(
                     value: config.enabled,
-                    onChanged: (v) =>
-                        ref.read(orchestraConfigProvider.notifier).toggle(v),
+                    onChanged: (v) => switchOrchestra(context, ref, on: v),
                     activeThumbColor: MemoTheme.accent,
                   ),
                 ),

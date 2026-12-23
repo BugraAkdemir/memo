@@ -292,6 +292,7 @@ Multiple AI models collaborate as a team:
 ### Frontend Controls
 - **Settings Tab:** Enable/disable, configure chief model, assign models to roles
 - **Config Dialog:** Role editor with model selection, system prompt editing, custom role support
+- **Button in the message box:** the first tap says what Orchestra does and that every message makes several model calls; while it is on, a tap turns it off at once (with Undo) and a long press or right click opens the settings
 - **Slash Command:** `/orchestra on`, `/orchestra off`, `/orchestra config`, `/orchestra status`
 
 ---

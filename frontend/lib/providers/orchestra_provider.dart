@@ -53,13 +53,28 @@ class OrchestraConfigNotifier extends AsyncNotifier<OrchestraConfig> {
     } catch (e) {
       debugPrint('orchestra: save error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Orchestra yapılandırması kaydedilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('orchestra_save_failed', {'e': FriendlyError.describeGeneric(e)});
       rethrow;
     }
   }
 
-  Future<void> toggle(bool enabled) async {
-    final current = state.valueOrNull ?? const OrchestraConfig();
-    await save(current.copyWith(enabled: enabled));
+  /// Switches it on or off; false when that did not work (the person is told).
+  /// Asks the server for the settings first: [state] holds only the defaults
+  /// when they could not be loaded, and saving those would wipe the roles.
+  Future<bool> toggle(bool enabled) async {
+    final OrchestraConfig current;
+    try {
+      current = await ref.read(apiClientProvider).getOrchestraConfig();
+    } catch (e) {
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('orchestra_save_failed', {'e': FriendlyError.describeGeneric(e)});
+      return false;
+    }
+    try {
+      await save(current.copyWith(enabled: enabled));
+    } catch (_) {
+      return false; // save() has said why
+    }
+    return true;
   }
 }

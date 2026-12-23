@@ -11,7 +11,11 @@ import '../providers/provider_provider.dart';
 import '../core/friendly_error.dart';
 
 class OrchestraConfigDialog extends ConsumerStatefulWidget {
-  const OrchestraConfigDialog({super.key});
+  const OrchestraConfigDialog({super.key, this.startEnabled = false});
+
+  /// Opens with the switch on, for somebody who came to turn Orchestra on; it is
+  /// on once this is saved.
+  final bool startEnabled;
 
   @override
   ConsumerState<OrchestraConfigDialog> createState() => _OrchestraConfigDialogState();
@@ -57,7 +61,7 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
         data: (config) {
           // Only set _config from API data on first load
           if (!_loaded) {
-            _config = config;
+            _config = widget.startEnabled ? config.copyWith(enabled: true) : config;
             _loaded = true;
           }
           final cfg = _config ?? config;

@@ -14,8 +14,10 @@ import '../widgets/chat_model_selection.dart';
 export '../widgets/chat_model_selection.dart' show providerModelPickerEntries;
 import '../widgets/quota_notice_card.dart';
 import '../widgets/model_picker.dart';
+import '../widgets/orchestra_switch.dart';
 import '../models/model_display.dart';
 import '../providers/chat_provider.dart';
+import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/whatsapp_provider.dart';
 import '../widgets/chat_sidebar.dart';
@@ -762,6 +764,7 @@ class QuickModelDropdown extends ConsumerWidget {
         ref.invalidate(activeChatCLIProviderProvider);
         ref.read(activeProviderTypeProvider.notifier).setActive(pickedModel.provider);
         ref.invalidate(providerListProvider);
+        if (context.mounted && await orchestraStaysOn(context, ref, pickedModel.model)) return;
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -804,6 +807,8 @@ class QuickModelDropdown extends ConsumerWidget {
             chatId: ref.read(activeChatIdProvider).valueOrNull);
         ref.read(activeProviderTypeProvider.notifier).setActive(provider);
         ref.invalidate(activeChatCLIProviderProvider);
+        final name = selected == 'local' ? L10n.t('local_model') : selected;
+        if (context.mounted && await orchestraStaysOn(context, ref, name)) return;
       }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -840,6 +845,10 @@ class QuickModelDropdown extends ConsumerWidget {
       final match = providers.where((p) => p.type == cliType);
       label = match.isNotEmpty ? match.first.name : cliType;
       leadingIcon = Icon(Icons.terminal_rounded, size: 15, color: MemoTheme.accent);
+    } else if (ref.watch(orchestraConfigProvider).valueOrNull?.enabled == true) {
+      // Its own models answer, whatever is picked here.
+      label = L10n.t('orchestra_short');
+      leadingIcon = Icon(Icons.queue_music, size: 15, color: MemoTheme.accent);
     } else if (activeType == kAutoRouteProviderName) {
       label = L10n.t('auto_route');
       leadingIcon = Icon(Icons.auto_awesome_outlined, size: 15, color: MemoTheme.accent);

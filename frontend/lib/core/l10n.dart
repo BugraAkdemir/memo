@@ -684,8 +684,24 @@ class L10n {
     'price_unknown': 'fiyat bilgisi yok',
     'paid': 'Ücretli',
     'whatsapp_error': 'WhatsApp hatası: \${e}',
-    'orchestra_toggle_on': '🎵 Orchestra: Açık (düzenle)',
-    'orchestra_toggle_off': '🎵 Orchestra: Kapalı (aç)',
+    'orchestra_toggle_on':
+        'Orchestra açık. Kapatmak için dokun, ayarları için basılı tut.',
+    'orchestra_toggle_off': 'Orchestra: birkaç model birlikte cevaplasın',
+    'orchestra_short': 'Orchestra',
+    'orchestra_explain_title': 'Birkaç model birlikte çalışsın mı?',
+    'orchestra_explain_body':
+        'Orchestra açıkken bir şef model işi bölüştürür, uzman modeller parçaları yapar, şef de sonucu birleştirir. Bu yüzden her mesajın birkaç model çağrısı yapar: daha uzun sürer ve daha çok harcar. Bütün sohbetlerde geçerlidir.',
+    'orchestra_explain_setup':
+        'Önce şefin ve uzmanların modellerini seçmen gerekiyor.',
+    'orchestra_turn_on': 'Aç',
+    'orchestra_choose_models': 'Modelleri seç',
+    'orchestra_on_note': 'Orchestra açık: her mesaj birkaç model çağrısı yapar',
+    'orchestra_off_note': 'Orchestra kapandı',
+    'orchestra_model_title': 'Orchestra hâlâ açık',
+    'orchestra_model_body':
+        '\${name} seçildi, ama Orchestra açık olduğu sürece cevapları onun modelleri yazar.',
+    'orchestra_model_keep': 'Açık kalsın',
+    'orchestra_model_off': 'Orchestra\'yı kapat',
     'orchestra_enable_failed': 'Orchestra açılamadı: \${e}',
     'error_with_detail': 'Hata: \${e}',
     'enter_model_name': 'Model adı gir',
@@ -1682,7 +1698,7 @@ class L10n {
     'orchestra_active': 'Orchestra Mode Aktif',
     'orchestra_inactive': 'Orchestra Mode Pasif',
     'orchestra_desc':
-        'Birden çok modeli aynı anda bir ekip olarak çalıştır. Bir Şef (Chief) model kullanıcının isteğini analiz eder, alt görevlere böler ve her görevi uzmanlaşmış modele atar.',
+        'Birden çok modeli aynı anda bir ekip olarak çalıştır. Bir Şef (Chief) model kullanıcının isteğini analiz eder, alt görevlere böler ve her görevi uzmanlaşmış modele atar. Her mesaj birkaç model çağrısı yapar: plan, görev başına bir çağrı ve birleştirme.',
     'orchestra_status': 'Şef: \${chief}/\${model} • \${count} rol aktif',
     'orchestra_hint': 'Aktifleştirmek için aç/kapa yap',
     'orchestra_error': 'Hata: \${e}',
@@ -3994,8 +4010,24 @@ class L10n {
     'price_unknown': 'price unknown',
     'paid': 'Paid',
     'whatsapp_error': 'WhatsApp error: \${e}',
-    'orchestra_toggle_on': '🎵 Orchestra: On (edit)',
-    'orchestra_toggle_off': '🎵 Orchestra: Off (enable)',
+    'orchestra_toggle_on':
+        'Orchestra is on. Tap to turn it off, hold for its settings.',
+    'orchestra_toggle_off': 'Orchestra: let several models answer together',
+    'orchestra_short': 'Orchestra',
+    'orchestra_explain_title': 'Let several models work together?',
+    'orchestra_explain_body':
+        'With Orchestra on, a chief model splits the work, expert models do the parts, and the chief puts the result together. So every message makes several model calls: it takes longer and costs more. It counts for all chats.',
+    'orchestra_explain_setup':
+        'First choose the models of the chief and the experts.',
+    'orchestra_turn_on': 'Turn on',
+    'orchestra_choose_models': 'Choose models',
+    'orchestra_on_note': 'Orchestra is on: every message makes several model calls',
+    'orchestra_off_note': 'Orchestra is off',
+    'orchestra_model_title': 'Orchestra is still on',
+    'orchestra_model_body':
+        '\${name} is selected, but as long as Orchestra is on its own models write the answers.',
+    'orchestra_model_keep': 'Keep it on',
+    'orchestra_model_off': 'Turn Orchestra off',
     'orchestra_enable_failed': 'Could not enable Orchestra: \${e}',
     'error_with_detail': 'Error: \${e}',
     'enter_model_name': 'Enter a model name',
@@ -4987,7 +5019,7 @@ class L10n {
     'orchestra_active': 'Orchestra Mode Active',
     'orchestra_inactive': 'Orchestra Mode Inactive',
     'orchestra_desc':
-        'Run multiple models as a team. A Chief model analyzes user requests, breaks them into subtasks, and assigns each task to a specialized model.',
+        'Run multiple models as a team. A Chief model analyzes user requests, breaks them into subtasks, and assigns each task to a specialized model. Every message makes several model calls: the plan, one per task, and the merge.',
     'orchestra_status':
         'Chief: \${chief}/\${model} \u00B7 \${count} roles active',
     'orchestra_hint': 'Toggle to activate',

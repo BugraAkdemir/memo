@@ -228,6 +228,7 @@ func (b mcpBackend) ForgetMemory(ctx context.Context, acc mcpserver.MemoryAccess
 	if err != nil {
 		return mcpserver.MemoryItem{}, err
 	}
+	b.a.dropDeletedMemoryTexts()
 	b.a.notifyMemoryNotes()
 	return mcpFactItem(old), nil
 }

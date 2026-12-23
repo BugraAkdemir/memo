@@ -54,6 +54,9 @@ func (a *App) PurgeDeletedMemories(ids []string) (n int, err error) {
 		n, err = st.PurgeDeleted(ctx, ids)
 		return err
 	})
+	if n > 0 {
+		a.dropDeletedMemoryTexts()
+	}
 	return n, err
 }
 

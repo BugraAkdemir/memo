@@ -66,6 +66,24 @@ void main() {
       expect(count, 4);
     },
   );
+  test('an event inside the lead time is armed for its start, once', () async {
+    final armed = <int>[];
+    final r = CalendarReminderReconciler(
+      pending: () async => {},
+      cancel: (_) async {},
+      schedule: (_, minutes) async => armed.add(minutes),
+    );
+    final soon = CalendarReminder.fromJson({
+      'id': 'mum',
+      'title': 'Call mum',
+      'start_time': now.add(const Duration(minutes: 20)).toIso8601String(),
+      'created_at': now.toIso8601String(),
+    })!;
+    await r.sync([soon, event], 30, now);
+    expect(armed, [0, 30]);
+    await r.sync([soon, event], 30, now.add(const Duration(minutes: 5)));
+    expect(armed, [0, 30], reason: 'a resync must not arm it again');
+  });
   test('failed platform operation does not commit fingerprint', () async {
     var fail = true;
     var count = 0;

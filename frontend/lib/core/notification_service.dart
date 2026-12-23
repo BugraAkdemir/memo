@@ -106,19 +106,27 @@ class NotificationService {
   static int reminderId(String eventId) =>
       _reminderBase + (eventId.hashCode & 0x7FFF);
 
-  /// Whether a reminder for an event starting at [startUtc] with a
-  /// [leadMinutes] lead time should be scheduled at all, given [nowUtc].
+  /// How many minutes before an event starting at [startUtc] the phone should
+  /// ring, given the [leadMinutes] setting and [nowUtc]; null for not at all.
+  ///
+  /// "Call mum in 20 minutes" with a lead of 30 rings at the start itself: the
+  /// lead time was over before the event was written down ([createdUtc]). Once
+  /// the lead reminder of an older event has gone off there is no second one.
   ///
   /// Pure, and separate from [scheduleReminder], so the decision is testable
   /// without a platform channel — the plugin itself cannot be exercised off
   /// a device.
-  static bool shouldSchedule({
+  static int? minutesBeforeFor({
     required DateTime startUtc,
     required int leadMinutes,
     required DateTime nowUtc,
-  }) =>
-      fireTimeUtc(startUtc: startUtc, leadMinutes: leadMinutes)
-          .isAfter(nowUtc.toUtc());
+    DateTime? createdUtc,
+  }) {
+    if (!startUtc.isAfter(nowUtc)) return null;
+    final at = fireTimeUtc(startUtc: startUtc, leadMinutes: leadMinutes);
+    if (at.isAfter(nowUtc)) return leadMinutes;
+    return createdUtc == null || createdUtc.isAfter(at) ? 0 : null;
+  }
 
   /// The instant a reminder should fire: [leadMinutes] before [startUtc].
   static DateTime fireTimeUtc({
@@ -145,7 +153,7 @@ class NotificationService {
 
     final body = minutesBefore > 0
         ? L10n.t('notif_starts_in_min', {'n': '$minutesBefore'})
-        : L10n.t('notif_starts_soon');
+        : L10n.t('notif_starts_now');
 
     await _plugin.zonedSchedule(
       reminderId(eventId),

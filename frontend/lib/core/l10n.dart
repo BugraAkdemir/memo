@@ -2232,7 +2232,7 @@ class L10n {
     'reminder_snooze': '\${n} dk sonra hatırlat',
     'reminder_answer_failed': 'Hatırlatma kapatılamadı: \${e}',
     'notif_starts_in_min': '{n} dakika içinde başlıyor',
-    'notif_starts_soon': 'Birazdan başlıyor',
+    'notif_starts_now': 'Şimdi başlıyor',
     'notif_permission_title': 'Hatırlatma bildirimleri',
     'notif_permission_desc':
         'Takvim etkinliklerin için, Memo kapalıyken bile telefonuna bildirim gelsin.',
@@ -2724,6 +2724,7 @@ class L10n {
         'Niyet analizi ve proaktif kararlar Orchestra yerine tek modeli kullanır.',
     'learning_model_id_hint': 'Model ID (ör. gpt-4o-mini)',
     'learning_calendar_reminder': 'Takvim hatırlatma:',
+    'learning_reminder_at_start': 'Başladığında',
     'learning_reminder_min_before': '\${m} dk önce',
     'learning_reminder_hour_before': '\${h} saat önce',
     'learning_guess_time_title': 'Belirsiz saatleri tahmin et',
@@ -5482,7 +5483,7 @@ class L10n {
     'reminder_snooze': 'Remind me in \${n} min',
     'reminder_answer_failed': 'Could not close the reminder: \${e}',
     'notif_starts_in_min': 'Starts in {n} minutes',
-    'notif_starts_soon': 'Starting soon',
+    'notif_starts_now': 'Starting now',
     'notif_permission_title': 'Reminder notifications',
     'notif_permission_desc':
         'Let Memo notify your phone about calendar events, even when Memo is closed.',
@@ -5972,6 +5973,7 @@ class L10n {
         'Intent analysis and proactive decisions use a single model instead of Orchestra.',
     'learning_model_id_hint': 'Model ID (e.g. gpt-4o-mini)',
     'learning_calendar_reminder': 'Calendar reminder:',
+    'learning_reminder_at_start': 'When it starts',
     'learning_reminder_min_before': '\${m} min before',
     'learning_reminder_hour_before': '\${h} hour(s) before',
     'learning_guess_time_title': 'Guess ambiguous times',

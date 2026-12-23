@@ -235,7 +235,14 @@ class ModelRoutingCardState extends ConsumerState<ModelRoutingCard> {
   bool _guessTime = true;
   bool _saving = false;
 
-  static const _leadOptions = [10, 15, 30, 60, 120];
+  static const _leadOptions = [0, 5, 10, 15, 30, 60, 120];
+
+  static String _leadLabel(int m) {
+    if (m == 0) return L10n.t('learning_reminder_at_start');
+    return m < 60 || m % 60 != 0
+        ? L10n.t('learning_reminder_min_before', {'m': '$m'})
+        : L10n.t('learning_reminder_hour_before', {'h': '${m ~/ 60}'});
+  }
 
   @override
   void initState() {
@@ -258,8 +265,7 @@ class ModelRoutingCardState extends ConsumerState<ModelRoutingCard> {
       setState(() {
         _singleModel = learning['single_model_enabled'] as bool? ?? false;
         _modelCtrl.text = learning['model_id'] as String? ?? '';
-        final lead = calendar['reminder_lead_minutes'] as int? ?? 30;
-        _reminderLead = _leadOptions.contains(lead) ? lead : 30;
+        _reminderLead = calendar['reminder_lead_minutes'] as int? ?? 30;
         _guessTime = !(calendar['disable_time_guess'] as bool? ?? false);
         _loading = false;
       });
@@ -354,13 +360,9 @@ class ModelRoutingCardState extends ConsumerState<ModelRoutingCard> {
                 value: _reminderLead,
                 underline: const SizedBox.shrink(),
                 style: TextStyle(fontSize: 13, color: theme.textMain),
-                items: _leadOptions
-                    .map((m) => DropdownMenuItem(
-                          value: m,
-                          child: Text(m < 60
-                              ? L10n.t('learning_reminder_min_before', {'m': '$m'})
-                              : L10n.t('learning_reminder_hour_before', {'h': '${m ~/ 60}'})),
-                        ))
+                // A value set elsewhere (the config file) stays selectable.
+                items: ({..._leadOptions, _reminderLead}.toList()..sort())
+                    .map((m) => DropdownMenuItem(value: m, child: Text(_leadLabel(m))))
                     .toList(),
                 onChanged: (v) => setState(() => _reminderLead = v ?? 30),
               ),

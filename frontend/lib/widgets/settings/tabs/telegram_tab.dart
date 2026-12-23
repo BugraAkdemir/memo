@@ -204,6 +204,13 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
     ]);
   }
 
+  String _errorText(TelegramStatus status) => switch (status.lastErrorCode) {
+        'offline' => L10n.t('telegram_error_offline'),
+        'invalid_token' => L10n.t('telegram_error_invalid_token'),
+        'conflict' => L10n.t('telegram_error_conflict'),
+        _ => status.lastError,
+      };
+
   Widget _buildConnected(ThemeColors theme, TelegramStatus status) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,7 +257,7 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
           ),
           if (status.lastError.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(status.lastError, style: TextStyle(color: MemoTheme.warningOrange, fontSize: 12)),
+            Text(_errorText(status), style: TextStyle(color: MemoTheme.warningOrange, fontSize: 12)),
           ],
         ]),
         const SizedBox(height: 12),

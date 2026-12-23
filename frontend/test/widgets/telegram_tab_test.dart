@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/providers/auth_gate_provider.dart';
+import 'package:memo_flutter/providers/chat_provider.dart' show apiClientProvider;
+import 'package:memo_flutter/widgets/settings/tabs/telegram_tab.dart';
+
+class _Api extends MemoApiClient {
+  _Api(this.extra) : super(baseUrl: 'http://127.0.0.1:1');
+  final Map<String, dynamic> extra;
+
+  @override
+  Future<Map<String, dynamic>> getTelegramStatus() async => {
+        'configured': true,
+        'connected': true,
+        'reconnecting': true,
+        'bot_username': 'memo_test_bot',
+        'owner_linked': true,
+        'owner_name': 'Owner',
+        ...extra,
+      };
+}
+
+Future<void> _pump(WidgetTester tester, Map<String, dynamic> extra) async {
+  L10n.setLocale(MemoLocale.en);
+  tester.view.physicalSize = const Size(900, 1200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(_Api(extra)),
+        authGateProvider.overrideWith((ref) => Stream.value(const AuthGateInfo(AuthGateState.ok))),
+      ],
+      child: const MaterialApp(home: Scaffold(body: TelegramTab())),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
+void main() {
+  testWidgets('a lost connection is said in plain words, not as a raw error', (tester) async {
+    await _pump(tester, {'last_error': 'telegram getUpdates: dial tcp: no such host', 'last_error_code': 'offline'});
+    expect(find.text(L10n.t('telegram_error_offline')), findsOneWidget);
+    expect(find.textContaining('dial tcp'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets('an error without a known code is still shown', (tester) async {
+    await _pump(tester, {'last_error': 'telegram getUpdates: something new', 'last_error_code': 'error'});
+    expect(find.text('telegram getUpdates: something new'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+}

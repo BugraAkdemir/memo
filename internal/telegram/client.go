@@ -14,10 +14,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -96,6 +98,7 @@ type Client struct {
 	started      bool
 	reconnecting bool
 	lastError    string
+	lastCode     string
 	offset       int64
 	stopCh       chan struct{}
 	stopOnce     sync.Once
@@ -146,6 +149,14 @@ func (c *Client) LastError() string {
 	return c.lastError
 }
 
+// LastErrorCode returns the last poll error as one of the Code constants, for a
+// client that has to say it in the person's own language, or "" if none.
+func (c *Client) LastErrorCode() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastCode
+}
+
 // IsReconnecting reports whether the poll loop is currently backing off
 // after an error.
 func (c *Client) IsReconnecting() bool {
@@ -168,13 +179,14 @@ func (c *Client) GetMe(ctx context.Context) (*BotInfo, error) {
 	var resp struct {
 		OK          bool    `json:"ok"`
 		Result      BotInfo `json:"result"`
+		ErrorCode   int     `json:"error_code"`
 		Description string  `json:"description"`
 	}
 	if err := c.call(ctx, "getMe", nil, &resp); err != nil {
 		return nil, err
 	}
 	if !resp.OK {
-		return nil, fmt.Errorf("telegram: %s", resp.Description)
+		return nil, &APIError{Method: "getMe", Code: resp.ErrorCode, Description: resp.Description}
 	}
 	return &resp.Result, nil
 }
@@ -199,7 +211,10 @@ func (c *Client) Start(ctx context.Context) error {
 	c.mu.Unlock()
 
 	if _, err := c.GetMe(ctx); err != nil {
-		return fmt.Errorf("invalid bot token: %w", err)
+		if ErrorCode(err) == CodeInvalidToken {
+			return fmt.Errorf("invalid bot token: %w", err)
+		}
+		return err
 	}
 
 	c.mu.Lock()
@@ -210,6 +225,7 @@ func (c *Client) Start(ctx context.Context) error {
 	c.stopCh = make(chan struct{})
 	c.stopOnce = sync.Once{}
 	c.lastError = ""
+	c.lastCode = ""
 	c.reconnecting = false
 	c.started = true
 	c.mu.Unlock()
@@ -268,6 +284,7 @@ func (c *Client) pollLoop() {
 			}
 			c.mu.Lock()
 			c.lastError = err.Error()
+			c.lastCode = ErrorCode(err)
 			c.reconnecting = true
 			c.mu.Unlock()
 			select {
@@ -288,6 +305,8 @@ func (c *Client) pollLoop() {
 		backoff = time.Second
 		c.mu.Lock()
 		c.reconnecting = false
+		c.lastError = ""
+		c.lastCode = ""
 		c.mu.Unlock()
 
 		for _, u := range updates {
@@ -396,19 +415,19 @@ func (c *Client) SendDocument(ctx context.Context, chatID int64, filePath, filen
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL()+c.token+"/sendDocument", &body)
 	if err != nil {
-		return err
+		return c.transportError("sendDocument", err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return c.transportError("sendDocument", err)
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return c.transportError("sendDocument", err)
 	}
 	var out struct {
 		OK          bool   `json:"ok"`
@@ -446,11 +465,11 @@ func (c *Client) DownloadFile(ctx context.Context, fileID string) ([]byte, error
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.fileURL()+c.token+"/"+resp.Result.FilePath, nil)
 	if err != nil {
-		return nil, err
+		return nil, c.transportError("file download", err)
 	}
 	r, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, c.transportError("file download", err)
 	}
 	defer r.Body.Close()
 	if r.StatusCode != http.StatusOK {
@@ -458,7 +477,7 @@ func (c *Client) DownloadFile(ctx context.Context, fileID string) ([]byte, error
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, MaxDownloadBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, c.transportError("file download", err)
 	}
 	if len(data) > MaxDownloadBytes {
 		return nil, fmt.Errorf("telegram: file is over the %d byte limit", MaxDownloadBytes)
@@ -506,17 +525,17 @@ func (c *Client) sendUpload(ctx context.Context, method, field string, chatID in
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL()+c.token+"/"+method, &body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	var out struct {
 		OK          bool   `json:"ok"`
@@ -591,13 +610,14 @@ func (c *Client) getUpdates(ctx context.Context) ([]tgUpdate, error) {
 	var resp struct {
 		OK          bool       `json:"ok"`
 		Result      []tgUpdate `json:"result"`
+		ErrorCode   int        `json:"error_code"`
 		Description string     `json:"description"`
 	}
 	if err := c.call(ctx, "getUpdates", params, &resp); err != nil {
 		return nil, err
 	}
 	if !resp.OK {
-		return nil, fmt.Errorf("telegram getUpdates: %s", resp.Description)
+		return nil, &APIError{Method: "getUpdates", Code: resp.ErrorCode, Description: resp.Description}
 	}
 	return resp.Result, nil
 }
@@ -613,24 +633,76 @@ func (c *Client) call(ctx context.Context, method string, params map[string]any,
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL()+c.token+"/"+method, body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("telegram: decode %s response: %w", method, err)
 	}
 	return nil
+}
+
+// Why the bot cannot be reached, as reported by ErrorCode.
+const (
+	CodeOffline      = "offline"       // Telegram could not be reached
+	CodeInvalidToken = "invalid_token" // Telegram does not know this token
+	CodeConflict     = "conflict"      // another program polls with the same token
+	CodeOther        = "error"
+)
+
+// APIError is a refusal Telegram itself answered with.
+type APIError struct {
+	Method      string
+	Code        int
+	Description string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("telegram %s: %s", e.Method, e.Description)
+}
+
+// ErrorCode sorts an error of this package into one of the Code constants.
+func ErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var api *APIError
+	if !errors.As(err, &api) {
+		return CodeOffline
+	}
+	switch {
+	case api.Code == http.StatusUnauthorized || api.Code == http.StatusNotFound || api.Description == "Unauthorized":
+		return CodeInvalidToken
+	case api.Code == http.StatusConflict:
+		return CodeConflict
+	}
+	return CodeOther
+}
+
+// transportError keeps the bot token out of an error. The Bot API carries the
+// token in the URL path and *url.Error prints the whole URL, so an unwrapped
+// error put the token (which is all it takes to control the bot) into Settings,
+// the log and the chat.
+func (c *Client) transportError(method string, err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	if msg := err.Error(); c.token != "" && strings.Contains(msg, c.token) {
+		return fmt.Errorf("telegram %s: %s", method, strings.ReplaceAll(msg, c.token, "<token>"))
+	}
+	return fmt.Errorf("telegram %s: %w", method, err)
 }
 
 type tgUpdate struct {

@@ -545,7 +545,10 @@ func (a *App) connectTelegramLocked(ctx context.Context, botToken string) error 
 	client := telegram.NewClient(botToken)
 	info, err := client.GetMe(ctx)
 	if err != nil {
-		return fmt.Errorf("bot token geçersiz: %w", err)
+		if telegram.ErrorCode(err) == telegram.CodeInvalidToken {
+			return fmt.Errorf("%s: %w", a.t("bot token geçersiz", "the bot token is not valid"), err)
+		}
+		return fmt.Errorf("%s: %w", a.t("Telegram'a ulaşılamadı", "Telegram could not be reached"), err)
 	}
 	if err := client.Start(ctx); err != nil {
 		return err
@@ -644,18 +647,19 @@ func (a *App) GetTelegramStatus() map[string]interface{} {
 	st := store.Get()
 	connected := client != nil && client.IsRunning()
 	reconnecting := client != nil && client.IsReconnecting()
-	lastErr := ""
+	lastErr, lastCode := "", ""
 	if client != nil {
-		lastErr = client.LastError()
+		lastErr, lastCode = client.LastError(), client.LastErrorCode()
 	}
 	return map[string]interface{}{
-		"configured":   st.BotToken != "",
-		"connected":    connected,
-		"reconnecting": reconnecting,
-		"last_error":   lastErr,
-		"bot_username": st.BotUsername,
-		"owner_linked": st.Linked(),
-		"owner_name":   st.OwnerName,
+		"configured":      st.BotToken != "",
+		"connected":       connected,
+		"reconnecting":    reconnecting,
+		"last_error":      lastErr,
+		"last_error_code": lastCode,
+		"bot_username":    st.BotUsername,
+		"owner_linked":    st.Linked(),
+		"owner_name":      st.OwnerName,
 	}
 }
 

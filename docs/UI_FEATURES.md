@@ -159,6 +159,7 @@
 
 - List of scheduled Routines: days and time, next run, last result, and what went wrong if it failed; run now, edit, delete
 - Plain-language description → a form to check and correct before saving (`widgets/routine_form.dart`); the same form edits a saved routine
+- Three ready-made routines to start from (morning plan, evening wrap-up, weekly review); they fill the form and can be changed before saving
 - A new result or a routine that gave up is also announced by a card on every screen (`widgets/routine_notice_card.dart`)
 
 ## 5.3 DEVELOPER SCREEN (developer_screen.dart)

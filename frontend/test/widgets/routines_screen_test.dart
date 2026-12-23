@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/desktop_alert.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/models/routine_example.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/screens/app_shell.dart' show activeTabProvider, routinesTabIndex;
@@ -162,6 +163,35 @@ void main() {
     await tester.tap(find.text(L10n.t('save')));
     await tester.pumpAndSettle();
     expect(api.created!['weekdays'], [1, 2, 3, 4]);
+  });
+
+  testWidgets('a ready-made routine fills the form and can be saved', (tester) async {
+    await mount(tester, const RoutinesScreen());
+    for (final e in routineExamples) {
+      expect(find.text(e.title), findsOneWidget);
+      expect(find.text(e.description), findsOneWidget);
+      // A key without a text would show the key itself.
+      expect(e.toDraft()['prompt'], isNot(startsWith('routines_example_')));
+    }
+    await tester.tap(find.text(L10n.t('routines_example_week_title')));
+    await tester.pumpAndSettle();
+    expect(api.created, isNull, reason: 'it is only a start');
+    expect(find.text('${L10n.t('day_short_sun')} 18:00'), findsOneWidget);
+
+    await tester.tap(find.text(L10n.t('save')));
+    await tester.pumpAndSettle();
+    expect(api.created!['context_source_type'], 'insight');
+    expect(api.created!['weekdays'], [0]);
+    expect(api.created!['prompt'], L10n.t('routines_example_week_prompt'));
+  });
+
+  testWidgets('with routines there, the ready-made ones are one tap away', (tester) async {
+    api.routines = [_saved()];
+    await mount(tester, const RoutinesScreen());
+    expect(find.text(routineExamples.last.title), findsNothing);
+    await tester.tap(find.text(L10n.t('routines_examples')));
+    await tester.pumpAndSettle();
+    expect(find.text(routineExamples.last.title), findsOneWidget);
   });
 
   testWidgets('nothing has to be connected to save a routine', (tester) async {

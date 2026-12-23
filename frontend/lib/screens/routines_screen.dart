@@ -8,6 +8,7 @@ import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../models/routine.dart';
+import '../models/routine_example.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/gate_guard.dart';
@@ -32,6 +33,9 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
   /// What Memo understood, waiting for the person to correct and save it.
   Map<String, dynamic>? _draft;
   String _originalText = '';
+
+  /// The ready-made routines are open although there are routines already.
+  bool _showExamples = false;
 
   /// The routine that is being edited.
   String? _editing;
@@ -140,6 +144,17 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
         _error = L10n.t('routines_parse_error', {'e': FriendlyError.describeGeneric(e)});
       });
     }
+  }
+
+  void _start(RoutineExample example) {
+    final draft = example.toDraft();
+    setState(() {
+      _draft = draft;
+      _originalText = draft['prompt'] as String;
+      _editing = null;
+      _showExamples = false;
+      _error = null;
+    });
   }
 
   /// Throws when it did not work; the form shows it.
@@ -290,16 +305,8 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
         const SizedBox(height: 24),
         if (_loading)
           const Center(child: CircularProgressIndicator())
-        else if (_routines.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 40),
-            child: Text(
-              L10n.t('routines_empty'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: c.textSecondary),
-            ),
-          )
-        else
+        else ...[
+          if (_routines.isEmpty && draft == null) ..._examples(c, L10n.t('routines_examples_empty')),
           for (final r in _routines)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -313,9 +320,68 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                     )
                   : _tile(r, c),
             ),
+          if (_routines.isNotEmpty) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _showExamples = !_showExamples),
+                icon: Icon(_showExamples ? Icons.expand_less : Icons.expand_more, size: 18),
+                label: Text(L10n.t('routines_examples')),
+              ),
+            ),
+            if (_showExamples) ..._examples(c, L10n.t('routines_examples_desc')),
+          ],
+        ],
       ],
     );
   }
+
+  List<Widget> _examples(ThemeColors c, String intro) => [
+        Text(intro, style: TextStyle(fontSize: 13, height: 1.4, color: c.textSecondary)),
+        const SizedBox(height: 10),
+        for (final example in routineExamples)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Material(
+              color: c.bgElement,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
+                side: BorderSide(color: c.borderSoft),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _start(example),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(example.title,
+                                style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                    color: c.textMain)),
+                            const SizedBox(height: 2),
+                            Text(example.description,
+                                style: TextStyle(fontSize: 13, height: 1.35, color: c.textDim)),
+                            const SizedBox(height: 2),
+                            Text('${routineDaysText(example.weekdays)} ${example.time}',
+                                style: TextStyle(fontSize: 13, height: 1.35, color: c.textDim)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.add, size: 18, color: MemoTheme.accent),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ];
 
   Widget _tile(Routine r, ThemeColors c) {
     final dim = TextStyle(fontSize: 13, height: 1.35, color: c.textDim);

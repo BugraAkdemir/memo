@@ -3025,7 +3025,22 @@ class L10n {
     'routines_example':
         'Örnek: "her sabah 8\'de takvimimi özetle" ya da "hafta içi her akşam 6\'da projeye git pull at, durumu raporla"',
     'routines_hint': 'Ne yapmamı istersin, ne zaman?',
-    'routines_empty': 'Henüz bir rutin yok.',
+    'routines_examples': 'Hazır rutinler',
+    'routines_examples_empty':
+        'Henüz bir rutinin yok. Yukarıya yaz ya da hazır bir tanesiyle başla; kaydetmeden önce değiştirebilirsin.',
+    'routines_examples_desc': 'Birini seç, kaydetmeden önce değiştir.',
+    'routines_example_morning_title': 'Sabah planı',
+    'routines_example_morning_desc': 'Bugün takvimde ne var, önce neyle başlamalı.',
+    'routines_example_morning_prompt':
+        'Bana kısa bir sabah planı hazırla: bugün takvimimde ne var, araya ne sığar, önce neyle başlamalıyım. En fazla altı satır.',
+    'routines_example_evening_title': 'Akşam özeti',
+    'routines_example_evening_desc': 'Bugün ne oldu, yarın seni ne bekliyor.',
+    'routines_example_evening_prompt':
+        'Günü benimle kapat: bugün takvimimde ne vardı, yarın ne var, bu akşamdan neyi hazırlasam iyi olur. Kısa ve sakin yaz.',
+    'routines_example_week_title': 'Haftalık değerlendirme',
+    'routines_example_week_desc': 'Pazar akşamı haftaya bir bakış ve gelecek hafta için tek öneri.',
+    'routines_example_week_prompt':
+        'Bu haftama geri dön: ne iyi gitti, ne zorladı, tekrar eden bir şey var mı. Sonunda gelecek hafta için tek bir somut öneri ver. Bilmediğin şeyi uydurma.',
     'routines_load_error': 'Rutinler yüklenemedi: \${e}',
     'routines_parse_error': 'Anlaşılamadı: \${e}',
     'routines_save_error': 'Kaydedilemedi: \${e}',
@@ -6341,7 +6356,22 @@ class L10n {
     'routines_example':
         'Example: "every morning at 8 summarise my calendar" or "weekdays at 6pm git pull the project and report status"',
     'routines_hint': 'What should I do, and when?',
-    'routines_empty': 'No routines yet.',
+    'routines_examples': 'Ready-made routines',
+    'routines_examples_empty':
+        'You have no routines yet. Describe one above, or start from a ready-made one; you can change it before you save.',
+    'routines_examples_desc': 'Choose one and change it before you save.',
+    'routines_example_morning_title': 'Morning plan',
+    'routines_example_morning_desc': 'What is on your calendar today, and what to start with.',
+    'routines_example_morning_prompt':
+        'Write me a short morning plan: what is on my calendar today, what fits in between, and what I should start with. Six lines at most.',
+    'routines_example_evening_title': 'Evening wrap-up',
+    'routines_example_evening_desc': 'What happened today, and what is waiting tomorrow.',
+    'routines_example_evening_prompt':
+        'Close the day with me: what was on my calendar today, what is on it tomorrow, and what would be good to prepare tonight. Keep it short and calm.',
+    'routines_example_week_title': 'Weekly review',
+    'routines_example_week_desc': 'A look back on Sunday evening, and one suggestion for the next week.',
+    'routines_example_week_prompt':
+        'Look back at my week: what went well, what was hard, and is there something that keeps coming back. End with one concrete suggestion for next week. Do not make up what you do not know.',
     'routines_load_error': 'Could not load routines: \${e}',
     'routines_parse_error': "Couldn't parse: \${e}",
     'routines_save_error': 'Could not save: \${e}',

@@ -25,7 +25,7 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 | `GET` | `/api/chats` | List all sessions |
 | `POST` | `/api/chats/new` | Create new session |
 | `POST` | `/api/chats/switch` | Switch active session |
-| `POST` | `/api/chats/delete` | Delete session |
+| `POST` | `/api/chats/delete` | `{id, forget_memories}` — delete a session; `forget_memories: true` also deletes what Memo learned in it (restorable for 30 days) |
 | `GET` | `/api/messages` | Get a chat's history. Pass `chat_id` — without it the call acts on the global active chat, which another client can switch at any moment. `/api/messages/update` and `/api/messages/delete` take `chat_id` too |
 | `GET` | `/api/chats/streaming` | `{"chat_ids": [...]}` — every chat that is generating a reply right now (the sidebar's "still working" spinner; covers background tasks, WhatsApp/Telegram replies and other browser tabs) |
 | `GET` | `/api/status` | System status + memory count |
@@ -62,8 +62,10 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET` | `/api/memory/dream/runs` | What Dream and the daily duplicate pass merged in the last 30 days: `[{id, at, reason, changes: [{from: [...], into}]}]` |
 | `POST` | `/api/memory/dream/undo` | `{id}` — undo one run as a whole; returns `{restored: n}` |
 | `POST` | `/api/memory/pinned/update` | `{id, content, tags}` — rewrite one pinned fact |
+| `GET` | `/api/memory/from-chat?chat_id=` | What Memo keeps of one chat: `{facts, messages}` (facts it learned there, messages it kept; not what a person saved or edited, and nothing from before the chat was recorded) |
+| `POST` | `/api/memory/learned/undo` | `{id}` — take back a fact Memo learned by itself; the fact it had replaced comes back. Returns `{undone}` |
 | `GET` | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | What `/forget` would delete: saved facts containing every word of `q` (whole words, no wildcards), or old chat messages with `chats=1`: `{results, total}`. Deletes nothing |
-| `POST` | `/api/memory/explicit/save` | Save an explicit "remember this" memory (works with no embedding model configured) |
+| `POST` | `/api/memory/explicit/save` | `{content, tags, chat_id}` — save an explicit "remember this" memory (works with no embedding model configured). With `chat_id` it goes into the memory that chat reads: `{ok, project}`, or `{ok: false, reason}` (`memory_off`, `no_project`) |
 | `POST` | `/api/memory/explicit/delete` | `{pattern}` — older one-step forget: saved facts containing the whole word(s), at least 3 letters. Prefer the search above plus `delete-by-ids` |
 
 ### 🏭 Models

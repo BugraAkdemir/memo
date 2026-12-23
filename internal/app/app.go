@@ -244,7 +244,12 @@ type App struct {
 	// narrow extraction LLM call fires once per Memory.FactExtractionEveryNTurns
 	// turns instead of after every single saved turn. See queueFactExtraction.
 	factExtractMu  sync.Mutex
-	factExtractBuf []string
+	factExtractBuf []learnItem
+	// Texts that wait until a small local model is idle (learnWhenQuiet).
+	learnWaiting []learnItem // factExtractMu
+	learnTimer   *time.Timer // factExtractMu
+	learnRunMu   sync.Mutex  // held by the one run at a time
+	lastChatTurn atomic.Int64
 
 	// workingSets is a per-chat digest of files/commands an agent turn has
 	// already touched this session, injected into later turns so the model

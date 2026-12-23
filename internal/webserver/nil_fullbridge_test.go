@@ -44,6 +44,8 @@ func TestHandlers_NoFullBridge(t *testing.T) {
 		{"MemoryDreamSettings", http.MethodPut, "/api/memory/dream/settings", s.handleMemoryDreamSettings, http.StatusMethodNotAllowed},
 		{"MemoryDreamRun", http.MethodPost, "/api/memory/dream/run", s.handleMemoryDreamRun, http.StatusMethodNotAllowed},
 		{"MemoryDeleted", http.MethodGet, "/api/memory/deleted", s.handleMemoryDeleted, http.StatusMethodNotAllowed},
+		{"MemoryFromChat", http.MethodGet, "/api/memory/from-chat", s.handleMemoryFromChat, http.StatusMethodNotAllowed},
+		{"MemoryLearnedUndo", http.MethodPost, "/api/memory/learned/undo", s.handleMemoryLearnedUndo, http.StatusMethodNotAllowed},
 		{"MemoryRestore", http.MethodPost, "/api/memory/deleted/restore", s.handleMemoryRestore, http.StatusMethodNotAllowed},
 		{"MemoryPurge", http.MethodPost, "/api/memory/deleted/purge", s.handleMemoryPurge, http.StatusMethodNotAllowed},
 		{"ModelSearch", http.MethodPost, "/api/models/search", s.handleModelSearch, http.StatusMethodNotAllowed},

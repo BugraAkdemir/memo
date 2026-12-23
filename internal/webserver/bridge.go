@@ -101,6 +101,14 @@ type FullBridge interface {
 	DebugMemorySearch(query string) []memory.MemoryResult
 	GetKnownFacts() []memory.MemoryResult
 	SaveExplicitMemory(content, tags string) error
+	// "/remember" of one chat, in the memory that chat reads (memory.ErrMemoryOff,
+	// memory.ErrNoProject when nothing was saved).
+	SaveExplicitMemoryInChat(chatID, content, tags string) (project string, err error)
+	// What Memo learned by itself (internal/app/memory_learn.go).
+	SetFactLearning(on bool) error
+	UndoLearnedFact(id string) (bool, error)
+	CountChatMemories(chatID string) (facts, messages int, err error)
+	ForgetChatMemories(chatID string) (int, error)
 	DeleteExplicitMemory(pattern string) (int, error)
 	DeleteMemoriesByIDs(ids []string) (int, error)
 	// The search behind the /forget dialog (internal/app/memory_command.go).

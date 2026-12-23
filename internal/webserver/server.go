@@ -185,6 +185,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/memory/deleted/restore", s.requirePermissionStrict(s.handleMemoryRestore, hasMemoryPerm))
 	route("/api/memory/deleted/purge", s.requirePermissionStrict(s.handleMemoryPurge, hasMemoryPerm))
 	route("/api/memory/pinned/update", s.requirePermissionStrict(s.handleMemoryPinnedUpdate, hasMemoryPerm))
+	route("/api/memory/from-chat", s.requirePermissionStrict(s.handleMemoryFromChat, hasMemoryPerm))
+	route("/api/memory/learned/undo", s.requirePermissionStrict(s.handleMemoryLearnedUndo, hasMemoryPerm))
 	route("/api/memory/explicit/save", s.requirePermissionStrict(s.handleMemoryExplicitSave, hasMemoryPerm))
 	route("/api/memory/explicit/delete", s.requirePermissionStrict(s.handleMemoryExplicitDelete, hasMemoryPerm))
 	route("/api/memory/import-text", s.requirePermissionStrict(s.handleMemoryImportText, hasMemoryPerm))
@@ -873,9 +875,15 @@ func (s *Server) handleDeleteChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		ID string `json:"id"`
+		// ForgetMemories also deletes what Memo learned in this chat.
+		ForgetMemories bool `json:"forget_memories"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	// First, so that a failure leaves the chat there to try again.
+	if req.ForgetMemories && !s.forgetChatMemories(w, r, req.ID) {
 		return
 	}
 	if err := s.bridge.DeleteChat(req.ID); err != nil {

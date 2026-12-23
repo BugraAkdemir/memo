@@ -114,7 +114,7 @@ func machineMade(tags string, userEdited bool) bool {
 	made := false
 	for _, t := range strings.Split(tags, ",") {
 		switch t = strings.ToLower(strings.TrimSpace(t)); {
-		case t == "auto-extracted", t == "imported", t == "dream", t == "explicit", t == "ai":
+		case t == TagLearned, t == "imported", t == "dream", t == "explicit", t == "ai":
 			made = true // "explicit" is what earlier versions tagged Dream's lines with
 		case t != "":
 			return false // rule, decision, source, an MCP client, anything unknown
@@ -389,6 +389,9 @@ func (s *Store) applyDream(ctx context.Context, facts []dreamFact, merges []Drea
 			}
 			rowID, err := res.LastInsertId()
 			if err != nil {
+				return err
+			}
+			if err := inheritChat(tx, rowID, ids); err != nil {
 				return err
 			}
 			if err := s.writeIndexRows(tx, rowID, l.text, l.vec); err != nil {

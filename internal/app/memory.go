@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"memo/internal/logx"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -202,7 +204,7 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 		// Durable *personal* facts about the user are a general-chat feature: a
 		// project chat must not learn (or pin) anything about the person.
 		if !sc.InProject() {
-			a.queueFactExtraction(ctx, userMsg)
+			a.queueFactExtraction(ctx, sc.ChatID(), userMsg)
 		}
 	}
 }
@@ -231,6 +233,8 @@ Rules:
 - One fact per line, nothing else. No numbering, no markdown, no explanation.
 - Each fact must be a short, self-contained, third-person statement
   (e.g. "User's dog is named Zeytin", not "my dog is named Zeytin").
+- Write each fact in the language the user wrote in. For the Turkish message
+  "köpeğimin adı Zeytin" that is: Kullanıcının köpeğinin adı Zeytin
 - If nothing is worth remembering long-term, output exactly: NONE
 
 You may also get a numbered list of facts that are already known.
@@ -242,7 +246,7 @@ You may also get a numbered list of facts that are already known.
 
 const (
 	maxExtractedFactsPerTurn = 5
-	maxExtractedFactLength   = 300
+	maxExtractedFactLength   = 300 // bytes
 	// maxKnownFactsOffered is how many of the closest known facts extraction
 	// sees, so it can say which one a new statement replaces.
 	maxKnownFactsOffered = 15
@@ -281,59 +285,13 @@ const (
 // future prompt (pinned facts bypass RAG ranking entirely). The user's own
 // words are always genuinely about the user, which the assistant's reply is
 // not guaranteed to be.
-// queueFactExtraction batches user messages for fact extraction. With
-// Memory.FactExtractionEveryNTurns = N > 1 it buffers messages and only runs
-// the extraction LLM call once N have accumulated, over their combined text —
-// cutting extraction from ~1 extra LLM request per turn to 1 per N. N <= 1
-// keeps the old per-turn behaviour. The buffer is in-memory and best-effort
-// (a <N tail left when a session goes quiet is dropped on restart), matching
-// how fact extraction is already treated as an enhancement, not a core save.
-func (a *App) queueFactExtraction(ctx context.Context, userMsg string) {
-	a.cfgMu.RLock()
-	auto := a.cfg.Memory.AutoFactExtraction
-	everyN := a.cfg.Memory.FactExtractionEveryNTurns
-	a.cfgMu.RUnlock()
-	if !auto {
-		return
-	}
-	// A small local model (compact_mode.go) has one inference slot; an
-	// extraction request there holds up the person's next message, minutes on
-	// a CPU. Skipped unless a separate decision model does the extraction.
-	// The turn itself is still saved to memory (embedding only, no LLM call).
-	if a.localCompactActive() && !a.decisionSettings().DecisionEnabled {
-		return
-	}
-	if everyN <= 1 {
-		goRecover("extractAndPinFacts", func() { a.extractAndPinFacts(ctx, userMsg, 1) })
-		return
-	}
-
-	if batch := a.bufferFactExtraction(userMsg, everyN); batch != nil {
-		combined := strings.Join(batch, "\n---\n")
-		turns := len(batch)
-		goRecover("extractAndPinFacts", func() { a.extractAndPinFacts(ctx, combined, turns) })
-	}
-}
-
-// bufferFactExtraction appends userMsg to the pending buffer and, once it
-// holds everyN messages, returns and clears them as a batch (nil otherwise).
-// Split out from queueFactExtraction purely so the batching accounting is
-// unit-testable without spawning the extraction call.
-func (a *App) bufferFactExtraction(userMsg string, everyN int) []string {
-	a.factExtractMu.Lock()
-	defer a.factExtractMu.Unlock()
-	a.factExtractBuf = append(a.factExtractBuf, userMsg)
-	if len(a.factExtractBuf) < everyN {
-		return nil
-	}
-	batch := a.factExtractBuf
-	a.factExtractBuf = nil
-	return batch
-}
-
-func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int) {
-	if !a.cfg.Memory.AutoFactExtraction {
-		return
+//
+// chatID is where userMsg was said, kept with each fact. It reports false when
+// a chat message took the model before it answered, so the text is still to
+// be read; any other failure is not worth a second try.
+func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, turns int) bool {
+	if !a.factLearningOn() {
+		return true
 	}
 
 	// Registered so a subsequent real chat message can preempt this call
@@ -343,6 +301,11 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 	defer done()
 
 	known := a.closestKnownFacts(ctx, userMsg)
+	if window := a.compactTurnWindow(ctx); window > 0 {
+		// The instructions, the known facts and the answer need room too.
+		userMsg = clipToTokens(userMsg, window/4)
+		known = known[:min(len(known), 5)]
+	}
 	input := fmt.Sprintf("User messages:\n%s", userMsg)
 	if len(known) > 0 {
 		var b strings.Builder
@@ -373,12 +336,12 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 		// remembered at all", which isn't true here: SaveInteraction already
 		// succeeded before this ever runs).
 		logx.Printf("MEMORY: fact extraction skipped: %s", reply2)
-		return
+		return bgCtx.Err() == nil || ctx.Err() != nil
 	}
 
 	facts := parseExtractedFacts(reply2, turns)
 	if len(facts) == 0 {
-		return
+		return true
 	}
 
 	// Dedup against what's already pinned (see BUG-M6): the same durable
@@ -388,6 +351,8 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 	// Refetched once per call (not cached) so it also catches duplicates
 	// created within this same batch of facts.
 	pinned := a.pinnedFactTexts(ctx)
+	rejected := a.rejectedFacts(ctx)
+	var learned []string
 	for _, line := range facts {
 		fact, old := resolveReplacement(line, known)
 		if fact == "" {
@@ -398,12 +363,22 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 			logx.Printf("MEMORY: skipping duplicate extracted fact: %q", truncate.Text(fact, 60))
 			continue
 		}
-		if err := a.saveLearnedFact(ctx, fact, old); err != nil {
+		if slices.ContainsFunc(rejected, func(r string) bool {
+			return normalizeFactText(r) == key || memory.NearDuplicateContent(r, fact)
+		}) {
+			logx.Printf("MEMORY: not learning again what was deleted: %q", truncate.Text(fact, 60))
+			continue
+		}
+		id, err := a.saveLearnedFact(ctx, chatID, fact, old)
+		if err != nil {
 			logx.Printf("MEMORY: failed to pin extracted fact: %v", err)
 			continue
 		}
 		pinned[key] = struct{}{}
+		learned = append(learned, id)
 	}
+	a.announceLearned(chatID, learned)
+	return true
 }
 
 // closestKnownFacts returns the general pool's pinned facts closest to what
@@ -471,24 +446,24 @@ func sameSubject(a, b string) bool {
 // saveLearnedFact pins a fact Memo picked up itself. With old it takes that
 // fact's place, unless a person wrote or edited the old one: then both stay,
 // and the newer one counts (see the note in FormatMemoriesUserOnly).
-func (a *App) saveLearnedFact(ctx context.Context, fact, old string) error {
+func (a *App) saveLearnedFact(ctx context.Context, chatID, fact, old string) (id string, err error) {
 	a.storeMu.RLock()
 	store := a.store
 	a.storeMu.RUnlock()
 	if store == nil {
-		return fmt.Errorf("memory store not initialized")
+		return "", fmt.Errorf("memory store not initialized")
 	}
 	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	replaced, err := store.ReplacePinned(sctx, memory.AllProjects, old, fact, "auto-extracted", false)
+	id, replaced, err := store.LearnFact(sctx, memory.AllProjects.InChat(chatID), fact, old)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if replaced {
 		logx.Printf("MEMORY: a newer statement replaced fact %s", old)
 	}
 	a.notifyMemoryNotes()
-	return nil
+	return id, nil
 }
 
 // pinnedFactTexts returns the normalized text of every currently pinned
@@ -551,9 +526,7 @@ func parseExtractedFacts(raw string, turns int) []string {
 		if line == "" || strings.EqualFold(line, "none") {
 			continue
 		}
-		if len(line) > maxExtractedFactLength {
-			line = line[:maxExtractedFactLength]
-		}
+		line = cutFact(line)
 		facts = append(facts, line)
 		if len(facts) >= limit {
 			break
@@ -833,6 +806,7 @@ func (a *App) ClearAllMemory() error {
 		return fmt.Errorf("no memory store")
 	}
 	logx.Info("Clearing all memory...")
+	a.dropLearnItems()
 	return a.store.ClearAll()
 }
 
@@ -1041,18 +1015,43 @@ func (a *App) SetMemoryEnabled(enabled bool) error {
 
 // SaveExplicitMemory saves a user-provided memory entry.
 func (a *App) SaveExplicitMemory(content, tags string) error {
-	a.storeMu.Lock()
-	defer a.storeMu.Unlock()
-	if a.store == nil {
-		return fmt.Errorf("memory store not initialized")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := a.store.SaveExplicit(ctx, memory.AllProjects, content, tags); err != nil {
+	return a.saveExplicitIn(memory.AllProjects, content, tags)
+}
+
+func (a *App) saveExplicitIn(sc memory.Scope, content, tags string) error {
+	if err := a.withStore(func(ctx context.Context, st *memory.Store) error {
+		return st.SaveExplicit(ctx, sc, content, tags)
+	}); err != nil {
 		return err
 	}
 	a.notifyMemoryNotes()
 	return nil
+}
+
+// SaveExplicitMemoryInChat saves what a person typed behind /remember into the
+// memory the chat reads: a project chat's own, the general one otherwise.
+// project is the project's folder name, "" for general memory. It saves
+// nothing (memory.ErrMemoryOff, memory.ErrNoProject) when the chat could never
+// use the fact.
+func (a *App) SaveExplicitMemoryInChat(chatID, content, tags string) (project string, err error) {
+	if !a.GetMemoryEnabled() {
+		return "", memory.ErrMemoryOff
+	}
+	sc, usable := a.memoryScopeForChat(chatID)
+	if !usable {
+		return "", memory.ErrNoProject
+	}
+	return a.memoryProjectName(chatID, sc), a.saveExplicitIn(sc.InChat(chatID), content, tags)
+}
+
+// memoryProjectName is the folder name of the project a chat's memory belongs
+// to, "" for the general memory.
+func (a *App) memoryProjectName(chatID string, sc memory.Scope) string {
+	sm := a.getSessionManager()
+	if !sc.InProject() || sm == nil {
+		return ""
+	}
+	return filepath.Base(sm.GetProjectPath(chatID))
 }
 
 // DeleteMemoriesByIDs is the Settings > Memory tab's checkbox-based bulk

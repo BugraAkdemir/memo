@@ -42,7 +42,7 @@ func TestExtraction_ANewStatementReplacesTheOldOne(t *testing.T) {
 	if err := store.SaveExplicit(ctx, memory.AllProjects, "User lives in Ankara", "auto-extracted"); err != nil {
 		t.Fatal(err)
 	}
-	a.extractAndPinFacts(ctx, "I moved to Istanbul", 1)
+	a.extractAndPinFacts(ctx, "", "I moved to Istanbul", 1)
 
 	facts := factTexts(t, store)
 	if len(facts) != 2 || !facts["User lives in Istanbul"] || !facts["User likes tea"] {
@@ -62,7 +62,7 @@ func TestExtraction_NeverReplacesWhatThePersonWrote(t *testing.T) {
 	if err := store.SaveExplicit(ctx, memory.AllProjects, "User lives in Ankara", ""); err != nil {
 		t.Fatal(err)
 	}
-	a.extractAndPinFacts(ctx, "I moved to Istanbul", 1)
+	a.extractAndPinFacts(ctx, "", "I moved to Istanbul", 1)
 	if facts := factTexts(t, store); len(facts) != 2 || !facts["User lives in Ankara"] || !facts["User lives in Istanbul"] {
 		t.Fatalf("facts = %v", facts)
 	}

@@ -44,6 +44,7 @@ func (a *App) memoryCommand(chatID, userMsg string) (reply string, handled bool)
 		return "", false
 	}
 	sc, usable := a.memoryScopeForChat(chatID)
+	sc = sc.InChat(chatID)
 	if !usable {
 		return a.t("⚠️ Bu projenin hafızasına ulaşılamıyor.", "⚠️ This project's memory cannot be reached."), true
 	}
@@ -53,7 +54,7 @@ func (a *App) memoryCommand(chatID, userMsg string) (reply string, handled bool)
 	var err error
 	switch cmd.Name {
 	case memcmd.Remember:
-		reply, err = a.rememberCommand(ctx, sc, cmd)
+		reply, err = a.rememberCommand(chatID, sc, cmd)
 	case memcmd.Forget:
 		reply, err = a.forgetCommand(ctx, sc, cmd)
 	default:
@@ -72,19 +73,19 @@ func (a *App) memoryCommand(chatID, userMsg string) (reply string, handled bool)
 	return reply, true
 }
 
-func (a *App) rememberCommand(ctx context.Context, sc memory.Scope, cmd memcmd.Command) (string, error) {
+func (a *App) rememberCommand(chatID string, sc memory.Scope, cmd memcmd.Command) (string, error) {
 	if cmd.Text == "" {
 		return a.t("Neyi hatırlayayım? Örnek: /remember Köpeğimin adı Zeytin", "What should I remember? Example: /remember My dog is called Zeytin"), nil
 	}
 	if !a.GetMemoryEnabled() {
 		return a.t("Hafıza kapalı, bir şey kaydetmedim. Ayarlar'dan açabilirsin.", "Memory is switched off, so nothing was saved. You can turn it on in Settings."), nil
 	}
-	if err := a.withStore(func(_ context.Context, st *memory.Store) error {
-		return st.SaveExplicit(ctx, sc, cmd.Text, "")
-	}); err != nil {
+	if err := a.saveExplicitIn(sc, cmd.Text, ""); err != nil {
 		return "", err
 	}
-	a.notifyMemoryNotes()
+	if project := a.memoryProjectName(chatID, sc); project != "" {
+		return fmt.Sprintf(a.t("✓ Bu projede hatırlayacağım (%s): %s", "✓ I will remember in this project (%s): %s"), project, cmd.Text), nil
+	}
 	return fmt.Sprintf(a.t("✓ Hatırlayacağım: %s", "✓ I will remember: %s"), cmd.Text), nil
 }
 

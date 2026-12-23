@@ -59,6 +59,8 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | `/api/memory/dream/runs` | `GET` | Dream'in ve günlük tekrar temizliğinin son 30 günde birleştirdikleri: `[{id, at, reason, changes: [{from: [...], into}]}]`. |
 | `/api/memory/dream/undo` | `POST` | `{id}` — bir çalışmayı bütünüyle geri al; `{restored: n}` döner. |
 | `/api/memory/pinned/update` | `POST` | `{id, content, tags}` — tek bir sabitlenmiş bilgiyi yeniden yaz. |
+| `GET` | `/api/memory/from-chat?chat_id=` | Memo'nun bir sohbetten tuttukları: `{facts, messages}` (orada öğrendiği bilgiler ve tuttuğu mesajlar; kişinin kaydettiği ya da düzenlediği ve sohbet kaydı başlamadan önceki kayıtlar sayılmaz) |
+| `POST` | `/api/memory/learned/undo` | `{id}` — Memo'nun kendi öğrendiği bir bilgiyi geri alır; yerini aldığı bilgi geri gelir. `{undone}` döner |
 | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | `GET` | `/forget` neyi silerdi: `q` içindeki her kelimenin (tam kelime, joker yok) geçtiği kayıtlı bilgiler ya da `chats=1` ile eski sohbet mesajları: `{results, total}`. Hiçbir şey silmez. |
 | `/api/memory/explicit/save` | `POST` | Açık bir "bunu hatırla" hafızasını kaydet (gömme modeli yapılandırılmamış olsa da çalışır). |
 | `/api/memory/explicit/delete` | `POST` | `{pattern}` — eski tek adımlı unutma: tam kelimenin geçtiği kayıtlı bilgiler, en az 3 harf. Yerine yukarıdaki arama ve `delete-by-ids` önerilir. |

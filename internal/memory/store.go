@@ -663,7 +663,6 @@ func (s *Store) saveInteraction(ctx context.Context, sc Scope, userMsg, assistan
 	if s.scopeUnavailable(sc) {
 		return nil
 	}
-	projectID := sc.WriteProjectID()
 	chunks := chunkText(userMsg, chunkMaxTokens, chunkOverlapTokens)
 	parentUUID := fmt.Sprintf("mem_%d", time.Now().UnixNano())
 	totalChunks := len(chunks)
@@ -671,7 +670,7 @@ func (s *Store) saveInteraction(ctx context.Context, sc Scope, userMsg, assistan
 	embedding := true // until the first chunk that gets no vector
 	for i, chunk := range chunks {
 		var err error
-		if embedding, err = s.saveChunk(ctx, projectID, chunk, assistantMsg, parentUUID, i, totalChunks, source, embedding); err != nil {
+		if embedding, err = s.saveChunk(ctx, sc, chunk, assistantMsg, parentUUID, i, totalChunks, source, embedding); err != nil {
 			return fmt.Errorf("memory.SaveInteraction chunk[%d]: %w", i, err)
 		}
 	}
@@ -682,7 +681,8 @@ func (s *Store) saveInteraction(ctx context.Context, sc Scope, userMsg, assistan
 // or the embedding model does not answer — the text is saved all the same,
 // keyword search finds it, and BackfillEmbeddings adds the vector later. It
 // reports whether the embedding model answered.
-func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMsg, parentUUID string, chunkIndex, totalChunks int, source string, tryEmbed bool) (embedded bool, err error) {
+func (s *Store) saveChunk(ctx context.Context, sc Scope, userChunk, assistantMsg, parentUUID string, chunkIndex, totalChunks int, source string, tryEmbed bool) (embedded bool, err error) {
+	projectID := sc.WriteProjectID()
 	embedStart := time.Now()
 	var embedding []float32
 	var embedBlob []byte
@@ -742,8 +742,8 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count)
-             VALUES (?, 'user', ?, ?, ?, ?, ?, ?, ?, ?, '', 3, '', ?, 0)`,
-			uuid, content, timestamp, userChunk, storedAssist, embedBlob, chunkIndex, parentUUID, totalChunks, source,
+             VALUES (?, 'user', ?, ?, ?, ?, ?, ?, ?, ?, ?, 3, '', ?, 0)`,
+			uuid, content, timestamp, userChunk, storedAssist, embedBlob, chunkIndex, parentUUID, totalChunks, sc.chatID, source,
 		)
 		if err != nil {
 			return fmt.Errorf("insert memory: %w", err)
@@ -2249,7 +2249,7 @@ func FormatMemoriesUserOnly(memories []MemoryResult) string {
 
 // SaveExplicit saves content as a pinned fact.
 func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string) error {
-	_, err := s.saveExplicit(ctx, sc, content, tags, "", false)
+	_, _, err := s.saveExplicit(ctx, sc, content, tags, "", false)
 	return err
 }
 
@@ -2261,16 +2261,24 @@ func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string
 // then saved next to it. replaced reports which of the two happened. Empty
 // tags keep the old fact's.
 func (s *Store) ReplacePinned(ctx context.Context, sc Scope, oldUUID, content, tags string, byPerson bool) (replaced bool, err error) {
-	return s.saveExplicit(ctx, sc, content, tags, oldUUID, byPerson)
+	_, replaced, err = s.saveExplicit(ctx, sc, content, tags, oldUUID, byPerson)
+	return replaced, err
 }
 
-func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUUID string, byPerson bool) (replaced bool, err error) {
+// LearnFact pins a fact Memo picked up itself, in the place of oldUUID when
+// that is a fact Memo wrote too (see ReplacePinned; "" replaces nothing). It
+// returns the new fact's uuid, with which UndoLearned takes it back.
+func (s *Store) LearnFact(ctx context.Context, sc Scope, content, oldUUID string) (uuid string, replaced bool, err error) {
+	return s.saveExplicit(ctx, sc, content, TagLearned, oldUUID, false)
+}
+
+func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUUID string, byPerson bool) (uuid string, replaced bool, err error) {
 	if s.scopeUnavailable(sc) {
-		return false, fmt.Errorf("memory.SaveExplicit: project memory is unavailable")
+		return "", false, fmt.Errorf("memory.SaveExplicit: project memory is unavailable")
 	}
 	projectID := sc.WriteProjectID()
 	timestamp := time.Now().UTC().Format(time.RFC3339)
-	uuid := fmt.Sprintf("explicit_%d", time.Now().UnixNano())
+	uuid = fmt.Sprintf("explicit_%d", time.Now().UnixNano())
 
 	// Without an embedding the fact is still saved — the same choice
 	// saveMergedAs makes. An explicit memory is a pinned fact, and pinned
@@ -2312,8 +2320,8 @@ func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUU
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count)
-			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, ?, 'explicit', 0)`,
-			uuid, content, timestamp, content, embedBlob, uuid, tags,
+			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, ?, 5, ?, 'explicit', 0)`,
+			uuid, content, timestamp, content, embedBlob, uuid, sc.chatID, tags,
 		)
 		if err != nil {
 			return fmt.Errorf("insert explicit memory: %w", err)
@@ -2344,6 +2352,11 @@ func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUU
 				return err
 			}
 		}
+		if sc.chatID == "" {
+			if err := inheritChat(tx, rowID, []int64{oldID}); err != nil {
+				return err
+			}
+		}
 		if byPerson {
 			if _, err := tx.Exec("UPDATE memories SET user_edited = 1 WHERE id = ?", rowID); err != nil {
 				return err
@@ -2353,9 +2366,9 @@ func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUU
 		return err
 	})
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return took, nil
+	return uuid, took, nil
 }
 
 // DeleteByUUIDs deletes exactly the rows named by uuids — the
@@ -2695,6 +2708,9 @@ func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64
 			return err
 		}
 		rowID, _ := res.LastInsertId()
+		if err := inheritChat(tx, rowID, []int64{id1, id2}); err != nil {
+			return err
+		}
 		if embedding != nil && s.useVec {
 			vecJSON, _ := json.Marshal(embedding)
 			if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {

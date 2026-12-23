@@ -282,6 +282,7 @@ func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.
 // (see SendMessageStreamTo's doc comment).
 func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, userMsg, imagePath, filePath, sessionID string, forceAgent bool) <-chan api.StreamChunk {
 	ctx = tools.WithCommunicationService(ctx, a)
+	a.noteChatTurn()
 
 	// Active-skill instructions are baked into systemPrompt by
 	// buildMessagesForSession (helpers.go) itself now, before messages was

@@ -151,3 +151,75 @@ func (s *Server) handleMemoryDreamUndo(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]int{"restored": n})
 }
+
+// saveMemoryInChat answers a /remember typed in a chat: {ok, project} says
+// which memory it went into ("" = general), {ok: false, reason} why nothing was
+// saved ("memory_off", "no_project").
+func (s *Server) saveMemoryInChat(w http.ResponseWriter, chatID, content, tags string) {
+	project, err := s.fullBridge.SaveExplicitMemoryInChat(chatID, content, tags)
+	switch {
+	case errors.Is(err, memory.ErrMemoryOff):
+		writeJSON(w, map[string]any{"ok": false, "reason": "memory_off"})
+	case errors.Is(err, memory.ErrNoProject):
+		writeJSON(w, map[string]any{"ok": false, "reason": "no_project"})
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	default:
+		writeJSON(w, map[string]any{"ok": true, "project": project})
+	}
+}
+
+// handleMemoryFromChat says what Memo keeps of a chat, for the question "also
+// forget it?" when the chat is deleted: GET ?chat_id → {facts, messages}.
+func (s *Server) handleMemoryFromChat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || s.fullBridge == nil {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	facts, messages, err := s.fullBridge.CountChatMemories(r.URL.Query().Get("chat_id"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]int{"facts": facts, "messages": messages})
+}
+
+// forgetChatMemories is the forget_memories part of deleting a chat. It has
+// answered the request when it returns false.
+func (s *Server) forgetChatMemories(w http.ResponseWriter, r *http.Request, chatID string) bool {
+	if s.fullBridge == nil {
+		http.Error(w, "not available", http.StatusNotImplemented)
+		return false
+	}
+	if !s.callerHasPermission(r, hasMemoryPerm) {
+		http.Error(w, "forbidden: missing permission", http.StatusForbidden)
+		return false
+	}
+	if _, err := s.fullBridge.ForgetChatMemories(chatID); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return false
+	}
+	return true
+}
+
+// handleMemoryLearnedUndo takes back a fact Memo learned by itself: POST {id}
+// → {undone}. false: it is gone already or a person has edited it.
+func (s *Server) handleMemoryLearnedUndo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ID == "" {
+		http.Error(w, "id required", http.StatusBadRequest)
+		return
+	}
+	ok, err := s.fullBridge.UndoLearnedFact(body.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]bool{"undone": ok})
+}

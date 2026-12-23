@@ -896,14 +896,25 @@ func (s *Server) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			TopK          int     `json:"top_k"`
 			MinSimilarity float32 `json:"min_similarity"`
+			// Learn facts from conversations. A request that only has this
+			// leaves the search settings alone.
+			AutoFactExtraction *bool `json:"auto_fact_extraction"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
-		if err := s.fullBridge.UpdateMemorySettings(req.TopK, req.MinSimilarity); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+		if req.AutoFactExtraction != nil {
+			if err := s.fullBridge.SetFactLearning(*req.AutoFactExtraction); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		if req.AutoFactExtraction == nil || req.TopK != 0 || req.MinSimilarity != 0 {
+			if err := s.fullBridge.UpdateMemorySettings(req.TopK, req.MinSimilarity); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 		}
 		writeJSON(w, map[string]string{"ok": "true"})
 	default:
@@ -3407,9 +3418,16 @@ func (s *Server) handleMemoryExplicitSave(w http.ResponseWriter, r *http.Request
 	var body struct {
 		Content string `json:"content"`
 		Tags    string `json:"tags"`
+		// ChatID is set for a /remember typed in a chat: the fact goes into
+		// the memory that chat reads. Without it, into the general memory.
+		ChatID string `json:"chat_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Content == "" {
 		http.Error(w, "content required", http.StatusBadRequest)
+		return
+	}
+	if body.ChatID != "" {
+		s.saveMemoryInChat(w, body.ChatID, body.Content, body.Tags)
 		return
 	}
 	if err := s.fullBridge.SaveExplicitMemory(body.Content, body.Tags); err != nil {

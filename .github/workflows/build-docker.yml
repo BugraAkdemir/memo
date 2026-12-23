@@ -43,7 +43,7 @@ jobs:
           channel: stable
 
       - name: Build Flutter web frontend
-        run: flutter pub get && flutter build web --release
+        run: flutter pub get && flutter build web --release --no-web-resources-cdn
         working-directory: frontend
 
       - uses: actions/upload-artifact@v4

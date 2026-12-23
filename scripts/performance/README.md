@@ -43,7 +43,7 @@ Stop that manager with SIGTERM after all quality calls are complete.
 Build the Flutter web release, then run:
 
 ```bash
-(cd frontend && /home/bugra/Documents/flutter/bin/flutter build web --release --no-pub)
+(cd frontend && /home/bugra/Documents/flutter/bin/flutter build web --release --no-pub --no-web-resources-cdn)
 python3 scripts/performance/longevity.py --replace-test-data \
   --browser-command 'python3 scripts/performance/probe.py && node scripts/performance/browser.cjs'
 python3 scripts/performance/quality.py

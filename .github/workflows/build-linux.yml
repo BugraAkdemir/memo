@@ -131,7 +131,7 @@ jobs:
       # different target — see internal/webserver/webapp.go's doc comment
       # for why this replaced a hand-rolled second implementation.
       - name: Build Flutter web frontend
-        run: flutter build web --release
+        run: flutter build web --release --no-web-resources-cdn
         working-directory: frontend
 
       - name: Copy web build into the Go embed directory
@@ -544,7 +544,7 @@ jobs:
       # architecture-independent (JS/wasm), so this arm64 runner produces
       # byte-for-byte the same webapp/ content the x86_64 job does.
       - name: Build Flutter web frontend
-        run: flutter build web --release
+        run: flutter build web --release --no-web-resources-cdn
         working-directory: frontend
 
       - name: Copy web build into the Go embed directory

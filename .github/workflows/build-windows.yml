@@ -97,7 +97,7 @@ jobs:
       # Must run BEFORE "Build Go backend" — see build-linux.yml's
       # identical comment for why (go:embed reads webapp/ at compile time).
       - name: Build Flutter web frontend
-        run: flutter build web --release
+        run: flutter build web --release --no-web-resources-cdn
         working-directory: frontend
 
       - name: Copy web build into the Go embed directory

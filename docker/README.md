@@ -39,7 +39,7 @@ has to be built first (needs Flutter), otherwise the browser shows a page that
 says it is missing:
 
 ```bash
-(cd frontend && flutter build web --release)
+(cd frontend && flutter build web --release --no-web-resources-cdn)
 cp -r frontend/build/web/* internal/webserver/webapp/
 docker build -t <your-registry>/memo-backend:latest .
 docker push <your-registry>/memo-backend:latest

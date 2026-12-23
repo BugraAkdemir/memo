@@ -551,6 +551,8 @@ class _MailScreenState extends ConsumerState<MailScreen>
   }) async {
     await showDialog<void>(
       context: context,
+      // A tap beside the window would throw away what was written.
+      barrierDismissible: false,
       builder: (ctx) => _MailComposeDialog(
         accountId: accountId,
         initialTo: initialTo,
@@ -1491,8 +1493,13 @@ class _MailComposeDialogState extends ConsumerState<_MailComposeDialog> {
     }
   }
 
+  // Not to be left while it sends: nobody would hear that the mail did not go
+  // out, and the text would be gone.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      PopScope(canPop: !_busy, child: _dialog(context));
+
+  Widget _dialog(BuildContext context) {
     return AlertDialog(
       title: Text(
         L10n.t(

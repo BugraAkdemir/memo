@@ -102,6 +102,7 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
   }
 
   Future<void> _startModel() async {
+    final model = widget.model;
     // widget.model.maxContext == 0 falls back to the free-text field
     // (_ConfigField below); otherwise the slider owns _ctxSize directly and
     // has already structurally clamped it to widget.model.maxContext.
@@ -127,29 +128,35 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
           '⏳ ${isEmbeddingModel ? L10n.t('start_embedding') : L10n.t('start_model')}...';
     });
 
+    // A large model takes a while, and the window can be closed meanwhile. The
+    // model takes over the chat all the same, and how it went is still told.
+    final app = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final undoColor = MemoTheme.of(context).textInverse;
+
     // Whoever starts a chat model wants its answers, so it takes over from the
     // provider that was selected; the snackbar offers the way back.
     var replacedProvider = '';
     try {
       if (isEmbeddingModel) {
-        await ref
+        await app
             .read(apiClientProvider)
-            .startEmbeddingModel(path: widget.model.path, gpuLayers: gpuLayers);
-        ref.invalidate(embeddingStatusProvider);
+            .startEmbeddingModel(path: model.path, gpuLayers: gpuLayers);
+        app.invalidate(embeddingStatusProvider);
       } else {
         // 1. Start the main chat model
-        await ref
+        await app
             .read(apiClientProvider)
             .startModel(
-              path: widget.model.path,
+              path: model.path,
               ctxSize: ctx,
               gpuLayers: gpuLayers,
             );
-        ref.invalidate(localModelsProvider);
-        ref.invalidate(modelStatusProvider);
-        replacedProvider = await ref.read(activeProviderTypeProvider.future);
+        app.invalidate(localModelsProvider);
+        app.invalidate(modelStatusProvider);
+        replacedProvider = await app.read(activeProviderTypeProvider.future);
         if (replacedProvider.isNotEmpty) {
-          await ref.read(activeProviderTypeProvider.notifier).setActive('');
+          await app.read(activeProviderTypeProvider.notifier).setActive('');
         }
 
         // 2. Start embedding model if selected and main model is not an embedding model
@@ -162,63 +169,56 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
           }
 
           try {
-            await ref
+            await app
                 .read(apiClientProvider)
                 .startEmbeddingModel(
                   path: _selectedEmbeddingPath!,
                   gpuLayers: 0,
                 );
-            ref.invalidate(embeddingStatusProvider);
+            app.invalidate(embeddingStatusProvider);
           } catch (e) {
             debugPrint('Embedding start error: ${FriendlyError.describeGeneric(e)}');
             // Don't block — embedding is optional, show warning
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    '⚠️ ${L10n.t('embedding_model')}: ${FriendlyError.describe(e)}',
-                  ),
-                  backgroundColor: MemoTheme.warningOrange,
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(
+                  '⚠️ ${L10n.t('embedding_model')}: ${FriendlyError.describe(e)}',
                 ),
-              );
-            }
+                backgroundColor: MemoTheme.warningOrange,
+              ),
+            );
           }
         }
       }
 
-      if (mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        final providers = ref.read(activeProviderTypeProvider.notifier);
+      final providers = app.read(activeProviderTypeProvider.notifier);
+      if (mounted && (ModalRoute.of(context)?.isActive ?? false)) {
         Navigator.of(context).pop();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              isEmbeddingModel
-                  ? '✅ ${widget.model.filename} ${L10n.t('starting')}...'
-                  : L10n.t('model_now_answers', {
-                      'name': p.basenameWithoutExtension(
-                        widget.model.filename,
-                      ),
-                    }),
-            ),
-            backgroundColor: MemoTheme.green,
-            duration: Duration(seconds: replacedProvider.isEmpty ? 4 : 8),
-            action: replacedProvider.isEmpty
-                ? null
-                : SnackBarAction(
-                    label: L10n.t('model_answers_undo'),
-                    textColor: MemoTheme.of(context).textInverse,
-                    onPressed: () => providers.setActive(replacedProvider),
-                  ),
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            isEmbeddingModel
+                ? '✅ ${model.filename} ${L10n.t('starting')}...'
+                : L10n.t('model_now_answers', {
+                    'name': p.basenameWithoutExtension(model.filename),
+                  }),
           ),
-        );
-      }
+          backgroundColor: MemoTheme.green,
+          duration: Duration(seconds: replacedProvider.isEmpty ? 4 : 8),
+          action: replacedProvider.isEmpty
+              ? null
+              : SnackBarAction(
+                  label: L10n.t('model_answers_undo'),
+                  textColor: undoColor,
+                  onPressed: () => providers.setActive(replacedProvider),
+                ),
+        ),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${L10n.t('error')}: ${FriendlyError.describe(e)}')),
-        );
-      }
+      messenger.showSnackBar(
+        SnackBar(content: Text('${L10n.t('error')}: ${FriendlyError.describe(e)}')),
+      );
     } finally {
       if (mounted) {
         setState(() {

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/api_client.dart';
 import '../../../core/l10n.dart';
 import 'dart:async';
 import 'package:file_picker/file_picker.dart';
@@ -48,6 +49,16 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
   // How the daily copy is doing; null while unknown or on an older backend.
   Map<String, dynamic>? _autoBackup;
 
+  // The app behind the settings. The settings can be closed during a restore;
+  // the restart it ends in must be asked for all the same, because what is
+  // changed before it is lost.
+  late BuildContext _app;
+  late MemoApiClient _api;
+
+  // Only the page opened last follows a restore to its end.
+  static int _lastPage = 0;
+  final int _page = ++_lastPage;
+
   @override
   void initState() {
     super.initState();
@@ -56,9 +67,17 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _app = Navigator.of(context, rootNavigator: true).context;
+    _api = ref.read(apiClientProvider);
+  }
+
+  @override
   void dispose() {
     _authPollTimer?.cancel();
     _syncTimer?.cancel();
+    if (_syncOp(_sync) == 'restore') unawaited(_followRestore());
     _clientIdCtrl.dispose();
     _clientSecretCtrl.dispose();
     _passphraseCtrl.dispose();
@@ -250,10 +269,43 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
     }
     if (_syncOp(before) != 'restore') return;
     // A restore this page was watching just ended.
+    await _restoreEnded(before, now);
+  }
+
+  Future<void> _restoreEnded(
+    Map<String, dynamic> before,
+    Map<String, dynamic> now,
+  ) async {
     if (now['restored_at'] != before['restored_at']) {
       await _showRestoredDialog();
     } else if (now['last_error_code'] == 'safety_copy_failed') {
       if (await _confirmNoCopy(_syncError(now))) await _startPull(withoutCopy: true);
+    } else if (!mounted && _app.mounted && _syncError(now).isNotEmpty) {
+      // The open page shows this by itself.
+      ScaffoldMessenger.of(_app).showSnackBar(
+        SnackBar(
+          content: Text(L10n.t('backup_restore_error', {'e': _syncError(now)})),
+        ),
+      );
+    }
+  }
+
+  /// Waits for a restore from Drive after the settings were closed.
+  Future<void> _followRestore() async {
+    await null; // the whole app may be closing
+    final before = _sync;
+    while (_page == _lastPage && _app.mounted) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      Map<String, dynamic> now;
+      try {
+        now = await _api.getSyncStatus();
+      } catch (e) {
+        debugPrint('backup_restore_tab: could not read the sync status: $e');
+        continue;
+      }
+      if (_syncOp(now).isNotEmpty) continue;
+      if (_page == _lastPage) await _restoreEnded(before, now);
+      return;
     }
   }
 
@@ -278,12 +330,12 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
   }
 
   Future<void> _startPull({bool withoutCopy = false}) async {
-    if (!mounted) return;
     try {
-      await ref.read(apiClientProvider).pullSync(withoutCopy: withoutCopy);
-      if (!mounted) return;
+      await _api.pullSync(withoutCopy: withoutCopy);
       // Watched from here on, so its end is noticed even when it is quick.
-      setState(() => _sync = {..._sync, 'op': 'restore'});
+      _sync = {..._sync, 'op': 'restore'};
+      if (!mounted) return _followRestore();
+      setState(() {});
       await _loadSyncStatus();
     } catch (e) {
       _snack('backup_restore_error', e);
@@ -291,8 +343,8 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
   }
 
   void _snack(String key, Object error) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    if (!_app.mounted) return;
+    ScaffoldMessenger.of(_app).showSnackBar(
       SnackBar(
         content: Text(
           L10n.t(key, {'e': FriendlyError.describeGeneric(error)}),
@@ -410,9 +462,9 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
   /// The backend changed nothing because it could not copy the current data.
   /// Going on without a copy is the person's decision.
   Future<bool> _confirmNoCopy(String reason) async {
-    if (!mounted) return false;
+    if (!_app.mounted) return false;
     final ok = await showDialog<bool>(
-      context: context,
+      context: _app,
       builder: (ctx) => AlertDialog(
         title: Text(L10n.t('backup_no_copy_title')),
         content: SingleChildScrollView(
@@ -459,13 +511,12 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
     }
   }
 
-  Future<void> _showRestoredDialog() async {
-    if (!mounted) return;
-    await showFullRestartDialog(
-      context,
-      title: L10n.t('backup_restored_title'),
-      body: L10n.t('backup_restored_body'),
-    );
+  Future<void> _showRestoredDialog() =>
+      _askRestart(L10n.t('backup_restored_title'), L10n.t('backup_restored_body'));
+
+  Future<void> _askRestart(String title, String body) async {
+    if (!_app.mounted) return;
+    await showFullRestartDialog(_app, title: title, body: body);
   }
 
   Future<void> _restoreCopy(Map<String, dynamic> copy) async {
@@ -662,20 +713,10 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
     if (_wiping) return;
     setState(() => _wiping = true);
     try {
-      await ref.read(apiClientProvider).wipeData();
-      if (mounted) {
-        await showFullRestartDialog(
-          context,
-          title: L10n.t('backup_restart_title'),
-          body: L10n.t('backup_wiped_body'),
-        );
-      }
+      await _api.wipeData();
+      await _askRestart(L10n.t('backup_restart_title'), L10n.t('backup_wiped_body'));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(L10n.t('backup_wipe_error', {'e': FriendlyError.describeGeneric(e)}))));
-      }
+      _snack('backup_wipe_error', e);
     } finally {
       if (mounted) {
         setState(() {

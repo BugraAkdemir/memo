@@ -228,6 +228,54 @@ void main() {
     expect(find.byType(FullRestartDialog), findsOneWidget);
   });
 
+  testWidgets('a restore asks for the restart also when the settings were closed',
+      (tester) async {
+    var running = false;
+    var restored = '';
+    final backend = _Backend({
+      '/api/sync/auth': (_) => (200, {'authenticated': true}),
+      '/api/sync/account': (_) => (200, <String, dynamic>{}),
+      '/api/sync/settings': (_) => (200, <String, dynamic>{}),
+      '/api/sync/pull': (_) {
+        running = true;
+        return (200, {'ok': 'true'});
+      },
+      '/api/sync/status': (_) =>
+          (200, {'op': running ? 'restore' : '', 'restored_at': restored}),
+    });
+    await pump(
+      tester,
+      backend,
+      child: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: BackupRestoreTab()),
+            ),
+          ),
+          child: const Text('settings'),
+        ),
+      ),
+    );
+    await tester.tap(find.text('settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('backup_restore_btn_short')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('backup_restore_confirm_btn')));
+    await settle(tester);
+
+    Navigator.of(tester.element(find.byType(BackupRestoreTab))).pop();
+    await settle(tester);
+    expect(find.byType(BackupRestoreTab), findsNothing);
+    expect(find.byType(FullRestartDialog), findsNothing, reason: 'still running');
+
+    running = false;
+    restored = '2026-12-23T10:00:00Z';
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(find.byType(FullRestartDialog), findsOneWidget);
+  });
+
   testWidgets('the wipe says what goes and what stays', (tester) async {
     await pump(tester, _Backend({}));
     expect(find.text(L10n.t('backup_wipe_desc')), findsOneWidget);

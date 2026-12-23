@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,12 +32,16 @@ class _Api extends MemoApiClient {
   final Object? startError;
   final startedCtx = <int>[];
 
+  /// Set to keep a start going until it is completed.
+  Completer<void>? loading;
+
   @override
   Future<void> startModel({
     required String path,
     int ctxSize = 0,
     int gpuLayers = -1,
   }) async {
+    await loading?.future;
     if (startError != null) throw startError!;
     startedCtx.add(ctxSize);
   }
@@ -222,6 +228,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.active, 'openai');
   });
+
+  for (final fails in [false, true]) {
+    testWidgets(
+        'a model that ${fails ? 'fails' : 'is ready'} after its window was closed says so',
+        (tester) async {
+      final api = _Api(
+        active: 'openai',
+        startError: fails ? const WordedException('The model file is damaged.') : null,
+      )..loading = Completer<void>();
+      await _openDialog(tester, api);
+      await tester.tap(find.widgetWithText(ElevatedButton, L10n.t('start_model')));
+      await tester.pump();
+      await tester.tapAt(const Offset(5, 5)); // beside the window
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(ModelConfigDialog), findsNothing);
+
+      api.loading!.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(api.active, fails ? 'openai' : '');
+      expect(
+        find.textContaining(fails
+            ? 'The model file is damaged.'
+            : L10n.t('model_now_answers', {'name': 'LFM2.5-24B-A2B-UD-IQ3_XXS'})),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.play_arrow), findsOneWidget, reason: 'the page stays');
+    });
+  }
 
   testWidgets('the size is automatic until the person chooses one', (tester) async {
     final api = _Api();

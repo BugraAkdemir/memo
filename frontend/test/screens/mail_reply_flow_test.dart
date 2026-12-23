@@ -22,6 +22,9 @@ class _ReplyAdapter implements HttpClientAdapter {
   final String sender;
   final String subject;
   bool rejectSend;
+
+  /// Set to keep a mail on its way until it is completed.
+  Completer<void>? sending;
   final sent = <Map<String, dynamic>>[];
   final unexpected = <String>[];
 
@@ -85,6 +88,7 @@ class _ReplyAdapter implements HttpClientAdapter {
         };
       case '/api/mail/send':
         sent.add(Map<String, dynamic>.from(options.data as Map));
+        await sending?.future;
         if (rejectSend) {
           status = 400;
           data = {'error': 'invalid recipient address'};
@@ -259,6 +263,36 @@ void main() {
     expect(adapter.sent.last['body'], 'Do not lose this reply.');
     expect(find.byType(AlertDialog), findsNothing);
     expect(adapter.unexpected, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a mail on its way keeps its window, so that a failure is seen', (
+    tester,
+  ) async {
+    final adapter = _ReplyAdapter(rejectSend: true)..sending = Completer<void>();
+    await _openReply(tester, adapter);
+    await tester.enterText(
+      _composeField(L10n.t('mail_body_hint')),
+      'Do not lose this reply.',
+    );
+    await tester.tapAt(const Offset(5, 5)); // beside the window
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget, reason: 'the text is not lost');
+
+    await tester.tap(find.text(L10n.t('mail_send')));
+    await tester.pump();
+    await tester.binding.handlePopRoute(); // the back button of a phone
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(AlertDialog), findsOneWidget);
+
+    adapter.sending!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Do not lose this reply.'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing, reason: 'nothing on its way any more');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

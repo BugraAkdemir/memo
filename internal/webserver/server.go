@@ -707,6 +707,13 @@ func (s *Server) SetListenAddr(addr string) {
 // guarantees that entry point is never the thing silently going stale.
 func (s *Server) handleWebUIAssets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/" {
+		if _, err := fs.Stat(s.assets, "flutter_bootstrap.js"); err != nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, webAppMissingPage)
+			return
+		}
+	}
 	http.FileServer(http.FS(s.assets)).ServeHTTP(w, r)
 }
 

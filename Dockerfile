@@ -1,10 +1,13 @@
-# Memo — backend-only image (headless REST API, no Flutter GUI).
+# Memo — server image: the headless backend with the web app inside, no desktop
+# window.
 #
 # Built for running Memo as a LAN service (CasaOS, a home server, a spare
-# machine) rather than as a local desktop app. There is no browser UI here —
-# connect to it with the Flutter desktop app or the `memo` terminal client
-# pointed at this container's address, using the X-Memo-Token printed to the
-# container logs on first boot (see docker/README.md).
+# machine) rather than as a local desktop app. Open the container's address in a
+# browser, or point the desktop or phone app at it (see docker/README.md).
+#
+# The web app is the Flutter app compiled for the web. It has to be in
+# internal/webserver/webapp/ before this image is built (build-docker.yml does
+# that); without it the browser shows a page that says so.
 #
 # Bundles only the CPU llama.cpp backend (binaries/linux/cpu) for local GGUF
 # inference — no GPU passthrough assumed. External providers (OpenAI,

@@ -1,7 +1,7 @@
 name: Build Docker
 
-# Builds and publishes the backend-only Docker image (see Dockerfile,
-# docker/README.md) to GHCR — amd64 and arm64, combined into one multi-arch
+# Builds and publishes the Docker image (the backend with the web app inside, see
+# Dockerfile, docker/README.md) to GHCR — amd64 and arm64, combined into one multi-arch
 # manifest so `docker pull .../memo-backend:latest` resolves correctly on
 # either a regular server or a Raspberry Pi. GHCR instead of Docker Hub: zero
 # extra secrets needed (pushes with the workflow's own GITHUB_TOKEN, scoped
@@ -28,14 +28,51 @@ env:
   IMAGE_NAME: bugraakdemir/memo-backend
 
 jobs:
+  # What the container shows in a browser: the same Flutter app as on the
+  # desktop, compiled for the web. Architecture-independent, so once for both.
+  build-web:
+    name: Web app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build Flutter web frontend
+        run: flutter pub get && flutter build web --release
+        working-directory: frontend
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memo-web
+          path: frontend/build/web/
+          if-no-files-found: error
+          retention-days: 1
+
   build-amd64:
     name: Docker amd64
+    needs: build-web
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+
+      # go:embed reads webapp/ when the image compiles memo; without this the
+      # container answers with an empty page.
+      - name: Put the web app where the Go build embeds it
+        uses: actions/download-artifact@v4
+        with:
+          name: memo-web
+          path: internal/webserver/webapp
+
+      - name: Check the web app is complete
+        run: test -s internal/webserver/webapp/flutter_bootstrap.js && test -s internal/webserver/webapp/index.html
 
       - name: Install rclone
         run: curl -fsSL https://rclone.org/install.sh | sudo bash
@@ -94,6 +131,7 @@ jobs:
 
   build-arm64:
     name: Docker arm64
+    needs: build-web
     # Native build on GitHub's free hosted arm64 runner (public repos) —
     # same choice build-linux.yml's own build-arm64 job already made, and
     # for the same reason: CGO (mattn/go-sqlite3) needs a real arm64 C
@@ -106,6 +144,17 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+
+      # go:embed reads webapp/ when the image compiles memo; without this the
+      # container answers with an empty page.
+      - name: Put the web app where the Go build embeds it
+        uses: actions/download-artifact@v4
+        with:
+          name: memo-web
+          path: internal/webserver/webapp
+
+      - name: Check the web app is complete
+        run: test -s internal/webserver/webapp/flutter_bootstrap.js && test -s internal/webserver/webapp/index.html
 
       - name: Install rclone
         run: curl -fsSL https://rclone.org/install.sh | sudo bash

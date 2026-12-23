@@ -63,7 +63,7 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 ### Backup & Restore (.memo)
 - **Full Export**: `GET /api/export` — zip archive of sessions, config, providers, orchestra, memory, WhatsApp data, **plus calendar events, learned habits, routines, task lists, agent tool permissions, installed skills, and `machine.key`** (previously missing — without `machine.key`, a restored backup left every provider API key permanently undecryptable). Models excluded by default (own toggle).
 - **Full Import**: `POST /api/import` — restore from .memo zip. Optional model inclusion.
-- **Wipe All Data**: `POST /api/wipe` — double-confirmation dialog, config file persists. Now reliably closes every internal database (memory, stats, calendar, mood, WhatsApp) before removing files, fixing a Windows-only failure.
+- **Wipe All Data**: `POST /api/wipe` — double-confirmation dialog. Settings go too: names, prompts, passwords, tokens and client secrets are removed from `config.yaml`, remote access is closed and the Tailscale identity deleted (since 5.3.0). Downloaded models and engines stay, and so do ports, engine choice and language. Reliably closes every internal database (memory, stats, calendar, mood, WhatsApp) before removing files, fixing a Windows-only failure.
 
 ### Memo on a Phone
 - **One client, built for mobile**: the same Flutter app as the desktop build (`frontend/`), with Android and iOS targets — not a separate, smaller companion project. The standalone `mobile/` client it replaces was retired in 2026-09.

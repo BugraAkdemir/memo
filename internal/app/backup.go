@@ -22,6 +22,7 @@ import (
 	"memo/internal/fileutil"
 	"memo/internal/models"
 	"memo/internal/sessions"
+	"memo/internal/webchat"
 )
 
 // backupsDir returns the directory where pre-import snapshots are stored.
@@ -486,21 +487,107 @@ func pruneImportBackups(dir string, keep int) {
 // wipe: the user's downloaded models plus the llama.cpp/runtime binaries, so a
 // reset does not force a multi-hundred-MB re-download. Everything else under
 // the data dir (sessions, memory, whatsapp, providers, mood, calendar,
-// profile, permissions, skills, datasets, backups…) is removed.
+// profile, permissions, skills, datasets, backups, the Tailscale identity…) is
+// removed. The app names what stays (l10n backup_wipe_keeps): keep both in step.
 var wipePreserve = map[string]bool{
 	"models":      true, // downloaded GGUF models
 	"bin":         true, // llama.cpp binaries
 	"binaries":    true, // downloaded runtime binaries
 	"tmp_llama":   true, // llama.cpp build/extract scratch
-	"tailscale":   true, // tsnet state
-	".machine-id": true, // cloud sync machine identity (encryption key derivation)
+	".machine-id": true, // opens Drive backups made without a passphrase
 }
 
-// WipeAllData removes ALL user data under the data directory except the
-// downloaded models and the llama/runtime binaries. This is a true factory
-// reset of personal state, not just memory.
+// wipedConfig is the config after a wipe: the defaults, plus what describes
+// this installation rather than the person — ports, engine choice, where the
+// models and programs are, the display language.
+func wipedConfig(old config.AppConfig) config.AppConfig {
+	cfg := *config.Default()
+	cfg.API.EmbeddingModel = old.API.EmbeddingModel
+	cfg.Identity.UILanguage = old.Identity.UILanguage
+	cfg.Memory.PersistDir = old.Memory.PersistDir
+	cfg.Memory.EmbeddingDimension = old.Memory.EmbeddingDimension
+	cfg.Memory.EmbeddingModelRepo = old.Memory.EmbeddingModelRepo
+	cfg.Memory.EmbeddingModelFile = old.Memory.EmbeddingModelFile
+	cfg.RemoteAccess.Port = old.RemoteAccess.Port
+	cfg.Llama = old.Llama
+	cfg.Whisper.BinaryPath = old.Whisper.BinaryPath
+	cfg.Whisper.ModelPath = old.Whisper.ModelPath
+	cfg.TTS.BinaryPath = old.TTS.BinaryPath
+	return cfg
+}
+
+// holdWiped keeps running parts of Memo from writing what they still remember
+// back into the emptied data folder. Chats, memory and the provider settings
+// start over right away, so they stay writable.
+func holdWiped() {
+	hold := []string{config.ConfigFilePath(), config.DataPath("mail"), config.DataPath("projects.json")}
+	for _, name := range backupdata.RootFiles {
+		if name != "providers.json" && name != "orchestra.json" && name != "machine.key" && name != "session.key" {
+			hold = append(hold, config.DataPath(name))
+		}
+	}
+	for _, name := range backupdata.DataDirectories {
+		if name != "memory" {
+			hold = append(hold, config.DataPath(name))
+		}
+	}
+	fileutil.HoldWrites(hold...)
+}
+
+// removeOutsideData deletes the person's files that the settings keep outside
+// the data directory. Only files Memo itself writes there: the folder may hold
+// other things.
+func removeOutsideData(root string, old config.AppConfig) []error {
+	var errs []error
+	outside := func(path string) bool {
+		absRoot, err1 := filepath.Abs(root)
+		abs, err2 := filepath.Abs(path)
+		if path == "" || err1 != nil || err2 != nil {
+			return false
+		}
+		rel, err := filepath.Rel(absRoot, abs)
+		return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	var files []string
+	if outside(old.Memory.PersistDir) {
+		for _, name := range []string{"memory.db", "memory.db-wal", "memory.db-shm"} {
+			files = append(files, filepath.Join(old.Memory.PersistDir, name))
+		}
+	}
+	if outside(old.Sync.TokenPath) {
+		files = append(files, old.Sync.TokenPath)
+	}
+	for _, f := range files {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
+// WipeAllData removes ALL user data: everything in the data directory except
+// the downloaded models and the llama/runtime binaries, and every setting in
+// config.yaml that belongs to the person (names, prompts, passwords, tokens,
+// client secrets). This is a true factory reset of personal state, not just
+// memory. Every way in from outside is closed: the accounts that guarded them
+// are gone.
 func (a *App) WipeAllData() error {
 	root := config.DataDir()
+	a.stopTailscale() // its identity lives in the data directory
+	a.stopNgrok()
+	a.syncMu.Lock()
+	oldSync := a.syncManager
+	a.syncManager = nil
+	a.syncMu.Unlock()
+	if oldSync != nil {
+		oldSync.Stop()
+	}
+	if err := a.DisconnectClaudeCodeCLI(); err != nil {
+		logx.Printf("WARN: wipe: Claude Code keeps pointing at Memo: %v", err)
+	}
+	// These keep their sign-ins in the data directory and would write them back.
+	a.stopSubscriptions()
+	webchat.CloseAll()
 	if err := a.closeTwin(); err != nil {
 		return fmt.Errorf("wipe: twin close: %w", err)
 	}
@@ -569,15 +656,30 @@ func (a *App) WipeAllData() error {
 	if err != nil {
 		return fmt.Errorf("wipe: read data dir: %w", err)
 	}
+	var failed []error
 	for _, e := range entries {
 		name := e.Name()
 		if wipePreserve[name] || name == "providers.example.json" {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
-			return fmt.Errorf("wipe: %s: %w", name, err)
+			failed = append(failed, err) // one locked file must not save the rest
 		}
 	}
+
+	fileutil.ReleaseWrites() // a restore before this wipe holds config.yaml
+	var old config.AppConfig
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		old = *cfg
+		*cfg = wipedConfig(old)
+	}); err != nil {
+		failed = append(failed, err)
+	}
+	failed = append(failed, removeOutsideData(root, old)...)
+	holdWiped()
+	a.remoteAuthMu.Lock()
+	a.sessionKey = nil
+	a.remoteAuthMu.Unlock()
 
 	// Calendar/observer/stats/WhatsApp are left uninitialized here (nil) —
 	// every call site already guards on nil and no-ops, so a restart is
@@ -613,7 +715,21 @@ func (a *App) WipeAllData() error {
 		a.storeMu.Unlock()
 		logx.Info("WARN: wipe: no embedding/main client available, memory store left uninitialized")
 	}
+	a.reinitProviderAndOrchestra() // the old API keys are still in memory
 
+	if ws := a.getWebServer(); ws != nil && !a.networkClosed() {
+		// Not before the answer is out: the person may be connected from
+		// another device.
+		time.AfterFunc(restartGrace, func() {
+			if err := a.SetRemoteAccess(false, ws.GetPort()); err != nil {
+				logx.Printf("WARN: wipe: closing remote access: %v", err)
+			}
+		})
+	}
+
+	if len(failed) > 0 {
+		return apierr.Newf(apierr.WipeIncomplete, "wipe: %w", errors.Join(failed...))
+	}
 	logx.Info("All user data wiped")
 	return nil
 }

@@ -82,7 +82,7 @@ func ResetForTests() {
 	dataDirVal = ""
 	dataDirMu.Unlock()
 
-	fileutil.ReleaseForTests()
+	fileutil.ReleaseWrites()
 }
 
 // DataPath joins one or more elements onto the resolved data directory.

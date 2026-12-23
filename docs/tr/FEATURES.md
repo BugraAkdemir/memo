@@ -63,7 +63,7 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 ### Yedekleme & Geri Yükleme (.memo)
 - **Tam Dışa Aktarma**: `GET /api/export` — sohbetler, config, sağlayıcılar, orchestra, hafıza, WhatsApp verisi, **artı takvim olayları, öğrenilmiş alışkanlıklar, rutinler, görev listeleri, ajan araç izinleri, kurulu skill'ler ve `machine.key`** (önceden eksikti — `machine.key` olmadan, geri yüklenen bir yedek her sağlayıcı API anahtarını kalıcı olarak çözülemez bırakıyordu) içeren bir zip arşivi. Modeller varsayılan olarak hariç (kendi anahtarı var).
 - **Tam İçe Aktarma**: `POST /api/import` — .memo zip'inden geri yükleme. Opsiyonel model dahil etme.
-- **Tüm Veriyi Sil**: `POST /api/wipe` — çift onay dialog'u, config dosyası kalıcı kalır. Artık dosyaları silmeden önce her dahili veritabanını (hafıza, istatistik, takvim, mood, WhatsApp) güvenilir şekilde kapatıyor, sadece Windows'ta yaşanan bir hatayı düzeltti.
+- **Tüm Veriyi Sil**: `POST /api/wipe` — çift onay dialog'u. Ayarlar da gider: isimler, promptlar, şifreler, token'lar ve istemci sırları `config.yaml`'dan silinir, uzaktan erişim kapanır, Tailscale kimliği silinir (5.3.0'dan beri). İndirilen modeller ve motorlar kalır; port, motor seçimi ve dil de öyle. Dosyaları silmeden önce her dahili veritabanını (hafıza, istatistik, takvim, mood, WhatsApp) güvenilir şekilde kapatıyor, sadece Windows'ta yaşanan bir hatayı düzeltti.
 
 ### Telefonda Memo
 - **Tek istemci, mobil için derlenmiş**: masaüstüyle aynı Flutter uygulaması (`frontend/`), Android ve iOS hedefleriyle — ayrı, daha küçük bir companion projesi değil. Yerini aldığı bağımsız `mobile/` istemcisi 2026-09'da emekliye ayrıldı.

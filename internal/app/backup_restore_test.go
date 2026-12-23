@@ -154,3 +154,92 @@ func TestRestore_SaysWhatIsWrongWithTheFile(t *testing.T) {
 		t.Error("a file that cannot be restored still produced a safety copy")
 	}
 }
+
+// TestWipe_LeavesNoSecretBehind: the wipe said "configuration is deleted" and
+// left config.yaml with every name, prompt, password hash and token in it.
+func TestWipe_LeavesNoSecretBehind(t *testing.T) {
+	a := newRestoreTestApp(t, "SECRET-prompt")
+	outside := filepath.Join(t.TempDir(), "SECRET-token.json")
+	if err := os.WriteFile(outside, []byte("google"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Identity.UserName = "SECRET-name"
+		cfg.Identity.LearnedStyleNotes = "SECRET-notes"
+		cfg.Identity.UILanguage = "tr"
+		cfg.Sync.ClientSecret = "SECRET-client"
+		cfg.Sync.Passphrase = "SECRET-passphrase"
+		cfg.Sync.TokenPath = outside
+		cfg.RemoteAccess.Enabled = true
+		cfg.RemoteAccess.Port = 8123
+		cfg.RemoteAccess.NgrokToken = "SECRET-ngrok"
+		cfg.RemoteAccess.TailscaleKey = "SECRET-tailscale"
+		cfg.RemoteAccess.Username = "SECRET-user"
+		cfg.RemoteAccess.Accounts = []config.Account{{ID: "1", Username: "SECRET-account", PasswordHash: "SECRET-hash", Role: "admin"}}
+		cfg.RemoteAccess.Devices = []config.RemoteDevice{{ID: "1", Name: "SECRET-phone", TokenHash: "SECRET-device"}}
+		cfg.Llama.EngineMode = "cpu"
+		cfg.ActiveProvider = "SECRET-provider"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"sessions/one.json", "tailscale/state", "backups/pre_import_20261201_101010.zip", "models/chat.gguf"} {
+		full := config.DataPath(filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := a.WipeAllData(); err != nil {
+		t.Fatalf("WipeAllData: %v", err)
+	}
+	saved := savedConfig(t)
+	if strings.Contains(saved, "SECRET") {
+		t.Errorf("config.yaml still knows the person:\n%s", saved)
+	}
+	if a.GetUILanguage() != "tr" || a.cfg.RemoteAccess.Port != 8123 || a.cfg.Llama.EngineMode != "cpu" {
+		t.Errorf("settings of the installation were lost: language %q, port %d, engine %q",
+			a.GetUILanguage(), a.cfg.RemoteAccess.Port, a.cfg.Llama.EngineMode)
+	}
+	if a.cfg.RemoteAccess.Enabled || !a.NeedsSetup() {
+		t.Error("remote access is still set up")
+	}
+	for f, want := range map[string]bool{
+		config.DataPath("sessions", "one.json"): false,
+		config.DataPath("tailscale"):            false,
+		config.DataPath("backups"):              false,
+		outside:                                 false,
+		config.DataPath("models", "chat.gguf"):  true,
+	} {
+		if _, err := os.Stat(f); (err == nil) != want {
+			t.Errorf("%s exists = %v, want %v", f, err == nil, want)
+		}
+	}
+
+	// What the running app still remembers does not come back.
+	setPrompt(t, a, "SECRET-prompt")
+	if strings.Contains(savedConfig(t), "SECRET") {
+		t.Error("a later save wrote the old settings back")
+	}
+}
+
+// TestWipe_AfterARestore: the restore protects config.yaml until the restart;
+// a wipe before that restart must still empty it.
+func TestWipe_AfterARestore(t *testing.T) {
+	a := newRestoreTestApp(t, "SECRET-prompt")
+	backup, err := a.ExportData(false)
+	if err != nil {
+		t.Fatalf("ExportData: %v", err)
+	}
+	if err := a.ImportData(backup); err != nil {
+		t.Fatalf("ImportData: %v", err)
+	}
+	if err := a.WipeAllData(); err != nil {
+		t.Fatalf("WipeAllData: %v", err)
+	}
+	if strings.Contains(savedConfig(t), "SECRET") {
+		t.Error("the restored settings survived the wipe")
+	}
+}

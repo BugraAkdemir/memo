@@ -141,7 +141,7 @@ func TestCopyFileUsesGivenPerm(t *testing.T) {
 // TestHoldWrites: after a restore the files on disk are newer than what the
 // running app remembers, so its saves must not reach them.
 func TestHoldWrites(t *testing.T) {
-	t.Cleanup(ReleaseForTests)
+	t.Cleanup(ReleaseWrites)
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "routines")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
@@ -164,7 +164,7 @@ func TestHoldWrites(t *testing.T) {
 			t.Errorf("%s holds %q, want %q", filepath.Base(f), got, want)
 		}
 	}
-	ReleaseForTests()
+	ReleaseWrites()
 	if Held(restored) {
 		t.Error("still held after the release")
 	}

@@ -50,8 +50,9 @@ func Held(path string) bool {
 	}
 }
 
-// ReleaseForTests forgets every hold (config.ResetForTests calls it).
-func ReleaseForTests() {
+// ReleaseWrites forgets every hold: before Memo itself puts new content in
+// place (a wipe after a restore) and between tests (config.ResetForTests).
+func ReleaseWrites() {
 	heldMu.Lock()
 	held = nil
 	heldMu.Unlock()

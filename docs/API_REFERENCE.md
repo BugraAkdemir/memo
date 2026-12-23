@@ -379,7 +379,7 @@ Needs the agent (tool-execution) permission.
 | `POST` | `/api/import` | Restore from a `.memo` backup. Copies the current data to `data/backups` first; when that is not possible it answers 409 `safety_copy_failed` and changes nothing, and `?without_copy=1` goes on anyway. Restart Memo afterwards: until then the restored settings are on disk but not in use |
 | `GET` | `/api/backups` | The copies made before each restore (`name`, `kind`, `created_at`, `size`) |
 | `POST` | `/api/backups/restore` | Put one of them back: `{"name": "...", "without_copy": false}` |
-| `POST` | `/api/wipe` | Factory reset (all internal DBs closed before file removal, fixed on Windows) |
+| `POST` | `/api/wipe` | Factory reset: the data folder except downloaded models and engines, and everything personal in `config.yaml`; closes remote access. 409 `wipe_incomplete` when a file could not be deleted |
 | `POST` | `/api/sync/trigger`, `/api/sync/pull` | Start a Google Drive backup or restore in the background |
 | `GET` | `/api/sync/status` | What runs now, the last backup that worked and the last error |
 

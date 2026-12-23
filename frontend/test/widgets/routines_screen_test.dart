@@ -129,6 +129,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    container.listen(authGateProvider, (_, _) {}); // AppShell holds it in the app
     await container.read(authGateProvider.future);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -282,7 +283,7 @@ void main() {
     expect(find.text('Two meetings today.'), findsOneWidget);
     expect(api.seen, ['r1']);
     await tester.pumpWidget(const SizedBox());
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1)); // what nobody watches is let go
   });
 
   testWidgets('a routine that gave up says so on every screen, once', (tester) async {
@@ -316,6 +317,6 @@ void main() {
     expect(find.text(title), findsNothing);
     expect(alert.raised, hasLength(1));
     await tester.pumpWidget(const SizedBox());
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1)); // what nobody watches is let go
   });
 }

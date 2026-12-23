@@ -124,7 +124,16 @@ void main() {
   String text(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;
 
-  testWidgets('Enter while Memo answers lets the message wait, and then it goes', (tester) async {
+  /// testWidgets that lets go of the providers inside the test: Flutter before
+  /// 3.50 looks for waiting timers before the tear-downs run.
+  void testInput(String name, Future<void> Function(WidgetTester tester) body) =>
+      testWidgets(name, (tester) async {
+        await body(tester);
+        await tester.pumpWidget(const SizedBox());
+        container.dispose();
+      });
+
+  testInput('Enter while Memo answers lets the message wait, and then it goes', (tester) async {
     await ask(tester);
     expect(find.byKey(const Key('queue_message')), findsNothing);
     await tester.enterText(find.byType(TextField), 'and another thing');
@@ -146,7 +155,7 @@ void main() {
     expect(adapter.sent.length, 2);
   });
 
-  testWidgets('a waiting message can be taken back', (tester) async {
+  testInput('a waiting message can be taken back', (tester) async {
     await ask(tester);
     await tester.enterText(find.byType(TextField), 'never mind');
     await tester.pump();
@@ -161,7 +170,7 @@ void main() {
     expect(adapter.sent.length, 1);
   });
 
-  testWidgets('after stop the waiting message is back in the box, not sent', (tester) async {
+  testInput('after stop the waiting message is back in the box, not sent', (tester) async {
     await ask(tester);
     await tester.enterText(find.byType(TextField), 'wait for me');
     await tester.pump();
@@ -180,7 +189,7 @@ void main() {
     expect(text(tester), 'wait for me');
   });
 
-  testWidgets('after an error the waiting message is not sent into it', (tester) async {
+  testInput('after an error the waiting message is not sent into it', (tester) async {
     await ask(tester);
     await tester.enterText(find.byType(TextField), 'wait for me');
     await tester.pump();
@@ -198,7 +207,7 @@ void main() {
     expect(find.text(L10n.t('queued_label')), findsNothing);
   });
 
-  testWidgets('a waiting message stays with its chat', (tester) async {
+  testInput('a waiting message stays with its chat', (tester) async {
     await ask(tester);
     await tester.enterText(find.byType(TextField), 'for the first chat');
     await tester.pump();

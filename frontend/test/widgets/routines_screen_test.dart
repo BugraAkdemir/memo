@@ -114,11 +114,12 @@ Map<String, dynamic> _saved({Map<String, dynamic> more = const {}}) => {
 void main() {
   late _Api api;
   late _Alert alert;
+  late ProviderContainer container;
 
   Future<void> mount(WidgetTester tester, Widget child, {int tab = 0}) async {
     await tester.binding.setSurfaceSize(const Size(900, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final container = ProviderContainer(
+    container = ProviderContainer(
       overrides: [
         apiClientProvider.overrideWithValue(api),
         desktopAlertProvider.overrideWith((ref) => alert = _Alert(ref)),
@@ -283,7 +284,8 @@ void main() {
     expect(find.text('Two meetings today.'), findsOneWidget);
     expect(api.seen, ['r1']);
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 1)); // what nobody watches is let go
+    // Flutter before 3.50 looks for waiting timers before the tear-downs run.
+    container.dispose();
   });
 
   testWidgets('a routine that gave up says so on every screen, once', (tester) async {
@@ -317,6 +319,7 @@ void main() {
     expect(find.text(title), findsNothing);
     expect(alert.raised, hasLength(1));
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 1)); // what nobody watches is let go
+    // Flutter before 3.50 looks for waiting timers before the tear-downs run.
+    container.dispose();
   });
 }

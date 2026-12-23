@@ -92,7 +92,16 @@ void main() {
     await done;
   }
 
-  testWidgets('a half-written message waits in its own chat', (tester) async {
+  /// testWidgets that lets go of the providers inside the test: Flutter before
+  /// 3.50 looks for waiting timers before the tear-downs run.
+  void testInput(String name, Future<void> Function(WidgetTester tester) body) =>
+      testWidgets(name, (tester) async {
+        await body(tester);
+        await tester.pumpWidget(const SizedBox());
+        container.dispose();
+      });
+
+  testInput('a half-written message waits in its own chat', (tester) async {
     await pump(tester);
     await tester.enterText(find.byType(TextField), 'half a thought');
     await open(tester, 'c2');
@@ -104,7 +113,7 @@ void main() {
     expect(text(tester), 'something else');
   });
 
-  testWidgets('a file chosen for one chat does not go along to another', (tester) async {
+  testInput('a file chosen for one chat does not go along to another', (tester) async {
     await pump(tester);
     await open(tester, 'c2');
     container.read(chatDraftsProvider.notifier).state = {
@@ -123,7 +132,7 @@ void main() {
     expect(find.text('contract.pdf'), findsOneWidget);
   });
 
-  testWidgets('what could not be sent comes back into the composer', (tester) async {
+  testInput('what could not be sent comes back into the composer', (tester) async {
     await pump(tester);
     await tester.enterText(find.byType(TextField), 'a message that took a while');
     await tester.tap(find.byIcon(Icons.send_rounded));
@@ -132,7 +141,7 @@ void main() {
     expect(text(tester), 'a message that took a while');
   });
 
-  testWidgets('WhatsApp mode says that it cannot take a file and keeps it', (tester) async {
+  testInput('WhatsApp mode says that it cannot take a file and keeps it', (tester) async {
     await pump(tester);
     await open(tester, 'c2');
     container.read(chatDraftsProvider.notifier).state = {

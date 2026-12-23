@@ -73,6 +73,13 @@ case "$os" in
         exit 1
         ;;
 esac
+# The Mac build is made for macOS 14, "Update now" refuses below it too. An unknown version is no reason to stop.
+macos="$([ "$os" = "Darwin" ] && sw_vers -productVersion 2>/dev/null || true)"
+if [ "${macos%%.*}" -lt 14 ] 2>/dev/null; then
+    echo -e "${RED}Memo needs macOS 14 or newer, this Mac has macOS $macos. Nothing was changed.${NC}" >&2
+    echo -e "On macOS 13 stay on Memo 5.1.0 (Apple Silicon only): https://github.com/BugraAkdemir/memo/releases/tag/v5.1.0" >&2
+    exit 1
+fi
 
 # ── detect mode ──────────────────────────────────────────────────────────────
 IS_UPDATE=false

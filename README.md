@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.3.0 is out** (December 23, 2026). Read the [release notes](versinNote/v5.3.0.md) or jump to [what's new](#whats-new-in-v53).
+> **v5.3.0 is out** (December 24, 2026). Read the [release notes](versinNote/v5.3.0.md) or jump to [what's new](#whats-new-in-v53).
 
 ---
 

@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.3.0 yayında** (23 Aralık 2026). [Sürüm notlarını](versinNote/tr/v5.3.0.md) oku ya da [yeniliklere](#yenilikler) geç.
+> **v5.3.0 yayında** (24 Aralık 2026). [Sürüm notlarını](versinNote/tr/v5.3.0.md) oku ya da [yeniliklere](#yenilikler) geç.
 
 ---
 

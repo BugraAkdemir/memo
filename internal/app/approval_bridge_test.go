@@ -118,7 +118,8 @@ func TestApprovalNotificationsAndAuthenticatedTelegramCancellation(t *testing.T)
 	if err = s.SaveAction(ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	s.ClaimNotification(ctx, second.ID, "pending", "telegram:55")
+	second, _ = s.Action(ctx, second.ID)
+	a.notifyApproval(ctx, second, "pending")
 	if _, handled := a.controlApproval(ctx, "telegram:55", "100", "evet", time.Now()); !handled {
 		t.Fatal("duplicate not consumed")
 	}
@@ -127,6 +128,50 @@ func TestApprovalNotificationsAndAuthenticatedTelegramCancellation(t *testing.T)
 	}
 	got, _ = s.Action(ctx, second.ID)
 	if got.State != "pending" {
+		t.Fatal(got)
+	}
+	// The assistant says something else: "evet" is the answer to that, not to the
+	// reply that is still waiting. It used to send that reply to somebody.
+	if err = a.TelegramSend(ctx, 55, "Shall I look up the train times?"); err != nil {
+		t.Fatal(err)
+	}
+	if _, handled := a.controlApproval(ctx, "telegram:55", "101", "evet", time.Now()); handled {
+		t.Fatal("an answer to the assistant decided about a prepared reply")
+	}
+	if got, _ = s.Action(ctx, second.ID); got.State != "pending" {
+		t.Fatal(got)
+	}
+	// Directly after the question it counts, for one hour.
+	third := action
+	third.ID = "three"
+	if err = s.SaveAction(ctx, third); err != nil {
+		t.Fatal(err)
+	}
+	third, _ = s.Action(ctx, third.ID)
+	a.notifyApproval(ctx, third, "pending")
+	a.approvalAsked.mu.Lock()
+	q := a.approvalAsked.last["telegram:55"]
+	old := q
+	old.at = time.Now().Add(-24 * time.Hour)
+	a.approvalAsked.last["telegram:55"] = old
+	a.approvalAsked.mu.Unlock()
+	if _, handled := a.controlApproval(ctx, "telegram:55", "102", "iptal", time.Now()); handled {
+		t.Fatal("a day-old question was answered")
+	}
+	a.approvalAsked.mu.Lock()
+	a.approvalAsked.last["telegram:55"] = q
+	a.approvalAsked.mu.Unlock()
+	if _, handled := a.controlApproval(ctx, "telegram:55", "103", "iptal", time.Now()); !handled {
+		t.Fatal("the direct answer was not taken")
+	}
+	if got, _ = s.Action(ctx, third.ID); got.State != "cancelled" {
+		t.Fatal(got)
+	}
+	// The older one still works with its number.
+	if _, handled := a.controlApproval(ctx, "telegram:55", "104", fmt.Sprintf("#iptal %d", second.ApprovalCode), time.Now()); !handled {
+		t.Fatal("number refused")
+	}
+	if got, _ = s.Action(ctx, second.ID); got.State != "cancelled" {
 		t.Fatal(got)
 	}
 	if a.routeWhatsAppApproval(ctx, whatsapp.Message{ID: "x", FromMe: true, ChatJID: "66@s.whatsapp.net", Text: msg.Text, Timestamp: time.Now()}, true) {

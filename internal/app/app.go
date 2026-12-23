@@ -207,6 +207,7 @@ type App struct {
 	twinStore        *twin.Store
 	approvalCancel   context.CancelFunc
 	approvalDone     chan struct{}
+	approvalAsked    approvalQuestions
 	radarCancel      context.CancelFunc
 	radarDone        chan struct{}
 	mailMu           sync.RWMutex

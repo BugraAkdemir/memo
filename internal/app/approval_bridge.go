@@ -19,7 +19,9 @@ func (a *App) approvalBridge(s *twin.Store) *autonomy.ApprovalBridge {
 	return &autonomy.ApprovalBridge{Store: s, Deliver: func(ctx context.Context, id, mode string) error {
 		_, err := a.deliverTwinAction(ctx, id, "", "", mode, false)
 		return err
-	}, Notify: a.notifyApproval}
+	}, Notify: a.notifyApproval, Asked: func(ctx context.Context, target string) (string, bool) {
+		return a.approvalAnswered(ctx, s, target)
+	}}
 }
 func (a *App) startApprovalBridge() {
 	a.twinMu.Lock()
@@ -107,6 +109,7 @@ func (a *App) twinText(tr, en string) string {
 type approvalTarget struct {
 	key  string
 	send func(context.Context, string) error
+	sent func() int // how many messages went to this chat so far
 }
 
 func (a *App) approvalTargets() []approvalTarget {
@@ -118,7 +121,11 @@ func (a *App) approvalTargets() []approvalTarget {
 		st := store.Get()
 		if st.Enabled && st.Linked() && tg.IsRunning() {
 			id := st.OwnerChatID
-			out = append(out, approvalTarget{fmt.Sprintf("telegram:%d", id), func(ctx context.Context, text string) error { return tg.SendMessage(ctx, id, text) }})
+			out = append(out, approvalTarget{
+				key:  fmt.Sprintf("telegram:%d", id),
+				send: func(ctx context.Context, text string) error { return tg.SendMessage(ctx, id, text) },
+				sent: func() int { return tg.SentTo(id) },
+			})
 		}
 	}
 	a.waMu.Lock()
@@ -129,7 +136,11 @@ func (a *App) approvalTargets() []approvalTarget {
 		if len(own) > 0 {
 			jid := own[0]
 			// One physical self-chat, even when WhatsApp also exposes a LID alias.
-			out = append(out, approvalTarget{"whatsapp:" + jid, func(ctx context.Context, text string) error { _, err := wa.SendMessage(ctx, jid, text); return err }})
+			out = append(out, approvalTarget{
+				key:  "whatsapp:" + jid,
+				send: func(ctx context.Context, text string) error { _, err := wa.SendMessage(ctx, jid, text); return err },
+				sent: func() int { return wa.SentTo(own...) },
+			})
 		}
 	}
 	return out
@@ -181,9 +192,14 @@ func (a *App) notifyApproval(ctx context.Context, v twin.Action, phase string) {
 		wg.Go(func() {
 			nctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
+			// Counted before sending: if something else goes out at the same
+			// moment, the numbers do not match and a bare "yes" is not taken.
+			sent := target.sent() + 1
 			if err := target.send(nctx, text); err != nil {
 				logx.Printf("autonomy: notification failed action=%s target=%s", v.ID, strings.SplitN(target.key, ":", 2)[0])
+				return
 			}
+			a.approvalAsked.asked(target.key, v.ID, sent)
 		})
 	}
 	wg.Wait()
@@ -197,17 +213,21 @@ func (a *App) controlApproval(ctx context.Context, target, eventID, text string,
 	if !handled {
 		return "", false
 	}
-	if at.IsZero() || time.Since(at) > 5*time.Minute || at.After(time.Now().Add(time.Minute)) {
-		return a.twinText("Komut eski. Yanıtlar bölümünü kontrol edin.", "Command expired. Check Replies."), true
-	}
 	a.twinMu.RLock()
 	s := a.twinStore
 	a.twinMu.RUnlock()
-	if s == nil {
+	if s == nil || eventID == "" {
 		return "", false
 	}
-	if eventID == "" {
-		return "", false
+	if !strings.HasPrefix(strings.TrimSpace(text), "#") {
+		// "yes" is an answer to whatever Memo said last. If that was no question
+		// about a reply, the assistant gets it.
+		if id, _ := a.approvalAnswered(ctx, s, target); id == "" {
+			return "", false
+		}
+	}
+	if at.IsZero() || time.Since(at) > 5*time.Minute || at.After(time.Now().Add(time.Minute)) {
+		return a.twinText("Komut eski. Yanıtlar bölümünü kontrol edin.", "Command expired. Check Replies."), true
 	}
 	claimed, err := s.ClaimIncoming(ctx, "approval:"+target+":"+eventID)
 	if err != nil || !claimed {

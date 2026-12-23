@@ -99,6 +99,7 @@ type Client struct {
 	reconnecting bool
 	lastError    string
 	lastCode     string
+	sent         map[int64]int // messages sent per chat, see SentTo
 	offset       int64
 	stopCh       chan struct{}
 	stopOnce     sync.Once
@@ -348,6 +349,24 @@ func (c *Client) pollLoop() {
 	}
 }
 
+// SentTo counts what this client has sent to a chat so far. Two equal answers
+// mean that nothing was sent in between, so what was sent then is still the last
+// thing the person read there.
+func (c *Client) SentTo(chatID int64) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sent[chatID]
+}
+
+func (c *Client) countSent(chatID int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sent == nil {
+		c.sent = map[int64]int{}
+	}
+	c.sent[chatID]++
+}
+
 // SendMessage sends text to chatID. Telegram caps a single message at 4096
 // UTF-16 code units; a longer reply is split into multiple sends (on rune
 // boundaries — Turkish/Unicode-safe) rather than silently truncated or
@@ -358,6 +377,7 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string) err
 	if len(runes) == 0 {
 		return nil
 	}
+	c.countSent(chatID)
 	for len(runes) > 0 {
 		n := len(runes)
 		if n > maxRunes {
@@ -391,6 +411,7 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string) err
 // file bytes, as opposed to a file_id/URL reference), so it can't reuse
 // call's plain JSON POST.
 func (c *Client) SendDocument(ctx context.Context, chatID int64, filePath, filename string) error {
+	c.countSent(chatID)
 	f, err := os.Open(filePath)
 	if err != nil {
 		return fmt.Errorf("telegram: open file: %w", err)
@@ -499,6 +520,7 @@ func (c *Client) SendDocumentBytes(ctx context.Context, chatID int64, data []byt
 }
 
 func (c *Client) sendUpload(ctx context.Context, method, field string, chatID int64, data []byte, filename, caption string) error {
+	c.countSent(chatID)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {

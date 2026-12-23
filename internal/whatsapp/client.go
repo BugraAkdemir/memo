@@ -110,6 +110,7 @@ type Client struct {
 	// back through the event stream, this is a correct guard either way.
 	selfSentMu  sync.Mutex
 	selfSentIDs map[string]time.Time
+	sent        map[string]int // messages sent per chat, see SentTo; under selfSentMu
 }
 
 // HasRegisteredDevice reports whether a paired WhatsApp session already exists
@@ -391,6 +392,7 @@ func (c *Client) IsLoggedIn() bool {
 
 // SendMessage sends a text message to a JID and saves it to the local store.
 func (c *Client) SendMessage(ctx context.Context, jid, text string) (string, error) {
+	c.countSent(jid)
 	c.startMu.Lock()
 	wa := c.waClient
 	store := c.store
@@ -447,6 +449,7 @@ func (c *Client) SendMessage(ctx context.Context, jid, text string) (string, err
 // see something readable). Returns the sent message's ID, same as
 // SendMessage.
 func (c *Client) SendDocument(ctx context.Context, jid, filePath, filename string) (string, error) {
+	c.countSent(jid)
 	c.startMu.Lock()
 	wa := c.waClient
 	c.startMu.Unlock()
@@ -522,6 +525,7 @@ func (c *Client) DownloadImage(ctx context.Context, m Message) ([]byte, string, 
 // jid as an image message with an optional caption. Returns the sent message's
 // ID, like SendMessage.
 func (c *Client) SendImage(ctx context.Context, jid string, data []byte, caption string) (string, error) {
+	c.countSent(jid)
 	c.startMu.Lock()
 	wa := c.waClient
 	c.startMu.Unlock()
@@ -718,6 +722,28 @@ func (c *Client) OwnJIDs() []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+// SentTo counts what this client has sent to these chats so far (a chat with
+// oneself has two addresses, see OwnJIDs). Two equal answers mean that nothing
+// was sent in between.
+func (c *Client) SentTo(jids ...string) int {
+	c.selfSentMu.Lock()
+	defer c.selfSentMu.Unlock()
+	n := 0
+	for _, jid := range jids {
+		n += c.sent[jid]
+	}
+	return n
+}
+
+func (c *Client) countSent(jid string) {
+	c.selfSentMu.Lock()
+	defer c.selfSentMu.Unlock()
+	if c.sent == nil {
+		c.sent = map[string]int{}
+	}
+	c.sent[jid]++
 }
 
 // markSelfSent records a just-sent message's ID so IsSelfSentRecently can

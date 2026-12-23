@@ -13,7 +13,11 @@ type ApprovalBridge struct {
 	Store   *twin.Store
 	Deliver func(context.Context, string, string) error
 	Notify  func(context.Context, twin.Action, string)
-	Now     func() time.Time
+	// Asked returns the action that a command without a number answers: the one
+	// Memo asked about last in that chat, "" when it said something else since.
+	// clear is false when it could be about more than one.
+	Asked func(ctx context.Context, target string) (id string, clear bool)
+	Now   func() time.Time
 }
 
 func (b *ApprovalBridge) Tick(ctx context.Context) error {
@@ -98,11 +102,24 @@ func (b *ApprovalBridge) Control(ctx context.Context, target, text string) (stri
 	if op == "invalid" {
 		return "choose", nil
 	}
-	a, err := b.Store.ApprovalForOwner(ctx, target, code, op == "never")
-	if err != nil {
-		if code == "" && err == twin.ErrNotFound {
+	var a twin.Action
+	var err error
+	if code == "" {
+		id, clear := "", false
+		if b.Asked != nil {
+			id, clear = b.Asked(ctx, target)
+		}
+		if id == "" {
 			return "", nil
 		}
+		if !clear {
+			return "choose", nil
+		}
+		a, err = b.Store.Action(ctx, id)
+		if err != nil || (op != "never" && a.State != "pending") {
+			return "", nil
+		}
+	} else if a, err = b.Store.ApprovalForOwner(ctx, target, code, op == "never"); err != nil {
 		return "choose", nil
 	}
 	switch op {

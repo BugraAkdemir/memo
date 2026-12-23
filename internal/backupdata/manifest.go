@@ -27,6 +27,25 @@ const MaxTotalBytes int64 = 500 << 20
 // agentBackupsEntry is where Sources puts what the agent's undo keeps.
 const agentBackupsEntry = "data/agent-backups/"
 
+// maxUndoBytes is how large the agent's undo history may be to be part of a
+// backup. It is a convenience, and with the copies of deleted folders in it it
+// can grow past MaxTotalBytes by itself: then there would be no backup at all.
+var maxUndoBytes int64 = 50 << 20
+
+func tooLargeUndo(s Source) bool {
+	if s.Entry != agentBackupsEntry {
+		return false
+	}
+	var size int64
+	_ = filepath.Walk(s.Path, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && info.Mode().IsRegular() {
+			size += info.Size()
+		}
+		return nil
+	})
+	return size > maxUndoBytes
+}
+
 // ErrTooLarge means the data does not fit into one backup.
 var ErrTooLarge = errors.New("backup: archive exceeds restore size limit")
 
@@ -214,6 +233,9 @@ func archiveTo(w io.Writer, sources []Source, read func(string, string) ([]byte,
 	count := 0
 	var total int64
 	for _, s := range sources {
+		if tooLargeUndo(s) {
+			continue
+		}
 		n, err := writeSource(zw, s, read, &total)
 		if err != nil {
 			zw.Close()
@@ -233,7 +255,7 @@ func archiveTo(w io.Writer, sources []Source, read func(string, string) ([]byte,
 func Fingerprint(sources []Source, dataDir string) (sum string, size int64, err error) {
 	h := sha256.New()
 	for _, s := range withImages(sources, dataDir) {
-		if s.Path == "" {
+		if s.Path == "" || tooLargeUndo(s) {
 			continue
 		}
 		err := filepath.Walk(s.Path, func(path string, info os.FileInfo, err error) error {

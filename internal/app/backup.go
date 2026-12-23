@@ -526,6 +526,7 @@ func wipedConfig(old config.AppConfig) config.AppConfig {
 	cfg.Memory.EmbeddingDimension = old.Memory.EmbeddingDimension
 	cfg.Memory.EmbeddingModelRepo = old.Memory.EmbeddingModelRepo
 	cfg.Memory.EmbeddingModelFile = old.Memory.EmbeddingModelFile
+	cfg.Memory.EmbeddingModelPath = old.Memory.EmbeddingModelPath
 	cfg.RemoteAccess.Port = old.RemoteAccess.Port
 	cfg.Llama = old.Llama
 	cfg.Whisper.BinaryPath = old.Whisper.BinaryPath

@@ -174,3 +174,61 @@ func TestLog_HoldsNoAnswerThatCouldNotBeRead(t *testing.T) {
 
 	assertNotLogged(t, logged())
 }
+
+// Why a step did not pass its check is written by the checking model. The person
+// reads it in the task list; the log gets only that the check failed.
+func TestLog_HoldsNoReasonOfAFailedCheck(t *testing.T) {
+	store, err := taskloop.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.Create("chat", "letter", []string{"answer the letter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMode(list.ID, taskloop.ModePlanner); err != nil {
+		t.Fatal(err)
+	}
+	stuck := make(chan struct{}, 1)
+	engine := taskloop.NewEngine(store,
+		func(context.Context, string, string) (string, error) { return "", nil },
+		func(context.Context, string, string) (bool, string, error) { return true, "", nil },
+		func(bool) {}, func(name, data string) {
+			if name == "taskloop:activity" && strings.Contains(data, "step_stuck") {
+				stuck <- struct{}{}
+			}
+		},
+		taskloop.WithAutoApprovePlan(true),
+		taskloop.WithMaxExecutorAttempts(2), // tried again once, then stuck: both are logged
+		taskloop.WithPlanner(func(_ context.Context, listID, _, _, _ string, _ []string, _ string) (*taskloop.Plan, error) {
+			return &taskloop.Plan{ListID: listID, Steps: []taskloop.PlanStep{{ID: "S1", ItemID: "1", Text: "write"}}}, nil
+		}),
+		taskloop.WithStepRunner(func(context.Context, string, taskloop.PlanStep, string) (string, error) { return "written", nil }),
+		taskloop.WithAcceptanceChecker(func(context.Context, string, taskloop.PlanStep) (bool, string, error) {
+			return false, answeredInTest, nil
+		}),
+	)
+	logged := recordLog(t)
+	if err := engine.Start(context.Background(), list.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stuck:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the step did not get stuck")
+	}
+	engine.Shutdown(context.Background())
+
+	plan, err := store.GetPlan(list.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note := plan.Steps[0].Note; !strings.Contains(note, answeredInTest) {
+		t.Errorf("the list does not say what was missing: %q", note)
+	}
+	log := logged()
+	assertNotLogged(t, log)
+	if got := strings.Count(log, "did not pass its check"); got != 2 {
+		t.Errorf("the log says %d times that the check failed, want 2:\n%s", got, log)
+	}
+}

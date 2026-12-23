@@ -105,6 +105,7 @@ if $HAS_NATIVE; then
     echo -e "  ${RED}▸${NC} The memo.service systemd user service (stopped + disabled first)"
     echo -e "  ${RED}▸${NC} ~/.memo/         (app, config, data, engine binaries)"
     echo -e "  ${RED}▸${NC} ~/.local/bin/memo  (CLI wrapper)"
+    echo -e "  ${RED}▸${NC} The PATH line Memo's installer added to your shell files (kept when other programs use it)"
     echo -e "  ${RED}▸${NC} ~/.local/share/applications/memo.desktop  (if present)"
     echo -e "  ${RED}▸${NC} ~/.local/share/icons/hicolor/*/apps/memo.png  (if present)"
 fi
@@ -259,6 +260,26 @@ if $BACKUP_DOCKER; then
     back_up "$DOCKER_DATA_DIR/data" "docker"
 fi
 
+# ── PATH line ────────────────────────────────────────────────────────────────
+# Takes back only the exact line the installers write, never another line that happens to
+# mention the folder, and only when no other program (pipx, uv, …) lives in there. The
+# file as it was stays beside it.
+remove_path_lines() {
+    local rc sh_line='export PATH="$HOME/.local/bin:$PATH"' fish_line='fish_add_path $HOME/.local/bin'
+    local ours=(-e "$sh_line" -e "$sh_line # added by Memo" -e "$fish_line" -e "$fish_line # added by Memo")
+    if [ -n "$(ls -A "$HOME/.local/bin" 2>/dev/null)" ]; then
+        return 0
+    fi
+    for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
+        if [ -f "$rc" ] && grep -qxF "${ours[@]}" "$rc" && cp -p "$rc" "$rc.before-memo-uninstall"; then
+            # Written in place, so a linked dotfile stays a link. grep answers 1 when
+            # nothing else was in the file.
+            grep -vxF "${ours[@]}" "$rc.before-memo-uninstall" > "$rc" || true
+            echo -e "  ${RED}▸${NC} PATH line in $rc (the old file: $rc.before-memo-uninstall)"
+        fi
+    done
+}
+
 # ── remove: native ───────────────────────────────────────────────────────────
 if $HAS_NATIVE; then
     echo -e "${BOLD}Removing native install...${NC}"
@@ -288,13 +309,7 @@ if $HAS_NATIVE; then
     echo -e "  ${RED}▸${NC} Icons (if any)"
     rm -f "$HOME/.local/share/icons/hicolor/"*"/apps/memo.png" 2>/dev/null || true
 
-    # Clean PATH entries from shell configs
-    for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
-        if [ -f "$rc" ]; then
-            sed -i.bak '/\.local\/bin/d' "$rc" 2>/dev/null || true
-            rm -f "${rc}.bak" 2>/dev/null || true
-        fi
-    done
+    remove_path_lines
 
     command -v update-desktop-database >/dev/null 2>&1 && \
         update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true

@@ -391,12 +391,12 @@ case ":$PATH:" in
     *)
         for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
             if [ -f "$rc" ] && ! grep -q '\.local/bin' "$rc" 2>/dev/null; then
-                echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$rc"
+                printf '\n%s\n' 'export PATH="$HOME/.local/bin:$PATH" # added by Memo' >> "$rc"
             fi
         done
         if [ -d "$HOME/.config/fish" ] && ! grep -rq '\.local/bin' "$HOME/.config/fish/config.fish" 2>/dev/null; then
             mkdir -p "$HOME/.config/fish"
-            echo 'fish_add_path $HOME/.local/bin' >> "$HOME/.config/fish/config.fish"
+            printf '\n%s\n' 'fish_add_path $HOME/.local/bin # added by Memo' >> "$HOME/.config/fish/config.fish"
         fi
         ;;
 esac

@@ -108,6 +108,70 @@ func TestUninstallers_RemoveNothingWhenTheBackupFails(t *testing.T) {
 	}
 }
 
+const profileWithABlock = `# ~/.bashrc
+alias ll='ls -l'
+if [ -d "$HOME/.local/bin" ]; then
+    export PATH="$HOME/.local/bin:$PATH"
+fi
+`
+
+func TestUninstallers_TakeBackOnlyTheirOwnPathLine(t *testing.T) {
+	for _, script := range uninstallScripts {
+		t.Run(script, func(t *testing.T) {
+			f := newFakeInstall(t)
+			f.write(t, ".bashrc", profileWithABlock+"\nexport PATH=\"$HOME/.local/bin:$PATH\" # added by Memo\n")
+			f.write(t, ".zshrc", "export PATH=\"$HOME/.local/bin:$PATH\"\nsetopt autocd\n")
+			if out, err := f.uninstall(t, script); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := f.read(t, ".bashrc"); got != profileWithABlock+"\n" {
+				t.Errorf(".bashrc = %q, want only Memo's line gone", got)
+			}
+			if got := f.read(t, ".zshrc"); got != "setopt autocd\n" {
+				t.Errorf(".zshrc = %q, want the line of an older installer gone", got)
+			}
+			if !strings.Contains(f.read(t, ".bashrc.before-memo-uninstall"), "added by Memo") {
+				t.Error("the file as it was is not kept")
+			}
+		})
+	}
+}
+
+// pipx, uv and others put their programs in the same folder.
+func TestUninstallers_LeaveThePathWhenOtherProgramsNeedIt(t *testing.T) {
+	for _, script := range uninstallScripts {
+		t.Run(script, func(t *testing.T) {
+			f := newFakeInstall(t)
+			before := profileWithABlock + "\nexport PATH=\"$HOME/.local/bin:$PATH\" # added by Memo\n"
+			f.write(t, ".bashrc", before)
+			f.write(t, ".local/bin/pipx", "#!/bin/sh\n")
+			if out, err := f.uninstall(t, script); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if got := f.read(t, ".bashrc"); got != before {
+				t.Errorf(".bashrc = %q, want it untouched", got)
+			}
+		})
+	}
+}
+
+func TestInstallers_MarkTheirPathLine(t *testing.T) {
+	for _, n := range []string{"get-memo.sh", "get-memo-beta.sh", "get-memo-server.sh", "get-memo-server-beta.sh", "get_memo_arm.sh"} {
+		b, err := os.ReadFile(filepath.Join(scriptsDir(t), n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			`'export PATH="$HOME/.local/bin:$PATH" # added by Memo'`,
+			`'fish_add_path $HOME/.local/bin # added by Memo'`,
+		} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s does not write %s, which is what the uninstallers look for", n, want)
+			}
+		}
+	}
+}
+
 func TestUninstallers_SaveTheMemoryWithItsKeyThenRemoveMemo(t *testing.T) {
 	for _, script := range uninstallScripts {
 		t.Run(script, func(t *testing.T) {

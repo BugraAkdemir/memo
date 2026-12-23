@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -242,7 +243,7 @@ func TestSetRemoteAccess_OpenAlready(t *testing.T) {
 			defer conn.Close()
 			answers := bufio.NewReader(conn)
 			ask := func() error {
-				if _, err := conn.Write([]byte("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")); err != nil {
+				if _, err := conn.Write([]byte("GET /api/version HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")); err != nil {
 					return err
 				}
 				resp, err := http.ReadResponse(answers, nil)
@@ -500,6 +501,59 @@ func TestTurnOff_StopsTheTunnelFirst(t *testing.T) {
 	}
 	if ft.starts != 1 {
 		t.Errorf("the tunnel was started %d times, want 1", ft.starts)
+	}
+}
+
+// TestTurnOff_EndsWhatOtherDevicesHaveOpen: a phone kept receiving what it had
+// opened before remote access was turned off.
+func TestTurnOff_EndsWhatOtherDevicesHaveOpen(t *testing.T) {
+	var phone atomic.Bool // whether a new connection counts as one of a phone
+	real := webserver.ConnFromThisComputer
+	webserver.ConnFromThisComputer = func(net.Conn) bool { return !phone.Load() }
+	t.Cleanup(func() { webserver.ConnFromThisComputer = real })
+	a, _ := newRemoteSwitchTestApp(t)
+	if err := a.SetRemoteAccess(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	// A request that is running: the server waits for the end of its body.
+	running := func() (net.Conn, *bufio.Reader) {
+		t.Helper()
+		conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(a.getWebServer().GetPort()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		if _, err := conn.Write([]byte("PUT /api/remote-access HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n")); err != nil {
+			t.Fatal(err)
+		}
+		answers := bufio.NewReader(conn)
+		if resp, err := http.ReadResponse(answers, nil); err != nil || resp.StatusCode != http.StatusContinue {
+			t.Fatalf("setup: %v, %v", resp, err)
+		}
+		return conn, answers
+	}
+	phone.Store(true)
+	onPhone, _ := running()
+	phone.Store(false)
+	here, answers := running()
+
+	done := make(chan error, 1)
+	go func() { done <- a.SetRemoteAccess(false, 0) }()
+	// At once, and not only when the web server has been restarted.
+	_ = onPhone.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, err := onPhone.Read(make([]byte, 1))
+	if timeout, ok := err.(net.Error); err == nil || ok && timeout.Timeout() {
+		t.Errorf("the connection of the phone is still open: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := here.Write([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := http.ReadResponse(answers, nil); err != nil || resp.StatusCode != http.StatusOK {
+		t.Errorf("a request of this computer was cut off: %v, %v", resp, err)
 	}
 }
 

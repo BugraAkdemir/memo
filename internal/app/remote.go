@@ -284,6 +284,7 @@ func (a *App) closeRemoteAccess(ws *webserver.Server, port int) error {
 	a.stopTailscale()
 	a.stopNgrok()
 	a.setTunnelOpenedLAN(false)
+	ws.CloseOtherDevices()
 	if !ws.IsRunning() || ws.GetPort() != port || ws.GetListenAddr() != "127.0.0.1" {
 		if err := rebindWebServer(ws, port, "127.0.0.1"); err != nil {
 			return err

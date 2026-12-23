@@ -63,6 +63,7 @@ type Server struct {
 	listenAddr  string
 	stopCleaner chan struct{}
 	oobeState   oobeCompletionState
+	devices     otherDevices
 }
 
 func New(bridge AppBridge) *Server {
@@ -674,6 +675,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	var localIPs []string
 	if addr == "0.0.0.0" {
 		localIPs = lanIPs()
+		s.devices.mu.Lock()
+		s.devices.refuse = false
+		s.devices.mu.Unlock()
 	}
 	go func() {
 		defer logx.Recover("webserver.Server/HTTP serve")
@@ -681,7 +685,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 		for _, ip := range localIPs {
 			logx.Info("LAN address available", "ip", ip, "port", port)
 		}
-		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+		if err := srv.Serve(deviceListener{ln, &s.devices}); err != nil && err != http.ErrServerClosed {
 			logx.Error("Flutter server error", "err", err)
 		}
 		s.mu.Lock()

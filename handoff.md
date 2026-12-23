@@ -4,11 +4,17 @@
 
 ## Açık işler
 
-**5.3.0 yayını — 23 Aralık**
-- Kod `release/5.3.0` dalında bitti; CI ve Linux/Windows/macOS/Android derlemeleri yeşil. Yayın sırası (her adım kullanıcı onayı ister): sidecar v8.1.36'yı R2'ye yükle (`vendor-cliproxy.yml` dry_run=false) → depoyu küçült (502 MB → 46 MB, `main` ve 33 tag yeniden yazılır) → tag `v5.3.0` → `scripts/verify_update_manifest.sh` → beacon (`version` reposu) en son.
-- Kullanıcının elinde (yapay zekâ yapamaz):
-  - Gerçek cihaz kabulü: Windows, Mac, iPhone/Android, Docker/CasaOS (ARM), gerçek Telegram/WhatsApp/posta hesapları, Tailscale/Funnel, QR eşleştirme. Tam liste aşağıdaki "Cihazda denenmedi" maddesinde.
-  - npm'de `memo-mcp` yayını (`~/Documents/memo-mcp`, push yok), NLnet başvurusu (**son gün 3 Ocak 2027**, metni kullanıcı kendisi yazmalı), FUTO postası, Lemonade başvurusu (metin `build_output/marketing/`).
+**5.3.0 yayını — 23 Aralık akşamı burada duruldu (yayımlanmadı)**
+- **Durum:** `main` hâlâ 5.2.0 kodu (yalnız bu handoff eklendi). 5.3.0'ın tamamı `release/5.3.0` (`27f4340c`); CI yeşil (kod `b12378b3`, koşu `51400025721`), beş platformun paketi derlendi (`check/builds-530`, eski sidecar piniyle). En güncel kod **`fix/last-look`**: üstüne başka web sitelerinden gelen istekleri reddeden güvenlik düzeltmesi (`2b0c6932`, CI `51408426997` yeşil), sürüm notu ve bu handoff. Yayın bunsuz çıkmamalı.
+- **Gerçek deneme (bu ARM makine):** 5.3.0 açılıyor; model indirme, kendiliğinden başlama, durdurma, takvim, ağ aç/kapat çalıştı. 5.2.0 → 5.3.0 güncelleme, 5.2.0'a dönüş ve yeniden 5.3.0 veri kaybetmedi (sohbet, hafıza, takvim, rutin, sağlayıcı, MCP).
+- **Nereden devam:**
+  1. Son inceleme yarım kaldı: 3 alan bitti (yükseltme, birleştirme, güvenlik/kilit; 27 bulgu), "notlardaki iddialar + arayüz" alanı ve bulguları çürütme adımı bitmedi. Bulgular `/home/bugraa/memo-wt/audit/last-look.json`, kararlar `/home/bugraa/memo-wt/packages/last-look.md` (yalnız bu makinede).
+  2. Düzeltmeler başlamadı, kod yazılmadı. Hazır boş dallar (yerel, tabanı `fix/last-look`): `fix/ll-privacy`, `fix/ll-app`, `fix/ll-install` (`/home/bugraa/memo-wt/ll-*`). Bunların dışında kalan ağ kısmı: telefon erişiminin yeniden başlatmadan sonra da sürmesi, eşleştirmenin ağ zaten açıkken de kaydedilmesi, kapatıldıktan sonra kalkan ngrok, kapanınca açık kalan akışlar.
+  3. Birleştir → CI → beş platform derlemesi → sürüm notu tarihini düzelt.
+  4. Yayın sırası: `vendor-cliproxy.yml` dry_run=false (R2'ye v8.1.36) → geçmiş temizliği (`/home/bugraa/memo-wt/hist/rewrite.sh`; provada 502 → 46 MB, tag ağaçları aynı) → `main` ve 33 tag'i zorla it (tag'leri tek seferde, itme sırasında derleme iş akışları kapalı) → birleşmiş iş dallarını uzaktan sil → `main` CI yeşil → tag `v5.3.0` → `scripts/verify_update_manifest.sh` (Go ister) → beacon en son.
+- **Onay:** kullanıcı 23 Aralık'ta geçmiş temizliği + zorla itme ve 5.3.0 yayınını (R2, tag, duyuru) onayladı; tag'den hemen önce kural gereği yeniden sorulur.
+- Yedek: `/home/bugraa/memo-repo-backup/original.git`. Özel notlar (depoya yazılmaz): `/home/bugraa/memo-wt/NOTES.md`.
+- Kullanıcının elinde: özel notlardaki "iptal et" listesi (bekletme), gerçek cihaz kabulü, npm `memo-mcp` yayını, NLnet başvurusu (**son gün 3 Ocak 2027**, metni kendisi yazmalı), FUTO postası, Lemonade başvurusu.
 
 **5.3.0'da bilerek bırakılanlar**
 - Aile hesapları yalnız yetkiyle ayrılıyor; sohbet ve hafıza ortak. Ayrı veri klasörü yok. Gizli Mod sunucu geneli tek anahtar.

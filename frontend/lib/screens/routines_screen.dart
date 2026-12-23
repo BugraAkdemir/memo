@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api_client.dart' show AccountPermissions;
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
@@ -12,7 +13,9 @@ import '../models/routine_example.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/gate_guard.dart';
+import '../providers/permissions_provider.dart';
 import '../providers/routine_notices_provider.dart';
+import '../providers/settings_provider.dart' show prefsProvider;
 import '../widgets/routine_form.dart';
 import 'app_shell.dart' show activeTabProvider, routinesTabIndex;
 
@@ -47,6 +50,22 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
   Timer? _refresh;
 
   bool get _onScreen => ref.read(activeTabProvider) == routinesTabIndex;
+
+  AccountPermissions get _may => readMyPermissions(ref.read(prefsProvider));
+
+  /// The permission the signed-in account lacks to change or run a routine with
+  /// these [choices], null when it may. The backend refuses the same: a run is a
+  /// turn of the agent. Reading the list and deleting are always there.
+  String? _lacks(RoutineChoices choices) {
+    if (!_may.agent) return L10n.t('accounts_perm_agent');
+    if (!_may.whatsapp && (choices.readsWhatsApp || choices.deliveryWhatsApp)) {
+      return L10n.t('accounts_perm_whatsapp');
+    }
+    if (!_may.memory && choices.contextSourceType == 'insight') {
+      return L10n.t('accounts_perm_memory');
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -90,6 +109,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
       if (!mounted) return;
       if (!silent) {
         setState(() {
+          _routines = []; // else those of the account before would stay
           _loading = false;
           _error = L10n.t('routines_load_error', {'e': FriendlyError.describeGeneric(e)});
         });
@@ -252,6 +272,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
     });
     final c = MemoTheme.of(context);
     final draft = _draft;
+    final mayCreate = _may.agent;
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -262,31 +283,34 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          L10n.t('routines_example'),
+          mayCreate
+              ? L10n.t('routines_example')
+              : L10n.t('routines_needs_agent', {'perm': L10n.t('accounts_perm_agent')}),
           style: TextStyle(fontSize: 13, color: c.textSecondary),
         ),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _textController,
-                decoration: InputDecoration(
-                  hintText: L10n.t('routines_hint'),
-                  border: const OutlineInputBorder(),
+        if (mayCreate)
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _textController,
+                  decoration: InputDecoration(
+                    hintText: L10n.t('routines_hint'),
+                    border: const OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => _parse(),
                 ),
-                onSubmitted: (_) => _parse(),
               ),
-            ),
-            const SizedBox(width: 12),
-            FilledButton(
-              onPressed: _parsing ? null : _parse,
-              child: _parsing
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(L10n.t('send')),
-            ),
-          ],
-        ),
+              const SizedBox(width: 12),
+              FilledButton(
+                onPressed: _parsing ? null : _parse,
+                child: _parsing
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(L10n.t('send')),
+              ),
+            ],
+          ),
         if (_error != null) ...[
           const SizedBox(height: 8),
           Text(_error!, style: TextStyle(color: MemoTheme.red)),
@@ -309,7 +333,8 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
         if (_loading)
           const Center(child: CircularProgressIndicator())
         else ...[
-          if (_routines.isEmpty && draft == null) ..._examples(c, L10n.t('routines_examples_empty')),
+          if (_routines.isEmpty && draft == null && mayCreate)
+            ..._examples(c, L10n.t('routines_examples_empty')),
           for (final r in _routines)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -323,7 +348,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                     )
                   : _tile(r, c),
             ),
-          if (_routines.isNotEmpty) ...[
+          if (_routines.isNotEmpty && mayCreate) ...[
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -342,7 +367,8 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
   List<Widget> _examples(ThemeColors c, String intro) => [
         Text(intro, style: TextStyle(fontSize: 13, height: 1.4, color: c.textSecondary)),
         const SizedBox(height: 10),
-        for (final example in routineExamples)
+        for (final example in routineExamples.where(
+            (e) => _lacks(RoutineChoices.fromDraft(e.toDraft())) == null))
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Material(
@@ -392,6 +418,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
     final sendsElsewhere = r.choices.deliveryWhatsApp || r.choices.deliveryTelegram;
     final next = r.nextRun, retry = r.nextAttemptAt, missed = r.missedAt;
     final triedAt = r.lastAttemptAt, contentAt = r.lastContentAt;
+    final lacks = _lacks(r.choices);
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
       decoration: BoxDecoration(
@@ -422,7 +449,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                 child: Switch(
                   value: r.enabled,
                   activeThumbColor: MemoTheme.accent,
-                  onChanged: (_) => _toggleEnabled(r),
+                  onChanged: lacks == null ? (_) => _toggleEnabled(r) : null,
                 ),
               ),
             ],
@@ -435,6 +462,8 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
             Text(L10n.t('routines_next', {'when': routineWhen(next)}), style: dim)
           else if (!r.enabled)
             Text(L10n.t('routines_paused'), style: dim),
+          if (lacks != null && _may.agent) // else it is said above the list
+            Text(L10n.t('routines_needs_permission', {'perm': lacks}), style: dim),
           if (r.running)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -477,17 +506,19 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
                       ? L10n.t('routines_last_result')
                       : '${L10n.t('routines_last_result')} · ${routineWhen(contentAt)}'),
                 ),
-              TextButton(
-                onPressed: r.running ? null : () => _runNow(r),
-                child: Text(L10n.t(sendsElsewhere ? 'routines_run_and_send' : 'routines_run_now')),
-              ),
-              TextButton(
-                onPressed: () => setState(() {
-                  _editing = r.id;
-                  _draft = null;
-                }),
-                child: Text(L10n.t('edit')),
-              ),
+              if (lacks == null) ...[
+                TextButton(
+                  onPressed: r.running ? null : () => _runNow(r),
+                  child: Text(L10n.t(sendsElsewhere ? 'routines_run_and_send' : 'routines_run_now')),
+                ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _editing = r.id;
+                    _draft = null;
+                  }),
+                  child: Text(L10n.t('edit')),
+                ),
+              ],
               TextButton(
                 onPressed: () => _delete(r),
                 child: Text(L10n.t('delete')),

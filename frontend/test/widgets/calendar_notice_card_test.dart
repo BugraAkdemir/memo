@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,8 +16,12 @@ class _Api extends MemoApiClient {
   List<Map<String, dynamic>> notices;
   final answers = <String>[];
 
+  /// The backend's answer to an account without the calendar permission.
+  bool refuses = false;
+
   @override
-  Future<List<Map<String, dynamic>>> getCalendarNotices() async => notices;
+  Future<List<Map<String, dynamic>>> getCalendarNotices() async =>
+      refuses ? throw Exception('403') : notices;
 
   @override
   Future<void> answerCalendarNotice(String id, String action, {String eventId = ''}) async {
@@ -34,7 +40,11 @@ Map<String, dynamic> _notice(String id, String kind, {String who = '', bool conf
       ],
     };
 
-Future<_Api> _pump(WidgetTester tester, List<Map<String, dynamic>> notices) async {
+Future<_Api> _pump(
+  WidgetTester tester,
+  List<Map<String, dynamic>> notices, {
+  Stream<AuthGateInfo>? gate,
+}) async {
   L10n.setLocale(MemoLocale.en);
   // A phone: the longest texts and the buttons have to fit.
   tester.view.physicalSize = const Size(360, 740);
@@ -45,7 +55,8 @@ Future<_Api> _pump(WidgetTester tester, List<Map<String, dynamic>> notices) asyn
     ProviderScope(
       overrides: [
         apiClientProvider.overrideWithValue(api),
-        authGateProvider.overrideWith((ref) => Stream.value(const AuthGateInfo(AuthGateState.ok))),
+        authGateProvider.overrideWith(
+            (ref) => gate ?? Stream.value(const AuthGateInfo(AuthGateState.ok))),
       ],
       child: const MaterialApp(
         home: Scaffold(
@@ -84,6 +95,31 @@ void main() {
     await _pump(tester, []);
     expect(find.byIcon(Icons.event_outlined), findsNothing);
     await _close(tester);
+  });
+
+  testWidgets('nothing of the owner stays up after signing out, nor for the next account', (tester) async {
+    final gate = StreamController<AuthGateInfo>();
+    Future<void> say(AuthGateState state) async {
+      gate.add(AuthGateInfo(state));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    gate.add(const AuthGateInfo(AuthGateState.ok));
+    final api = await _pump(tester, [_notice('n1', 'suggest_add', who: 'Ali')], gate: gate.stream);
+    expect(find.byType(NoticeCard), findsOneWidget);
+
+    await say(AuthGateState.loginNeeded);
+    expect(find.byType(NoticeCard), findsNothing);
+
+    api.refuses = true;
+    await say(AuthGateState.ok);
+    await tester.pump(const Duration(seconds: 21));
+    expect(find.byType(NoticeCard), findsNothing);
+
+    await _close(tester);
+    unawaited(gate.close());
   });
 
   testWidgets('a removed event is told and can be undone', (tester) async {

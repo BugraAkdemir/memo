@@ -261,8 +261,8 @@ void main() {
   });
 
   testWidgets(
-      'warns "memory off" (not "no model") when an embedding model exists '
-      'but just isn\'t running', (tester) async {
+      'says that memory searches by keyword only (not "no model") when an '
+      'embedding model exists but just isn\'t running', (tester) async {
     await _pumpEngineStrip(
       tester,
       overrides: baseline(memoryEnabled: true, localModels: [_embeddingModel()]),
@@ -271,6 +271,40 @@ void main() {
 
     expect(find.text(L10n.t('engine_memory_stopped')), findsOneWidget);
     expect(find.text(L10n.t('engine_memory_missing')), findsNothing);
+  });
+
+  // Conversations are kept and found by keyword without the memory model. "Memory
+  // off" made people write what they did not want to be kept.
+  for (final (locale, on) in [
+    (MemoLocale.en, 'Memory is on'),
+    (MemoLocale.tr, 'Hafıza açık'),
+  ]) {
+    testWidgets('without its model memory is not called off ($locale)', (tester) async {
+      L10n.setLocale(locale);
+      addTearDown(() => L10n.setLocale(MemoLocale.en));
+      await _pumpEngineStrip(
+        tester,
+        overrides: baseline(memoryEnabled: true, localModels: [_embeddingModel()]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining(on), findsOneWidget);
+    });
+  }
+
+  testWidgets('the stop button of the memory model says that Memo goes on remembering',
+      (tester) async {
+    await _pumpEngineStrip(
+      tester,
+      overrides: baseline(
+        chat: const ServerStatus(running: true, modelPath: '/models/qwen.gguf'),
+        embedding: const ServerStatus(running: true, modelPath: '/models/nomic.gguf'),
+        memoryEnabled: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip(L10n.t('stop_model')), findsOneWidget); // the chat model's
+    expect(find.byTooltip(L10n.t('engine_memory_stop_tip')), findsOneWidget);
+    expect(L10n.t('engine_memory_stop_tip'), contains('goes on remembering'));
   });
 
   testWidgets('shows no memory warning when memory is disabled', (tester) async {

@@ -145,7 +145,7 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/backups/restore` | `POST` | Bunlardan birini geri koy: `{"name": "..."}`. |
 
 ### ⏰ Rutinler
-Hepsi rutin izni ister, okumak da.
+Hepsi rutin izni ister, okumak da. Oluşturmak, değiştirmek (`PUT`), `parse` ve `run` ayrıca agent iznini; rutin bir WhatsApp sohbetini okuyor ya da ona yazıyorsa WhatsApp iznini, hafızayı okuyorsa (`insight`) hafıza iznini ister.
 
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |

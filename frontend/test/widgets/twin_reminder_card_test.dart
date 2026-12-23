@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,8 +31,12 @@ class _Api extends MemoApiClient {
   ];
   final calls = <String>[];
 
+  /// The backend's answer to an account that is not the owner's.
+  bool refuses = false;
+
   @override
-  Future<Map<String, dynamic>> getTwinReminders() async => {'briefing': briefing, 'promises': promises};
+  Future<Map<String, dynamic>> getTwinReminders() async =>
+      refuses ? throw Exception('403') : {'briefing': briefing, 'promises': promises};
 
   @override
   Future<dynamic> callTwin(String operation, Map<String, dynamic> args) async {
@@ -99,5 +105,56 @@ void main() {
     expect(find.textContaining('Send the report'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
+  });
+
+  testWidgets('nothing of the owner stays up after signing out, nor for the next account', (tester) async {
+    final gate = StreamController<AuthGateInfo>();
+    final api = _Api();
+    final container = ProviderContainer(
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        authGateProvider.overrideWith((ref) => gate.stream),
+        calendarNoticesProvider.overrideWith((ref) => Stream.value(const <CalendarNotice>[])),
+      ],
+    );
+    container.listen(authGateProvider, (_, _) {}); // AppShell holds it in the app
+    Future<void> say(AuthGateState state) async {
+      gate.add(AuthGateInfo(state));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: Stack(children: [NoticeStack(children: [TwinReminderCard()])])),
+        ),
+      ),
+    );
+    await say(AuthGateState.ok);
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pump();
+    expect(find.text(L10n.t('twin_reminder_open')), findsOneWidget);
+
+    await say(AuthGateState.loginNeeded);
+    expect(find.byType(NoticeCard), findsNothing);
+
+    api.refuses = true;
+    await say(AuthGateState.ok);
+    await tester.pump(const Duration(seconds: 31));
+    expect(find.byType(NoticeCard), findsNothing);
+
+    // The owner again: there at once, not with the next round.
+    await say(AuthGateState.loginNeeded);
+    api.refuses = false;
+    await say(AuthGateState.ok);
+    expect(find.text(L10n.t('twin_reminder_open')), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    // Flutter before 3.50 looks for waiting timers before the tear-downs run.
+    container.dispose();
+    unawaited(gate.close());
   });
 }

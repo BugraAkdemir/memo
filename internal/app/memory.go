@@ -872,13 +872,13 @@ func (a *App) ListMemoryFiles() []memory.GobFileInfo {
 
 // DeleteMemoryFile deletes a specific gob file from the memory store.
 func (a *App) DeleteMemoryFile(relPath string) error {
-	a.storeMu.Lock()
-	defer a.storeMu.Unlock()
-	if a.store == nil {
-		return fmt.Errorf("no memory store")
-	}
 	logx.Printf("Deleting memory file: %s", relPath)
-	return a.store.DeleteGobFile(relPath)
+	err := a.withStore(func(_ context.Context, st *memory.Store) error { return st.DeleteGobFile(relPath) })
+	if err == nil {
+		a.dropDeletedMemoryTexts()
+		a.notifyMemoryNotes()
+	}
+	return err
 }
 
 // GetMemorySettings returns memory configuration.
@@ -1107,17 +1107,14 @@ func (a *App) memoryProjectName(chatID string, sc memory.Scope) string {
 // DeleteMemoriesByIDs is the Settings > Memory tab's checkbox-based bulk
 // delete — exact uuids, works for both pinned facts and conversation-history
 // rows, restorable for memory.DeletedKeepDays (see Store.DeleteByUUIDs).
-func (a *App) DeleteMemoriesByIDs(ids []string) (int, error) {
-	a.storeMu.Lock()
-	defer a.storeMu.Unlock()
-	if a.store == nil {
-		return 0, fmt.Errorf("memory store not initialized")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	n, err := a.store.DeleteByUUIDs(ctx, ids)
+func (a *App) DeleteMemoriesByIDs(ids []string) (n int, err error) {
+	err = a.withStore(func(ctx context.Context, st *memory.Store) error {
+		n, err = st.DeleteByUUIDs(ctx, ids)
+		return err
+	})
 	if n > 0 {
-		a.dropMemoryTexts(ids, false)
+		// Not only ids: an answer may hold the older words that one of them replaced.
+		a.dropDeletedMemoryTexts()
 		a.notifyMemoryNotes()
 	}
 	return n, err

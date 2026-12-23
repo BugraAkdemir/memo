@@ -137,6 +137,32 @@ void main() {
     expect(find.text('yeni'), findsOneWidget);
   });
 
+  testWidgets('the Routines box says that running them needs the Agent box',
+      (tester) async {
+    addTearDown(() => L10n.setLocale(MemoLocale.en));
+    final adapter = _RecordingAdapter({
+      '/api/accounts': (200, [
+        {'id': 'a2', 'username': 'kaya', 'role': 'user'},
+      ]),
+    });
+    final container =
+        await pump(tester, adapter, {'memo_session_role': 'admin'});
+    addTearDown(container.dispose);
+
+    for (final locale in MemoLocale.values) {
+      L10n.setLocale(locale);
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      final box = find.widgetWithText(
+          CheckboxListTile, L10n.t('accounts_perm_routines'));
+      expect(box, findsOneWidget);
+      expect(find.descendant(of: box, matching: find.textContaining('Agent')),
+          findsOneWidget, reason: '$locale');
+      await tester.tapAt(const Offset(1, 1)); // closes the dialog
+      await tester.pumpAndSettle();
+    }
+  });
+
   testWidgets('user session: admin-only note, no management actions',
       (tester) async {
     final adapter = _RecordingAdapter({
@@ -206,7 +232,8 @@ void main() {
       'memo_remote_access_token': 'tok',
     });
     final prefs = await SharedPreferences.getInstance();
-    final client = MemoApiClient(baseUrl: 'http://memo.test');
+    final client =
+        MemoApiClient(baseUrl: 'http://memo.test', savedRemoteToken: 'tok');
     client.dio.httpClientAdapter = adapter;
     final container = ProviderContainer(
       overrides: [
@@ -235,6 +262,8 @@ void main() {
     expect(prefs.getString('memo_session_role'), isNull);
     expect(prefs.getString('memo_session_username'), isNull);
     expect(prefs.getString('memo_remote_access_token'), isNull);
+    expect(client.dio.options.headers, isNot(contains('X-Memo-Token')),
+        reason: 'the running app no longer sends the old sign-in');
     // No session anymore: sign-out button disappears.
     expect(find.text(L10n.t('accounts_sign_out')), findsNothing);
   });

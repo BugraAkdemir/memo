@@ -153,7 +153,11 @@ func (s notesStore) SetPinnedMirror(ctx context.Context, rowID int64, mdID, mdHa
 }
 
 func (s notesStore) RetirePinned(ctx context.Context, rowIDs []int64) error {
-	return s.with(func(st *memory.Store) error { return st.RetirePinned(ctx, rowIDs) })
+	err := s.with(func(st *memory.Store) error { return st.RetirePinned(ctx, rowIDs) })
+	if err == nil && len(rowIDs) > 0 {
+		s.a.dropDeletedMemoryTexts()
+	}
+	return err
 }
 
 // MemoryNotesPools lists the note folders (for the API and the CLI).

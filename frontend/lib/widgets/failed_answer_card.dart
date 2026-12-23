@@ -26,9 +26,22 @@ bool isFailedAnswer(ChatMessage message) {
   return (last.startsWith('⚠️') || last.startsWith('⏱️')) && !last.contains('**');
 }
 
-/// Between the conversation and the message box, when the last answer failed:
-/// asks the same question again with a model the person picks. The reason of the
-/// failure stands in the answer above it.
+/// Whether a failed answer holds more than its error: text that came before it, or
+/// the steps and changed files of an agent. Asking the question again would delete
+/// that. An answer that ran into its time limit counts too, whatever it holds: its
+/// last sentence says which word goes on from there (turnBudgetNotice, turn_budget.go).
+bool failedWithWork(ChatMessage message) {
+  final text = message.content.trim();
+  return text.contains('\n\n') ||
+      (message.agentEvents?.isNotEmpty ?? false) ||
+      (text.startsWith('⏱️') &&
+          (text.contains('"continue"') || text.contains('"devam et"')));
+}
+
+/// Between the conversation and the message box, when the last answer failed: asks
+/// the same question again with a model the person picks, or lets that model go on
+/// when the answer had already got somewhere. The reason of the failure stands in
+/// the answer above it.
 class FailedAnswerCard extends ConsumerWidget {
   const FailedAnswerCard({super.key});
 
@@ -51,6 +64,7 @@ class FailedAnswerCard extends ConsumerWidget {
     // Known by the time somebody taps: the list must not offer what is blocked.
     final onlyHere =
         ref.watch(onlyThisComputerProvider).valueOrNull?.enabled ?? false;
+    final goOn = failedWithWork(messages.last);
     final c = MemoTheme.of(context);
     return Padding(
       key: const Key('failedAnswerCard'),
@@ -60,7 +74,7 @@ class FailedAnswerCard extends ConsumerWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
-            L10n.t('failed_answer_title'),
+            L10n.t(goOn ? 'failed_answer_cut_title' : 'failed_answer_title'),
             style: TextStyle(fontSize: 12.5, color: c.textDim),
           ),
           Builder(
@@ -68,7 +82,9 @@ class FailedAnswerCard extends ConsumerWidget {
               onPressed: () =>
                   _tryAnotherModel(buttonContext, ref, chatId, onlyHere),
               icon: const Icon(Icons.swap_horiz, size: 18),
-              label: Text(L10n.t('failed_answer_other_model')),
+              label: Text(
+                L10n.t(goOn ? 'failed_answer_go_on' : 'failed_answer_other_model'),
+              ),
             ),
           ),
         ],
@@ -128,13 +144,21 @@ class FailedAnswerCard extends ConsumerWidget {
       final shown =
           ref.read(messagesProvider).valueOrNull ?? const <ChatMessage>[];
       if (ref.read(activeChatIdProvider).valueOrNull != chatId ||
+          ref.read(chatBusyProvider) ||
+          ref.read(incognitoProvider) ||
           shown.isEmpty ||
           !isFailedAnswer(shown.last)) {
         return;
       }
+      final notifier = ref.read(messagesProvider.notifier);
+      if (failedWithWork(shown.last)) {
+        // Nothing is taken away: the new answer comes below what is there.
+        await notifier.sendMessage(L10n.t('failed_answer_continue_word'));
+        return;
+      }
       // The new answer takes the place of the failed one; the picture or document
       // of the question goes out with it again.
-      await ref.read(messagesProvider.notifier).askAgain(shown.length - 1);
+      await notifier.askAgain(shown.length - 1);
     } catch (e) {
       errors.state = L10n.t('switch_failed', {
         'e': FriendlyError.describeGeneric(e),

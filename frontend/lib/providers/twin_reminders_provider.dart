@@ -8,14 +8,19 @@ import 'chat_provider.dart';
 import 'gate_guard.dart';
 
 /// Polls for briefings, meeting notes and due promises, which used to wait
-/// unseen in a tab of the digital twin. Same shape as calendarNoticesProvider.
+/// unseen in a tab of the digital twin. Same shape as dueRemindersProvider.
 /// An account that is not the owner's gets nothing.
-final twinRemindersProvider = StreamProvider.autoDispose<TwinReminders>((ref) async* {
+final twinRemindersProvider = StreamProvider.autoDispose<TwinReminders>((ref) {
+  // Watched like in dueRemindersProvider: the owner's briefing does not stay up
+  // at the gate, nor for the next account, which is refused and gets no answer.
+  final blocked =
+      ref.watch(authGateProvider.select((gate) => authGateBlocked(gate.valueOrNull)));
+  if (blocked) return Stream.value(const TwinReminders());
   var alive = true;
   ref.onDispose(() => alive = false);
   final api = ref.read(apiClientProvider);
-  while (alive) {
-    if (!authGateBlocked(ref.read(authGateProvider).valueOrNull)) {
+  Stream<TwinReminders> poll() async* {
+    while (alive) {
       TwinReminders? now;
       try {
         now = TwinReminders.fromJson(await api.getTwinReminders());
@@ -24,8 +29,10 @@ final twinRemindersProvider = StreamProvider.autoDispose<TwinReminders>((ref) as
       }
       if (!alive) return;
       if (now != null) yield now;
+      if (!alive) return;
+      await cancellablePause(ref, const Duration(seconds: 30));
     }
-    if (!alive) return;
-    await cancellablePause(ref, const Duration(seconds: 30));
   }
+
+  return poll();
 });

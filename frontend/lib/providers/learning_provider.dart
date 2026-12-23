@@ -155,23 +155,29 @@ class PendingProactiveSuggestion {
 /// a raw Timer, so the loop actually stops once nothing is watching it —
 /// see AGENTS.md's IndexedStack polling-leak gotcha.
 final pendingProactiveSuggestionProvider =
-    StreamProvider.autoDispose<PendingProactiveSuggestion?>((ref) async* {
+    StreamProvider.autoDispose<PendingProactiveSuggestion?>((ref) {
+  // Watched like in dueRemindersProvider: nothing private stays up at the gate.
+  final blocked =
+      ref.watch(authGateProvider.select((gate) => authGateBlocked(gate.valueOrNull)));
+  if (blocked) return Stream.value(null);
   var alive = true;
   ref.onDispose(() => alive = false);
   final api = ref.read(apiClientProvider);
-  while (alive) {
-    // Same auth-gate gap as learningSettingsProvider/learningPatternsProvider
-    // above — skip the request while the gate is up rather than generating
-    // an avoidable 401 every tick; the next tick re-checks.
-    if (!authGateBlocked(ref.read(authGateProvider).valueOrNull)) {
+  Stream<PendingProactiveSuggestion?> poll() async* {
+    while (alive) {
+      PendingProactiveSuggestion? found;
       try {
         final data = await api.getPendingSuggestion();
-        yield data == null ? null : PendingProactiveSuggestion.fromJson(data);
+        if (data != null) found = PendingProactiveSuggestion.fromJson(data);
       } catch (_) {
-        yield null;
+        // Nothing to show.
       }
+      if (!alive) return;
+      yield found;
+      if (!alive) return;
+      await cancellablePause(ref, const Duration(seconds: 20));
     }
-    if (!alive) break;
-    await Future.delayed(const Duration(seconds: 20));
   }
+
+  return poll();
 });

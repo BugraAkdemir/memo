@@ -8,15 +8,19 @@ import 'chat_provider.dart';
 import 'gate_guard.dart';
 
 /// Polls for what messages changed on the calendar and what Memo asks first.
-/// Same shape as pendingProactiveSuggestionProvider: always mounted in AppShell,
-/// silent while the auth gate is up or the backend is away.
+/// Same shape as dueRemindersProvider: always mounted in AppShell, silent while
+/// the auth gate is up or the backend is away.
 final calendarNoticesProvider =
-    StreamProvider.autoDispose<List<CalendarNotice>>((ref) async* {
+    StreamProvider.autoDispose<List<CalendarNotice>>((ref) {
+  // Watched like in dueRemindersProvider: nothing private stays up at the gate.
+  final blocked =
+      ref.watch(authGateProvider.select((gate) => authGateBlocked(gate.valueOrNull)));
+  if (blocked) return Stream.value(const []);
   var alive = true;
   ref.onDispose(() => alive = false);
   final api = ref.read(apiClientProvider);
-  while (alive) {
-    if (!authGateBlocked(ref.read(authGateProvider).valueOrNull)) {
+  Stream<List<CalendarNotice>> poll() async* {
+    while (alive) {
       List<CalendarNotice>? notices;
       try {
         notices = (await api.getCalendarNotices()).map(CalendarNotice.fromJson).toList();
@@ -25,8 +29,10 @@ final calendarNoticesProvider =
       }
       if (!alive) return;
       if (notices != null) yield notices;
+      if (!alive) return;
+      await cancellablePause(ref, const Duration(seconds: 20));
     }
-    if (!alive) return;
-    await cancellablePause(ref, const Duration(seconds: 20));
   }
+
+  return poll();
 });

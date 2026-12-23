@@ -1476,6 +1476,9 @@ class L10n {
     'quota_exhausted_title': 'Kullanım limiti doldu',
     'failed_answer_title': 'Bu mesaj yanıtlanamadı.',
     'failed_answer_other_model': 'Başka bir modelle dene',
+    'failed_answer_cut_title': 'Bu yanıt yarım kaldı.',
+    'failed_answer_go_on': 'Başka bir modelle devam et',
+    'failed_answer_continue_word': 'devam et',
     'quota_exhausted_for': '{model} için kullanım hakkı kalmadı.',
     'quota_resets_in_at': 'Yenilenmesine {when} var ({at} civarı).',
     'quota_retry_in': 'Yaklaşık {when} sonra tekrar deneyeceğim.',
@@ -1783,7 +1786,7 @@ class L10n {
         'Tüm bellek dosyalarını silmek istediğinizden emin misiniz?',
     'clear_memory_title': 'Hafızayı temizle',
     'clear_memory_confirm_ext':
-        'Bütün hafıza kalıcı olarak silinir, "Son Silinenler" de dahil. Bu geri alınamaz. Emin misin?',
+        'Bütün hafıza kalıcı olarak silinir, "Son Silinenler" de dahil. Bu geri alınamaz. Ayarlar › Yedekleme\'deki günlük kopyalarda hâlâ durabilir; son yedi kopya saklanır. Emin misin?',
     'delete_file': 'Dosyayı Sil',
     'memory_retrieval_settings': 'Gelişmiş Hatırlama Ayarları',
     'memory_advanced_hint':
@@ -1893,7 +1896,7 @@ class L10n {
     'memory_clear_history_desc': 'Bilgiler kalır. 30 gün geri getirilebilir.',
     'memory_clear_everything': 'Her şey, kalıcı olarak',
     'memory_clear_everything_desc':
-        'Bilgiler, projelerin hafızası ve hafıza notlarındaki kayıtlar da gider. Geri alınamaz.',
+        'Bilgiler, projelerin hafızası ve hafıza notlarındaki kayıtlar da gider. Geri alınamaz. Ayarlar › Yedekleme\'deki günlük kopyalarda hâlâ durabilirler.',
     'memory_cleared': 'Silindi.',
     'forget_title': '"\${words}" unutulsun mu?',
     'forget_hint':
@@ -1916,7 +1919,8 @@ class L10n {
     'memory_restored_success': '\${n} kayıt geri getirildi.',
     'memory_purge_btn': 'Tamamen sil',
     'memory_purge_title': 'Tamamen silinsin mi?',
-    'memory_purge_body': 'Bu kayıt hemen ve kalıcı olarak silinir. Geri alınamaz.',
+    'memory_purge_body':
+        'Bu kayıt hemen ve kalıcı olarak silinir. Geri alınamaz. Ayarlar › Yedekleme\'deki günlük kopyalarda hâlâ durabilir; son yedi kopya saklanır.',
     'memory_purged_success': '\${n} kayıt tamamen silindi.',
     'memory_conversation_title': 'Sohbet Geçmişi',
     'memory_conversation_hint':
@@ -3089,8 +3093,10 @@ class L10n {
     'engine_downloading_models': 'Modeller iniyor',
     'engine_memory_missing': 'Hafıza modeli yok',
     'engine_memory_missing_action': 'model indir',
-    'engine_memory_stopped': 'Hafıza kapalı — RAG çalışmıyor',
-    'engine_memory_stopped_action': 'başlat',
+    'engine_memory_stopped': 'Hafıza açık, yalnız kelimeyle arıyor',
+    'engine_memory_stopped_action': 'hafıza modelini başlat',
+    'engine_memory_stop_tip':
+        'Hafıza modelini durdur.\nMemo hatırlamaya devam eder, yalnız kelimeyle arar.\nHatırlamasın istersen hafızayı Ayarlar’dan kapat.',
 
     // Launchpad
     'launchpad_title': 'Hoş Geldin',
@@ -3846,6 +3852,10 @@ class L10n {
     'routines_notice_failed': 'Rutin çalışamadı: \${prompt}',
     'routines_read': 'Oku',
     'routines_open': 'Rutini aç',
+    'routines_needs_agent':
+        'Bu hesap rutinleri okuyabilir ve silebilir. Kurmak, değiştirmek ve çalıştırmak için şu izin de gerekir: \${perm}. Bunu yönetici verebilir.',
+    'routines_needs_permission':
+        'Değiştirmek ve çalıştırmak için bu hesaba şu izin de gerekir: \${perm}',
 
     // Agent tool display names
     'tool_read_file': 'Dosya Oku',
@@ -4042,7 +4052,7 @@ class L10n {
     'accounts_perm_calendar': 'Takvim',
     'accounts_perm_whatsapp': 'WhatsApp',
     'accounts_perm_telegram': 'Telegram',
-    'accounts_perm_routines': 'Rutinler',
+    'accounts_perm_routines': 'Rutinler (kurmak ve çalıştırmak için Agent izni de gerekir)',
     // In-app update
     'update_title': 'Güncelleme mevcut',
     'update_versions': 'Memo \${current} → \${latest}',
@@ -5616,6 +5626,9 @@ class L10n {
     'quota_exhausted_title': 'Usage limit reached',
     'failed_answer_title': 'This message got no answer.',
     'failed_answer_other_model': 'Try with another model',
+    'failed_answer_cut_title': 'This answer stopped before it was finished.',
+    'failed_answer_go_on': 'Go on with another model',
+    'failed_answer_continue_word': 'continue',
     'quota_exhausted_for': '{model} has no allowance left.',
     'quota_resets_in_at': 'Refills in {when} (around {at}).',
     'quota_retry_in': 'I will try again in about {when}.',
@@ -5921,7 +5934,7 @@ class L10n {
     'clear_memory_confirm': 'Are you sure you want to delete all memory files?',
     'clear_memory_title': 'Clear memory',
     'clear_memory_confirm_ext':
-        'All memory is deleted for good, "Recently deleted" included. This cannot be undone. Are you sure?',
+        'All memory is deleted for good, "Recently deleted" included. This cannot be undone. The daily copies in Settings › Backup may still hold it; the last seven are kept. Are you sure?',
     'delete_file': 'Delete File',
     'memory_retrieval_settings': 'Advanced Retrieval Settings',
     'memory_advanced_hint':
@@ -6032,7 +6045,7 @@ class L10n {
     'memory_clear_history_desc': 'The facts stay. Can be restored for 30 days.',
     'memory_clear_everything': 'Everything, for good',
     'memory_clear_everything_desc':
-        'Facts, the memory of every project and the entries in the memory notes go too. Cannot be undone.',
+        'Facts, the memory of every project and the entries in the memory notes go too. Cannot be undone. The daily copies in Settings › Backup may still hold them.',
     'memory_cleared': 'Deleted.',
     'forget_title': 'Forget "\${words}"?',
     'forget_hint':
@@ -6055,7 +6068,8 @@ class L10n {
     'memory_restored_success': '\${n} entries restored.',
     'memory_purge_btn': 'Delete for good',
     'memory_purge_title': 'Delete for good?',
-    'memory_purge_body': 'This entry is removed right away and for good. This cannot be undone.',
+    'memory_purge_body':
+        'This entry is removed right away and for good. This cannot be undone. The daily copies in Settings › Backup may still hold it; the last seven are kept.',
     'memory_purged_success': '\${n} entries deleted for good.',
     'memory_conversation_title': 'Conversation History',
     'memory_conversation_hint':
@@ -7202,8 +7216,10 @@ class L10n {
     'engine_downloading_models': 'Downloading models',
     'engine_memory_missing': 'No memory model',
     'engine_memory_missing_action': 'download one',
-    'engine_memory_stopped': 'Memory off — RAG not working',
-    'engine_memory_stopped_action': 'start it',
+    'engine_memory_stopped': 'Memory is on, by keyword only',
+    'engine_memory_stopped_action': 'start the memory model',
+    'engine_memory_stop_tip':
+        'Stop the memory model.\nMemo goes on remembering, it then searches by keyword only.\nTo have nothing remembered, switch memory off in Settings.',
 
     // Launchpad
     'launchpad_title': 'Welcome',
@@ -7956,6 +7972,10 @@ class L10n {
     'routines_notice_failed': 'A routine did not work: \${prompt}',
     'routines_read': 'Read',
     'routines_open': 'Open routine',
+    'routines_needs_agent':
+        'This account can read and delete routines. To create, change or run them it also needs this permission: \${perm}. An administrator can give it.',
+    'routines_needs_permission':
+        'To change or run it, this account also needs this permission: \${perm}',
 
     // Agent tool display names
     'tool_read_file': 'Read File',
@@ -8152,7 +8172,7 @@ class L10n {
     'accounts_perm_calendar': 'Calendar',
     'accounts_perm_whatsapp': 'WhatsApp',
     'accounts_perm_telegram': 'Telegram',
-    'accounts_perm_routines': 'Routines',
+    'accounts_perm_routines': 'Routines (creating and running them also needs Agent)',
     // In-app update
     'update_title': 'Update available',
     'update_versions': 'Memo \${current} → \${latest}',

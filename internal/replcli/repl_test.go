@@ -607,7 +607,15 @@ func TestSendMessage_StopsInterruptWatchBeforeMemorySavedPoll(t *testing.T) {
 // them also checks the panel still renders when the backend answers nothing.
 func runWelcomeOnce(tt *testing.T, embeddingRunning bool) string {
 	tt.Helper()
+	return runWelcome(tt, embeddingRunning, true)
+}
+
+func runWelcome(tt *testing.T, embeddingRunning, memoryOn bool) string {
+	tt.Helper()
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/memory/enabled", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]bool{"enabled": memoryOn})
+	})
 	mux.HandleFunc("/api/agent/chat", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"id": "chat-1"})
 	})
@@ -634,6 +642,56 @@ func TestWelcome_ShowsEmbeddingHintWhileMemoryIsDown(tt *testing.T) {
 	got := runWelcomeOnce(tt, false)
 	if !strings.Contains(got, t("memory_off_hint")) {
 		tt.Errorf("expected the /embedding hint while embedding is down, got:\n%s", got)
+	}
+}
+
+// Without the memory model Memo goes on remembering. "Type /embedding to enable
+// memory" made people write what they did not want to be kept.
+func TestWelcome_HintDoesNotCallMemoryOff(tt *testing.T) {
+	defer SetLanguage("tr")
+	for lang, on := range map[string]string{"tr": "Hafıza açık", "en": "Memory is on"} {
+		SetLanguage(lang)
+		tt.Setenv("LC_ALL", map[string]string{"tr": "tr_TR.UTF-8", "en": "en_US.UTF-8"}[lang])
+		if got := runWelcome(tt, false, true); !strings.Contains(got, on) {
+			tt.Errorf("%s: want %q while only the memory model is down, got:\n%s", lang, on, got)
+		}
+		// Switched off in Settings it is really off, and the model would not help.
+		// Not just "/embedding": the boxed welcome has that among its random tips.
+		if got := runWelcome(tt, false, false); strings.Contains(got, t("memory_off_hint")) {
+			tt.Errorf("%s: memory is switched off, still asked for /embedding:\n%s", lang, got)
+		}
+	}
+}
+
+// The dot beside "memory", in the first line and in the status bar, is empty only
+// when memory is switched off.
+func TestMemoryDot_IsNotEmptyWhileMemoRemembers(tt *testing.T) {
+	for _, c := range []struct {
+		modelRuns, memoryOn bool
+		want                string
+	}{
+		{true, true, green("●")},
+		{false, true, yellow("●")},
+		{false, false, dim("○")},
+	} {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/api/memory/enabled", func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]bool{"enabled": c.memoryOn})
+		})
+		mux.HandleFunc("/api/models/embedding/status", func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]bool{"running": c.modelRuns})
+		})
+		srv := httptest.NewServer(mux)
+		s, out := newTestSession(tt, srv)
+		s.theme = themeDefault
+		s.ed, _ = newTestEditor("")
+		s.printWelcome()
+		srv.Close()
+		for where, got := range map[string]string{"first line": out.String(), "status bar": s.ed.liveStatusPrefix} {
+			if !strings.Contains(got, c.want) {
+				tt.Errorf("model runs %v, memory on %v: want %q in the %s, got:\n%q", c.modelRuns, c.memoryOn, c.want, where, got)
+			}
+		}
 	}
 }
 

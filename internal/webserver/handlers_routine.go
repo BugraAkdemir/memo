@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
+	"memo/internal/agent/tools"
 	"memo/internal/routine"
 )
 
@@ -50,6 +52,43 @@ func (s *Server) routineView(r routine.Routine) routineView {
 	return v
 }
 
+// routineRefused answers 403 and returns true when the caller may not create,
+// change or run a routine that reads from reads and, with toWhatsApp, writes to
+// a WhatsApp chat. A run is a turn of the agent with nobody there to ask, so it
+// needs the permissions such a turn needs. Reading the list and deleting only
+// need the Routines permission of the route.
+func (s *Server) routineRefused(w http.ResponseWriter, r *http.Request, reads routine.ContextSourceType, toWhatsApp bool) bool {
+	var text string
+	switch {
+	case !s.callerHasPermission(r, hasAgentPerm):
+		text = s.t("Rutin kurmak, değiştirmek ve çalıştırmak için Agent izni de gerekir. Bu hesapta o izin yok.",
+			"Creating, changing and running a routine also needs the Agent permission. This account does not have it.")
+	case (toWhatsApp || reads == routine.ContextWhatsApp) && !s.callerHasPermission(r, hasWhatsAppPerm):
+		text = s.t("Bu rutin WhatsApp kullanıyor. Bu hesapta WhatsApp izni yok.",
+			"This routine uses WhatsApp. This account does not have the WhatsApp permission.")
+	case reads == routine.ContextInsight && !s.callerHasPermission(r, hasMemoryPerm):
+		text = s.t("Bu rutin hafızayı okuyor. Bu hesapta hafıza izni yok.",
+			"This routine reads the memory. This account does not have the memory permission.")
+	default:
+		return false
+	}
+	jsonError(w, text, http.StatusForbidden)
+	return true
+}
+
+// routineLimits is what a chat of the caller could not touch, for a routine the
+// caller writes (see routine.Limits).
+func routineLimits(ctx context.Context) routine.Limits {
+	return routine.Limits{NoMemory: !tools.MemoryAllowed(ctx), NoMessages: !tools.CommunicationAllowed(ctx)}
+}
+
+// sameWork reports whether an edit from before to after leaves alone what the
+// routine does: it was only switched on or off, or runs at other times.
+func sameWork(before, after routine.Routine) bool {
+	after.Enabled, after.Schedule = before.Enabled, before.Schedule
+	return reflect.DeepEqual(before, after)
+}
+
 // handleRoutines handles GET /api/routines (list) and POST /api/routines (create).
 func (s *Server) handleRoutines(w http.ResponseWriter, r *http.Request) {
 	bridge, ok := s.bridge.(RoutineBridge)
@@ -88,6 +127,10 @@ func (s *Server) handleRoutines(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
+		if s.routineRefused(w, r, routine.ContextSourceType(body.Draft.ContextSourceType), body.Draft.DeliveryWhatsApp) {
+			return
+		}
+		body.Draft.Limits = routineLimits(r.Context())
 		created, err := bridge.CreateRoutineFromDraft(body.OriginalText, body.Draft, body.WhatsAppTargetJID, body.AutoApproveTools, body.Language, body.UTCOffsetMinutes)
 		if err != nil {
 			jsonError(w, err.Error(), routineErrStatus(err))
@@ -123,9 +166,16 @@ func (s *Server) handleParseRoutine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.routineRefused(w, r, routine.ContextNone, false) {
+		return
+	}
 	draft, err := bridge.ParseRoutineText(r.Context(), body.Text)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	// Before it is shown: it names the chat it found among the owner's chats.
+	if s.routineRefused(w, r, routine.ContextSourceType(draft.ContextSourceType), draft.DeliveryWhatsApp) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -170,7 +220,7 @@ func (s *Server) handleRoutineNotices(w http.ResponseWriter, r *http.Request) {
 }
 
 // routineAction handles POST /api/routines/{id}/run and /api/routines/{id}/seen.
-func (s *Server) routineAction(w http.ResponseWriter, r *http.Request, id, action string) {
+func (s *Server) routineAction(w http.ResponseWriter, r *http.Request, routines RoutineBridge, id, action string) {
 	bridge, ok := s.bridge.(RoutineRunBridge)
 	if !ok {
 		http.Error(w, "routines not available", http.StatusNotImplemented)
@@ -184,6 +234,14 @@ func (s *Server) routineAction(w http.ResponseWriter, r *http.Request, id, actio
 	status := http.StatusOK
 	switch action {
 	case "run":
+		rt, getErr := routines.GetRoutine(id)
+		if getErr != nil {
+			jsonError(w, getErr.Error(), http.StatusNotFound)
+			return
+		}
+		if s.routineRefused(w, r, rt.ContextSource.Type, rt.DeliveryWhatsApp) {
+			return
+		}
 		err = bridge.RunRoutineNow(id)
 		status = http.StatusAccepted
 	case "seen":
@@ -220,7 +278,7 @@ func (s *Server) handleRoutine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action != "" {
-		s.routineAction(w, r, id, action)
+		s.routineAction(w, r, bridge, id, action)
 		return
 	}
 
@@ -239,12 +297,21 @@ func (s *Server) handleRoutine(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, err.Error(), http.StatusNotFound)
 			return
 		}
+		if s.routineRefused(w, r, existing.ContextSource.Type, existing.DeliveryWhatsApp) {
+			return
+		}
 		rt := *existing
 		if err := json.NewDecoder(r.Body).Decode(&rt); err != nil {
 			jsonError(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
 		rt.ID = id
+		if s.routineRefused(w, r, rt.ContextSource.Type, rt.DeliveryWhatsApp) {
+			return
+		}
+		if !sameWork(*existing, rt) {
+			rt.Limits = rt.Limits.Plus(routineLimits(r.Context()))
+		}
 		updated, err := bridge.UpdateRoutine(rt)
 		if err != nil {
 			jsonError(w, err.Error(), routineErrStatus(err))

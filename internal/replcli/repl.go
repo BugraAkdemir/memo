@@ -571,7 +571,7 @@ func (s *session) printWelcomeClaudeCode() {
 	// only while embedding looks down, telling the user the exact command
 	// that fixes it. Running /embedding successfully makes it go away on the
 	// next panel draw (/clear, /session, or the next launch).
-	if !active {
+	if s.keywordOnly(active) {
 		fmt.Fprintln(s.out, yellow("⚠ "+t("memory_off_hint")))
 		// Embedding auto-start (autoStartEmbeddingModel/startupEmbeddingModel,
 		// internal/app/llama.go+embedding.go) can fail for reasons the hint
@@ -595,10 +595,7 @@ func (s *session) printWelcomeClaudeCode() {
 // launch.
 func (s *session) printWelcomeDefault() {
 	active := s.memoryActive()
-	memDot := dim("○")
-	if active {
-		memDot = green("●")
-	}
+	keywordOnly := s.keywordOnly(active)
 
 	project := filepath.Base(s.projectPath)
 	if s.projectPath == "" {
@@ -609,10 +606,10 @@ func (s *session) printWelcomeDefault() {
 	if project != "" {
 		line += dim(" · " + project)
 	}
-	line += dim(" · "+t("live_status_memory_label")+" ") + memDot
+	line += dim(" · "+t("live_status_memory_label")+" ") + memoryDot(active, keywordOnly)
 	fmt.Fprintln(s.out, line)
 
-	if !active {
+	if keywordOnly {
 		fmt.Fprintln(s.out, yellow("⚠ "+t("memory_off_hint")))
 		if events, err := s.client.Events(s.ctx); err == nil {
 			if msg, ok := eventDataSince(events, 0, "memory:error"); ok {
@@ -633,11 +630,20 @@ func (s *session) refreshLiveStatus() {
 	if s.ed == nil || s.theme != themeDefault {
 		return
 	}
-	memDot := dim("○")
-	if s.memoryActive() {
-		memDot = green("●")
+	active := s.memoryActive()
+	s.ed.liveStatusPrefix = dim(s.modelSummary()) + dim("  ·  "+t("live_status_memory_label")+" ") + memoryDot(active, s.keywordOnly(active))
+}
+
+// memoryDot is the dot beside "memory": green, yellow while memory searches by
+// keyword only, empty when it is switched off.
+func memoryDot(active, keywordOnly bool) string {
+	switch {
+	case active:
+		return green("●")
+	case keywordOnly:
+		return yellow("●")
 	}
-	s.ed.liveStatusPrefix = dim(s.modelSummary()) + dim("  ·  "+t("live_status_memory_label")+" ") + memDot
+	return dim("○")
 }
 
 // modelSummary describes which model/provider is actually going to answer —
@@ -699,6 +705,17 @@ func (s *session) memoryActive() bool {
 		}
 	}
 	return false
+}
+
+// keywordOnly reports whether memory is on without its model (active is what
+// memoryActive said): Memo remembers then, but searches by keyword only. With
+// memory switched off in Settings there is nothing to say.
+func (s *session) keywordOnly(active bool) bool {
+	if active {
+		return false
+	}
+	on, err := s.client.MemoryEnabled(s.ctx)
+	return on || err != nil
 }
 
 func (s *session) handleChunk(chunk api.StreamChunk) error {

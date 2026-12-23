@@ -49,7 +49,7 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - **Tailscale (out of Beta)**: One-click login (no auth key to paste), private by default (Funnel, the public address, is a choice since v5.3), auto-reconnect after a dropped connection — available directly in Settings → Remote Access, desktop and mobile.
 - **Self-Hosted Server Mode**: Run just the headless backend — no desktop app — on a Raspberry Pi, home server, or VPS, managed entirely over SSH via the `memo` CLI (`memo service install` for a systemd --user service, `memo config get/set` for config.yaml, `memo remote` for auth/devices). Native installer (`get-memo-server.sh`) or a multi-arch (amd64+arm64) Docker/CasaOS image. See [Self-Hosting](SELF_HOSTED.md).
 - **Multi-Account, Admin/User Roles**: A shared self-hosted server can host more than one login — an admin plus any number of user accounts, each with their own password. Managed from Settings → Accounts or `memo remote list-accounts`/`add-account`/`delete-account` over SSH.
-- **Granular Per-Account Permissions**: Seven independent toggles per account (Models, Memory, Agent, Calendar, WhatsApp, Telegram, Routines) — an admin can, say, let a user chat and use Agent tools while hiding the Model Store/API Providers tabs and blocking memory writes entirely. Enforced on the backend (not just hidden in the UI), checkbox UI in Settings → Accounts.
+- **Granular Per-Account Permissions**: Seven toggles per account (Models, Memory, Agent, Calendar, WhatsApp, Telegram, Routines; creating, changing and running a routine also needs Agent) — an admin can, say, let a user chat and use Agent tools while hiding the Model Store/API Providers tabs and blocking memory writes entirely. Enforced on the backend (not just hidden in the UI), checkbox UI in Settings → Accounts.
 
 ---
 
@@ -343,7 +343,7 @@ Multiple AI models collaborate as a team:
 ### Routines (Scheduled Automations)
 - Describe a task and a schedule in plain language; Memo turns it into a routine that fires on schedule as a simple prompt or a full tool-using agent run.
 - **Create from chat, not just the Routines tab**: ask for a routine in plain language from a normal chat, or from the WhatsApp/Telegram self-chat assistant, and the `create_routine`/`list_routines`/`cancel_routine` agent tools handle it — no need to open the dedicated Routines screen.
-- A routine always has full agent + web-search tool access when it fires, regardless of how it was created — an earlier bug tied that access to a one-shot classification made at creation time, so it could silently "turn off" later; fixed to be unconditional.
+- A routine always has full agent + web-search tool access when it fires, regardless of how it was created — an earlier bug tied that access to a one-shot classification made at creation time, so it could silently "turn off" later; fixed to be unconditional. One written by an account with fewer permissions gets what a chat of that account gets.
 - **The result is always in the app**: the Routines screen shows the last result, when it runs next and, if something went wrong, why. A card tells you when a result is ready. WhatsApp and Telegram are optional extras.
 - **Ready-made routines**: morning plan, evening wrap-up and weekly review fill the form with one tap; change them before saving.
 - **You confirm before it is saved**: what it does, the time, the days, which WhatsApp chat it *reads* and where the result is *sent* are separate choices, and all of them can be edited later.

@@ -208,7 +208,7 @@ var tr = map[string]string{
 	"tips_title":   "İpuçları",
 	// Shown instead of a memory status row, which was dropped for being
 	// untrustworthy — see leftColumn (color.go).
-	"memory_off_hint": "Hafızayı kullanmak için /embedding yaz",
+	"memory_off_hint": "Hafıza açık, yalnız kelimeyle arıyor. Anlama göre araması için /embedding yaz",
 	// Tip descriptions are kept short on purpose: they render as one
 	// truncated row each in the welcome panel's right column (~20 cells
 	// after the label), so anything longer just gets cut with "…".
@@ -522,7 +522,7 @@ var en = map[string]string{
 	"welcome_back":    "Welcome back!",
 	"label_model":     "Model:  ",
 	"tips_title":      "Tips",
-	"memory_off_hint": "Type /embedding to enable memory",
+	"memory_off_hint": "Memory is on, but by keyword only. Type /embedding to search by meaning too",
 	// Kept short for the same reason as the Turkish set above — one
 	// truncated row each in the welcome panel's right column.
 	"tip_help":           "list every command",

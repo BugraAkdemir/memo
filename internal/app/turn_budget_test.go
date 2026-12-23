@@ -114,6 +114,21 @@ func TestDrainAgentStream_TimeLimitIsNotAStop(t *testing.T) {
 	}
 }
 
+// The app's card under a failed answer goes on from an answer that says this, and
+// knows it by the word in quotes (failedWithWork in failed_answer_card.dart).
+func TestTurnBudgetNotice_QuotesTheWordThatGoesOn(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(errTurnBudget)
+	ctx = context.WithValue(ctx, turnBudgetKey{}, turnBudget{limit: 20 * time.Minute})
+	for lang, word := range map[string]string{"tr": `"devam et"`, "en": `"continue"`} {
+		a := &App{cfg: &config.AppConfig{}}
+		a.cfg.Identity.UILanguage = lang
+		if got := a.turnBudgetNotice(ctx); !strings.HasPrefix(got, "⏱️") || !strings.Contains(got, word) {
+			t.Errorf("%s: %q does not say %s", lang, got, word)
+		}
+	}
+}
+
 // The pipeline notices a pressed stop too and reports it as an error of its own.
 func TestDrainAgentStream_StopReportedByThePipelineIsAStop(t *testing.T) {
 	a, sm, chatID := budgetTestApp(t)

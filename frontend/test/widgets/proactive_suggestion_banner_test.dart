@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/chat.dart';
+import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/learning_provider.dart';
 import 'package:memo_flutter/widgets/proactive_suggestion_banner.dart';
@@ -23,6 +26,10 @@ Widget _wrap(Widget child, {required Stream<PendingProactiveSuggestion?> stream}
 class _Api extends MemoApiClient {
   _Api() : super(baseUrl: 'http://127.0.0.1:1');
   final answers = <String>[];
+
+  @override
+  Future<Map<String, dynamic>?> getPendingSuggestion() async =>
+      {'id': 's1', 'message': 'Time to write code?', 'pattern_id': 'p'};
 
   @override
   Future<void> respondToSuggestion(String id, String response) async => answers.add('$id:$response');
@@ -83,6 +90,43 @@ void main() {
     expect(opened, 1);
     expect(outer.read(activeChatIdProvider).valueOrNull, 'new-chat');
     expect(outer.read(composerDraftProvider), contains('Time to write code?'));
+  });
+
+  testWidgets('a suggestion does not stay up after signing out', (tester) async {
+    final gate = StreamController<AuthGateInfo>();
+    final container = ProviderContainer(
+      overrides: [
+        apiClientProvider.overrideWithValue(_Api()),
+        authGateProvider.overrideWith((ref) => gate.stream),
+      ],
+    );
+    container.listen(authGateProvider, (_, _) {}); // AppShell holds it in the app
+    Future<void> say(AuthGateState state) async {
+      gate.add(AuthGateInfo(state));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    await say(AuthGateState.ok);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(
+          home: Scaffold(body: Stack(children: [ProactiveSuggestionBanner()])),
+        ),
+      ),
+    );
+    await say(AuthGateState.ok);
+    expect(find.text('Time to write code?'), findsOneWidget);
+
+    await say(AuthGateState.loginNeeded);
+    expect(find.text('Time to write code?'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    // Flutter before 3.50 looks for waiting timers before the tear-downs run.
+    container.dispose();
+    unawaited(gate.close());
   });
 
   testWidgets('renders nothing when there is no pending suggestion', (tester) async {

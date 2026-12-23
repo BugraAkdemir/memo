@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,6 +52,19 @@ func (h *fakeHub) RoundTrip(r *http.Request) (*http.Response, error) {
 	return answer(http.StatusOK, h.content)
 }
 
+// onWait runs then when somebody starts to wait on it: the file arrives only once
+// the second caller has joined the running download, however busy the machine is.
+type onWait struct {
+	context.Context
+	once sync.Once
+	then func()
+}
+
+func (c *onWait) Done() <-chan struct{} {
+	c.once.Do(c.then)
+	return c.Context.Done()
+}
+
 func newMemoryModelApp(t *testing.T, hub *fakeHub) (*App, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -80,10 +94,7 @@ func TestFetchMemoryModel_IsAnOrdinaryDownload(t *testing.T) {
 	if rows := a.GetDownloadProgress(); len(rows) != 1 || rows[0].Filename != hub.file {
 		t.Fatalf("rows: %+v", rows)
 	}
-	done := make(chan bool, 1)
-	go func() { done <- a.fetchMemoryModel(context.Background(), "a/b", hub.file) }()
-	close(hub.hold)
-	if !<-done {
+	if !a.fetchMemoryModel(&onWait{Context: context.Background(), then: func() { close(hub.hold) }}, "a/b", hub.file) {
 		t.Fatal("not fetched")
 	}
 	if got, _ := os.ReadFile(path); string(got) != "weights" {

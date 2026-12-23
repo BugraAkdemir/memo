@@ -256,7 +256,9 @@ func (a *App) InjectTaskMessage(ctx context.Context, listID, text string) (strin
 		if chunk.Error != "" {
 			return sb.String(), fmt.Errorf("%s", chunk.Error)
 		}
-		sb.WriteString(chunk.Content)
+		if chunk.FinishReason == "" { // the others are signs for a screen, see drainToReply
+			sb.WriteString(chunk.Content)
+		}
 		if chunk.Done {
 			break
 		}

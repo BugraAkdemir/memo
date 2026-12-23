@@ -287,8 +287,8 @@ func TestTaskList_LocalKeepsEverythingHere(t *testing.T) {
 			resp := h.postJSON("/api/tasks/"+tl.ID+"/inject", map[string]string{"text": question})
 			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "answer from tiny.gguf") {
-				t.Errorf("message to the list: status %d, %s", resp.StatusCode, body)
+			if want := `{"reply":"answer from tiny.gguf"}`; resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != want {
+				t.Errorf("message to the list: status %d, %s, want %s", resp.StatusCode, body, want)
 			}
 			wantNothingAt(t, h.Fake)
 			if n := len(h.Fake.ImageRequests()); n != 0 {

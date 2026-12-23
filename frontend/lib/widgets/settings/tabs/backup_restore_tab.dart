@@ -42,8 +42,11 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
   Map<String, dynamic> _sync = const {};
   Timer? _syncTimer;
 
-  // Copies Memo made before earlier restores.
+  // Copies Memo made by itself: daily, and before earlier restores.
   List<Map<String, dynamic>> _copies = const [];
+
+  // How the daily copy is doing; null while unknown or on an older backend.
+  Map<String, dynamic>? _autoBackup;
 
   @override
   void initState() {
@@ -340,10 +343,27 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
 
   Future<void> _loadCopies() async {
     try {
-      final copies = await ref.read(apiClientProvider).listBackupCopies();
-      if (mounted) setState(() => _copies = copies);
+      final answer = await ref.read(apiClientProvider).getBackupCopies();
+      if (!mounted) return;
+      setState(() {
+        _copies = answer.copies;
+        _autoBackup = answer.auto;
+      });
     } catch (e) {
       debugPrint('backup_restore_tab: could not list the copies: $e');
+    }
+  }
+
+  Future<void> _setAutoBackup(bool enabled) async {
+    try {
+      final answer = await ref.read(apiClientProvider).setAutoBackup(enabled);
+      if (!mounted) return;
+      setState(() {
+        _copies = answer.copies;
+        _autoBackup = answer.auto;
+      });
+    } catch (e) {
+      _snack('backup_save_error', e);
     }
   }
 
@@ -669,6 +689,13 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
 
   Widget _copiesSection() {
     final theme = MemoTheme.of(context);
+    final auto = _autoBackup;
+    final problemKey = switch (auto?['problem']) {
+      'disk_full' => 'backup_auto_problem_disk',
+      'too_large' => 'backup_auto_problem_large',
+      'failed' => 'backup_auto_problem_failed',
+      _ => null,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -687,6 +714,22 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
           style: TextStyle(color: theme.textDim, fontSize: 13),
         ),
         const SizedBox(height: 12),
+        if (auto != null)
+          Card(
+            child: SwitchListTile(
+              title: Text(L10n.t('backup_auto_title')),
+              subtitle: Text(
+                L10n.t(problemKey ?? 'backup_auto_desc'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: problemKey == null ? theme.textDim : MemoTheme.red,
+                ),
+              ),
+              value: auto['enabled'] == true,
+              onChanged: _setAutoBackup,
+              activeThumbColor: MemoTheme.accent,
+            ),
+          ),
         for (final copy in _copies)
           Card(
             child: ListTile(
@@ -695,7 +738,7 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
                 L10n.t('backup_copy_item', {'when': _when(copy['created_at'])}),
               ),
               subtitle: Text(
-                _size(copy['size']),
+                '${L10n.t(copy['kind'] == 'automatic' ? 'backup_copy_kind_auto' : 'backup_copy_kind_restore')} · ${_size(copy['size'])}',
                 style: TextStyle(fontSize: 12, color: theme.textDim),
               ),
               trailing: TextButton(
@@ -861,7 +904,7 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
             onTap: _importing ? null : _import,
           ),
         ),
-        if (_copies.isNotEmpty) _copiesSection(),
+        if (_copies.isNotEmpty || _autoBackup != null) _copiesSection(),
         SizedBox(height: 32),
 
         // Wipe All Data

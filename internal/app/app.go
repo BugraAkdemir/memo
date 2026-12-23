@@ -365,6 +365,9 @@ type App struct {
 	providerMu sync.RWMutex // protects providerRouter, providerCfgMgr, activeProviderName
 	sessionsMu sync.RWMutex // protects sessions
 
+	// backupMu keeps the daily copy, a restore and a wipe apart: all three
+	// work on the same files.
+	backupMu sync.Mutex
 	// restoreWithoutCopy lets the next cloud restore go on without a copy of
 	// the current data (PullSync).
 	restoreWithoutCopy atomic.Bool
@@ -751,6 +754,7 @@ func (a *App) Startup(ctx context.Context) {
 		}
 		a.superviseEmbedding(a.lifecycleCtx, 30*time.Second)
 	})
+	goRecover("runAutoBackups", func() { a.runAutoBackups(a.lifecycleCtx) })
 
 	// Auto-init WhatsApp when explicitly enabled OR when a paired session
 	// already exists on disk. The latter means a previously-connected user no

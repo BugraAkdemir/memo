@@ -438,13 +438,35 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"status": "ok"})
 }
 
-// handleBackups lists the copies Memo keeps in its data folder.
+// handleBackups lists the copies Memo keeps in its data folder and tells how
+// the daily one is doing; PUT {"auto": false} switches that one off.
 func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet || s.fullBridge == nil {
-		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+	if s.fullBridge == nil {
+		http.Error(w, "not available", http.StatusNotImplemented)
 		return
 	}
-	writeJSON(w, map[string]any{"backups": s.fullBridge.ListBackupCopies()})
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPut:
+		var req struct {
+			Auto *bool `json:"auto"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Auto == nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		if err := s.fullBridge.SetAutoBackup(*req.Auto); err != nil {
+			writeAPIError(w, http.StatusInternalServerError, err)
+			return
+		}
+	default:
+		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"backups": s.fullBridge.ListBackupCopies(),
+		"auto":    s.fullBridge.GetAutoBackup(),
+	})
 }
 
 // handleBackupRestore puts one of those copies back.

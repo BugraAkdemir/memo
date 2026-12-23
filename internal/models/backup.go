@@ -6,9 +6,18 @@ import "time"
 // folder (data/backups).
 type BackupCopy struct {
 	Name      string    `json:"name"`
-	Kind      string    `json:"kind"` // "before_restore"
+	Kind      string    `json:"kind"` // "before_restore" or "automatic"
 	CreatedAt time.Time `json:"created_at"`
 	Size      int64     `json:"size"`
+}
+
+// AutoBackupStatus is about the daily copies among them.
+type AutoBackupStatus struct {
+	Enabled bool `json:"enabled"`
+	// Problem says why the last one was not made: "disk_full", "too_large" or
+	// "failed"; "" when all is well.
+	Problem   string     `json:"problem,omitempty"`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
 }
 
 // SyncStatus tells how the Google Drive backup is doing: what runs now, when

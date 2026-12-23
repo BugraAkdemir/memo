@@ -103,7 +103,7 @@ void main() {
         backend.requests.where((r) => r.path == '/api/backups/restore');
 
     expect(find.text(L10n.t('backup_copies_title')), findsOneWidget);
-    expect(find.text('3.0 MB'), findsOneWidget);
+    expect(find.textContaining('3.0 MB'), findsOneWidget);
     await tester.tap(find.text(L10n.t('backup_copy_restore')));
     await tester.pumpAndSettle();
     expect(find.text(L10n.t('backup_restore_confirm_what')), findsOneWidget);
@@ -119,6 +119,34 @@ void main() {
     expect(restores().length, 2);
     expect(find.byType(FullRestartDialog), findsOneWidget);
     expect(find.text(L10n.t('backup_restored_title')), findsOneWidget);
+  });
+
+  testWidgets('daily copies can be switched off, restored, and say what is wrong',
+      (tester) async {
+    var enabled = true;
+    Map<String, Object?> state() => {
+          'backups': [
+            {...copy, 'name': 'auto_20261223_090000.zip', 'kind': 'automatic'},
+          ],
+          'auto': {'enabled': enabled, 'problem': enabled ? 'disk_full' : ''},
+        };
+    final backend = _Backend({
+      '/api/backups': (r) {
+        if (r.method == 'PUT') enabled = (r.data as Map)['auto'] == true;
+        return (200, state());
+      },
+    });
+    await pump(tester, backend);
+    expect(find.textContaining(L10n.t('backup_copy_kind_auto')), findsOneWidget);
+    expect(find.text(L10n.t('backup_auto_problem_disk')), findsOneWidget);
+    expect(find.text(L10n.t('backup_copy_restore')), findsOneWidget);
+
+    final daily = find.widgetWithText(SwitchListTile, L10n.t('backup_auto_title'));
+    expect(tester.widget<SwitchListTile>(daily).value, isTrue);
+    await tester.tap(daily);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(daily).value, isFalse);
+    expect(find.text(L10n.t('backup_auto_desc')), findsOneWidget);
   });
 
   testWidgets('saying no to a restore changes nothing', (tester) async {

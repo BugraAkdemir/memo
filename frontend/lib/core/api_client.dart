@@ -1829,16 +1829,34 @@ class MemoApiClient {
   /// and a restore that looks failed but goes on is worse than a long wait.
   static const _restoreTimeout = Duration(minutes: 15);
 
-  /// The copies Memo made before each restore, newest first
-  /// ({name, kind, created_at, size}).
-  Future<List<Map<String, dynamic>>> listBackupCopies() async {
+  /// The copies Memo made by itself, newest first ({name, kind, created_at,
+  /// size}), and how the daily one is doing ({enabled, problem, checked_at};
+  /// null on a backend that makes none).
+  Future<({List<Map<String, dynamic>> copies, Map<String, dynamic>? auto})>
+      getBackupCopies() async {
     final res = await _dio.get('/api/backups');
-    final list = res.data is Map ? (res.data as Map)['backups'] : null;
-    if (list is! List) return const [];
-    return [
-      for (final e in list)
-        if (e is Map) Map<String, dynamic>.from(e),
-    ];
+    return _backupCopies(res.data);
+  }
+
+  /// Switches the daily copy on or off; answers like [getBackupCopies].
+  Future<({List<Map<String, dynamic>> copies, Map<String, dynamic>? auto})>
+      setAutoBackup(bool enabled) async {
+    final res = await _dio.put('/api/backups', data: {'auto': enabled});
+    return _backupCopies(res.data);
+  }
+
+  static ({List<Map<String, dynamic>> copies, Map<String, dynamic>? auto})
+      _backupCopies(Object? data) {
+    final list = data is Map ? data['backups'] : null;
+    final auto = data is Map ? data['auto'] : null;
+    return (
+      copies: [
+        if (list is List)
+          for (final e in list)
+            if (e is Map) Map<String, dynamic>.from(e),
+      ],
+      auto: auto is Map ? Map<String, dynamic>.from(auto) : null,
+    );
   }
 
   /// Puts one of those copies back.

@@ -87,6 +87,8 @@ func (a *App) wireSyncRestoreHooks(sm *cloudsync.Manager) {
 	}
 	sm.CheckpointTwinDB = a.checkpointTwin
 	sm.BeforeRestore = func(files []string) error {
+		a.backupMu.Lock() // the daily copy may be reading these files
+		defer a.backupMu.Unlock()
 		// Same order as a restore from a file: copy what is here, then let go
 		// of the files that are about to be replaced.
 		if !a.restoreWithoutCopy.Swap(false) {

@@ -65,6 +65,20 @@ func (a *App) RestoreBackup(data []byte, password string, withoutCopy bool) erro
 	return a.importData(data, withoutCopy)
 }
 func (a *App) exportData(includeModels, portable bool) ([]byte, error) {
+	sources, err := a.exportSources(includeModels)
+	if err != nil {
+		return nil, err
+	}
+	data, _, err := backupdata.ArchiveImages(sources, config.DataDir(), portable)
+	if errors.Is(err, backupdata.ErrTooLarge) {
+		err = apierr.New(apierr.BackupTooLarge, err)
+	}
+	return data, err
+}
+
+// exportSources writes what the databases still hold back into their files and
+// returns what belongs into a backup.
+func (a *App) exportSources(includeModels bool) ([]backupdata.Source, error) {
 	a.storeMu.RLock()
 	if a.store != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -85,11 +99,7 @@ func (a *App) exportData(includeModels, portable bool) ([]byte, error) {
 		memoryDir = a.cfg.Memory.PersistDir
 	}
 	a.cfgMu.RUnlock()
-	data, _, err := backupdata.ArchiveImages(backupdata.Sources(config.DataDir(), memoryDir, config.ConfigFilePath(), false, includeModels), config.DataDir(), portable)
-	if errors.Is(err, backupdata.ErrTooLarge) {
-		err = apierr.New(apierr.BackupTooLarge, err)
-	}
-	return data, err
+	return backupdata.Sources(config.DataDir(), memoryDir, config.ConfigFilePath(), false, includeModels), nil
 }
 
 // resolveImportTarget maps a zip entry name (as written by ExportData) to its
@@ -140,6 +150,8 @@ func (a *App) ImportData(data []byte) error {
 }
 
 func (a *App) importData(data []byte, withoutCopy bool) error {
+	a.backupMu.Lock() // not while the daily copy reads the same files
+	defer a.backupMu.Unlock()
 	// Validate the archive first — before touching anything on disk.
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -409,15 +421,16 @@ func (a *App) snapshotPreImport() error {
 	return nil
 }
 
-// A safety copy is named pre_import_<local time>.zip.
+// A safety copy is named pre_import_<local time>.zip; the daily copies follow
+// the same pattern with their own beginning (auto_backup.go).
 const (
 	importBackupPrefix = "pre_import_"
 	importBackupTime   = "20060102_150405"
 	importBackupSuffix = ".zip"
 )
 
-// ListBackupCopies returns the copies Memo made before each restore, newest
-// first, so that a restore can be undone.
+// ListBackupCopies returns the copies Memo made by itself, newest first: one
+// before each restore, so that a restore can be undone, and the daily ones.
 func (a *App) ListBackupCopies() []models.BackupCopy {
 	copies := []models.BackupCopy{}
 	entries, err := os.ReadDir(backupsDir())
@@ -425,13 +438,18 @@ func (a *App) ListBackupCopies() []models.BackupCopy {
 		return copies // no folder: no restore yet
 	}
 	for _, e := range entries {
+		kind := "before_restore"
 		stamp, ok := strings.CutPrefix(strings.TrimSuffix(e.Name(), importBackupSuffix), importBackupPrefix)
+		if !ok {
+			kind = "automatic"
+			stamp, ok = strings.CutPrefix(strings.TrimSuffix(e.Name(), importBackupSuffix), autoBackupPrefix)
+		}
 		created, terr := time.ParseInLocation(importBackupTime, stamp, time.Local)
 		info, ierr := e.Info()
 		if !ok || terr != nil || ierr != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		copies = append(copies, models.BackupCopy{Name: e.Name(), Kind: "before_restore", CreatedAt: created, Size: info.Size()})
+		copies = append(copies, models.BackupCopy{Name: e.Name(), Kind: kind, CreatedAt: created, Size: info.Size()})
 	}
 	slices.SortFunc(copies, func(x, y models.BackupCopy) int { return y.CreatedAt.Compare(x.CreatedAt) })
 	return copies
@@ -572,6 +590,8 @@ func removeOutsideData(root string, old config.AppConfig) []error {
 // memory. Every way in from outside is closed: the accounts that guarded them
 // are gone.
 func (a *App) WipeAllData() error {
+	a.backupMu.Lock()
+	defer a.backupMu.Unlock()
 	root := config.DataDir()
 	a.stopTailscale() // its identity lives in the data directory
 	a.stopNgrok()

@@ -44,6 +44,8 @@ type swarmStubBridge struct {
 	restoredCopy string
 	backupCopies []models.BackupCopy
 
+	autoBackupOff bool
+
 	// quota awareness for the chat stream
 	quotaForError func(errText string) *models.QuotaSignal
 	friendly      func(raw string) string
@@ -774,6 +776,10 @@ func (b *swarmStubBridge) RestoreBackup(data []byte, password string, withoutCop
 }
 
 func (b *swarmStubBridge) ListBackupCopies() []models.BackupCopy { return b.backupCopies }
+func (b *swarmStubBridge) GetAutoBackup() models.AutoBackupStatus {
+	return models.AutoBackupStatus{Enabled: !b.autoBackupOff}
+}
+func (b *swarmStubBridge) SetAutoBackup(enabled bool) error { b.autoBackupOff = !enabled; return nil }
 
 func (b *swarmStubBridge) RestoreBackupCopy(name string, withoutCopy bool) error {
 	b.restoredCopy = name

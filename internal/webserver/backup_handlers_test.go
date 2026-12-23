@@ -66,6 +66,25 @@ func TestHandleBackups_ListAndRestore(t *testing.T) {
 	}
 }
 
+func TestHandleBackups_DailyCopySwitch(t *testing.T) {
+	stub := &swarmStubBridge{}
+	s := New(stub)
+	call := func(method, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.handleBackups(w, httptest.NewRequest(method, "/api/backups", strings.NewReader(body)))
+		return w
+	}
+	if w := call(http.MethodGet, ""); !strings.Contains(w.Body.String(), `"auto":{"enabled":true}`) {
+		t.Errorf("on by default: %s", w.Body.String())
+	}
+	if w := call(http.MethodPut, `{"auto":false}`); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"auto":{"enabled":false}`) {
+		t.Errorf("switched off: status %d, %s", w.Code, w.Body.String())
+	}
+	if w := call(http.MethodPut, `{}`); w.Code != http.StatusBadRequest || !stub.autoBackupOff {
+		t.Errorf("a request that says nothing changed something: status %d", w.Code)
+	}
+}
+
 func TestHandleSync_ReportsFailures(t *testing.T) {
 	stub := &swarmStubBridge{
 		syncErr:    apierr.New(apierr.SyncNotConfigured, errors.New("credentials missing")),

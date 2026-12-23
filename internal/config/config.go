@@ -132,6 +132,7 @@ type AppConfig struct {
 	Whisper        WhisperConfig      `yaml:"whisper" json:"whisper"`
 	TTS            TTSConfig          `yaml:"tts" json:"tts"`
 	Sync           SyncConfig         `yaml:"sync"`
+	Backup         BackupConfig       `yaml:"backup" json:"backup"`
 	WhatsApp       WhatsAppConfig     `yaml:"whatsapp"`
 	Mail           MailConfig         `yaml:"mail" json:"mail"`
 	Autonomy       AutonomyConfig     `yaml:"autonomy" json:"autonomy"`
@@ -488,6 +489,14 @@ type SyncConfig struct {
 	Passphrase       string `yaml:"passphrase" json:"passphrase,omitempty"`
 	TokenPath        string `yaml:"token_path" json:"token_path"`
 	IntervalMessages int    `yaml:"interval_messages" json:"interval_messages"`
+}
+
+// BackupConfig is about the copies of the person's data Memo makes by itself
+// in its own data folder (internal/app/auto_backup.go). They are on unless
+// switched off, so the field says "off": a config file from before it exists
+// reads as on.
+type BackupConfig struct {
+	AutoOff bool `yaml:"auto_off" json:"auto_off"`
 }
 
 // WhatsAppConfig holds WhatsApp integration settings.

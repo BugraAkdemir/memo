@@ -431,6 +431,8 @@ type FullBridge interface {
 	ImportData(data []byte) error
 	RestoreBackup(data []byte, password string, withoutCopy bool) error
 	ListBackupCopies() []models.BackupCopy
+	GetAutoBackup() models.AutoBackupStatus
+	SetAutoBackup(enabled bool) error
 	RestoreBackupCopy(name string, withoutCopy bool) error
 	WipeAllData() error
 

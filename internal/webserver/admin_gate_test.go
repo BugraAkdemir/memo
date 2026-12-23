@@ -90,6 +90,7 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"POST", "/api/sync/disconnect"},
 		{"GET", "/api/sync/status"},
 		{"GET", "/api/backups"},
+		{"PUT", "/api/backups"},
 		{"POST", "/api/backups/restore"},
 		{"PUT", "/api/sync/settings"},
 		{"POST", "/api/dev-gateway/token/rotate"},

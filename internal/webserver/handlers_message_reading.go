@@ -15,6 +15,10 @@ type MessageReading struct {
 	// Empty means the model on this computer.
 	WhatsAppReader string `json:"whatsapp_reader"`
 	MailReader     string `json:"mail_reader"`
+	// Automatic replies or drafts are on for this channel: a model reads its
+	// messages for them, whatever the switches above say.
+	WhatsAppReplies bool `json:"whatsapp_replies"`
+	MailReplies     bool `json:"mail_replies"`
 	// Notice: the person has not been told yet that this is off now.
 	Notice bool `json:"notice"`
 }

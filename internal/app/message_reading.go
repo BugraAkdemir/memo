@@ -141,6 +141,8 @@ func (a *App) MessageReading() webserver.MessageReading {
 		out.Notice = !a.cfg.MessageReadingTold
 	}
 	a.cfgMu.RUnlock()
+	out.WhatsAppReplies = a.autonomyChannelOn(context.Background(), "whatsapp")
+	out.MailReplies = a.autonomyChannelOn(context.Background(), "mail")
 	out.WhatsAppReader = a.messageReader()
 	out.MailReader = out.WhatsAppReader
 	a.twinMu.RLock()

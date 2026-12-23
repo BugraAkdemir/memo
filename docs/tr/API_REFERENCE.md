@@ -196,7 +196,7 @@ Hepsi takvim izni ister, okumak da.
 | `/api/mail/security/check` | `POST` | Yapıştırılan metin için gelen injection kalkanını ve giden taramayı kuru çalıştır. Hiçbir şey göndermez, saklamaz, saymaz |
 | `/api/mail/settings` | `GET`/`PUT` | İzleyici ve sınıflandırma ayarları |
 | `/api/pause` | `GET`/`PUT` | `{"paused": bool}` — Memo'nun kendiliğinden yaptığı her şeyi durdurur: öneriler, rutinler, brifingler, otomatik yanıtlar, Telegram/WhatsApp bildirimleri. Yalnız yönetici değiştirebilir. Telegram'da ve WhatsApp'ta kendi sohbetinde `/pause` ve `/resume` aynısını yapar |
-| `/api/message-reading` | `GET`/`PUT` | Başkalarının yazdıklarını bir yapay zekâ modeli okuyabilir mi: `whatsapp_plans`, `mail_ai`, `mail_memory`; yanıt modelleri ve tek seferlik bildirimin açık olup olmadığını da söyler (`told: true` kapatır). Yalnız yönetici |
+| `/api/message-reading` | `GET`/`PUT` | Başkalarının yazdıklarını bir yapay zekâ modeli okuyabilir mi: `whatsapp_plans`, `mail_ai`, `mail_memory`; yanıt modelleri, otomatik yanıt ya da taslakların hangi kanalda açık olduğunu (`whatsapp_replies`, `mail_replies`: anahtarlar ne derse desin o kanalın mesajlarını bir model okur) ve tek seferlik bildirimin açık olup olmadığını da söyler (`told: true` kapatır). Yalnız yönetici |
 
 ### 🪞 Dijital İkiz (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md)
 `/api/twin/{işlem}` altında işlem başına bir rota. `state`, `activity` ve `reminders` `GET`'tir; diğer her işlem en çok 32 KB'lık bir JSON gövdeli `POST`'tur ve bilinmeyen alanlar reddedilir. Bilinmeyen işlem `404` döner.

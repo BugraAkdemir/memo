@@ -402,7 +402,7 @@ Every mail route needs an admin session except `stats`; `settings` is readable b
 | `POST` | `/api/mail/security/check` | Dry-run the inbound injection shield and the outbound scan on pasted text. Sends nothing, stores nothing, counts nothing |
 | `GET`/`PUT` | `/api/mail/settings` | Watcher and triage settings |
 | `GET`/`PUT` | `/api/pause` | `{"paused": bool}` — stops everything Memo does by itself: suggestions, routines, briefings, automatic replies, Telegram/WhatsApp notifications. Changing it is admin only. `/pause` and `/resume` in the Telegram and WhatsApp self-chat do the same |
-| `GET`/`PUT` | `/api/message-reading` | Whether an AI model may read what others write: `whatsapp_plans`, `mail_ai`, `mail_memory`; the answer also names the models and says whether the one-time notice is open (`told: true` closes it). Admin only |
+| `GET`/`PUT` | `/api/message-reading` | Whether an AI model may read what others write: `whatsapp_plans`, `mail_ai`, `mail_memory`; the answer also names the models, says for which channel automatic replies or drafts are on (`whatsapp_replies`, `mail_replies`: a model reads its messages whatever the switches say) and whether the one-time notice is open (`told: true` closes it). Admin only |
 
 ### 🪞 Digital Twin (admin only) — see [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md)
 One route per operation under `/api/twin/{operation}`. `state`, `activity` and `reminders` are `GET`; every other operation is a `POST` with a JSON body of at most 32 KB and unknown fields are rejected. An unknown operation answers `404`.

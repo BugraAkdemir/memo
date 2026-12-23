@@ -7,17 +7,23 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../providers/message_reading_provider.dart';
 import 'settings_dialog.dart';
+import 'twin_dialog.dart';
 
 /// Told once to somebody who had WhatsApp or mail connected before: no AI model
-/// reads what others write to them any more, unless they switch it on.
+/// reads what others write to them any more, unless they switch it on. Automatic
+/// replies and drafts were not switched off and go on reading: somebody who has
+/// them on is told that instead, with the way to the switches.
 class MessageReadingNotice extends ConsumerWidget {
   const MessageReadingNotice({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(messageReadingProvider).valueOrNull?.notice != true) {
-      return const SizedBox.shrink();
-    }
+    final reading = ref.watch(messageReadingProvider).valueOrNull;
+    if (reading == null || !reading.notice) return const SizedBox.shrink();
+    final replies = [
+      if (reading.mailReplies) L10n.t('tab_mail'),
+      if (reading.whatsappReplies) L10n.t('tab_whatsapp'),
+    ].join(', ');
     final c = MemoTheme.of(context);
     void told() => unawaited(ref.read(messageReadingProvider.notifier).change('told', true));
     return Positioned(
@@ -50,7 +56,9 @@ class MessageReadingNotice extends ConsumerWidget {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          L10n.t('message_reading_notice'),
+                          replies.isEmpty
+                              ? L10n.t('message_reading_notice')
+                              : L10n.t('message_reading_notice_replies', {'channels': replies}),
                           style: TextStyle(fontSize: 13, height: 1.4, color: c.textMain),
                         ),
                       ),
@@ -66,9 +74,11 @@ class MessageReadingNotice extends ConsumerWidget {
                             told();
                             unawaited(showDialog<void>(
                               context: context,
-                              builder: (_) => const SettingsDialog(
-                                initialTab: SettingsDialog.whatsAppTabIndex,
-                              ),
+                              builder: (_) => replies.isEmpty
+                                  ? const SettingsDialog(
+                                      initialTab: SettingsDialog.whatsAppTabIndex,
+                                    )
+                                  : const TwinDialog(initialTab: 3), // reply automation
                             ));
                           },
                           child: Text(L10n.t('message_reading_open')),

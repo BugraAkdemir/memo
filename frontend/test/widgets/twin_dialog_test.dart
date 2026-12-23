@@ -255,10 +255,7 @@ void main() {
             .first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.text(L10n.t('reply_additional_settings')).hitTestable(),
-      );
-      await tester.pumpAndSettle();
+      // WhatsApp is on, so the section with its switch is open already.
       await tester.ensureVisible(find.byKey(const ValueKey('grace-seconds')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('grace-seconds')));

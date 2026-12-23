@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -153,5 +154,40 @@ func TestMessageReadingSwitchesAndNotice(t *testing.T) {
 	}
 	if got = a.MessageReading(); !got.WhatsAppPlans || !got.MailAI {
 		t.Fatalf("after the WhatsApp switch = %+v", got)
+	}
+}
+
+// The update does not switch automatic replies or drafts off, and they go on
+// reading: the notice can only say so when the app is told for which channel.
+func TestMessageReadingNamesTheChannelsWithReplies(t *testing.T) {
+	a, _ := readingApp(t)
+	s, err := twin.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	a.twinStore = s
+	for _, c := range []struct {
+		set            twin.AutonomySettings
+		mail, whatsapp bool
+	}{
+		{twin.AutonomySettings{Enabled: true, Mail: true}, true, false},
+		{twin.AutonomySettings{Enabled: true, WhatsApp: true}, false, true},
+		{twin.AutonomySettings{Mail: true, WhatsApp: true}, false, false}, // switched off as a whole
+	} {
+		if err := s.SavePreferences(context.Background(), twin.Preferences{Timezone: "UTC", WorkStart: "09:00", WorkEnd: "18:00", Autonomy: c.set}); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(a.MessageReading())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["mail_replies"] != c.mail || got["whatsapp_replies"] != c.whatsapp || got["notice"] != true {
+			t.Errorf("replies %+v: the app is told %s", c.set, raw)
+		}
 	}
 }

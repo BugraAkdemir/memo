@@ -45,7 +45,7 @@ func (a *App) planTaskConfig(ctx context.Context, listID, chatID string, items [
 		a.taskRunMu.Unlock()
 	}
 
-	enabled := a.enabledProviderConfigs()
+	enabled := a.fallbackProviderConfigs()
 	if len(enabled) < 1 {
 		return nil
 	}

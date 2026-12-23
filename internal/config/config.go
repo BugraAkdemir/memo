@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"memo/internal/fileutil"
+	"memo/internal/localonly"
 	"memo/internal/logx"
 	"memo/internal/remoteauth"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -162,6 +164,11 @@ type AppConfig struct {
 	// this flag. Live Mode graduated the same way (see LiveModeConfig) —
 	// its own Enabled toggle, no longer gated by Beta.
 	Beta bool `yaml:"beta" json:"beta"`
+
+	// OnlyThisComputer blocks every model that does not run on this computer:
+	// cloud providers, CLI agents, web chats, voice services, Orchestra roles,
+	// helper calls and fallbacks. Enforced in internal/localonly.
+	OnlyThisComputer bool `yaml:"only_this_computer" json:"only_this_computer"`
 
 	// Recovery is set when config.yaml could not be read and had to be replaced
 	// (see replaceBroken). The app shows it until the person has seen it.
@@ -1419,6 +1426,10 @@ func replaceBroken(path string, read *AppConfig, problem error) *AppConfig {
 	cfg := read
 	if !partial {
 		cfg = Default()
+		// Going back to the defaults must not open the way to the cloud for
+		// somebody who had closed it.
+		raw, _ := os.ReadFile(path)
+		cfg.OnlyThisComputer = onlyThisComputerLine.Match(raw)
 	}
 	broken := brokenName(path)
 	logx.Printf("config: %s cannot be read, keeping it as %s (partial=%v): %v", path, broken, partial, problem)
@@ -1430,6 +1441,8 @@ func replaceBroken(path string, read *AppConfig, problem error) *AppConfig {
 	}
 	return cfg
 }
+
+var onlyThisComputerLine = regexp.MustCompile(`(?m)^only_this_computer:\s*true\b`)
 
 func brokenName(path string) string {
 	return path + ".broken-" + time.Now().Format("20060102-150405")
@@ -1513,6 +1526,9 @@ func Save(cfg *AppConfig) error {
 
 	cfg.validate()
 	instance = cfg
+	// Every change of a setting ends here, whoever makes it, so the switch that
+	// is shown is always the one in force.
+	localonly.Set(cfg.OnlyThisComputer)
 	return saveToFile(cfg, cfgPath)
 }
 

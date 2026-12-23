@@ -1,3 +1,5 @@
+import '../core/l10n.dart';
+
 class ConfiguredModel {
   final String id;
   const ConfiguredModel({required this.id});
@@ -41,6 +43,10 @@ class ProviderConfig {
   /// lists come from.
   final String effortLevel;
 
+  /// Said by the backend: what is sent to this provider stays on the computer
+  /// Memo runs on.
+  final bool onThisComputer;
+
   const ProviderConfig({
     required this.type,
     required this.name,
@@ -57,6 +63,7 @@ class ProviderConfig {
     this.connected = false,
     this.error,
     this.effortLevel = '',
+    this.onThisComputer = false,
   });
 
   factory ProviderConfig.fromJson(Map<String, dynamic> json) {
@@ -79,6 +86,7 @@ class ProviderConfig {
       connected: json['connected'] as bool? ?? false,
       error: json['error'] as String?,
       effortLevel: json['effort_level'] as String? ?? '',
+      onThisComputer: json['on_this_computer'] == true,
     );
   }
 
@@ -133,18 +141,22 @@ class ProviderConfig {
       connected: connected ?? this.connected,
       error: error ?? this.error,
       effortLevel: effortLevel ?? this.effortLevel,
+      onThisComputer: onThisComputer,
     );
   }
 }
 
-/// Default provider models
+/// What is known about each provider type.
 class ProviderDefaults {
+  /// The model a new provider starts with, until the vendor's own list is known.
   static const Map<String, String> defaultModels = {
-    'openai': 'gpt-4o',
-    'gemini': 'gemini-2.0-flash',
-    'grok': 'grok-2',
+    // These three change their line-up too often for a fixed id: the first
+    // suitable model of the list the key gives access to is filled in instead.
+    'openai': '',
+    'gemini': '',
+    'grok': '',
     'groq': 'openai/gpt-oss-20b',
-    'claude': 'claude-sonnet-4-20250514',
+    'claude': 'claude-sonnet-5-6',
     'openrouter': 'openai/gpt-4o',
     'ollama': 'llama3',
     'opencode-zen': '',
@@ -171,7 +183,7 @@ class ProviderDefaults {
     'cline': 'https://api.cline.bot/api/v1',
   };
 
-  static const Map<String, String> displayNames = {
+  static const Map<String, String> _brandNames = {
     'openai': 'OpenAI',
     'gemini': 'Google Gemini',
     'grok': 'xAI Grok',
@@ -187,9 +199,33 @@ class ProviderDefaults {
     'codex-cli': 'Codex (CLI)',
     'web-chatgpt': 'ChatGPT (Web)',
     'web-claude': 'Claude (Web)',
-    'custom': 'Özel (OpenAI uyumlu)',
-    'custom-anthropic': 'Özel (Anthropic uyumlu)',
   };
+
+  /// What a provider type is called, in the language of the interface.
+  static Map<String, String> get displayNames => {
+    ..._brandNames,
+    'custom': L10n.t('provider_name_custom'),
+    'custom-anthropic': L10n.t('provider_name_custom_anthropic'),
+  };
+
+  static const Map<String, String> _keyPrefixes = {
+    'sk-ant-': 'claude',
+    'sk-or-': 'openrouter',
+    'sk-proj-': 'openai',
+    'sk-svcacct-': 'openai',
+    'gsk_': 'groq',
+    'xai-': 'grok',
+    'AIza': 'gemini',
+  };
+
+  /// The provider an API key belongs to, null when its look does not tell: a
+  /// bare "sk-" is used by many.
+  static String? typeFromKey(String key) {
+    for (final entry in _keyPrefixes.entries) {
+      if (key.startsWith(entry.key)) return entry.value;
+    }
+    return null;
+  }
 
   /// Where the user gets an API key for each provider. Shown as a tappable
   /// "Anahtar al →" link so adding a provider doesn't require hunting the web.
@@ -206,27 +242,12 @@ class ProviderDefaults {
     'cline': 'https://app.cline.bot/dashboard/account?tab=api-keys',
   };
 
-  /// One-line, plain-language hint about each provider shown under the picker.
-  static const Map<String, String> hints = {
-    'openai': 'ChatGPT\'nin arkasındaki modeller (GPT-4o).',
-    'gemini': 'Google\'ın modelleri — cömert ücretsiz kota.',
-    'grok': 'xAI\'nin Grok modelleri (X Premium).',
-    'groq': 'Çok hızlı, açık kaynak modeller — ücretsiz başla.',
-    'claude': 'Anthropic Claude — uzun bağlam ve kod için güçlü.',
-    'openrouter': 'Tek anahtarla yüzlerce modele eriş.',
-    'ollama': 'Bilgisayarında yerel model çalıştır — anahtar gerekmez.',
-    'opencode-zen': 'OpenCode\'un kullandığın kadar öde modeli — bazı modeller ücretsiz.',
-    'opencode-go': 'OpenCode\'un abonelik modeli.',
-    'kilo': 'Kilo Code\'un yüzlerce modele tek anahtarla erişim sağlayan gateway\'i — bazı modeller ücretsiz.',
-    'cline': 'Cline\'ın kendi API gateway\'i — Claude, Gemini, GPT ve yüzlerce model tek anahtarla, bazıları ücretsiz.',
-    'claude-code-cli':
-        'Bilgisayarında kurulu Claude Code CLI\'ı kullanır — dosya/komut çalıştırma yetkisi olan gerçek bir ajan, sadece bir sohbet API\'si değil. API anahtarı gerekmez.',
-    'codex-cli':
-        'Bilgisayarında kurulu Codex CLI\'ı kullanır — dosya/komut çalıştırma yetkisi olan gerçek bir ajan, sadece bir sohbet API\'si değil. API anahtarı gerekmez.',
-    'custom': 'Herhangi bir OpenAI uyumlu endpoint. Base URL\'i sen girersin.',
-    'custom-anthropic':
-        'Herhangi bir Anthropic Messages API uyumlu endpoint (kendi proxy\'n dahil). Base URL\'i sen girersin — tool-calling Anthropic\'in kendi formatında gönderilir, OpenAI şekline çevrilmez.',
-  };
+  /// One plain sentence about a provider type, null when there is none.
+  static String? hint(String type) {
+    final key = 'provider_hint_$type';
+    final text = L10n.t(key);
+    return text == key ? null : text;
+  }
 
   /// Provider types backed by a local CLI subprocess (internal/agentcli),
   /// not an HTTP API — per-chat selectable, never the app-wide active
@@ -245,36 +266,27 @@ class ProviderDefaults {
   /// Providers whose available models are fetched dynamically from the API
   /// (via /api/providers/models, or — for openrouter/kilo — their own
   /// dedicated pricing/free-aware endpoint) instead of the user typing one
-  /// by hand.
-  static bool hasModelBrowser(String type) =>
-      type == 'openrouter' ||
-      type == 'opencode-zen' ||
-      type == 'opencode-go' ||
-      type == 'kilo' ||
-      type == 'cline' ||
-      type == 'custom' ||
-      type == 'custom-anthropic';
+  /// by hand: everything that is an API.
+  static bool hasModelBrowser(String type) => !isCLIType(type) && !isWebChatType(type);
 
   /// Providers whose model browser is free-aware (each model carries a real
   /// is_free flag, server-derived from pricing or an id-suffix convention —
-  /// see fetchOpenRouterModels/fetchKiloModels/fetchOpenCodeZenModels/
-  /// fetchClineModels) — a strict subset of hasModelBrowser, since
-  /// OpenCode Go's catalog has no free models worth surfacing (see
-  /// handleOpenCodeZenModels' doc comment) and stays on the plain generic
-  /// browser. Gates the one-click "pick a free model automatically" action
+  /// see fetchOpenRouterModels/fetchKiloModels/fetchClineModels) — a strict
+  /// subset of hasModelBrowser. Gates the one-click "pick a free model automatically" action
   /// next to the model field — the whole point of this set is that a user
   /// who doesn't understand pricing/model-ID syntax can still end up on a
-  /// genuinely free model for any of these four, not just OpenRouter.
+  /// genuinely free model for any of these three, not just OpenRouter.
+  /// OpenCode Zen is not one of them: its "-free" models refuse every client
+  /// but OpenCode's own app, so the backend does not even list them.
   static bool hasFreeModelCatalog(String type) =>
-      type == 'openrouter' || type == 'kilo' || type == 'opencode-zen' || type == 'cline';
+      type == 'openrouter' || type == 'kilo' || type == 'cline';
 
   /// Providers with a real, no-cost way to get a working model — either a
   /// free-tagged model in hasFreeModelCatalog's own catalog, or (Gemini,
   /// Groq, Ollama) a generous free API tier / local-only runtime with no
   /// hosted cost at all. Drives the "Ücretsiz" badge in the provider type
-  /// picker — grounded in the same claims the hints map above already makes
-  /// for gemini/groq ("cömert ücretsiz kota" / "ücretsiz başla"), not a new
-  /// judgment call. Deliberately does NOT include claude-code-cli/codex-cli
+  /// picker — grounded in the same claims hint() already makes for
+  /// gemini/groq, not a new judgment call. Deliberately does NOT include claude-code-cli/codex-cli
   /// (their own CLI subscriptions aren't free) or opencode-go (a paid
   /// subscription tier, see its own hint) — badging those "free" would be
   /// wrong, not just unhelpful.

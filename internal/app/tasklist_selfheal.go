@@ -76,13 +76,25 @@ func (a *App) healTaskProvider(ctx context.Context, listID string, workerErr err
 // nextHealthyProviderLocked picks the first enabled provider config this task
 // hasn't tried yet. Caller holds a.taskRunMu.
 func (a *App) nextHealthyProviderLocked(trc *taskRunConfig) (provider.ProviderConfig, bool) {
-	for _, p := range a.enabledProviderConfigs() {
+	for _, p := range a.fallbackProviderConfigs() {
 		if p.Name == "" || trc.triedProviders[p.Name] {
 			continue
 		}
 		return p, true
 	}
 	return provider.ProviderConfig{}, false
+}
+
+// fallbackProviderConfigs are the enabled providers a roaming task may move to
+// by itself: never a web chat or a CLI agent.
+func (a *App) fallbackProviderConfigs() []provider.ProviderConfig {
+	var out []provider.ProviderConfig
+	for _, p := range a.enabledProviderConfigs() {
+		if provider.AllowedAsFallback(p.Type) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (a *App) enabledProviderConfigs() []provider.ProviderConfig {

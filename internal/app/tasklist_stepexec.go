@@ -382,7 +382,11 @@ Gerekirse dosyaları okuduğunu VARSAY — elinde listesi var. SADECE şu JSON'u
 Ölçüt açıkça karşılanmıyorsa approved:false + kısa feedback; emin değilsen approved:true (şüpheden yararlandır).`),
 		api.NewTextMessage("user", fmt.Sprintf("Ölçüt: %s\n\nProje durumu:\n%s", criterion, tail(ctxInfo, 3000))),
 	}
-	raw := a.callLLMForReviewWith(ctx, msgs, categoryTaskReview, a.planexecRoleRouter(listID, "verifier"))
+	verifier, err := a.planexecRoleRouter(listID, "verifier")
+	if err != nil {
+		return false, "", err
+	}
+	raw := a.callLLMForReviewWith(ctx, msgs, categoryTaskReview, verifier)
 	if strings.HasPrefix(raw, "⚠") {
 		return false, "", fmt.Errorf("verifier LLM: %s", raw)
 	}
@@ -399,7 +403,11 @@ func (a *App) compactPlanState(ctx context.Context, listID, current string) (str
 		api.NewTextMessage("system", `Aşağıdaki ilerleme kaydını kısalt. Kararları, dokunulan dosyaları ve keşfedilen tuzakları KORU; tekrarları ve ayrıntıyı at. Markdown döndür.`),
 		api.NewTextMessage("user", current),
 	}
-	raw := a.callLLMForReviewWith(ctx, msgs, categoryCompaction, a.planexecRoleRouter(listID, "verifier"))
+	verifier, err := a.planexecRoleRouter(listID, "verifier")
+	if err != nil {
+		return "", err
+	}
+	raw := a.callLLMForReviewWith(ctx, msgs, categoryCompaction, verifier)
 	if strings.HasPrefix(raw, "⚠") {
 		return "", fmt.Errorf("compactor LLM: %s", raw)
 	}

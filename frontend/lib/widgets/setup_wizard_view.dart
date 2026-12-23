@@ -262,8 +262,8 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   /// provider instead — the wizard used to only ever offer the local-model
   /// path, forcing a multi-GB download even for someone who just wants to
   /// plug in an OpenAI/Gemini/Claude key. Reuses the same dialog Settings →
-  /// Providers uses to add one, then activates the provider it saved, so the
-  /// wizard's own "ready" state reflects it immediately.
+  /// Providers uses to add one, and makes what it added the provider in use, so
+  /// that the wizard's own "ready" state reflects it immediately.
   Future<void> _connectProvider({String? type}) async {
     try {
       // The dialog picks a free name from this list.
@@ -273,16 +273,11 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     }
     if (!mounted) return;
 
-    String? saved;
-    final added = await showDialog<bool>(
+    final name = await showDialog<String>(
       context: context,
-      builder: (_) => ProviderConfigDialog(
-        initialType: type,
-        onSaved: (name) => saved = name,
-      ),
+      builder: (_) => ProviderConfigDialog(initialType: type),
     );
-    final name = saved;
-    if (added != true || name == null || !mounted) return;
+    if (name == null || !mounted) return;
 
     ref.invalidate(providerListProvider);
     try {

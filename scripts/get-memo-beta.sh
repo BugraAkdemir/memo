@@ -534,6 +534,9 @@ if $IS_UPDATE; then
     echo ""
     echo -e "  ${BOLD}Updated:${NC}    binaries, engine, launcher, desktop app, CLI"
     echo -e "  ${BOLD}Preserved:${NC}  config, memory, models, sessions, providers, skills"
+    if [ "$os" = "Darwin" ]; then
+        echo -e "  ${BOLD}Desktop:${NC}    open ${CYAN}Memo${NC} in $(dirname "$MAC_APP")"
+    fi
 else
     echo -e "${GREEN}${BOLD}  Installation complete! ${YELLOW}(BETA)${NC}"
     echo ""

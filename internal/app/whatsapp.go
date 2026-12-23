@@ -864,54 +864,14 @@ func (a *App) WhatsAppChatStream(ctx context.Context, userMsg string) <-chan api
 			pMsgs[i] = provider.Message{Role: m.Role, Content: m.Content}
 		}
 
-		modelName := ""
-		a.providerMu.RLock()
-		router := a.providerRouter
-		cfgMgr := a.providerCfgMgr
-		activeName := a.activeProviderName
-		a.providerMu.RUnlock()
-
-		// Fall back to local model if no external provider is available.
-		if router == nil || !router.HasActiveProvider() {
-			a.clientMu.RLock()
-			localRunning := a.llamaServer != nil && a.llamaServer.IsRunning()
-			a.clientMu.RUnlock()
-			if localRunning {
-				if router == nil && cfgMgr != nil {
-					configs := cfgMgr.GetEnabled()
-					if len(configs) == 0 {
-						r := provider.NewRouter(nil)
-						router = r
-					}
-				}
-			}
-		}
-
-		if router != nil && cfgMgr != nil {
-			if activeName != "" {
-				for _, p := range cfgMgr.GetEnabled() {
-					if p.Name == activeName {
-						modelName = p.Model
-						break
-					}
-				}
-			}
-			if modelName == "" {
-				for _, p := range cfgMgr.GetEnabled() {
-					modelName = p.Model
-					break
-				}
-			}
-		}
-
-		if router == nil || !router.HasActiveProvider() {
+		// The same model as everywhere else in Memo: the provider in use, or the
+		// local one when none is. A provider that is merely set up never answers.
+		router, modelName, effortLevel, err := a.resolveAgentProvider()
+		if err != nil {
 			if sm != nil && waSessionID != "" {
-				sm.AddMessageToSession(waSessionID, "assistant", a.t("⚠️ WhatsApp sohbeti için bir sağlayıcı yapılandırmadınız.", "⚠️ No provider configured for WhatsApp chat."), "", "")
+				sm.AddMessageToSession(waSessionID, "assistant", "⚠️ "+err.Error(), "", "")
 			}
-			localTrySend(ctx, outCh, api.StreamChunk{
-				Error: a.t("WhatsApp sohbeti için bir sağlayıcı yapılandırmadınız.", "No provider configured for WhatsApp chat."),
-				Done:  true,
-			})
+			localTrySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 			return
 		}
 
@@ -926,8 +886,6 @@ func (a *App) WhatsAppChatStream(ctx context.Context, userMsg string) <-chan api
 
 		waExecutor := agent.NewWhatsAppExecutor(a.agentExecutor)
 		waExecutor.SyncRouter(router)
-
-		effortLevel := a.activeProviderEffortLevel(activeName)
 
 		// Same projectPath lookup as the Flutter agent chat path
 		// (llm.go's callAgentStream) — without this, a change_directory call

@@ -32,6 +32,7 @@ import (
 	"memo/internal/intent"
 	"memo/internal/livemode"
 	"memo/internal/llama"
+	"memo/internal/localonly"
 	"memo/internal/mail"
 	"memo/internal/memory"
 	"memo/internal/memory/mdmirror"
@@ -629,6 +630,7 @@ func (a *App) Startup(ctx context.Context) {
 		}
 	}
 	a.cfg = cfg
+	localonly.Set(cfg.OnlyThisComputer)
 	a.originalBaseURL = cfg.API.BaseURL
 	a.clientMu.Lock()
 	a.client = api.NewClient(cfg.API.BaseURL, cfg.API.TimeoutSeconds)

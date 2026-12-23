@@ -500,7 +500,7 @@ func (s *Server) fetchKiloModels() ([]ProviderModelInfo, error) {
 var openCodeZenModelsURL = "https://opencode.ai/zen/v1/models"
 
 // handleOpenCodeZenModels implements POST /api/opencode-zen/models — the
-// rich, free-aware model browser for OpenCode Zen, same reasoning as
+// model browser for OpenCode Zen, same reasoning as
 // handleKiloModels: no API key required (verified live against the real
 // endpoint), so it's reachable before a key is ever entered.
 //
@@ -534,11 +534,11 @@ func (s *Server) handleOpenCodeZenModels(w http.ResponseWriter, r *http.Request)
 // fetchOpenCodeZenModels fetches OpenCode Zen's model catalog. Unlike
 // Kilo/OpenRouter, this endpoint's response carries no pricing or
 // free/paid metadata at all — just {id, object, created, owned_by}
-// (verified live, 2026-08-22: 78 models). OpenCode Zen instead marks its
-// free models directly in the id itself, a "-free" suffix (e.g.
-// "deepseek-v4-flash-free", "laguna-s-2.1-free" — confirmed against the
-// real, live catalog, 8 of 78 ids matched), so IsFree is derived from that
-// rather than any numeric price field.
+// (verified live, 2026-08-22: 78 models). OpenCode Zen marks its free models in
+// the id, a "-free" suffix — and answers them only inside its own app (403
+// FreeTierError for every other client, key or not). They are left out: a model
+// that Memo offers must be one that can answer. The rest is paid, so IsFree
+// stays false.
 func (s *Server) fetchOpenCodeZenModels() ([]ProviderModelInfo, error) {
 	client := &http.Client{Timeout: 15 * time.Second}
 	req, err := http.NewRequest("GET", openCodeZenModelsURL, nil)
@@ -568,14 +568,10 @@ func (s *Server) fetchOpenCodeZenModels() ([]ProviderModelInfo, error) {
 
 	models := make([]ProviderModelInfo, 0, len(result.Data))
 	for _, m := range result.Data {
-		if m.ID == "" {
+		if m.ID == "" || provider.OpenCodeAppOnly(m.ID) {
 			continue
 		}
-		models = append(models, ProviderModelInfo{
-			ID:     m.ID,
-			Name:   m.ID,
-			IsFree: strings.HasSuffix(strings.ToLower(m.ID), "-free"),
-		})
+		models = append(models, ProviderModelInfo{ID: m.ID, Name: m.ID})
 	}
 
 	return models, nil
@@ -893,9 +889,13 @@ func toFloat64(v interface{}) float64 {
 	return 0
 }
 
+// openRouterKeyURL is a var for the same test-injection reason as
+// openRouterModelsURL.
+var openRouterKeyURL = "https://openrouter.ai/api/v1/auth/key"
+
 func validateOpenRouterKey(apiKey string) (bool, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
-	req, err := http.NewRequest("GET", "https://openrouter.ai/api/v1/auth/key", nil)
+	req, err := http.NewRequest("GET", openRouterKeyURL, nil)
 	if err != nil {
 		return false, err
 	}

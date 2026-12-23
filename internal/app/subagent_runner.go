@@ -36,12 +36,16 @@ func (r *appSubAgentRunner) Run(ctx context.Context, spec taskloop.SubAgentSpec,
 		listID = trc.listID
 	}
 	if router == nil {
-		router = provider.NewRouter(r.a.enabledProviderConfigs())
-		r.a.providerMu.RLock()
-		name := r.a.activeProviderName
-		r.a.providerMu.RUnlock()
-		if name != "" {
-			router.SetActiveProvider(name)
+		// The model the person uses, never just any provider that is set up.
+		var err error
+		if router, _, _, err = r.a.resolveAgentProvider(); err != nil {
+			return "", err
+		}
+	}
+	if spec.Local {
+		var err error
+		if router, spec.Model, effort, err = r.a.localLlamaAgentRouter(); err != nil {
+			return "", err
 		}
 	}
 
@@ -149,16 +153,16 @@ func (a *App) resolveSubAgentSpecs(ctx context.Context, itemText, feedback strin
 	specs := make([]taskloop.SubAgentSpec, 0, len(roles))
 	for _, role := range roles {
 		orole := subRoleToOrchestra(role)
-		model := taskModel
+		model, local := taskModel, false
 		sysPrompt := orchestra.DefaultSystemPrompt(orole)
 		if orchOn {
 			if rc, ok := findOrchestraRole(orchCfg, orole); ok && rc.Enabled && rc.ModelName != "" {
-				model = rc.ModelName
+				model, local = rc.ModelName, orchestra.IsLocal(rc.ModelType)
 				if strings.TrimSpace(rc.SystemPrompt) != "" {
 					sysPrompt = rc.SystemPrompt
 				}
 			} else if orchCfg.ChiefModel != "" {
-				model = orchCfg.ChiefModel
+				model, local = orchCfg.ChiefModel, orchestra.IsLocal(orchCfg.ChiefType)
 			}
 		}
 		sysPrompt += "\n\nComplete only the supplied task item, then return a concise handoff with changed files, verification and blockers. Do not execute the rest of Task.md or repeat completed work. Read only relevant file ranges; avoid dumping entire directories or large logs into context."
@@ -179,6 +183,7 @@ func (a *App) resolveSubAgentSpecs(ctx context.Context, itemText, feedback strin
 		specs = append(specs, taskloop.SubAgentSpec{
 			Role:         role,
 			Model:        model,
+			Local:        local,
 			SystemPrompt: sysPrompt,
 			Task:         task,
 		})

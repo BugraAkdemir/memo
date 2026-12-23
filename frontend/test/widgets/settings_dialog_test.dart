@@ -184,6 +184,9 @@ void main() {
     expect(find.text(L10n.t('memory_section')), findsOneWidget,
         reason: 'the Features section is open, not the first one');
     expect(tester.takeException(), isNull);
+    // What the opened page asks the backend gets its answer.
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
   });
 
   // The "stays overflow-free" test above only asserts no RenderFlex

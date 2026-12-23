@@ -3,6 +3,7 @@ package orchestra
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -93,7 +94,10 @@ func TestRunAgentTasksUsesAgentRunnerNotPlainCompletion(t *testing.T) {
 	})
 
 	var agentRunnerCalls []string
-	agentRunner := func(_ context.Context, prompt string, onEvent func(string)) (string, error) {
+	agentRunner := func(_ context.Context, task OrchestraTask, prompt string, onEvent func(string)) (string, error) {
+		if task.Role != RoleGeneral || task.ModelType != "openai" {
+			t.Errorf("agentRunner got task %+v, want the role and the model it was given", task)
+		}
 		agentRunnerCalls = append(agentRunnerCalls, prompt)
 		onEvent(`{"type":"tool_executing","tool_name":"run_command"}`)
 		return "combo-test", nil
@@ -107,8 +111,8 @@ func TestRunAgentTasksUsesAgentRunnerNotPlainCompletion(t *testing.T) {
 	if len(agentRunnerCalls) != 1 {
 		t.Fatalf("expected agentRunner to be called exactly once, got %d calls", len(agentRunnerCalls))
 	}
-	if agentRunnerCalls[0] != "run echo combo-test" {
-		t.Errorf("agentRunner got prompt %q, want the task's context", agentRunnerCalls[0])
+	if !strings.HasSuffix(agentRunnerCalls[0], "\nrun echo combo-test") || !strings.Contains(agentRunnerCalls[0], DefaultSystemPrompt(RoleGeneral)) {
+		t.Errorf("agentRunner got prompt %q, want the instructions of the role and the task's context", agentRunnerCalls[0])
 	}
 	if taskProvider.calls != 0 {
 		t.Errorf("task's plain-completion provider was called %d times, want 0 — task execution must go through agentRunner, not CreateProviderForType", taskProvider.calls)
@@ -142,7 +146,7 @@ func TestRunAgentTasksPropagatesAgentRunnerError(t *testing.T) {
 		return []provider.ProviderConfig{{Name: "chief", Type: "chief-provider", Enabled: true, Model: "chief-model"}}
 	})
 
-	agentRunner := func(_ context.Context, _ string, _ func(string)) (string, error) {
+	agentRunner := func(_ context.Context, _ OrchestraTask, _ string, _ func(string)) (string, error) {
 		return "", errors.New("permission denied")
 	}
 

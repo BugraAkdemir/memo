@@ -78,6 +78,14 @@ func IsOptInOnly(t ProviderType) bool {
 	return t == ProviderWebChatGPT || t == ProviderWebClaude
 }
 
+// AllowedAsFallback reports whether a provider type may stand in for another
+// one that failed. A web chat writes in the person's own account and a CLI
+// agent works on their files with its own permissions: both answer only when
+// they were picked, never because something else did not work.
+func AllowedAsFallback(t ProviderType) bool {
+	return !IsOptInOnly(t) && t != ProviderClaudeCodeCLI && t != ProviderCodexCLI
+}
+
 // Provider is the common interface all LLM providers must implement.
 type Provider interface {
 	Name() ProviderType
@@ -330,6 +338,9 @@ type ProviderConfig struct {
 	// Connection check result (not persisted)
 	Connected bool   `json:"connected,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// OnThisComputer is filled in for the app (see the function of that name):
+	// what is sent to this provider does not leave the computer. Not persisted.
+	OnThisComputer bool `json:"on_this_computer,omitempty"`
 }
 
 func (c ProviderConfig) ModelKind(id string) string {
@@ -472,7 +483,7 @@ var DefaultModels = map[ProviderType]string{
 	ProviderGemini:        "gemini-2.0-flash",
 	ProviderGrok:          "grok-2",
 	ProviderGroq:          "openai/gpt-oss-20b",
-	ProviderClaude:        "claude-sonnet-4-20250514",
+	ProviderClaude:        "claude-sonnet-5-6",
 	ProviderOpenRouter:    "openai/gpt-4o",
 	ProviderOllama:        "llama3",
 	ProviderLlamaCPP:      "local-model",
@@ -519,8 +530,16 @@ func RegisterConstructor(pt ProviderType, fn ConstructorFunc) {
 	externalConstructors[pt] = fn
 }
 
-// NewProvider creates a provider by type.
+// NewProvider creates a provider by type. While "Only on this computer" is on it
+// refuses one that would send something away (see Allowed).
 func NewProvider(cfg ProviderConfig) (Provider, error) {
+	if err := Allowed(cfg, cfg.Model); err != nil {
+		return nil, err
+	}
+	return newProvider(cfg)
+}
+
+func newProvider(cfg ProviderConfig) (Provider, error) {
 	switch cfg.Type {
 	case ProviderOpenAI, ProviderCustom:
 		return newOpenAIProvider(cfg)

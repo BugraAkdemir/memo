@@ -26,16 +26,25 @@ func TestRunWithProgressCancelledContext(t *testing.T) {
 	}
 }
 
+// "local" is the model on this computer: the factory is asked for that one, and
+// a configured provider that happens to be named "local" does not take its place.
 func TestCreateProviderForTypeLocal(t *testing.T) {
-	c := NewConductor(DefaultConfig(), nil, func() []provider.ProviderConfig {
+	var asked []provider.ProviderConfig
+	c := NewConductor(DefaultConfig(), func(cfg provider.ProviderConfig) (provider.Provider, error) {
+		asked = append(asked, cfg)
+		return &mockProvider{name: provider.ProviderLlamaCPP}, nil
+	}, func() []provider.ProviderConfig {
 		return []provider.ProviderConfig{
-			{Type: "openai", Enabled: true},
+			{Name: "local", Type: "openai", Enabled: true, Model: "gpt-4o"},
 		}
 	})
 
-	_, err := c.CreateProviderForType("local", "model")
-	if err == nil {
-		t.Fatal("expected error for local provider")
+	_, used, err := c.CreateProviderForType(" local ", "model")
+	if err != nil {
+		t.Fatalf("CreateProviderForType(local): %v", err)
+	}
+	if len(asked) != 1 || asked[0].Type != provider.ProviderLlamaCPP || used.Type != provider.ProviderLlamaCPP {
+		t.Fatalf("asked the factory for %+v, want only the local model", asked)
 	}
 }
 
@@ -46,9 +55,10 @@ func TestCreateProviderForTypeEmpty(t *testing.T) {
 		}
 	})
 
-	_, err := c.CreateProviderForType("", "model")
-	if err == nil {
-		t.Fatal("expected error for empty type")
+	_, _, err := c.CreateProviderForType("", "model")
+	var missing *NoModelError
+	if !errors.As(err, &missing) || missing.Wanted != "" {
+		t.Fatalf("error = %v, want a NoModelError for an empty choice", err)
 	}
 }
 
@@ -60,7 +70,7 @@ func TestCreateProviderForTypeNotFound(t *testing.T) {
 		}
 	})
 
-	_, err := c.CreateProviderForType("nonexistent", "model")
+	_, _, err := c.CreateProviderForType("nonexistent", "model")
 	if err == nil {
 		t.Fatal("expected error for nonexistent provider")
 	}
@@ -84,7 +94,7 @@ func TestCreateProviderForTypeExactMatch(t *testing.T) {
 		}
 	})
 
-	p, err := c.CreateProviderForType("openai", "gpt-4o")
+	p, _, err := c.CreateProviderForType("openai", "gpt-4o")
 	if err != nil {
 		t.Fatalf("CreateProviderForType: %v", err)
 	}

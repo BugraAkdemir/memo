@@ -1,6 +1,7 @@
 package orchestra
 
 import (
+	"fmt"
 	"strings"
 
 	"memo/internal/provider"
@@ -56,6 +57,26 @@ const (
 	RoleGeneral  RoleName = "general"
 )
 
+// LocalModel is the ModelType of a chief or role that runs on the model loaded
+// on this computer. It stays there: nothing else ever stands in for it.
+const LocalModel = "local"
+
+// IsLocal reports whether modelType is the model on this computer.
+func IsLocal(modelType string) bool {
+	return strings.TrimSpace(modelType) == LocalModel
+}
+
+// NoModelError says that a chief or role has no usable model: none was chosen
+// (Wanted is empty), or the chosen provider is not set up or switched off.
+type NoModelError struct{ Wanted string }
+
+func (e *NoModelError) Error() string {
+	if e.Wanted == "" {
+		return "no model is chosen for this Orchestra role"
+	}
+	return fmt.Sprintf("Orchestra provider %q is not set up or is switched off", e.Wanted)
+}
+
 // RoleConfig defines a specialist role and its model assignment.
 type RoleConfig struct {
 	Role         RoleName `json:"role"`
@@ -109,6 +130,25 @@ func DefaultConfig() OrchestraConfig {
 		ChiefType:  string(provider.ProviderClaude),
 		ChiefModel: provider.DefaultModels[provider.ProviderClaude],
 		Roles:     defaultRoles(),
+	}
+}
+
+// retiredDefaultModel is what Memo itself put into every new Orchestra up to
+// 5.2. The vendor no longer serves it, so a config that still carries it could
+// only answer "model not found".
+const retiredDefaultModel = "claude-sonnet-4-20250514"
+
+// replaceRetiredDefault puts today's default where the old one was never changed.
+// In memory only: the file is written the next time the person saves.
+func (c *OrchestraConfig) replaceRetiredDefault() {
+	current := provider.DefaultModels[provider.ProviderClaude]
+	if c.ChiefType == string(provider.ProviderClaude) && c.ChiefModel == retiredDefaultModel {
+		c.ChiefModel = current
+	}
+	for i := range c.Roles {
+		if c.Roles[i].ModelType == string(provider.ProviderClaude) && c.Roles[i].ModelName == retiredDefaultModel {
+			c.Roles[i].ModelName = current
+		}
 	}
 }
 

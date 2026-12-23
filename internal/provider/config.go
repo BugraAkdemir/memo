@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"memo/internal/logx"
@@ -247,6 +248,37 @@ func (cm *ConfigManager) Set(cfg ProviderConfig) error {
 	cm.configs = append(cm.configs, cfg)
 	if err := cm.saveLocked(); err != nil {
 		cm.configs = cm.configs[:len(cm.configs)-1]
+		return err
+	}
+	return nil
+}
+
+// ErrNameTaken says that another provider already carries the wanted name.
+var ErrNameTaken = errors.New("another provider has this name")
+
+// Rename replaces the provider called oldName with cfg, which carries the new
+// name, in one save and at the same place in the list.
+func (cm *ConfigManager) Rename(oldName string, cfg ProviderConfig) error {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
+	at := -1
+	for i, c := range cm.configs {
+		switch c.Name {
+		case oldName:
+			at = i
+		case cfg.Name:
+			return ErrNameTaken
+		}
+	}
+	if at < 0 {
+		return fmt.Errorf("no provider is called %q", oldName)
+	}
+	previous := cm.configs[at]
+	cfg.Models = append([]ConfiguredModel(nil), cfg.Models...)
+	cm.configs[at] = cfg
+	if err := cm.saveLocked(); err != nil {
+		cm.configs[at] = previous
 		return err
 	}
 	return nil

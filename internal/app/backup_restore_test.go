@@ -114,6 +114,9 @@ func TestRestore_NeedsASafetyCopy(t *testing.T) {
 	}
 	setPrompt(t, a, "prompt of today")
 	// A file where the folder should be: the copy cannot be written.
+	if err := os.MkdirAll(config.DataDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(config.DataPath("backups"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

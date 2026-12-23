@@ -35,7 +35,7 @@ void main() {
     expect(FriendlyError.describeGeneric(worded), 'İnternetini kontrol et.');
     expect(
       FriendlyError.describeGeneric(failure({})),
-      L10n.t('friendly_error_generic'),
+      L10n.t('friendly_error_with_detail', {'detail': 'İnternetini kontrol et.'}),
     );
   });
 

@@ -2274,6 +2274,12 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			TopP        float64               `json:"top_p"`
 			MaxTokens   int                   `json:"max_tokens"`
 			EffortLevel string                `json:"effort_level"`
+			// Both are missing in what older clients and the terminal send; the
+			// saved value stays then (UpdateProvider does it for the models).
+			Models        []provider.ConfiguredModel `json:"models"`
+			ContextTokens *int                       `json:"context_tokens"`
+			// The name it had when a provider that exists is edited.
+			OriginalName string `json:"original_name"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
@@ -2285,12 +2291,38 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			APIKey:      req.APIKey,
 			BaseURL:     req.BaseURL,
 			Model:       req.Model,
+			Models:      req.Models,
 			Enabled:     req.Enabled,
 			Priority:    req.Priority,
 			Temperature: req.Temperature,
 			TopP:        req.TopP,
 			MaxTokens:   req.MaxTokens,
 			EffortLevel: req.EffortLevel,
+		}
+		if req.ContextTokens != nil {
+			cfg.ContextTokens = max(0, *req.ContextTokens)
+		} else {
+			for _, old := range s.fullBridge.GetProviders() {
+				if old.Name == cfg.Name || (req.OriginalName != "" && old.Name == req.OriginalName) {
+					cfg.ContextTokens = old.ContextTokens
+					break
+				}
+			}
+		}
+		if req.OriginalName != "" && req.OriginalName != cfg.Name {
+			b, ok := s.fullBridge.(providerRenameBridge)
+			if !ok {
+				http.Error(w, "renaming is not available", http.StatusNotImplemented)
+				return
+			}
+			if err := b.RenameProvider(req.OriginalName, cfg); err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				writeJSON(w, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, map[string]string{"ok": "true"})
+			return
 		}
 		if err := s.fullBridge.UpdateProvider(cfg); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -2353,9 +2385,12 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		MaxTokens:   req.MaxTokens,
 	}
 	if err := s.fullBridge.TestProviderConnection(cfg); err != nil {
+		code, msg := s.providerProblem(err)
 		writeJSON(w, map[string]interface{}{
 			"connected": false,
-			"error":     err.Error(),
+			"error":     msg,
+			"code":      code,
+			"detail":    err.Error(),
 		})
 		return
 	}
@@ -2363,6 +2398,26 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		"connected": true,
 		"error":     "",
 	})
+}
+
+// providerRenameBridge gives a provider another name. Optional, like
+// providerProblemBridge.
+type providerRenameBridge interface {
+	RenameProvider(oldName string, cfg provider.ProviderConfig) error
+}
+
+// providerProblemBridge words a provider failure for the person who is setting
+// that provider up. Optional, like agentChatNoActivate.
+type providerProblemBridge interface {
+	ProviderProblem(raw string) (code, msg string)
+}
+
+// providerProblem returns a stable code and a sentence for a failed provider call.
+func (s *Server) providerProblem(err error) (code, msg string) {
+	if b, ok := s.fullBridge.(providerProblemBridge); ok {
+		return b.ProviderProblem(err.Error())
+	}
+	return "other", err.Error()
 }
 
 // ─── TTS Provider Management (Faz 2) ─────────────────────────────
@@ -2462,7 +2517,7 @@ func (s *Server) handleTTSProviderTest(w http.ResponseWriter, r *http.Request) {
 	if err := s.fullBridge.TestTTSProviderConnection(cfg); err != nil {
 		writeJSON(w, map[string]interface{}{
 			"connected": false,
-			"error":     err.Error(),
+			"error":     s.fullBridge.FriendlyError(err.Error()),
 		})
 		return
 	}
@@ -2686,8 +2741,12 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		APIKey:  req.APIKey,
 		BaseURL: req.BaseURL,
 	})
+	fail := func(err error) {
+		code, msg := s.providerProblem(err)
+		writeJSON(w, map[string]interface{}{"status": "error", "error": msg, "code": code, "detail": err.Error()})
+	}
 	if err != nil {
-		writeJSON(w, map[string]interface{}{"status": "error", "error": err.Error()})
+		fail(err)
 		return
 	}
 
@@ -2695,10 +2754,41 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	models, err := p.ListModels(ctx)
 	if err != nil {
-		writeJSON(w, map[string]interface{}{"status": "error", "error": err.Error()})
+		fail(err)
 		return
 	}
-	writeJSON(w, map[string]interface{}{"status": "ok", "models": models})
+	// Did this call prove the key? Not where the list is public.
+	keyChecked := keyGuardsModelList[req.Type]
+	if req.Type == provider.ProviderOpenRouter && req.APIKey != "" {
+		valid, err := validateOpenRouterKey(req.APIKey)
+		if err != nil {
+			fail(err)
+			return
+		}
+		if !valid {
+			fail(errors.New("invalid api key"))
+			return
+		}
+		keyChecked = true
+	}
+	writeJSON(w, map[string]interface{}{
+		"status":      "ok",
+		"models":      provider.ChatModels(req.Type, models),
+		"default":     provider.ModelToStartWith(req.Type, models),
+		"key_checked": keyChecked,
+	})
+}
+
+// keyGuardsModelList are the vendors that hand out their model list only for a
+// valid key, so that getting it means the key works. The gateways (OpenRouter,
+// Kilo, Cline, OpenCode) show theirs to everybody, and nothing is known about an
+// endpoint the person entered.
+var keyGuardsModelList = map[provider.ProviderType]bool{
+	provider.ProviderOpenAI: true,
+	provider.ProviderClaude: true,
+	provider.ProviderGemini: true,
+	provider.ProviderGroq:   true,
+	provider.ProviderGrok:   true,
 }
 
 func (s *Server) handleActiveProvider(w http.ResponseWriter, r *http.Request) {

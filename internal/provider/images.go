@@ -118,7 +118,7 @@ func (r *Router) ImageGenerator() (gen ImageGenerator, model string, ok bool) {
 		return nil, "", false
 	}
 	g, isGen := entries[0].Provider.(ImageGenerator)
-	if !isGen {
+	if !isGen || Allowed(entries[0].cfg, "") != nil {
 		return nil, "", false
 	}
 	return g, entries[0].cfg.Model, true

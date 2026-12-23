@@ -367,7 +367,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
           // _parse() does when the LLM itself picked WhatsApp.
           Wrap(spacing: 8, children: [
             FilterChip(
-              label: const Text('WhatsApp'),
+              label: Text(L10n.t('whatsapp')),
               selected: draft['delivery_whatsapp'] == true,
               onSelected: (selected) async {
                 setState(() => _draft = {..._draft!, 'delivery_whatsapp': selected});
@@ -387,7 +387,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
               },
             ),
             FilterChip(
-              label: const Text('Telegram'),
+              label: Text(L10n.t('tab_telegram')),
               selected: draft['delivery_telegram'] == true,
               onSelected: (selected) {
                 setState(() => _draft = {..._draft!, 'delivery_telegram': selected});

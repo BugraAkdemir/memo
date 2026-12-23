@@ -384,7 +384,8 @@ void main() {
       await tester.tap(find.text(L10n.t('mobile_nav_menu_tab')));
       await settle();
       await tester.tap(
-        find.descendant(of: find.byType(Drawer), matching: find.text(L10n.t(page))),
+        // The first tab of the drawer is called like the first page.
+        find.descendant(of: find.byType(Drawer), matching: find.text(L10n.t(page))).last,
       );
       await settle();
       final button = tester.getRect(menu).inflate(8);

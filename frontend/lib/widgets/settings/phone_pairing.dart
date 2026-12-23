@@ -76,6 +76,7 @@ class _PhonePairingButtonState extends ConsumerState<PhonePairingButton> {
       if (addresses.isEmpty) {
         _say(L10n.t('phone_pair_no_address'));
       } else {
+        setState(() => _busy = false); // the waiting is over, the code is there
         await showDialog<void>(
           context: context,
           builder: (_) => PhonePairingDialog(addresses: addresses, token: token),

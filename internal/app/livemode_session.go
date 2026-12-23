@@ -12,6 +12,7 @@ import (
 	"memo/internal/livemode"
 	"memo/internal/livemode/google"
 	"memo/internal/livemode/openai_realtime"
+	"memo/internal/localonly"
 	"memo/internal/logx"
 	"memo/internal/memory"
 )
@@ -40,6 +41,11 @@ func (a *App) NewLiveModeSession(ctx context.Context) livemode.Session {
 		), cfg.ActiveEngine)
 		logx.Printf("livemode: active engine %q is not a native realtime engine, using EchoSession", cfg.ActiveEngine)
 		return livemode.NewEchoSessionWithReason(reason)
+	}
+
+	if localonly.On() {
+		logx.Printf("livemode: only this computer is on, using EchoSession")
+		return livemode.NewEchoSessionWithReason(a.onlyThisComputerError(string(engineType)))
 	}
 
 	engineCfg, ok := a.findLiveModeEngineConfig(engineType)

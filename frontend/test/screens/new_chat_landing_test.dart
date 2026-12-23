@@ -211,7 +211,8 @@ void main() {
     await tester.pump();
     container.read(composerFocusRequestProvider.notifier).state++;
     await tester.pump();
-    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    final composer = find.descendant(of: field(), matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(composer).focusNode.hasFocus, isTrue);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('an empty new chat: switch on top, composer in the MIDDLE, suggestions below it', (tester) async {

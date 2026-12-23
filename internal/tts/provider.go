@@ -3,6 +3,8 @@ package tts
 import (
 	"context"
 	"fmt"
+
+	"memo/internal/localonly"
 )
 
 // ProviderType enumerates supported external TTS providers. Unlike
@@ -79,8 +81,30 @@ func (c ProviderConfig) Validate() error {
 	return nil
 }
 
-// NewProvider constructs a TTSProvider from cfg.
+// allowed returns an error while "Only on this computer" is on and cfg is a
+// service somewhere else. Of the external types only a custom server can be here.
+func allowed(cfg ProviderConfig) error {
+	address := ""
+	if cfg.Type == ProviderCustom {
+		address = cfg.BaseURL
+	}
+	name := cfg.Name
+	if name == "" {
+		name = string(cfg.Type)
+	}
+	return localonly.Check(name, address)
+}
+
+// NewProvider constructs a TTSProvider from cfg. While "Only on this computer" is
+// on it refuses one that is a service somewhere else.
 func NewProvider(cfg ProviderConfig) (TTSProvider, error) {
+	if err := allowed(cfg); err != nil {
+		return nil, err
+	}
+	return newProvider(cfg)
+}
+
+func newProvider(cfg ProviderConfig) (TTSProvider, error) {
 	switch cfg.Type {
 	case ProviderOpenAI:
 		return newOpenAIProvider(cfg)

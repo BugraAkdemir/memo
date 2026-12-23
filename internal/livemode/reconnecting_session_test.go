@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"memo/internal/localonly"
 )
 
 // fakeSession is a controllable Session stub for exercising
@@ -136,6 +138,40 @@ func TestReconnectingSession_ReconnectsAfterUnexpectedDrop(t *testing.T) {
 	ev := drainOne(t, r.Events(), 2*time.Second)
 	if ev.Transcript != "after reconnect" {
 		t.Errorf("got %+v, want the post-reconnect event forwarded", ev)
+	}
+}
+
+// A new connection sends the system prompt, so a dropped session must not come
+// back once "Only on this computer" is on.
+func TestReconnectingSession_OnlyThisComputerEndsIt(t *testing.T) {
+	withShortBackoff(t)
+	t.Cleanup(func() { localonly.Set(false) })
+	inner := newFakeSession()
+	var starts int32
+	r := NewReconnectingSession(func() Session {
+		atomic.AddInt32(&starts, 1)
+		return inner
+	})
+	if err := r.Start(context.Background()); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer r.Close()
+
+	localonly.Set(true)
+	if err := r.SendAudio([]byte("private")); err == nil || inner.audioCount() != 0 {
+		t.Errorf("SendAudio = %v, %d frame(s) sent; want a refusal", err, inner.audioCount())
+	}
+	close(inner.events)
+	select {
+	case ev, ok := <-r.Events():
+		if ok {
+			t.Errorf("got %+v, want the session to end", ev)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the session did not end")
+	}
+	if got := atomic.LoadInt32(&starts); got != 1 {
+		t.Errorf("connected %d times, want 1", got)
 	}
 }
 

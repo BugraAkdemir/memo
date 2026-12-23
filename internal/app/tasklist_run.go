@@ -6,6 +6,7 @@ import (
 
 	"memo/internal/agent"
 	"memo/internal/logx"
+	"memo/internal/orchestra"
 	"memo/internal/provider"
 )
 
@@ -111,7 +112,20 @@ func (a *App) taskRunConfigFor(ctx context.Context, listID string) context.Conte
 		// provider; "roaming" lets self-heal switch providers on failure.
 		pol := a.resolveProviderPolicy(listID)
 		built.providerRoaming = pol.roaming
-		if pol.pinned != "" && !strings.EqualFold(pol.pinned, built.providerName) {
+		if pol.pinnedLocal() {
+			r, m, _, lerr := a.localLlamaAgentRouter()
+			if lerr != nil {
+				logx.Printf("taskloop: list %s is pinned to the local model: %v", listID, lerr)
+				r = provider.NewRouter(nil) // answers nothing, instead of the active provider
+			}
+			built.exec = agent.NewTaskExecutor(a.agentExecutor, r)
+			built.exec.SetBypassPermissions(true)
+			built.providerName, built.model, built.effortLevel = orchestra.LocalModel, m, ""
+			built.triedProviders = map[string]bool{orchestra.LocalModel: true}
+			if lerr != nil {
+				return withTaskRunConfig(ctx, built) // not kept: the model may run by the next turn
+			}
+		} else if pol.pinned != "" && !strings.EqualFold(pol.pinned, built.providerName) {
 			if r, m, eff, perr := a.agentRouterFromProviderName(pol.pinned, ""); perr == nil {
 				built.exec = agent.NewTaskExecutor(a.agentExecutor, r)
 				built.exec.SetBypassPermissions(true)

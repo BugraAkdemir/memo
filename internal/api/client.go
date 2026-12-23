@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"memo/internal/localonly"
 	"memo/internal/logx"
 	"mime/multipart"
 	"net/http"
@@ -65,6 +66,13 @@ func (c *Client) SetModel(model string) {
 	}
 }
 
+// BaseURL is the address this client talks to.
+func (c *Client) BaseURL() string { return c.baseURL }
+
+// allowed returns an error while "Only on this computer" is on and this client
+// points at another computer (api.base_url can be set to one).
+func (c *Client) allowed() error { return localonly.Check(c.baseURL, c.baseURL) }
+
 func (c *Client) setAuth(req *http.Request) {
 	if c.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
@@ -88,6 +96,9 @@ func reasoningEffortFromCtx(ctx context.Context) string {
 }
 
 func (c *Client) ChatCompletion(ctx context.Context, messages []Message, temperature float64, topP float64, maxTokens int) (*ChatCompletionResponse, error) {
+	if err := c.allowed(); err != nil {
+		return nil, err
+	}
 	req := ChatCompletionRequest{
 		Model:           c.model,
 		Messages:        messages,
@@ -131,6 +142,9 @@ func (c *Client) ChatCompletion(ctx context.Context, messages []Message, tempera
 }
 
 func (c *Client) ChatCompletionStream(ctx context.Context, messages []Message, temperature float64, topP float64, maxTokens int) (<-chan StreamChunk, error) {
+	if err := c.allowed(); err != nil {
+		return nil, err
+	}
 	req := ChatCompletionRequest{
 		Model:           c.model,
 		Messages:        messages,
@@ -176,6 +190,9 @@ func (c *Client) ChatCompletionStream(ctx context.Context, messages []Message, t
 }
 
 func (c *Client) CreateEmbedding(ctx context.Context, model, text string) ([]float32, error) {
+	if err := c.allowed(); err != nil {
+		return nil, err
+	}
 	req := EmbeddingRequest{
 		Model: model,
 		Input: text,
@@ -217,6 +234,9 @@ func (c *Client) CreateEmbedding(ctx context.Context, model, text string) ([]flo
 }
 
 func (c *Client) TranscribeAudio(ctx context.Context, audioData []byte, filename string) (string, error) {
+	if err := c.allowed(); err != nil {
+		return "", err
+	}
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 

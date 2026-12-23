@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"memo/internal/localonly"
 	"memo/internal/logx"
 )
 
@@ -69,6 +70,9 @@ func NewReconnectingSession(factory SessionFactory) *ReconnectingSession {
 }
 
 func (r *ReconnectingSession) Start(ctx context.Context) error {
+	if err := r.allowed(); err != nil {
+		return err
+	}
 	r.ctx, r.cancel = context.WithCancel(ctx)
 
 	inner := r.factory()
@@ -137,6 +141,12 @@ func (r *ReconnectingSession) supervise() {
 				}
 			}
 
+			// A new connection starts with the system prompt.
+			if err := r.allowed(); err != nil {
+				logx.Printf("livemode: not reconnecting: %v", err)
+				return
+			}
+
 			candidate := r.factory()
 			if err := candidate.Start(r.ctx); err != nil {
 				logx.Printf("livemode: reconnect attempt failed, retrying in %s: %v", backoff, err)
@@ -165,11 +175,21 @@ func (r *ReconnectingSession) setInner(s Session) {
 	r.mu.Unlock()
 }
 
+// allowed ends a running conversation when "Only on this computer" is turned on:
+// every session behind this wrapper is a voice service on the internet.
+func (r *ReconnectingSession) allowed() error { return localonly.Check("the voice service", "") }
+
 func (r *ReconnectingSession) SendAudio(pcm []byte) error {
+	if err := r.allowed(); err != nil {
+		return err
+	}
 	return r.getInner().SendAudio(pcm)
 }
 
 func (r *ReconnectingSession) InjectContext(text string) error {
+	if err := r.allowed(); err != nil {
+		return err
+	}
 	return r.getInner().InjectContext(text)
 }
 

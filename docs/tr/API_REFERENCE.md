@@ -100,7 +100,7 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | `/api/subscriptions` | `GET` / `POST` | Abonelikler (Memo'ya gömülü CLIProxyAPI yardımcısı): durum (gömülü mü, çalışıyor mu, hesaplar, modeller, süren giriş) ve `login` (`provider`: `antigravity` \| `claude` \| `codex`), `cancel_login`, `logout` eylemleri. POST yalnızca yöneticiye açık; GET yardımcıyı asla başlatmaz ve kota rakamları için en fazla ~2 sn bekler. |
 | `/api/providers/model?name=<sağlayıcı>` | `GET` | O sağlayıcının canlı modelleri. `Subscriptions` için her model `remaining` (0–1), `reset_at` ve `quota_window` taşıyabilir. Kota önbelleğinden anında cevap verir; `fresh=1` eklenirse (seçicinin arka plan yenilemesi) güncel rakamlar için 3 sn'ye kadar bekler. Modeller izni gerekir — saklı bir anahtar harcar. |
 | `/api/providers/model` | `PUT` | `{name, model, activate}` — yalnızca o sağlayıcının modelini değiştir (diğer tüm ayarlar korunur); `activate` onu aktif sağlayıcı da yapar, böylece bir seçici için tek çağrı yeter. |
-| `/api/providers/models` | `GET` | *Çağıranın* verdiği bir anahtar için model listesi (asla saklı bir anahtar değil). |
+| `/api/providers/models` | `POST` | `{type, api_key, base_url}` — *çağıranın* verdiği bir anahtarın (asla saklı bir anahtar değil) kullanabildiği sohbet modelleri, en yenisi başta: `models`, `default` (başlamak için uygun bir model) ve `key_checked` (listenin alınması anahtarın çalıştığını gösteriyor mu). Hatada `error` arayüz dilinde bir cümle, `code` sabit bir kod, `detail` sağlayıcının kendi sözleridir. |
 
 Kota, kimlik bilgisi dosyasındaki token'la sağlayıcıdan okunur; token yalnızca sağlayıcıya gider — bu API'ye, günlüklere ya da arayüze asla. Antigravity bunu model başına bildirir; Codex ve Claude hesabı pencerelerle ölçer, bu yüzden en sıkışık pencere o sağlayıcının tüm modellerine uygulanır. Claude ayrıştırıcısı uç noktanın bilinen biçiminden yazıldı ve canlı bir Claude girişine karşı doğrulanmadı.
 
@@ -187,6 +187,11 @@ Resmî derlemelerde varsayılan olarak açık; kaynak derlemelerde sen açmadık
 | `/api/telemetry/consent` | `POST` | `{share: true|false}` — günlük paylaşımı aç ya da kapat |
 | `/api/telemetry/reset-id` | `POST` | Yeni bir rastgele kurulum kimliği üret |
 | `/api/telemetry/delete` | `POST` | Bu kurulum kimliğiyle tutulan verinin silinmesini iste |
+
+### 🔒 Yalnızca bu bilgisayarda
+| Endpoint | Metot | Açıklama |
+| :--- | :--- | :--- |
+| `/api/privacy/only-this-computer` | `GET`/`PUT` | `{"enabled": bool}` — açıkken bu bilgisayarda çalışmayan hiçbir modele bir şey gönderilmez; engellenen istek bunu söyleyen bir cümleyle biter. Yanıtta `local_model_on_this_computer` da vardır (`api.base_url` başka bir bilgisayarı gösteriyorsa false). Yazma yalnız yöneticiye |
 
 ### 🔄 Uygulama içi güncelleme — bkz. [`AUTO_UPDATE.md`](AUTO_UPDATE.md)
 | Endpoint | Metot | Açıklama |

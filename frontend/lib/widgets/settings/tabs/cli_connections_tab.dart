@@ -7,16 +7,17 @@ import '../../../models/provider_config.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../providers/provider_provider.dart';
 import '../../../core/friendly_error.dart';
+import '../../model_sources_card.dart';
 
-/// Settings → CLI Bağlantıları. Checks whether each CLI-backed provider's
-/// underlying executable (claude, ...) is actually installed and on PATH —
-/// and if so, registers it as a provider automatically (no API key, no
-/// model id to type — there's nothing for the user to fill in), so it just
-/// shows up in a chat's model picker right after checking. Separate from
-/// Providers, which manages regular API providers the user configures by
-/// hand.
+/// Settings → CLI Connections. Checks whether each coding agent (claude, codex)
+/// is installed and on PATH, and has a switch that shows it in the chats' model
+/// list. Looking at the page never switches one on: these agents change files and
+/// run commands without asking. Separate from Providers, which manages the API
+/// providers the user configures by hand.
 class CLIConnectionsTab extends ConsumerStatefulWidget {
-  const CLIConnectionsTab({super.key});
+  /// Opens another way to get a model; without it the comparison is not shown.
+  final ValueChanged<ModelSource>? onOpenSource;
+  const CLIConnectionsTab({super.key, this.onOpenSource});
 
   @override
   ConsumerState<CLIConnectionsTab> createState() => _CLIConnectionsTabState();
@@ -25,6 +26,10 @@ class CLIConnectionsTab extends ConsumerStatefulWidget {
 class _CLIConnectionsTabState extends ConsumerState<CLIConnectionsTab> {
   final Map<String, Map<String, dynamic>?> _status = {};
   final Set<String> _checking = {};
+  final Set<String> _switching = {};
+
+  /// Why the last turn of a switch failed, per agent.
+  final Map<String, String> _switchErrors = {};
 
   static const _clis = [
     ('claude-code-cli', 'Claude Code'),
@@ -47,9 +52,6 @@ class _CLIConnectionsTabState extends ConsumerState<CLIConnectionsTab> {
     try {
       final res = await ref.read(apiClientProvider).getCLIStatus(cliType);
       if (mounted) setState(() => _status[cliType] = res);
-      if (res['installed'] == true) {
-        await _ensureProviderRegistered(cliType);
-      }
     } catch (e) {
       if (mounted) setState(() => _status[cliType] = {'error': FriendlyError.describeGeneric(e)});
     } finally {
@@ -57,25 +59,42 @@ class _CLIConnectionsTabState extends ConsumerState<CLIConnectionsTab> {
     }
   }
 
-  /// Registers cliType as a provider (enabled, no key/model to fill in) if
-  /// it isn't already one — so finding it here is enough to make it appear
-  /// in a chat's model picker, no separate "Add Provider" step.
-  Future<void> _ensureProviderRegistered(String cliType) async {
-    final api = ref.read(apiClientProvider);
-    final existing = await ref.read(providerListProvider.future);
-    if (existing.any((p) => p.type == cliType)) return;
-    await api.updateProvider(ProviderConfig(
-      type: cliType,
-      name: ProviderDefaults.displayNames[cliType] ?? cliType,
-      model: ProviderDefaults.defaultModels[cliType] ?? cliType,
-      enabled: true,
-    ));
-    ref.invalidate(providerListProvider);
+  /// Shows cliType in the chats' model list, or takes it out again. There is no
+  /// key and no model to fill in; an entry that exists keeps its settings.
+  Future<void> _setInUse(String cliType, bool on) async {
+    if (_switching.contains(cliType)) return;
+    setState(() {
+      _switching.add(cliType);
+      _switchErrors.remove(cliType);
+    });
+    try {
+      final api = ref.read(apiClientProvider);
+      final entries = (await api.getProviders()).where((p) => p.type == cliType);
+      for (final p in entries) {
+        if (p.enabled != on) await api.updateProvider(p.copyWith(enabled: on));
+      }
+      if (on && entries.isEmpty) {
+        await api.updateProvider(ProviderConfig(
+          type: cliType,
+          name: ProviderDefaults.displayNames[cliType] ?? cliType,
+          model: ProviderDefaults.defaultModels[cliType] ?? cliType,
+          enabled: true,
+        ));
+      }
+      await ref.read(providerListProvider.notifier).refresh();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _switchErrors[cliType] = FriendlyError.describeGeneric(e));
+      }
+    } finally {
+      if (mounted) setState(() => _switching.remove(cliType));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = MemoTheme.of(context);
+    final providers = ref.watch(providerListProvider).valueOrNull;
     return ListView(
       padding: const EdgeInsets.all(32),
       children: [
@@ -89,12 +108,22 @@ class _CLIConnectionsTabState extends ConsumerState<CLIConnectionsTab> {
           style: TextStyle(fontSize: 13, height: 1.45, color: theme.textDim),
         ),
         const SizedBox(height: 24),
+        if (widget.onOpenSource != null) ...[
+          ModelSourcesCard(
+            current: ModelSource.cliAgent,
+            onOpen: widget.onOpenSource!,
+          ),
+          const SizedBox(height: 24),
+        ],
         for (final (type, label) in _clis) ...[
           _CLIRow(
             label: label,
             status: _status[type],
             checking: _checking.contains(type),
             onCheck: () => _check(type),
+            inUse: providers?.any((p) => p.type == type && p.enabled),
+            onUse: _switching.contains(type) ? null : (on) => _setInUse(type, on),
+            useError: _switchErrors[type],
           ),
           const SizedBox(height: 12),
         ],
@@ -109,11 +138,19 @@ class _CLIRow extends StatelessWidget {
   final bool checking;
   final VoidCallback onCheck;
 
+  /// In the chats' model list; null while the list is not known.
+  final bool? inUse;
+  final ValueChanged<bool>? onUse;
+  final String? useError;
+
   const _CLIRow({
     required this.label,
     required this.status,
     required this.checking,
     required this.onCheck,
+    required this.inUse,
+    required this.onUse,
+    required this.useError,
   });
 
   @override
@@ -157,16 +194,32 @@ class _CLIRow extends StatelessWidget {
               L10n.t('cli_connections_installed', {'version': version ?? '?'}),
               style: TextStyle(fontSize: 12, color: MemoTheme.green),
             ),
-            const SizedBox(height: 2),
-            Text(
-              L10n.t('cli_connections_ready_in_picker'),
-              style: TextStyle(fontSize: 11, color: theme.textDim),
-            ),
           ] else
             Text(
               L10n.t('cli_connections_not_found', {'bin': binaryName ?? ''}),
               style: TextStyle(fontSize: 12, color: MemoTheme.red),
             ),
+          // One that is on can be switched off even when it is not found.
+          if (inUse != null && (installed || inUse!))
+            // Its own Material: the box around it has a colour of its own.
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  L10n.t('cli_connections_use'),
+                  style: TextStyle(fontSize: 13, color: theme.textMain),
+                ),
+                subtitle: Text(
+                  L10n.t('cli_connections_use_desc'),
+                  style: TextStyle(fontSize: 12, height: 1.35, color: theme.textDim),
+                ),
+                value: inUse!,
+                onChanged: onUse,
+              ),
+            ),
+          if (useError != null)
+            Text(useError!, style: TextStyle(fontSize: 12, color: MemoTheme.red)),
           const SizedBox(height: 10),
           FilledButton.tonalIcon(
             onPressed: checking ? null : onCheck,

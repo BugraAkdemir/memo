@@ -11,7 +11,9 @@ import '../models/chat.dart';
 import '../models/provider_config.dart';
 import '../models/provider_models.dart';
 import '../widgets/chat_model_selection.dart';
+import '../widgets/words_destination_badge.dart';
 export '../widgets/chat_model_selection.dart' show providerModelPickerEntries;
+import '../widgets/failed_answer_card.dart';
 import '../widgets/quota_notice_card.dart';
 import '../widgets/memory/answer_memories_sheet.dart';
 import '../widgets/memory/learned_facts_line.dart';
@@ -361,6 +363,8 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                     ),
                     // Quota notice (allowance ran out / running low) — only when there is one.
                     const QuotaNoticeCard(),
+                    // The last answer failed: ask again with another model.
+                    const FailedAnswerCard(),
                     const LearnedFactsLine(),
                     if (activeId != null) SubagentTray(chatId: activeId),
                     // ─── Input ────────────────────────────────
@@ -725,7 +729,7 @@ class QuickModelDropdown extends ConsumerWidget {
     // Keep the top-bar button's own provider list in step with what was just read.
     ref.invalidate(providerListProvider);
 
-    final selected = await showModelPicker(
+    final picked = await showModelPicker(
       context: context,
       anchor: anchor,
       entries: entriesFor(first),
@@ -742,17 +746,38 @@ class QuickModelDropdown extends ConsumerWidget {
       ),
     );
 
-    if (selected == null || !context.mounted) return;
+    if (picked == null || !context.mounted) return;
+    var selected = picked;
 
     if (selected == '__add_provider__') {
-      final added = await showDialog<bool>(
+      final added = await showDialog<String>(
         context: context,
-        builder: (_) => const ProviderConfigDialog(),
+        builder: (_) => const ProviderConfigDialog(showSources: true),
       );
-      if (added == true) {
-        ref.invalidate(providerListProvider);
+      if (added == null || !context.mounted) return;
+      final ProviderConfig? provider;
+      try {
+        final saved = await api.getProviders();
+        provider = saved.where((p) => p.enabled && p.name == added).firstOrNull;
+        if (provider != null && !ProviderDefaults.isCLIType(provider.type)) {
+          // The dialog made it the provider chats use. This chat only follows
+          // when no CLI agent answers in it.
+          final chatId = ref.read(activeChatIdProvider).valueOrNull;
+          if (first.cliType.isNotEmpty && chatId != null && chatId.isNotEmpty) {
+            await api.setChatCLIProvider(chatId, '');
+            ref.invalidate(activeChatCLIProviderProvider);
+          }
+        }
+      } catch (e) {
+        ref.read(errorMessageProvider.notifier).state =
+            L10n.t('switch_failed', {'e': FriendlyError.describeGeneric(e)});
+        return;
       }
-      return;
+      ref.invalidate(providerListProvider);
+      if (provider == null || !ProviderDefaults.isCLIType(provider.type) || !context.mounted) return;
+      // A CLI agent belongs to one chat: go on as if it had been picked here.
+      enabledProviders.add(provider);
+      selected = added;
     }
 
     final pickedModel = decodeModelSelection(selected);
@@ -1298,6 +1323,9 @@ class ChatTopBar extends ConsumerWidget {
       if (isCLIChat) const _CLIWorkdirBadge(),
       if (isCLIChat) const _CLIModelBadge(),
 
+      WordsDestinationBadge(
+        compact: MediaQuery.sizeOf(context).width < 1200,
+      ),
       const QuickModelDropdown(maxWidth: 200),
       const QuickEffortSelector(),
 
@@ -1625,7 +1653,11 @@ class ChatTopBar extends ConsumerWidget {
                     icon: Icons.visibility_off,
                     color: MemoTheme.warmBrown,
                     label: L10n.t('incognito_on'),
-                    tooltip: L10n.t('incognito_tooltip'),
+                    // Not remembered is not the same as not sent.
+                    tooltip: [
+                      L10n.t('incognito_tooltip'),
+                      watchWordsDestination(ref).explanation,
+                    ].where((line) => line.isNotEmpty).join('\n'),
                   ),
                   SizedBox(width: badgeGap),
                 ],
@@ -1693,8 +1725,10 @@ class ChatTopBar extends ConsumerWidget {
           // behind one overflow icon opening openMobileActionsSheet's
           // full-width, fully-labeled rows.
           if (showMenuButton) ...[
+            const WordsDestinationBadge(compact: true),
             QuickModelDropdown(
-              maxWidth: (MediaQuery.sizeOf(context).width * 0.42).clamp(110.0, 220.0),
+              // The mark takes its room from the button, not from the title.
+              maxWidth: (MediaQuery.sizeOf(context).width * 0.42 - 22).clamp(90.0, 198.0),
             ),
             IconButton(
               icon: Icon(Icons.more_vert, color: c.textDim),

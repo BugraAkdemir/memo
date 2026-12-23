@@ -2594,6 +2594,15 @@ class MemoApiClient {
     await _dio.put('/api/providers', data: config.toJson());
   }
 
+  /// Saves [config] in place of the provider called [oldName]. Everything that
+  /// uses the provider (chats, Orchestra, decisions, pictures) moves along.
+  Future<void> renameProvider(String oldName, ProviderConfig config) async {
+    await _dio.put(
+      '/api/providers',
+      data: {...config.toJson(), 'original_name': oldName},
+    );
+  }
+
   /// Delete a provider config. [name] disambiguates when multiple providers
   /// share the same type (the backend deletes by name when given).
   Future<void> deleteProvider(String type, {String? name}) async {
@@ -3206,6 +3215,17 @@ class MemoApiClient {
   /// Delete this install's data on the server and stop sharing.
   Future<Map<String, dynamic>> deleteTelemetryData() async {
     final res = await _dio.post('/api/telemetry/delete', data: <String, dynamic>{});
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
+  /// The switch "Only on this computer": {enabled, local_model_on_this_computer}.
+  Future<Map<String, dynamic>> getOnlyThisComputer() async {
+    final res = await _dio.get('/api/privacy/only-this-computer');
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
+  Future<Map<String, dynamic>> setOnlyThisComputer(bool on) async {
+    final res = await _dio.put('/api/privacy/only-this-computer', data: {'enabled': on});
     return _guard<Map<String, dynamic>>(res.data);
   }
 

@@ -5,6 +5,7 @@ import '../../../core/friendly_error.dart';
 import '../../../core/l10n.dart';
 import '../../../core/theme.dart';
 import '../../../providers/telemetry_provider.dart';
+import '../only_this_computer_switch.dart';
 
 class PrivacyTab extends ConsumerStatefulWidget {
   const PrivacyTab({super.key});
@@ -58,6 +59,7 @@ class _PrivacyTabState extends ConsumerState<PrivacyTab> {
           ),
         ),
         const SizedBox(height: 24),
+        const OnlyThisComputerSwitch(),
         Row(
           children: [
             Expanded(

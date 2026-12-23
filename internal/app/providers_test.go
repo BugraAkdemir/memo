@@ -3,10 +3,96 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"memo/internal/provider"
 )
+
+// The list that comes with a save is the list: a removed model stays removed.
+func TestUpdateProvider_ExplicitModelListReplacesTheSavedOne(t *testing.T) {
+	a := newSendMessageTestApp(t, &capturedRequests{})
+	ctx, cancel := context.WithCancel(context.Background())
+	a.lifecycleCtx = ctx
+	t.Cleanup(cancel)
+
+	ids := func() (out []string) {
+		cfg, _ := a.providerConfigByName("mine")
+		for _, m := range cfg.Models {
+			out = append(out, m.ID)
+		}
+		return out
+	}
+	cfg := provider.ProviderConfig{
+		Type: provider.ProviderCustom, Name: "mine", BaseURL: "http://127.0.0.1:1", Model: "a", ContextTokens: 1000,
+		Models: []provider.ConfiguredModel{{ID: "a"}, {ID: "b"}, {ID: "c"}},
+	}
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("models = %v", got)
+	}
+	cfg.Models = []provider.ConfiguredModel{{ID: "a"}}
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("models = %v after b and c were removed", got)
+	}
+	// The model in use belongs to the list, whatever the client sent.
+	cfg.Model = "d"
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a", "d"}) {
+		t.Errorf("models = %v, want the one in use added", got)
+	}
+	// An empty list is what a client sends for a provider that never had one.
+	cfg.Models = []provider.ConfiguredModel{}
+	if err := a.UpdateProvider(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); !slices.Equal(got, []string{"a", "d"}) {
+		t.Errorf("models = %v, an empty list must not wipe the saved choices", got)
+	}
+}
+
+// The card said "Connected" for every enabled provider that had not failed three
+// times in a row, a wrong key included.
+func TestGetProviders_ConnectedOnlyAfterARealAnswer(t *testing.T) {
+	a := newSendMessageTestApp(t, &capturedRequests{})
+	get := func() provider.ProviderConfig {
+		for _, p := range a.GetProviders() {
+			if p.Name == "test" {
+				return p
+			}
+		}
+		t.Fatal("provider not listed")
+		return provider.ProviderConfig{}
+	}
+	cfg := get()
+	cfg.Model = "asked-only-here" // results are kept per address, key and model
+	if err := a.providerCfgMgr.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if p := get(); p.Connected || p.Error != "" {
+		t.Errorf("before any call: connected=%v error=%q, want no claim", p.Connected, p.Error)
+	}
+	provider.NoteResult(cfg, errors.New("[custom] status 401: bad key"))
+	if p := get(); p.Connected || !strings.Contains(p.Error, "not accepted") {
+		t.Errorf("after a refused key: connected=%v error=%q", p.Connected, p.Error)
+	}
+	if err := a.TestProviderConnection(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if p := get(); !p.Connected || p.Error != "" {
+		t.Errorf("after a successful test: connected=%v error=%q", p.Connected, p.Error)
+	}
+}
 
 // TestIsSessionProviderName covers the check reinitProviderAndOrchestra uses
 // to stop a previously-active per-session provider (Claude Code CLI / Codex

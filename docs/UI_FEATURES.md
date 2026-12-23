@@ -30,6 +30,7 @@
 ### 2.2 Top Bar (_ChatTopBar)
 - Title + badges (incognito, agent, agent project)
 - Badge styles: icon + label, colored bg 12% alpha
+- **Where the words go** (`widgets/words_destination_badge.dart`), next to the model button: "On this computer", "Sent to <vendor>" or "Blocked" (icon only below 1200 px; a tap explains it). Also in the Incognito tooltip. The switch "Only on this computer" is in Settings › Privacy
 - Action buttons: Undo (agent), WhatsApp toggle, Export (markdown)
 - **Model picker** (`widgets/model_picker.dart`, v4.6.0): a panel, not a popup menu. Height capped to the room below the button, scrolls inside, search box once there are more than seven rows, foldable vendor sections, model-family logos, readable names from `prettyModelName` ("Gemini 3.7 Flash" + a "High" tag; the raw id is what is stored and sent). Subscriptions models carry a remaining-allowance badge (`quota_badge.dart`) and time to refill; the picker re-reads quota 2.5 s after opening and every 50 s. `chat_input.dart`'s own switcher still lists raw ids
 
@@ -39,6 +40,7 @@
 - **Context ring** (`widgets/context_ring.dart`, in the engine strip at the foot of the chat, v4.6.0): an 18 px ring filled to the share of the model's window in use — accent, amber within 15 points of the auto-compact threshold, red at/over it; tooltip "Context window: N% full". Tapping it opens a popover anchored above it (`ContextReportView`): used / window and provider · model, a segmented bar, one row per part (messages, summarized earlier conversation, system prompt, memory, skills, tool definitions, new message) with tokens and % of the window, free space, the auto-compact buffer, a note when a summary replaces N messages, whether the figure is the provider's real count or a `~` estimate, and — for a Subscriptions model — "Usage limits": session (5h) / weekly (7d) / "N-hour/N-day limit" / "This model" meters with "% left", a bar and "Resets in …". Re-read when a turn starts or ends and whenever the popover opens (`contextReportProvider`, `GET /api/context`); renders nothing if the backend cannot answer
 - **Live progress line** (`stream_progress.dart`, v4.6.0): while a turn runs, the current phase and a one-second elapsed timer ("The model is thinking · 0:45"); orange "no word from the server" after 30 s of silence. The backend's 10-second `heartbeat` chunks keep the idle timeout from firing during a quiet thinking phase
 - **Usage-limit card** (`quota_notice_card.dart`, v4.6.0): shown when a turn failed because the allowance ran out — countdown to the refill, an "automatically continue when it resets" checkbox (default on, device preference `memo_quota_auto_continue`) and "Continue now"; at the refill time `continue` is typed into the chat. A `quota_low` marker shows a one-off low-allowance warning. In memory only, one card per chat
+- **Try with another model** (`failed_answer_card.dart`): stands above the message box while the last answer is a failure. Opens the model list and asks the same question again with the picked model (a question with a file has to be sent again by hand). Not shown while Orchestra or a task chooses the models
 
 ### 2.4 Message Bubbles (chat_message_list.dart)
 
@@ -240,7 +242,7 @@
 - Reorganized (v3.3.4) into a **searchable, grouped rail** with a search box up top, replacing the old flat row of ~20 tabs
 - Left panel: grouped tab rail
 - Right panel: content area
-- Includes (non-exhaustive): General (incl. Minimal Mode, per-sub-feature overrides, mascot toggle + skin picker), Providers, CLI Connections (Claude Code/Codex install check), Llama, Memory, Cloud Sync, Identity, Orchestra, Agent Permissions, **Code Sub-Mode Prompts** (edit the Plan/Auto/Build system prompts), Skills, Learning (Proactive), Live Mode (engine + voice config), Stats (Usage), Beta Features, Remote Access, Accounts (self-hosted multi-user), Backup/Restore, Report Bug, About
+- Includes (non-exhaustive): General (incl. Minimal Mode, per-sub-feature overrides, mascot toggle + skin picker), Providers, CLI Connections (Claude Code/Codex install check, with a switch per agent that shows it in the chats' model list; opening the page adds nothing), Llama, Memory, Cloud Sync, Identity, Orchestra, Agent Permissions, **Code Sub-Mode Prompts** (edit the Plan/Auto/Build system prompts), Skills, Learning (Proactive), Live Mode (engine + voice config), Stats (Usage), Beta Features, Remote Access, Accounts (self-hosted multi-user), Backup/Restore, Report Bug, About
 - Tabs (original set, still present in some form):
 
 ### General
@@ -252,9 +254,10 @@
 - Desktop mascot toggle + skin picker (live preview), v4.5.0
 
 ### Providers
+- **What should answer you?** (`model_sources_card.dart`): the four ways to get a model side by side — local, API key, subscription, CLI agent — each with one sentence, where the words go and its button. At the top of Providers, Subscriptions, CLI Connections and of "Add provider" in the chat
 - Provider cards: name, active status
 - Configure, Test, Delete buttons
-- Add Provider button — providers with a genuine free tier carry a green badge and sit in their own group ("Have a free model"); OpenRouter, Kilo Code, OpenCode Zen and Cline offer a **Pick a free model** button that selects a working $0 model in one click (v4.6.0). Cline is new in v4.6.0
+- Add Provider button — providers with a genuine free tier carry a green badge and sit in their own group ("Have a free model"); OpenRouter, Kilo Code and Cline offer a **Pick a free model** button that selects a working $0 model in one click (v4.6.0). Cline is new in v4.6.0. A pasted key is recognised and tried right away, the result stands under the field, every API provider has a model list ("Select"), and saving switches the chats to the new provider. Provider cards have a **Use in chat** button
 - Active provider indicator
 
 ### Llama

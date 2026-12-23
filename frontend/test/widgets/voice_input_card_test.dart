@@ -34,21 +34,25 @@ void main() {
   setUp(() => L10n.setLocale(MemoLocale.en));
 
   Future<ProviderContainer> pump(WidgetTester tester, _Api api) async {
+    final container = ProviderContainer(
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        authGateProvider.overrideWith(
+          (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(authGateProvider, (_, _) {});
+    await container.read(authGateProvider.future);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          apiClientProvider.overrideWithValue(api),
-          authGateProvider.overrideWith(
-            (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
-          ),
-        ],
+      UncontrolledProviderScope(
+        container: container,
         child: const MaterialApp(home: Scaffold(body: VoiceInputCard())),
       ),
     );
     await tester.pumpAndSettle();
-    return ProviderScope.containerOf(
-      tester.element(find.byType(VoiceInputCard)),
-    );
+    return container;
   }
 
   bool switchIsOn(WidgetTester tester) =>

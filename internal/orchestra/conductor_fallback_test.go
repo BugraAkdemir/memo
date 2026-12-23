@@ -25,7 +25,8 @@ func twoProviderConfigs() []provider.ProviderConfig {
 // invalid, to another vendor's API.
 func TestTryFallbackProviders_UsesOwnModelNotFailedProvidersModel(t *testing.T) {
 	f := newMockFactory()
-	f.set("claude", openAIMock("fallback response")) // name is arbitrary; Name() isn't checked here
+	claude := openAIMock("fallback response") // name is arbitrary; Name() isn't checked here
+	f.set("claude", claude)
 
 	c := NewConductor(DefaultConfig(), f.factory, twoProviderConfigs)
 
@@ -52,6 +53,10 @@ func TestTryFallbackProviders_UsesOwnModelNotFailedProvidersModel(t *testing.T) 
 		t.Errorf("fallback provider created with Model = %q, want its own configured %q (not the failed provider's %q)",
 			gotCfg.Model, "claude-3-5-sonnet-20241022", task.ModelName)
 	}
+	// Providers prefer the request's model over their own config.
+	if got := claude.LastRequest().Model; got != "claude-3-5-sonnet-20241022" {
+		t.Errorf("fallback request carries Model = %q, want the fallback provider's own", got)
+	}
 }
 
 // TestCreateProviderForType_FallbackKeepsOwnModel is CreateProviderForType's
@@ -67,8 +72,12 @@ func TestCreateProviderForType_FallbackKeepsOwnModel(t *testing.T) {
 		}
 	})
 
-	if _, err := c.CreateProviderForType("nonexistent-type", "gpt-4o"); err != nil {
+	_, used, err := c.CreateProviderForType("nonexistent-type", "gpt-4o")
+	if err != nil {
 		t.Fatalf("CreateProviderForType() error = %v", err)
+	}
+	if used.Model != "claude-3-5-sonnet-20241022" {
+		t.Errorf("returned config has Model = %q, want the one that will answer", used.Model)
 	}
 
 	gotCfg, ok := f.lastConfigFor("claude")

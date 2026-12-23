@@ -204,9 +204,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Check your internet.'), findsNothing);
     // The vision add-on is not offered; the model in three files is one choice.
-    final button = find.textContaining(L10n.t('download'));
-    await tester.ensureVisible(button.last);
-    await tester.tap(button.last);
+    final button = find.textContaining('${L10n.t('download')} · ');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
     await tester.pump();
     expect(api.downloads, ['acme/big/big-Q4_K_M-00001-of-00003.gguf']);
     await tester.pump(const Duration(seconds: 5));

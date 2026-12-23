@@ -83,6 +83,9 @@ void main() {
     final client = MemoApiClient(baseUrl: 'http://memo.test');
     adapter = _Adapter();
     client.dio.httpClientAdapter = adapter;
+    // The microphone button looks for its plugin.
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('com.llfbandit.record/messages'), (_) async => null);
     container = ProviderContainer(overrides: [
       apiClientProvider.overrideWithValue(client),
       prefsProvider.overrideWithValue(prefs),

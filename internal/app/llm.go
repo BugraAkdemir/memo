@@ -334,8 +334,11 @@ func (a *App) resolveAgentProvider() (*provider.Router, string, string, error) {
 // provider name + model, used as the agent's fallback in combined Orchestra+Agent
 // mode when no separate active provider is configured. Also returns that
 // provider's own configured EffortLevel (pc keeps every field from the
-// matched config except Model, which the caller overrides).
+// matched config except Model, which the caller overrides; "" keeps it too).
 func (a *App) agentRouterFromProviderName(providerName, model string) (*provider.Router, string, string, error) {
+	if orchestra.IsLocal(providerName) {
+		return a.localLlamaAgentRouter()
+	}
 	a.providerMu.RLock()
 	cfgMgr := a.providerCfgMgr
 	a.providerMu.RUnlock()
@@ -347,8 +350,10 @@ func (a *App) agentRouterFromProviderName(providerName, model string) (*provider
 	for _, p := range enabled {
 		if p.Name == providerName {
 			pc := p
-			pc.Model = model
-			return provider.NewRouter([]provider.ProviderConfig{pc}), model, pc.EffortLevel, nil
+			if model != "" {
+				pc.Model = model
+			}
+			return provider.NewRouter([]provider.ProviderConfig{pc}), pc.Model, pc.EffortLevel, nil
 		}
 	}
 	// Fall back to Type match for backward compatibility: the Orchestra ChiefType
@@ -357,8 +362,10 @@ func (a *App) agentRouterFromProviderName(providerName, model string) (*provider
 	for _, p := range enabled {
 		if string(p.Type) == providerName {
 			pc := p
-			pc.Model = model
-			return provider.NewRouter([]provider.ProviderConfig{pc}), model, pc.EffortLevel, nil
+			if model != "" {
+				pc.Model = model
+			}
+			return provider.NewRouter([]provider.ProviderConfig{pc}), pc.Model, pc.EffortLevel, nil
 		}
 	}
 	return nil, "", "", fmt.Errorf("orchestra chief provider %q is not enabled", providerName)
@@ -1007,7 +1014,7 @@ func (a *App) callAgentWithOrchestra(ctx context.Context, messages []api.Message
 			// buildActiveSkillPrompt() again here would duplicate them for
 			// every real caller of this function, which all build messages
 			// that way.
-			conversationCtx = "Sistem talimatları: " + systemPrompt + "\n\n---\n\n" + conversationCtx
+			conversationCtx = "System instructions: " + systemPrompt + "\n\n---\n\n" + conversationCtx
 		}
 
 		// Only the chief talks to the user with its own words. Plan/task
@@ -1092,9 +1099,17 @@ func (a *App) callAgentWithOrchestra(ctx context.Context, messages []api.Message
 		// history (pMsgs), never a fabricated assistant claim about what
 		// happened — that's what caused the self-fulfilling "I don't have
 		// tool access" failures this replaces (see RunAgentTasks).
-		agentRunner := func(taskCtx context.Context, taskPrompt string, onEvent func(string)) (string, error) {
+		// The task runs on the model its role was given, whatever the chat uses.
+		agentRunner := func(taskCtx context.Context, task orchestra.OrchestraTask, taskPrompt string, onEvent func(string)) (string, error) {
+			router, model, effort, rerr := a.orchestraTaskRouter(task)
+			if rerr != nil {
+				return "", rerr
+			}
+			if router == nil {
+				router, model, effort = agentRouter, modelName, effortLevel
+			}
 			taskMsgs := append(append([]provider.Message{}, pMsgs...), provider.Message{Role: "user", Content: taskPrompt})
-			streamCh, err := a.agentExecutor.RunStreamWithRouter(taskCtx, agentRouter, sessionID, modelName, effortLevel, taskMsgs, func(ev agent.AgentEvent) {
+			streamCh, err := a.agentExecutor.RunStreamWithRouter(taskCtx, router, sessionID, model, effort, taskMsgs, func(ev agent.AgentEvent) {
 				agentEventsMu.Lock()
 				agentEvents = append(agentEvents, ev)
 				agentEventsMu.Unlock()
@@ -1204,8 +1219,8 @@ func (a *App) callAgentWithOrchestra(ctx context.Context, messages []api.Message
 				a.endInterruptedTurn(turnCtx, outCh, start, 0, partial, partial != "", userMsg, sessionID, &meta, events)
 				return
 			}
-			a.recordStreamError(ctx, userMsg, a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ")+err.Error(), sessionID, events)
-			trySend(ctx, outCh, api.StreamChunk{Error: a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ") + err.Error(), Done: true})
+			a.recordStreamError(ctx, userMsg, a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ")+a.orchestraErrText(err), sessionID, events)
+			trySend(ctx, outCh, api.StreamChunk{Error: a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ") + a.orchestraErrText(err), Done: true})
 			return
 		}
 
@@ -1283,7 +1298,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 
 			conversationCtx := buildConversationContext(messages, userPrompt)
 			if systemPrompt != "" {
-				conversationCtx = "Sistem talimatları: " + systemPrompt + "\n\n---\n\n" + conversationCtx
+				conversationCtx = "System instructions: " + systemPrompt + "\n\n---\n\n" + conversationCtx
 			}
 
 			start := time.Now()
@@ -1356,7 +1371,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 				// above) uses recordStreamError instead, which persists the
 				// error text itself; do the same here, keeping any partial
 				// content that did stream before the failure.
-				errMsg := "⚠️ " + err.Error()
+				errMsg := "⚠️ " + a.orchestraErrText(err)
 				saved := errMsg
 				if fullBufStr != "" {
 					saved = fullBufStr + "\n\n" + errMsg
@@ -2251,6 +2266,10 @@ func (a *App) callLLM(ctx context.Context, messages []api.Message, category stri
 		if userPrompt == "" {
 			return "⚠️ No user message found"
 		}
+		if chief := a.orchestraConductor.Config().ChiefType; category != categoryChat && a.providerNameIsOptInOnly(chief) {
+			logx.Printf("LLM: skipping %s call — the Orchestra chief is a web chat, which only answers your own messages", category)
+			return ""
+		}
 		// callLLM is a single-completion helper (chat titles, routine
 		// parsing, memory summaries, proactive checks — see its callers) —
 		// it must not go through Run/RunWithProgress, which forces the
@@ -2263,7 +2282,7 @@ func (a *App) callLLM(ctx context.Context, messages []api.Message, category stri
 		defer cancel()
 		finalResponse, err := a.orchestraConductor.RunSingle(octx, systemPrompt, userPrompt)
 		if err != nil {
-			return "⚠️ " + err.Error()
+			return "⚠️ " + a.orchestraErrText(err)
 		}
 		// Orchestra's RunSingle exposes no usage info — estimate both sides
 		// the same way the orchestra branch of callLLMStream already does.

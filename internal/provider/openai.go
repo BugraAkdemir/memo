@@ -9,6 +9,7 @@ import (
 	"io"
 	"memo/internal/logx"
 	"net/http"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -150,12 +151,20 @@ func (p *openAIProvider) ListModels(ctx context.Context) ([]string, error) {
 
 	var result struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID      string `json:"id"`
+			Created any    `json:"created"` // a number, but not on every gateway
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, err
 	}
+	// Newest first where the vendor says how old a model is: OpenAI itself lists
+	// them in no order at all.
+	sort.SliceStable(result.Data, func(i, j int) bool {
+		a, _ := result.Data[i].Created.(float64)
+		b, _ := result.Data[j].Created.(float64)
+		return a > b
+	})
 	models := make([]string, 0, len(result.Data))
 	for _, m := range result.Data {
 		models = append(models, m.ID)

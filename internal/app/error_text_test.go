@@ -34,6 +34,35 @@ func TestFriendlyError_ReportedSafetyRefusal(t *testing.T) {
 	}
 }
 
+func TestProviderProblem(t *testing.T) {
+	a := &App{cfg: &config.AppConfig{}}
+	for _, tc := range []struct{ name, raw, code, contains string }{
+		{"wrong key", "chat: [openai] authentication error (status 401): Incorrect API key provided; list: [openai] authentication error (status 401): x", "key", "not accepted"},
+		{"wrong key, Google", "[gemini] status 400: API key not valid. Please pass a valid API key.", "key", "not accepted"},
+		{"no credit, OpenAI", "[openai] provider rate limited: You exceeded your current quota, please check your plan and billing details.", "credit", "no credit"},
+		{"no credit, Claude", "[claude] status 400: Your credit balance is too low to access the API", "credit", "no credit"},
+		{"no credit, gateway", "[openrouter] status 402: Insufficient credits", "credit", "no credit"},
+		{"offline", "Get \"https://api.openai.com/v1/models\": dial tcp: lookup api.openai.com: no such host", "network", "No connection"},
+		{"too slow", "context deadline exceeded", "network", "No connection"},
+		{"retired model", "server is reachable, but the selected model did not answer: [claude] status 404: model: x", "model", "not found"},
+		{"not allowed", "[openai] authentication error (status 403): project has no access", "access", "not allowed"},
+		{"known elsewhere", "[custom] status 503: overloaded", "other", "can't answer right now"},
+		{"unknown", "something odd", "other", "something odd"},
+		{"empty", "", "other", "did not answer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, msg := a.ProviderProblem(tc.raw)
+			if code != tc.code || !strings.Contains(msg, tc.contains) {
+				t.Errorf("ProviderProblem(%q) = %q, %q; want %q and %q", tc.raw, code, msg, tc.code, tc.contains)
+			}
+		})
+	}
+	a.cfg.Identity.UILanguage = "tr"
+	if _, msg := a.ProviderProblem("status 401: x"); !strings.Contains(msg, "anahtar") {
+		t.Errorf("Turkish text = %q", msg)
+	}
+}
+
 func TestFriendlyError_KnownFailures(t *testing.T) {
 	cases := []struct {
 		name, raw, wantEN, wantTR string

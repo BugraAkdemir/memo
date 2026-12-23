@@ -61,7 +61,7 @@ Multi-model orchestration enables multiple LLMs to collaborate:
   1. **Plan** — Chief model receives the user request with a system prompt describing available expert roles. It outputs a JSON plan with tasks, role assignments, and dependency graph.
   2. **Execute** — Tasks run in parallel (independent) or sequential (based on `depends_on`). Each task creates a fresh provider instance for its assigned model. Retry logic handles transient failures with exponential backoff.
   3. **Synthesize** — Chief model receives all task results and produces a coherent final response.
-- **Provider Bypass:** Unlike normal chat mode, orchestra creates providers directly via factory rather than going through `provider.Router`. This means no fallback chain at the provider level — each role is pinned to its configured model.
+- **Provider Bypass:** Unlike normal chat mode, orchestra creates providers directly via factory rather than going through `provider.Router`. A failed role or chief may fall back only to the other providers this Orchestra itself uses (never to a web chat, a CLI agent or a provider that is merely configured), and "local" never falls back at all.
 - **Progress Streaming:** Each phase emits typed progress updates (`ProgressPlan`, `ProgressTaskStart`, `ProgressTaskChunk`, `ProgressSynthChunk`, etc.) that the frontend renders in real-time.
 
 ## 9. Backend-Wide Panic Recovery (`internal/logx`)

@@ -16,6 +16,8 @@ import 'package:memo_flutter/widgets/settings_dialog.dart';
 /// A switch in Settings that failed jumped back, and the message explaining it
 /// lay behind the window. The same overrides as settings_dialog_test.dart keep
 /// the dialog off the network.
+const _first = 'first message', _second = 'second message';
+
 void main() {
   testWidgets('an app-wide message appears inside the open Settings window',
       (tester) async {
@@ -61,13 +63,13 @@ void main() {
     await tester.pump();
 
     TopMessenger.of(appContext).showSnackBar(
-      const SnackBar(content: Text('first message')),
+      const SnackBar(content: Text(_first)),
     );
     await tester.pump();
     expect(
       find.descendant(
         of: find.byType(SettingsDialog),
-        matching: find.text('first message'),
+        matching: find.text(_first),
       ),
       findsOneWidget,
     );
@@ -76,10 +78,10 @@ void main() {
     rebuild(() => settingsOpen = false);
     await tester.pump();
     TopMessenger.of(appContext).showSnackBar(
-      const SnackBar(content: Text('second message')),
+      const SnackBar(content: Text(_second)),
     );
     await tester.pump();
-    expect(find.text('second message'), findsOneWidget);
+    expect(find.text(_second), findsOneWidget);
     // Let both snack bars run out, so no timer outlives the test.
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 1));

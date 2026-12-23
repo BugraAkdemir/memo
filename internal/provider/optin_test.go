@@ -56,6 +56,35 @@ func TestRouter_OptInOnlyProviderIsUsedOnlyWhenPinned(t *testing.T) {
 	}
 }
 
+// A CLI agent runs on the person's files with its own permissions: next to other
+// providers it is never what an unpinned router walks on to.
+func TestRouter_CLIAgentIsNeverAFallback(t *testing.T) {
+	calls := 0
+	old := externalConstructors[ProviderCodexCLI]
+	RegisterConstructor(ProviderCodexCLI, func(ProviderConfig) (Provider, error) { return optInStub{&calls}, nil })
+	t.Cleanup(func() {
+		if old != nil {
+			externalConstructors[ProviderCodexCLI] = old
+		} else {
+			delete(externalConstructors, ProviderCodexCLI)
+		}
+	})
+	cli := ProviderConfig{Name: "codex", Type: ProviderCodexCLI, Model: "m", Enabled: true}
+	dead := ProviderConfig{Name: "dead", Type: ProviderCustom, BaseURL: "http://127.0.0.1:1", Model: "m", Enabled: true}
+	req := ChatRequest{Messages: []Message{TextMessage("user", "hi")}}
+
+	if _, err := NewRouter([]ProviderConfig{dead, cli}).ChatCompletion(context.Background(), req); err == nil {
+		t.Error("the router answered although the only API provider is down")
+	}
+	if calls != 0 {
+		t.Fatalf("the CLI agent was started %d time(s) as a fallback", calls)
+	}
+	// A router made for it alone is a direct choice.
+	if _, err := NewRouter([]ProviderConfig{cli}).ChatCompletion(context.Background(), req); err != nil || calls != 1 {
+		t.Errorf("own router: err=%v calls=%d, want one answered call", err, calls)
+	}
+}
+
 // "Test connection" sends a real message. For a web chat that is a real
 // conversation in the person's account, so it must not send anything.
 func TestTestConnection_SendsNothingToAnOptInOnlyProvider(t *testing.T) {

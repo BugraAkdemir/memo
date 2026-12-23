@@ -121,9 +121,9 @@ func TestAttachedDocument_InIncognitoLeavesNothingBehind(t *testing.T) {
 	}
 	srv.requests.mu.Lock()
 	defer srv.requests.mu.Unlock()
-	var asked []string // without the lookups of what the model can do, which carry nothing
+	var asked []string // without the lookups of what the model can do, which name only the model
 	for _, body := range srv.requests.bodies {
-		if body != "" {
+		if strings.Contains(body, `"messages"`) || strings.Contains(body, "secret") {
 			asked = append(asked, body)
 		}
 	}

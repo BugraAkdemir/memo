@@ -45,3 +45,35 @@ func TestReplyModelPersistsIndependentlyOfAutonomyPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRenameProvider_ReplyAndBriefingModelFollow(t *testing.T) {
+	s, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	ctx := context.Background()
+	if err := s.RenameProvider(ctx, "old", "new"); err != nil {
+		t.Fatalf("nothing saved yet: %v", err)
+	}
+	p, err := s.Preferences(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Briefing.Model = BriefingModel{Provider: "old", Model: "m"}
+	if err := s.SavePreferences(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveReplyModel(ctx, ReplyModel{Provider: "untouched", Model: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameProvider(ctx, "old", "new"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = s.Preferences(ctx); err != nil || p.Briefing.Model != (BriefingModel{Provider: "new", Model: "m"}) {
+		t.Errorf("briefing model = %+v, %v", p.Briefing.Model, err)
+	}
+	if m, err := s.ReplyModel(ctx); err != nil || m.Provider != "untouched" {
+		t.Errorf("reply model = %+v, %v", m, err)
+	}
+}

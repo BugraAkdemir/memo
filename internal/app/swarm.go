@@ -17,6 +17,7 @@ import (
 	"memo/internal/api"
 	"memo/internal/config"
 	"memo/internal/llama"
+	"memo/internal/localonly"
 	"memo/internal/logx"
 	"memo/internal/swarm"
 )
@@ -247,6 +248,9 @@ func (a *App) HostSwarmStart(ctxSize int) error {
 	if err := a.requireSwarmBeta(); err != nil {
 		return err
 	}
+	if localonly.On() {
+		return a.onlyThisComputerError(a.t("Swarm'daki diğer bilgisayarlar", "the other computers of the Swarm"))
+	}
 
 	a.swarmMu.Lock()
 	if a.swarmCoordinator == nil || a.swarmCoordinator.RoomCode() == "" {
@@ -332,6 +336,11 @@ func (a *App) HostSwarmStart(ctxSize int) error {
 		a.swarmMu.Unlock()
 		_ = srv.Stop()
 		return errors.New(a.t("swarm: oda yükleme sırasında kapatıldı", "swarm: room was closed during model load"))
+	}
+	if localonly.On() { // turned on while the model was loading
+		a.swarmMu.Unlock()
+		_ = srv.Stop()
+		return a.onlyThisComputerError(a.t("Swarm'daki diğer bilgisayarlar", "the other computers of the Swarm"))
 	}
 	if !srv.IsRunning() {
 		a.swarmMu.Unlock()

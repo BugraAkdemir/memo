@@ -50,7 +50,7 @@ func (r *Router) UpdateConfigs(configs []ProviderConfig) {
 			logx.Printf("STT: invalid provider config for %s: %v", cfg.Type, err)
 			continue
 		}
-		p, err := NewProvider(cfg)
+		p, err := newProvider(cfg) // allowed is asked before each request
 		if err != nil {
 			logx.Printf("STT: failed to create provider %s: %v", cfg.Type, err)
 			continue
@@ -100,6 +100,10 @@ func (r *Router) Transcribe(ctx context.Context, audioData []byte) (string, erro
 
 	var lastErr error
 	for _, entry := range entries {
+		if err := allowed(entry.cfg); err != nil {
+			lastErr = err
+			continue
+		}
 		text, err := entry.Transcribe(ctx, audioData)
 		if err == nil {
 			r.resetFailCount(entry)

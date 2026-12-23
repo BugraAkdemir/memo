@@ -359,6 +359,7 @@ flowchart TD
 ### Privacy and Security
 
 - **Local-first.** Config files are `0600`; Incognito mode leaves no trace; the observer stores timestamps, never message content; both local gateway endpoints require their key for any non-loopback caller; imported skills never activate themselves.
+- **"Only on this computer"** (Settings → Privacy): one switch blocks every cloud model, CLI agent, voice service, helper call and fallback, enforced in the backend. A mark next to the model's name always says where your words go.
 - **Mail is hostile text.** Deterministic injection checks, an optional second review that fails closed, a tool-limited research assistant and an outgoing secret scan ([details](docs/MAIL_SECURITY.md)).
 - **Signed updates.** Every download is checked against a manifest signed by the maintainer; a mismatch is deleted and nothing is installed.
 - **Cloud sync is optional and encrypted before upload:** Google Drive backup with AES-256-GCM and PBKDF2 (600K iterations).

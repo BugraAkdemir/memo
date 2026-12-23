@@ -663,12 +663,10 @@ func TestHandleKiloModels_RejectsNonPost(t *testing.T) {
 
 // ─── OpenCode Zen's rich (free-aware) model browser ───
 
-// TestFetchOpenCodeZenModels_DerivesIsFreeFromIDSuffix is the actual point
-// of this fetcher over the generic ListModels path: OpenCode Zen's /models
-// response carries no pricing/free field at all, only a "-free" suffix on
-// the id itself for genuinely free models (verified against the real,
-// live catalog).
-func TestFetchOpenCodeZenModels_DerivesIsFreeFromIDSuffix(t *testing.T) {
+// OpenCode Zen's "-free" models answer only inside the OpenCode app (403
+// FreeTierError elsewhere, key or not). They used to be flagged as free here,
+// which made "Pick a free model" choose one that refuses every message.
+func TestFetchOpenCodeZenModels_LeavesOutModelsOnlyOpenCodeCanUse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"data": []map[string]interface{}{
@@ -687,14 +685,8 @@ func TestFetchOpenCodeZenModels_DerivesIsFreeFromIDSuffix(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetchOpenCodeZenModels() error = %v", err)
 	}
-	if len(models) != 2 {
-		t.Fatalf("got %d models, want 2", len(models))
-	}
-	if models[0].IsFree {
-		t.Errorf("claude-sonnet-5 (no -free suffix) reported as free")
-	}
-	if !models[1].IsFree {
-		t.Errorf("deepseek-v4-flash-free (-free suffix) not reported as free")
+	if len(models) != 1 || models[0].ID != "claude-sonnet-5" || models[0].IsFree {
+		t.Fatalf("models = %+v, want only the paid one, not marked as free", models)
 	}
 }
 

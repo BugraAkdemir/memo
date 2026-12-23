@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"memo/internal/logx"
 	"time"
@@ -11,6 +12,7 @@ import (
 	// for why it can't be imported by internal/provider directly.
 	_ "memo/internal/agentcli"
 	"memo/internal/config"
+	"memo/internal/localonly"
 	"memo/internal/orchestra"
 	"memo/internal/provider"
 	"memo/internal/telemetry"
@@ -25,17 +27,17 @@ func (a *App) GetProviders() []provider.ProviderConfig {
 		return nil
 	}
 	configs := a.providerCfgMgr.GetAll()
-	a.providerMu.RLock()
-	router := a.providerRouter
-	a.providerMu.RUnlock()
-	if router != nil {
-		active := router.ActiveProviders()
-		activeMap := make(map[string]bool)
-		for _, cfg := range active {
-			activeMap[cfg.Name] = true
+	for i, cfg := range configs {
+		configs[i].OnThisComputer = provider.OnThisComputer(cfg)
+		// "Connected" is something that happened: the last message or test with
+		// exactly this key and model went through. Nothing is claimed before.
+		errText, known := provider.LastResult(cfg)
+		if !cfg.Enabled || !known {
+			continue
 		}
-		for i, cfg := range configs {
-			configs[i].Connected = activeMap[cfg.Name]
+		configs[i].Connected = errText == ""
+		if errText != "" {
+			_, configs[i].Error = a.ProviderProblem(errText)
 		}
 	}
 	return configs
@@ -43,13 +45,25 @@ func (a *App) GetProviders() []provider.ProviderConfig {
 
 // UpdateProvider saves a provider config and rebuilds the router.
 func (a *App) UpdateProvider(cfg provider.ProviderConfig) error {
+	return a.saveProvider(cfg.Name, cfg)
+}
+
+// saveProvider saves cfg in place of the provider called oldName, or as a new
+// one, and rebuilds the router.
+func (a *App) saveProvider(oldName string, cfg provider.ProviderConfig) error {
 	if a.providerCfgMgr == nil {
 		return fmt.Errorf("provider system not initialized")
 	}
-	// Older clients send only the active model. Preserve their earlier choices.
-	if cfg.Models == nil {
+	// A list the client sent replaces the saved one, so that a removed model is
+	// gone; the model in use is always part of it. Older clients send only the
+	// active model: preserve their earlier choices.
+	if len(cfg.Models) > 0 {
+		if cfg.Model != "" && cfg.ModelKind(cfg.Model) == "" {
+			cfg.Models = append(cfg.Models, provider.ConfiguredModel{ID: cfg.Model})
+		}
+	} else {
 		for _, old := range a.providerCfgMgr.GetAll() {
-			if old.Name == cfg.Name {
+			if old.Name == oldName {
 				if old.Type == cfg.Type && old.APIKey == "" && cfg.APIKey != "" && !old.Enabled && len(old.Models) == 0 {
 					break // an empty template of an older installer, not a choice to keep
 				}
@@ -67,13 +81,20 @@ func (a *App) UpdateProvider(cfg provider.ProviderConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	if err := a.providerCfgMgr.Set(cfg); err != nil {
+	if oldName == cfg.Name {
+		if err := a.providerCfgMgr.Set(cfg); err != nil {
+			return err
+		}
+	} else if err := a.providerCfgMgr.Rename(oldName, cfg); err != nil {
 		return err
 	}
 	telemetry.NoteMilestone("provider_added")
 	configs := a.providerCfgMgr.GetEnabled()
 
 	a.providerMu.Lock()
+	if oldName != "" && a.activeProviderName == oldName {
+		a.activeProviderName = cfg.Name
+	}
 	a.providerRouter = provider.NewRouter(configs)
 	// Re-apply the active provider restriction: NewRouter starts with no active
 	// provider, so without this the router would forget the user's selection after
@@ -170,7 +191,12 @@ func (a *App) TestProviderConnection(cfg provider.ProviderConfig) error {
 	if a.providerCfgMgr == nil {
 		return fmt.Errorf("provider system not initialized")
 	}
-	return a.providerCfgMgr.TestConnection(&cfg)
+	err := a.providerCfgMgr.TestConnection(&cfg)
+	var blocked *localonly.Error
+	if !provider.IsOptInOnly(cfg.Type) && !errors.As(err, &blocked) { // else nothing was tried
+		provider.NoteResult(cfg, err)
+	}
+	return err
 }
 
 // reinitProviderAndOrchestra reloads providers.json and orchestra.json from
@@ -258,16 +284,7 @@ func (a *App) reinitProviderAndOrchestra() {
 	orchestraCfg := orchestra.LoadConfig(config.DataPath("orchestra.json"))
 	a.orchestraConductor = orchestra.NewConductor(
 		orchestraCfg,
-		func(cfg provider.ProviderConfig) (provider.Provider, error) {
-			if a.providerRouter == nil {
-				return nil, fmt.Errorf("provider router not initialized, cannot create %s/%s", cfg.Type, cfg.Model)
-			}
-			p, ok := a.providerRouter.GetProvider(cfg.Name)
-			if !ok {
-				return nil, fmt.Errorf("provider %s not found in router (disabled or not configured), enable it in API Providers", cfg.Name)
-			}
-			return p, nil
-		},
+		a.orchestraProvider,
 		func() []provider.ProviderConfig {
 			if a.providerCfgMgr == nil {
 				return nil
@@ -275,6 +292,8 @@ func (a *App) reinitProviderAndOrchestra() {
 			return a.providerCfgMgr.GetAll()
 		},
 	)
+	a.orchestraConductor.SetErrorText(a.orchestraErrText)
+	a.orchestraConductor.SetTranslate(a.t)
 	a.providerMu.Unlock()
 
 	if hctx != nil {

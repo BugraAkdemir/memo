@@ -351,26 +351,33 @@ func TestTaskList_DoesNotStartWithAnUnusableProvider(t *testing.T) {
 	}
 }
 
-// The provider is switched off while the list works: it ends there, and the rest
-// of it does not go to the one the chats use.
+// The provider is switched off while the list works, after an item or in the middle
+// of an answer: it ends there, and the rest of it does not go to the one the chats use.
 func TestTaskList_EndsWhenItsProviderIsLost(t *testing.T) {
-	h := NewHarness(t)
-	home := addHomeProvider(t, h, true)
-	home.Script = func(_ int, req FakeChatRequest) FakeChatResponse {
-		if isReviewCall(req) {
-			setHomeProvider(t, h, home, false)
-			return FakeChatResponse{Text: `{"approved": true, "feedback": ""}`}
-		}
-		return FakeChatResponse{Text: "done"}
+	for first, duringReview := range map[string]bool{"done": true, "pending": false} {
+		t.Run("first item "+first, func(t *testing.T) {
+			h := NewHarness(t)
+			home := addHomeProvider(t, h, true)
+			home.Script = func(_ int, req FakeChatRequest) FakeChatResponse {
+				if isReviewCall(req) == duringReview {
+					setHomeProvider(t, h, home, false)
+					if !duringReview {
+						panic(http.ErrAbortHandler) // cuts the connection
+					}
+					return FakeChatResponse{Text: `{"approved": true, "feedback": ""}`}
+				}
+				return FakeChatResponse{Text: "done"}
+			}
+			tl := createListFromTaskMd(t, h, "# mod: worker\n# sağlayıcı: home\n\n- [ ] first private item\n- [ ] second private item\n")
+			h.StartTaskList(tl.ID)
+			final := h.WaitForTaskStatus(tl.ID, 20*time.Second, "done", "failed")
+			if final.Status != "failed" || !strings.Contains(final.Note, `"home", but this provider is switched off`) {
+				t.Errorf("list = %+v", final)
+			}
+			if final.Items[0].Status != first || final.Items[1].Status != "pending" {
+				t.Errorf("items = %+v, want the first %s and the second still to do", final.Items, first)
+			}
+			wantNothingAt(t, h.Fake)
+		})
 	}
-	tl := createListFromTaskMd(t, h, "# mod: worker\n# sağlayıcı: home\n\n- [ ] first private item\n- [ ] second private item\n")
-	h.StartTaskList(tl.ID)
-	final := h.WaitForTaskStatus(tl.ID, 20*time.Second, "done", "failed")
-	if final.Status != "failed" || !strings.Contains(final.Note, `"home", but this provider is switched off`) {
-		t.Errorf("list = %+v", final)
-	}
-	if final.Items[0].Status != "done" || final.Items[1].Status != "pending" {
-		t.Errorf("items = %+v, want the second one still to do", final.Items)
-	}
-	wantNothingAt(t, h.Fake)
 }

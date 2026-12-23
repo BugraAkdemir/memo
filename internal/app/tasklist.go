@@ -329,6 +329,20 @@ func (a *App) taskFailure(from string, err error) *taskloop.ExplainedError {
 	return &taskloop.ExplainedError{Err: err, Text: strings.TrimSpace(strings.TrimPrefix(text, "⚠️"))}
 }
 
+// taskTurnFailure is taskFailure for a turn that does the work of a list. The provider
+// it names can go away in the middle of an answer: the model on this computer was
+// stopped, the provider switched off. Waiting does not bring it back, so the list ends
+// at once, as it does when that happens between two items.
+func (a *App) taskTurnFailure(ctx context.Context, from, raw string) error {
+	if trc := taskRunConfigFromCtx(ctx); trc != nil && trc.named {
+		if gone := a.resolveOneRoleProvider(a.roleChoiceFor(trc.listID, "coder")).err; gone != nil {
+			logx.Printf("TASKLOOP: a turn of list %s failed, and its provider cannot be used any more: %s", trc.listID, raw)
+			return gone
+		}
+	}
+	return a.taskFailure(from, errors.New(raw))
+}
+
 // emptyAnswerText is the reason when a model wrote nothing at all.
 func (a *App) emptyAnswerText() string {
 	return a.t("Model boş yanıt verdi. Yeniden dene ya da başka bir model seç.",
@@ -454,7 +468,7 @@ func (a *App) buildTaskLoopRunWorker() taskloop.RunWorker {
 				if chunk.Error == a.busyNotice() {
 					return sb.String(), fmt.Errorf("%w: %s", taskloop.ErrChatBusy, chunk.Error)
 				}
-				return sb.String(), a.taskFailure(from, errors.New(chunk.Error))
+				return sb.String(), a.taskTurnFailure(ctx, from, chunk.Error)
 			}
 			if tokListID != "" && chunk.Content != "" {
 				a.taskloopEngine.AddTokens(tokListID, taskloop.EstTokens(chunk.Content))

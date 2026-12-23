@@ -267,7 +267,8 @@ func (a *App) classifyProviderError(from, text string) (msg string, known bool) 
 
 	// No route to the provider.
 	case containsAny(lower, "connection refused", "no such host", "dial tcp", "connection reset", "network is unreachable",
-		"tls handshake", "unexpected eof", "broken pipe", "i/o timeout"):
+		"tls handshake", "unexpected eof", "broken pipe", "i/o timeout"),
+		strings.HasSuffix(lower, ": eof"): // the connection was closed without an answer
 		return a.t(
 			"Sağlayıcıya ulaşılamadı. İnternet bağlantını ve (varsa) özel adresi kontrol edip tekrar dene.",
 			"Could not reach the provider. Check your internet connection and, if you set one, the custom address, then try again."), true

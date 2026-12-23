@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -94,7 +93,7 @@ func (r *appSubAgentRunner) Run(ctx context.Context, spec taskloop.SubAgentSpec,
 		}
 		sb.WriteString(chunk.Content)
 		if chunk.Error != "" {
-			return sb.String(), r.a.taskFailure(askedProvider(router), errors.New(chunk.Error))
+			return sb.String(), r.a.taskTurnFailure(ctx, askedProvider(router), chunk.Error)
 		}
 	}
 	out := strings.TrimSpace(sb.String())

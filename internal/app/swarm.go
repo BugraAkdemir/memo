@@ -702,18 +702,18 @@ func (a *App) swarmHostAddress() (mode, hostAddr string, err error) {
 	}
 
 	// Prefer Tailscale when the tunnel is already connected — worker reaches
-	// the host via the reverse-proxied MagicDNS/IP URL (port 80/443 on the
-	// tunnel, not the local webserver port).
-	if a.cfg != nil && a.cfg.RemoteAccess.TunnelMode == "tailscale" &&
-		a.tailscaleTunnel != nil && a.tailscaleTunnel.IsRunning() {
-		if u := a.tailscaleTunnel.PublicURL(); u != "" {
+	// the host via the reverse-proxied MagicDNS/IP URL (the tunnel's own
+	// port, not the local webserver port).
+	ts := a.currentTailscale()
+	if a.cfg != nil && a.cfg.RemoteAccess.TunnelMode == "tailscale" && ts != nil && ts.IsRunning() {
+		if u := ts.PublicURL(); u != "" {
 			// PublicURL is "http(s)://dnsName" — strip scheme for host_addr;
 			// JoinSwarm re-adds http:// when dialing.
 			host := strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
 			host = strings.TrimRight(host, "/")
 			return "ts", host, nil
 		}
-		if u := a.tailscaleTunnel.IPURL(); u != "" {
+		if u := ts.IPURL(); u != "" {
 			host := strings.TrimPrefix(u, "http://")
 			host = strings.TrimRight(host, "/")
 			return "ts", host, nil

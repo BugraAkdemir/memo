@@ -96,16 +96,20 @@ func TestAutoBackup_CanBeRestored(t *testing.T) {
 	if err := a.RestoreBackupCopy(names[0], false); err != nil {
 		t.Fatalf("RestoreBackupCopy: %v", err)
 	}
-	config.ResetForTests()
-	cfg, err := config.Load(config.ConfigFilePath())
-	if err != nil || cfg.Identity.SystemRole != "prompt of yesterday" {
-		t.Fatalf("after the restart: prompt %q, err %v", cfg.Identity.SystemRole, err)
-	}
 
-	// Until that restart no copy mixes the restored files with the old state.
+	// Until the restart no copy mixes the restored files with the old state.
 	a.autoBackup(time.Now().AddDate(0, 0, 1))
 	if got := automaticCopies(a); len(got) != 1 {
 		t.Errorf("a copy was made between the restore and the restart: %v", got)
+	}
+
+	config.ResetForTests() // the restart
+	cfg, err := config.Load(config.ConfigFilePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Identity.SystemRole != "prompt of yesterday" {
+		t.Errorf("after the restart: prompt %q", cfg.Identity.SystemRole)
 	}
 }
 

@@ -293,7 +293,9 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
           final err = status['tailscale_error'] as String? ?? '';
           final authUrl = status['tailscale_auth_url'] as String? ?? '';
           if (mounted) setState(() => _tsPendingAuthUrl = authUrl);
-          if (running || err.isNotEmpty) break;
+          // Turned off in the meantime: there is nothing left to wait for.
+          final wanted = status['enabled'] as bool? ?? true;
+          if (running || err.isNotEmpty || !wanted) break;
         } catch (e) {
           debugPrint('remote_access_tab: Tailscale status poll failed: $e');
         }
@@ -663,9 +665,9 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
           if (open || enabled) ...[
             const SizedBox(height: 14),
             FilledButton.icon(
-              onPressed: _enabling || _tsBusy
-                  ? null
-                  : () => _switchOff(ngrokMode: false),
+              // Also while Tailscale still waits for its login: the network is
+              // open by then, and closing it must not wait for minutes.
+              onPressed: _enabling ? null : () => _switchOff(ngrokMode: false),
               icon: const Icon(Icons.power_settings_new_rounded, size: 18),
               label: Text(L10n.t('remote_turn_off_btn')),
               style: FilledButton.styleFrom(

@@ -16,6 +16,8 @@ const _allowed = <String, List<String>>{
   'lib/providers/skill_provider.dart': ['İ'],
   'lib/screens/tasks_screen.dart': ['planlayıcı'],
   'lib/screens/task_detail_screen.dart': ['planlayıcı'],
+  'lib/widgets/new_task_list_dialog.dart': ['planlayıcı'],
+  'lib/widgets/settings/tabs/memory_tab.dart': ['[İIı]'], // letters to fold
   'lib/providers/chat_provider.dart': [
     'kullanım hakkı sona', // recognizes the backend's own sentence
     // Still to be moved to l10n.dart.

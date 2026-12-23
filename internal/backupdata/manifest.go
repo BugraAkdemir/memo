@@ -24,6 +24,9 @@ type Source struct{ Entry, Path string }
 const MaxFileBytes int64 = 200 << 20
 const MaxTotalBytes int64 = 500 << 20
 
+// agentBackupsEntry is where Sources puts what the agent's undo keeps.
+const agentBackupsEntry = "data/agent-backups/"
+
 // ErrTooLarge means the data does not fit into one backup.
 var ErrTooLarge = errors.New("backup: archive exceeds restore size limit")
 
@@ -140,6 +143,12 @@ func writeSource(zw *zip.Writer, s Source, read func(string, string) ([]byte, er
 				return nil
 			}
 			if strings.HasSuffix(path, ".tmp") || strings.HasSuffix(path, ".synctmp") {
+				return nil
+			}
+			// The undo copy of a folder the agent deleted can hold links. They
+			// have no place in an archive, and they must not cost the person
+			// every other file of the backup.
+			if s.Entry == agentBackupsEntry && !info.Mode().IsRegular() {
 				return nil
 			}
 			rel, err := filepath.Rel(s.Path, path)

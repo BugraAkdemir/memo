@@ -231,6 +231,8 @@ func (a *App) SyncNow() {
 	sm := a.syncManager
 	a.syncMu.RUnlock()
 	if sm != nil {
+		// "Go on without a copy" was said to an earlier restore, not to this one.
+		a.restoreWithoutCopy.Store(false)
 		sm.TriggerFullSyncNow()
 	}
 }

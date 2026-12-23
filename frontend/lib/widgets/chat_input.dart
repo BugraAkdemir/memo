@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -260,6 +261,89 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     _focusNode.requestFocus();
   }
 
+  Timer? _queueTimer;
+
+  /// Keeps an eye on the messages that wait for this chat's answer to finish.
+  void _watchQueue() {
+    _queueTimer ??= Timer.periodic(
+      const Duration(milliseconds: 400),
+      (_) => _sendNextQueued(),
+    );
+  }
+
+  /// Memo is still answering: the message waits instead of being refused.
+  void _queueMessage(String chatId, String text, {required bool hasFile}) {
+    final live = ref.read(liveRealtimeSessionProvider).status;
+    if (chatId.isEmpty ||
+        ref.read(whatsAppChatModeProvider) ||
+        live == LiveRealtimeSessionStatus.connecting ||
+        live == LiveRealtimeSessionStatus.connected) {
+      return;
+    }
+    if (hasFile) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(L10n.t('queued_no_attachment'))),
+      );
+      return;
+    }
+    ref.read(queuedMessagesProvider.notifier).state = [
+      ...ref.read(queuedMessagesProvider),
+      QueuedMessage(chatId: chatId, text: text, private: ref.read(incognitoProvider)),
+    ];
+    _controller.clear();
+    _dismissPopup();
+    _focusNode.requestFocus();
+    _watchQueue();
+  }
+
+  void _sendNextQueued() {
+    final chatId = ref.read(activeChatIdProvider).valueOrNull ?? '';
+    final queue = ref.read(queuedMessagesProvider);
+    final next = queue.where((q) => q.chatId == chatId).firstOrNull;
+    if (next == null) {
+      _queueTimer?.cancel();
+      _queueTimer = null;
+      return;
+    }
+    final task = ref.read(chatTaskForProvider(chatId));
+    if (ref.read(chatBusyProvider) ||
+        ref.read(messagesProvider).isLoading ||
+        (task != null && (task.running || task.awaitingPlan))) {
+      return;
+    }
+    // After an error, or in another mode than it was written in, the person
+    // decides what becomes of it.
+    final failed = ref.read(messagesProvider.notifier).lastTurnFailed;
+    if (failed ||
+        next.private != ref.read(incognitoProvider) ||
+        ref.read(whatsAppChatModeProvider)) {
+      _takeBackQueued(afterFailure: failed);
+      return;
+    }
+    ref.read(queuedMessagesProvider.notifier).state = [
+      for (final q in queue)
+        if (!identical(q, next)) q,
+    ];
+    unawaited(_deliver(chatId, ComposerDraft(text: next.text)));
+  }
+
+  /// Puts what waits (or only [one] of it) back into the composer.
+  void _takeBackQueued({QueuedMessage? one, bool afterFailure = false}) {
+    final chatId = ref.read(activeChatIdProvider).valueOrNull ?? '';
+    bool taken(QueuedMessage q) => one == null ? q.chatId == chatId : identical(q, one);
+    final queue = ref.read(queuedMessagesProvider);
+    final texts = [for (final q in queue) if (taken(q)) q.text];
+    if (texts.isEmpty) return;
+    ref.read(queuedMessagesProvider.notifier).state = [
+      for (final q in queue)
+        if (!taken(q)) q,
+    ];
+    final waited = ComposerDraft(text: texts.join('\n\n'));
+    final typed = _draft;
+    // What failed is older than what waited behind it, what is being typed newer.
+    _showDraft(afterFailure ? typed.before(waited) : waited.before(typed));
+  }
+
   bool _whatsappStopped = false;
   CancelToken? _whatsappCancelToken;
 
@@ -342,6 +426,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
   void initState() {
     super.initState();
     _controller.addListener(_onTextChanged);
+    if (ref.read(queuedMessagesProvider).isNotEmpty) _watchQueue();
     HardwareKeyboard.instance.addHandler(_handleHardwareKeyEvent);
   }
 
@@ -581,6 +666,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     _controller.dispose();
     _focusNode.dispose();
     _whatsappCancelToken?.cancel();
+    _queueTimer?.cancel();
     super.dispose();
   }
 
@@ -754,7 +840,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       }
     }
 
-    if (ref.read(chatBusyProvider)) return;
+    if (ref.read(chatBusyProvider)) {
+      _queueMessage(sendChatId, text, hasFile: hasPickedFile);
+      return;
+    }
 
     final before = widget.beforeSend;
     if (before != null && !await before()) return;
@@ -804,14 +893,21 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     _controller.clear();
     _dismissPopup();
     setState(_clearPicked);
+    await _deliver(sendChatId, draft);
+    if (mounted) _focusNode.requestFocus();
+  }
 
+  /// Sends [draft] to the open chat, [chatId]. What does not get there comes back
+  /// into the composer.
+  Future<void> _deliver(String chatId, ComposerDraft draft) async {
+    final text = draft.text.trim();
     var sent = false;
     try {
-      if (hasPickedFile) {
+      if (draft.filePath != null || draft.fileBytes != null) {
         sent = await ref.read(messagesProvider.notifier).sendFile(
               text,
-              filePath: imagePath,
-              fileBytes: imageBytes,
+              filePath: draft.filePath,
+              fileBytes: draft.fileBytes,
               fileName: draft.fileName,
             );
       } else {
@@ -825,9 +921,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       }
     }
 
-    if (!mounted) return;
-    if (!sent) _restoreDraft(sendChatId, draft);
-    _focusNode.requestFocus();
+    if (mounted && !sent) _restoreDraft(chatId, draft);
   }
 
   /// Routes typed [text] into an open native Live Mode session
@@ -1307,16 +1401,31 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     final isBusy =
         isSending || (ref.watch(chatWorkingProvider) && !taskLocksInput);
 
+    final whatsAppMode = ref.watch(whatsAppChatModeProvider);
+    final queued = [
+      for (final q in ref.watch(queuedMessagesProvider))
+        if (q.chatId == sdChatId) q,
+    ];
+
     ref.listen(activeChatIdProvider, (prev, next) {
       final prevId = prev?.valueOrNull ?? '';
       final nextId = next.valueOrNull ?? '';
       // No id yet, or none for a moment: what is typed stays where it is.
       if (prevId != nextId && prevId.isNotEmpty && nextId.isNotEmpty) {
         _switchDraft(prevId, nextId);
+        _watchQueue();
       }
     });
     ref.listen(incognitoProvider, (prev, next) {
       if (prev == true && !next && !_draft.isEmpty) _privateText = _controller.text;
+      if (prev == null || prev == next) return;
+      // What waits was written for the mode that is being left. This runs inside a
+      // provider's listener, where no other provider may change.
+      Future.microtask(() {
+        if (!mounted) return;
+        _takeBackQueued();
+        if (prev && !next && !_draft.isEmpty) _privateText = _controller.text;
+      });
     });
 
     // A question that was to be asked again and could not be sent.
@@ -1395,6 +1504,11 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         // rebuilt from scratch, its text field lost the keyboard focus, and the
         // person had to click it again after typing "@".
         popup ?? const SizedBox.shrink(),
+        for (final waiting in queued)
+          _QueuedMessageRow(
+            text: waiting.text,
+            onCancel: () => _takeBackQueued(one: waiting),
+          ),
         // Image preview
         if (_pickedImagePath != null || _pickedImageBytes != null)
           Container(
@@ -1857,7 +1971,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                 _ => MemoTheme.radiusSm,
               },
             );
-            final send = AnimatedContainer(
+            final sendOrStop = AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 child: Material(
                   color: showStop ? MemoTheme.red : MemoTheme.accent,
@@ -1865,6 +1979,8 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   child: InkWell(
                     onTap: isBusy
                         ? () {
+                              // Stopping is also the end of what waits.
+                              _takeBackQueued();
                               _whatsappStopped = true;
                               _whatsappCancelToken?.cancel();
                               ref
@@ -1899,6 +2015,28 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   ),
                 ),
               );
+
+            // While Memo answers, Enter lets the message wait. The keyboard of a
+            // phone has no such key, so there is a button too.
+            final send = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isBusy && !taskLocksInput && !whatsAppMode)
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _controller,
+                    builder: (context, value, _) => value.text.trim().isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            key: const Key('queue_message'),
+                            tooltip: L10n.t('queued_send_later'),
+                            onPressed: _send,
+                            icon: const Icon(Icons.schedule_send_outlined, size: 20),
+                            color: MemoTheme.accent,
+                          ),
+                  ),
+                sendOrStop,
+              ],
+            );
 
             // New-chat screen: the text on top, then one row with the actions on the
             // left and the model picker + send on the right, at any width.
@@ -2336,6 +2474,47 @@ class _OpenRouterModelDialogState extends State<_OpenRouterModelDialog> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A message that waits for the answer to finish, above the composer.
+class _QueuedMessageRow extends StatelessWidget {
+  const _QueuedMessageRow({required this.text, required this.onCancel});
+
+  final String text;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = MemoTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Row(
+        children: [
+          Icon(Icons.schedule, size: 14, color: c.textMuted),
+          const SizedBox(width: 6),
+          Text(
+            L10n.t('queued_label'),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textMuted),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text.replaceAll('\n', ' '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: c.textMain),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 16),
+            color: c.textMuted,
+            tooltip: L10n.t('queued_cancel'),
+            onPressed: onCancel,
           ),
         ],
       ),

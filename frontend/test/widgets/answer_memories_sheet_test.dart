@@ -45,6 +45,9 @@ class _Adapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+// Buttons of the test page.
+const _open = 'open', _remember = 'remember', _rememberBook = 'remember a book';
+
 const _fact = {'id': 'm1', 'kind': 'fact', 'text': 'Drinks tea', 'date': '2026-10-02T10:00:00Z'};
 const _talk = {'id': 'm2', 'kind': 'conversation', 'text': 'I moved to Izmir', 'state': 'changed'};
 const _gone = {'id': 'm3', 'kind': 'fact', 'text': 'Has a cat', 'state': 'gone'};
@@ -79,15 +82,15 @@ void main() {
               children: [
                 TextButton(
                   onPressed: () => showAnswerMemories(context, chatId: 'c1', index: 1),
-                  child: const Text('open'),
+                  child: const Text(_open),
                 ),
                 TextButton(
                   onPressed: () => rememberMessage(context, ref, ' The code is 42. '),
-                  child: const Text('remember'),
+                  child: const Text(_remember),
                 ),
                 TextButton(
                   onPressed: () => rememberMessage(context, ref, 'x' * 601),
-                  child: const Text('remember a book'),
+                  child: const Text(_rememberBook),
                 ),
               ],
             ),
@@ -99,7 +102,7 @@ void main() {
 
   Future<void> open(WidgetTester tester) async {
     await pump(tester);
-    await tester.tap(find.text('open'));
+    await tester.tap(find.text(_open));
     await tester.pumpAndSettle();
   }
 
@@ -177,21 +180,21 @@ void main() {
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     adapter.memoriesStatus = 403;
-    await tester.tap(find.text('open'));
+    await tester.tap(find.text(_open));
     await tester.pumpAndSettle();
     expect(find.text(L10n.t('memories_used_no_permission')), findsOneWidget);
   });
 
   testWidgets('"Remember this" saves the text for its chat, and says so', (tester) async {
     await pump(tester);
-    await tester.tap(find.text('remember'));
+    await tester.tap(find.text(_remember));
     await tester.pumpAndSettle();
     final (path, data) = adapter.calls.single;
     expect(path, '/api/memory/explicit/save');
     expect(data, {'content': 'The code is 42.', 'chat_id': 'c1'});
     expect(find.text(L10n.t('remember_this_done')), findsOneWidget);
 
-    await tester.tap(find.text('remember a book'));
+    await tester.tap(find.text(_rememberBook));
     await tester.pumpAndSettle();
     expect(adapter.calls.length, 1);
   });

@@ -563,6 +563,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   /// The answer so far while "Streaming" is off and the screen does not show it.
   String _hiddenReply = '';
 
+  /// The last answer ended with an error or could not be asked for. What waits
+  /// behind it must not be sent on its own then.
+  bool lastTurnFailed = false;
+
   /// A stop that the server has not confirmed yet. A new message waits for it,
   /// or the stop could hit the new turn.
   Future<void>? _stopping;
@@ -653,6 +657,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   @override
   Future<List<ChatMessage>> build() async {
     _generation++;
+    lastTurnFailed = false; // that was another chat
     _stopped = false;
     _stoppedSnapshot = null;
     _settleGen++;
@@ -809,6 +814,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   }
 
   void _setWorking(bool value) {
+    if (value) lastTurnFailed = false;
     if (ref.read(chatWorkingProvider) != value) {
       ref.read(chatWorkingProvider.notifier).state = value;
     }
@@ -1273,6 +1279,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     _cancelToken = cancelToken;
     _privateRun = ref.read(incognitoProvider);
     _hiddenReply = '';
+    lastTurnFailed = false;
     _followGen++; // nothing to follow: we read along ourselves
     _followTimer?.cancel();
     _setWorking(false);
@@ -1574,6 +1581,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       }
       if (abandoned()) return true;
       if (!ended && !started) {
+        lastTurnFailed = true;
         return await _keptAfterFailure(userMsg, abandoned,
             savedBefore: savedBefore, started: false);
       }
@@ -1631,6 +1639,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               before: current.length, started: started)) {
         return true;
       }
+      lastTurnFailed = true;
       // Stopped on another device: the chat says so itself.
       if (e is! TurnFailedException || !e.wasStopped) {
         ref.read(errorMessageProvider.notifier).state =
@@ -1706,6 +1715,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     _cancelToken = cancelToken;
     _privateRun = ref.read(incognitoProvider);
     _hiddenReply = '';
+    lastTurnFailed = false;
     _followGen++; // nothing to follow: we read along ourselves
     _followTimer?.cancel();
     _setWorking(false);
@@ -1891,6 +1901,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       }
       if (abandoned()) return true;
       if (!ended && !started) {
+        lastTurnFailed = true;
         return await _keptAfterFailure(userMsg, abandoned,
             savedBefore: savedBefore, started: false);
       }
@@ -1937,6 +1948,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               before: current.length, started: started)) {
         return true;
       }
+      lastTurnFailed = true;
       if (e is! TurnFailedException || !e.wasStopped) {
         ref.read(errorMessageProvider.notifier).state =
             '${L10n.t('error')}: ${L10n.t('file_send_failed')} (${FriendlyError.describeGeneric(e)})';
@@ -2004,6 +2016,22 @@ class ComposerDraft {
 /// One-shot: a message that did not get to its chat (the first value) and goes
 /// back into the composer. The input consumes it and clears it back to null.
 final composerReturnProvider = StateProvider<(String, ComposerDraft)?>((ref) => null);
+
+/// A message that was written while Memo was still answering. It is sent when the
+/// answer is finished and its chat is open.
+class QueuedMessage {
+  final String chatId;
+  final String text;
+
+  /// Written in Incognito: it never goes into an ordinary chat, nor the other way
+  /// round.
+  final bool private;
+
+  const QueuedMessage({required this.chatId, required this.text, this.private = false});
+}
+
+/// The messages that wait, oldest first. Only in memory.
+final queuedMessagesProvider = StateProvider<List<QueuedMessage>>((ref) => const []);
 
 /// The unsent drafts of the chats that are not open, by chat id. Only in memory,
 /// and never one that was written in Incognito.

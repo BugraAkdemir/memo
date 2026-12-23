@@ -91,6 +91,7 @@
 - If text only → sendMessage(text)
 - WhatsApp mode → _sendWhatsApp(text); a picked file is kept and a message says that it cannot be sent there
 - What could not be sent comes back into the composer, and the conversation stays on the screen
+- **Queued messages**: while Memo answers, Enter (or the clock button next to stop) lets the message wait. It shows as "Queued" above the composer with a button that takes it back, and goes out when the answer is finished and its chat is open. After stop, after an error and when Incognito is switched it returns to the composer instead. Text only; not in WhatsApp mode
 - Unsent text and the picked file stay with their chat when another one is opened (not in Incognito)
 
 ---

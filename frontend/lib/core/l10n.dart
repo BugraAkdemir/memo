@@ -593,8 +593,23 @@ class L10n {
         'Bu mesaj silinecek. Devam etmek istiyor musunuz?',
 
     // Agent undo
-    'agent_undo': 'Ajanın Son İşlemini Geri Al',
-    'agent_undone': 'Son ajan işlemi başarıyla geri alındı.',
+    'agent_undo': 'Ajanın son dosya değişikliğini geri al',
+    'agent_undone': 'Geri alındı: \${file} önceki hâline döndü.',
+    'agent_undone_create': 'Geri alındı: ajanın oluşturduğu \${file} silindi.',
+    'agent_undone_delete': 'Geri alındı: \${file} geri geldi.',
+    'agent_undone_kept': '\${file} olduğu gibi kaldı. Önceki hâli yanında: \${old}',
+    'agent_undone_left': '\${file} olduğu gibi kaldı.',
+    'agent_undo_nothing': 'Bu sohbette geri alınacak bir dosya değişikliği yok.',
+    'agent_undo_confirm': 'Geri al',
+    'agent_undo_keep_both': 'İkisini de sakla',
+    'agent_undo_leave': 'Dosyayı bırak',
+    'agent_undo_ask_modify': 'Ajan bu dosyayı değiştirdi. Önceki hâline dönsün mü?',
+    'agent_undo_ask_create': 'Bu dosyayı ajan oluşturdu. Geri almak onu siler.',
+    'agent_undo_ask_delete': 'Bunu ajan sildi. Geri gelsin mi?',
+    'agent_undo_changed':
+        'Bu dosya ajandan sonra değişti, o yüzden üzerine yazılmaz. İstersen ajandan önceki hâli yanına ayrı bir dosya olarak konur.',
+    'agent_undo_changed_create':
+        'Bu dosyayı ajan oluşturdu ama sonra değişti, o yüzden silinmez. Dosya kalsın ve bu değişiklik listeden çıksın mı?',
     'agent_undo_failed': 'Geri alma başarısız: \${e}',
 
     // Agent mode toggle
@@ -1240,6 +1255,7 @@ class L10n {
     'mascot_skin_classic': 'Klasik',
     'mascot_skin_pixel': 'Piksel',
     'tray_open': 'Memo\'yu Aç',
+    'tray_agent_waiting': 'Ajan iznini bekliyor',
     'tray_model_running': 'Yerel Model: \${name}',
     'tray_model_none': 'Yerel Model Yüklü Değil',
     'tray_mascot_show': 'Masaüstü Maskotunu Göster',
@@ -1299,17 +1315,18 @@ class L10n {
     'code_submode_prompts_tab_title': 'Kod Modu Promptları',
     'code_submode_prompts_title': 'Kod Modu Promptları',
     'code_submode_prompts_desc':
-        'Kod Modu\'nun plan / auto / build alt-modlarının her biri için ayrı bir sistem promptu — Tab tuşuyla ya da sohbetteki rozete dokunarak aralarında geçiş yapılır.',
+        'Kod Modu\'nun plan / auto / build alt-modlarının her biri için ayrı bir sistem promptu. Aralarında Ctrl+Tab ile ya da alttaki durum çubuğundaki rozete dokunarak geçersin.',
     'code_submode_plan_prompt_label': 'Plan modu promptu',
     'code_submode_plan_prompt_desc':
-        'Sadece inceler ve plan çıkarır, dosya değiştirmez — planı kaydettikten sonra build/auto\'ya geçelim mi diye sorar.',
+        'İnceler ve plan çıkarır. Bir dosyayı değiştirmek ya da komut çalıştırmak isterse her seferinde sorar. Plan bitince Build ya da Auto ile devam edilsin mi diye sorar.',
     'code_submode_auto_prompt_label': 'Auto modu promptu',
     'code_submode_auto_prompt_desc':
-        'Bugünkü varsayılan Kod Modu davranışı — düzenlemeler sorulduktan sonra uygulanır.',
+        'Dosyaları sormadan düzenler (geri alabilirsin). Komut çalıştırmadan ve dosya silmeden önce sorar. Yeni proje sohbetleri bununla başlar.',
     'code_submode_build_prompt_label': 'Build modu promptu',
     'code_submode_build_prompt_desc':
-        'Hızlı ve izinli — dosya düzenlemeleri ve komutlar onay beklemeden akar.',
+        'Dosyaları sormadan düzenler ve komutları da sormadan çalıştırır. Komut proje klasöründen çıkıyorsa, klasör siliyorsa ya da Git\'te kaydedilmemiş işi atıyorsa yine sorar. Bu bir güvenlik kafesi değildir: çalıştırdığı betikler bilgisayarında her şeyi yapabilir.',
     'code_submode_prompt_default_hint': 'Boş bırakılırsa yerleşik varsayılan kullanılır',
+    'code_submode_save_failed': 'Kaydedilemedi: \${e}',
 
     // Persona picker (shared: Settings → System Prompt, and Setup Wizard)
     'persona_picker_name_label': 'Adın (isteğe bağlı)',
@@ -2159,8 +2176,12 @@ class L10n {
     'code_submode_plan': 'Plan',
     'code_submode_auto': 'Auto',
     'code_submode_build': 'Build',
-    'code_submode_tab_hint':
-        'Plan / Auto / Build arasında geçiş — Ctrl+Tab\'a bas ya da dokun',
+    'code_submode_plan_tip': 'Plan: inceler ve plan yazar, her değişiklikten önce sorar.',
+    'code_submode_auto_tip':
+        'Auto: dosyaları sormadan düzenler (geri alabilirsin), komutlardan ve silmeden önce sorar.',
+    'code_submode_build_tip':
+        'Build: komutları da sormadan çalıştırır. Projeden çıkan ya da klasör silen komutlarda yine sorar.',
+    'code_submode_tab_hint': 'Değiştirmek için Ctrl+Tab\'a bas ya da dokun.',
     'agent_chat_select': 'Ajan Sohbeti Seç',
     'agent_chat_instruction':
         'Soldan bir ajan sohbeti seç veya yeni bir tane başlat.',
@@ -2184,20 +2205,36 @@ class L10n {
 
     // Agent — Permission dialog
     'permission_required': 'İzin Gerekli',
-    'permission_warning':
-        'DİKKAT: Bu araç sisteminizde kalıcı değişiklikler yapabilir!',
+    'permission_warning': 'Dikkat: bunun sonucu kalıcı olabilir.',
+    'permission_risk_outside': 'Proje klasörünün dışına çıkıyor: \${detail}',
+    'permission_risk_destructive':
+        'Kalıcı olarak siler ya da geri alır (\${detail}). Memo\'nun "geri al"ı komutları kapsamaz.',
+    'permission_risk_opaque':
+        'Bir metni komut olarak çalıştırıyor (\${detail}); ne yapacağı buradan görülemez.',
+    'permission_command': 'Komut',
+    'permission_folder': 'Klasör',
+    'permission_file': 'Dosya',
+    'permission_show_all_lines': 'Tamamını göster (\${n} satır)',
+    'permission_show_details': 'Araca giden her şeyi göster',
+    'permission_hide_details': 'Ayrıntıları gizle',
+    'permission_secret_hidden': '(gizlendi)',
+    'permission_always_command': 'Bu komuta bu projede hep izin ver',
+    'permission_always_tool': 'Bu araca bu projede hep izin ver',
+    'permission_always_hint': 'Ayarlar › Ajan İzinleri\'nden kaldırabilirsin.',
+    'permission_session_tool': 'Memo yeniden başlayana kadar bu araç için sorma',
+    'permission_deny_reason': 'Reddet, nedenini yaz',
+    'permission_reason_hint': 'Örn. bunun yerine testleri çalıştır',
+    'permission_send_refusal': 'Reddi gönder',
+    'permission_remove_failed': 'İzin kaldırılamadı: \${e}',
     'permission_desc':
         'Yapay zeka asistanı aşağıdaki aracı çalıştırmak istiyor:',
-    'deny_forever': 'Kalıcı Reddet',
     'deny': 'Reddet',
     'wait': 'Bekleyin...',
     'allow_once': 'Bir Kez İzin Ver',
     'more_options': 'Daha Fazla',
-    'allow_session': 'Bu oturumda hep izin ver',
-    'allow_forever': 'Kalıcı olarak izin ver',
-    'permission_wants_tool': '\${tool} aracını kullanmak istiyor',
+    'permission_wants_tool': 'Ajan şunu kullanmak istiyor: \${tool}',
     'permission_auto_deny_timer':
-        '\${time} içinde yanıt verilmezse otomatik reddedilecek',
+        '\${time} içinde cevap vermezsen ajan bu adımı atlayıp devam eder.',
     'permission_send_failed': 'İzin gönderilemedi: \${e}',
     'allow_short': 'İzin Ver',
 
@@ -2205,11 +2242,13 @@ class L10n {
     'permanent_permissions': 'Kalıcı İzinler',
     'clear_all_permissions': 'Tüm İzinleri Temizle',
     'clear_permissions_confirm':
-        'Agent için verilmiş tüm kalıcı izinleri silmek istediğinize emin misiniz?',
+        'Ajana verdiğin tüm kalıcı izinler kaldırılsın mı? Bunlar için yeniden sorar.',
     'clear_all': 'Tümünü Temizle',
     'permissions_desc':
-        'Agent modunda "Kalıcı olarak izin ver" veya "Kalıcı reddet" seçeneğiyle onayladığınız işlemler burada listelenir.',
-    'no_permissions': 'Henüz kalıcı bir izin kaydı bulunmuyor.',
+        'Ajan bir şey sorduğunda "hep izin ver" dediğin komutlar ve araçlar. Birini kaldırırsan ajan onun için yeniden sorar.',
+    'no_permissions': 'Hep izin verdiğin bir şey yok. Ajan sorduğunda izin sorusunun içindeki kutuyu işaretleyerek ekleyebilirsin.',
+    'permission_rule_project': 'Proje: \${path}',
+    'permission_rule_everywhere': 'Her projede',
     'revoke_permission': 'İzni İptal Et',
 
     // Setup wizard
@@ -2226,6 +2265,8 @@ class L10n {
     'notif_channel_reminders_desc': 'Yaklaşan etkinlikler için hatırlatmalar',
     'notif_starts_in_min': '{n} dakika içinde başlıyor',
     'notif_starts_soon': 'Birazdan başlıyor',
+    'notif_agent_waiting_title': 'Ajan iznini bekliyor',
+    'notif_agent_waiting_body': 'Şunu kullanmak istiyor: \${tool}',
     'notif_permission_title': 'Hatırlatma bildirimleri',
     'notif_permission_desc':
         'Takvim etkinliklerin için, Memo kapalıyken bile telefonuna bildirim gelsin.',
@@ -3870,8 +3911,23 @@ class L10n {
     'delete_message': 'Delete Message',
     'delete_message_confirm': 'This message will be deleted. Continue?',
 
-    'agent_undo': 'Undo Agent Last Action',
-    'agent_undone': 'Last agent action undone.',
+    'agent_undo': 'Undo the agent\'s last file change',
+    'agent_undone': 'Undone: \${file} is back to how it was.',
+    'agent_undone_create': 'Undone: \${file}, which the agent had created, was deleted.',
+    'agent_undone_delete': 'Undone: \${file} is back.',
+    'agent_undone_kept': '\${file} stays as it is. The earlier version is next to it: \${old}',
+    'agent_undone_left': '\${file} stays as it is.',
+    'agent_undo_nothing': 'There is no file change to undo in this chat.',
+    'agent_undo_confirm': 'Undo',
+    'agent_undo_keep_both': 'Keep both',
+    'agent_undo_leave': 'Leave the file',
+    'agent_undo_ask_modify': 'The agent changed this file. Put the earlier version back?',
+    'agent_undo_ask_create': 'The agent created this file. Undo deletes it.',
+    'agent_undo_ask_delete': 'The agent deleted this. Bring it back?',
+    'agent_undo_changed':
+        'This file was changed after the agent, so it is not overwritten. You can have the version from before the agent put next to it as a separate file.',
+    'agent_undo_changed_create':
+        'The agent created this file, but it was changed since, so it is not deleted. Leave it and drop this change from the list?',
     'agent_undo_failed': 'Undo failed: \${e}',
 
     'agent_mode_section': 'Agent Mode',
@@ -4510,6 +4566,7 @@ class L10n {
     'mascot_skin_classic': 'Classic',
     'mascot_skin_pixel': 'Pixel',
     'tray_open': 'Open Memo',
+    'tray_agent_waiting': 'The agent is waiting for your permission',
     'tray_model_running': 'Local Model: \${name}',
     'tray_model_none': 'No Local Model Loaded',
     'tray_mascot_show': 'Show Desktop Mascot',
@@ -4569,17 +4626,18 @@ class L10n {
     'code_submode_prompts_tab_title': 'Code Mode Prompts',
     'code_submode_prompts_title': 'Code Mode Prompts',
     'code_submode_prompts_desc':
-        'A separate system prompt for each of Code Mode\'s plan / auto / build sub-modes — switch between them with Tab or by tapping the chip in the chat header.',
+        'A separate system prompt for each of Code Mode\'s plan / auto / build sub-modes. Switch between them with Ctrl+Tab or by tapping the chip in the bottom status strip.',
     'code_submode_plan_prompt_label': 'Plan mode prompt',
     'code_submode_plan_prompt_desc':
-        'Investigates and produces a plan only, never edits files — asks whether to move to build/auto once the plan is saved.',
+        'Investigates and writes a plan. If it wants to change a file or run a command, it asks every time. When the plan is done it asks whether to go on in Build or Auto.',
     'code_submode_auto_prompt_label': 'Auto mode prompt',
     'code_submode_auto_prompt_desc':
-        'Today\'s default Code Mode behavior — edits apply after being confirmed.',
+        'Edits files without asking (you can undo). Asks before it runs a command or deletes a file. New project chats start here.',
     'code_submode_build_prompt_label': 'Build mode prompt',
     'code_submode_build_prompt_desc':
-        'Fast and permissive — file edits and commands proceed without waiting for confirmation.',
+        'Edits files and also runs commands without asking. It still asks when a command leaves the project folder, deletes a folder or discards work not saved in Git. This is not a cage: a script it starts can do anything on your computer.',
     'code_submode_prompt_default_hint': 'Leave empty to use the built-in default',
+    'code_submode_save_failed': 'Could not save: \${e}',
 
     // Persona picker (shared: Settings → System Prompt, and Setup Wizard)
     'persona_picker_name_label': 'Your name (optional)',
@@ -5410,8 +5468,12 @@ class L10n {
     'code_submode_plan': 'Plan',
     'code_submode_auto': 'Auto',
     'code_submode_build': 'Build',
-    'code_submode_tab_hint':
-        'Switch between Plan / Auto / Build — press Ctrl+Tab or tap',
+    'code_submode_plan_tip': 'Plan: investigates and writes a plan, asks before any change.',
+    'code_submode_auto_tip':
+        'Auto: edits files without asking (you can undo), asks before commands and deletes.',
+    'code_submode_build_tip':
+        'Build: also runs commands without asking. Still asks when one leaves the project or deletes a folder.',
+    'code_submode_tab_hint': 'Press Ctrl+Tab or tap to change.',
     'agent_chat_select': 'Select Agent Chat',
     'agent_chat_instruction':
         'Select an agent chat from the left or start a new one.',
@@ -5433,19 +5495,35 @@ class L10n {
     'preview_label': 'Preview:',
 
     'permission_required': 'Permission Required',
-    'permission_warning':
-        'WARNING: This tool can make permanent changes to your system!',
+    'permission_warning': 'Careful: the result may be permanent.',
+    'permission_risk_outside': 'It leaves the project folder: \${detail}',
+    'permission_risk_destructive':
+        'It deletes or discards for good (\${detail}). Memo\'s undo does not cover commands.',
+    'permission_risk_opaque':
+        'It runs a piece of text as commands (\${detail}); what that does cannot be seen here.',
+    'permission_command': 'Command',
+    'permission_folder': 'Folder',
+    'permission_file': 'File',
+    'permission_show_all_lines': 'Show all of it (\${n} lines)',
+    'permission_show_details': 'Show everything the tool gets',
+    'permission_hide_details': 'Hide the details',
+    'permission_secret_hidden': '(hidden)',
+    'permission_always_command': 'Always allow this command in this project',
+    'permission_always_tool': 'Always allow this tool in this project',
+    'permission_always_hint': 'You can remove it in Settings › Agent Permissions.',
+    'permission_session_tool': 'Do not ask for this tool again until Memo restarts',
+    'permission_deny_reason': 'Deny and say why',
+    'permission_reason_hint': 'e.g. run the tests instead',
+    'permission_send_refusal': 'Send refusal',
+    'permission_remove_failed': 'Could not remove the permission: \${e}',
     'permission_desc': 'The AI assistant wants to run the following tool:',
-    'deny_forever': 'Deny Forever',
     'deny': 'Deny',
     'wait': 'Wait...',
     'allow_once': 'Allow Once',
     'more_options': 'More',
-    'allow_session': 'Always allow this session',
-    'allow_forever': 'Allow Forever',
-    'permission_wants_tool': 'wants to use \${tool}',
+    'permission_wants_tool': 'The agent wants to use: \${tool}',
     'permission_auto_deny_timer':
-        'Will auto-deny if unanswered within \${time}',
+        'If you do not answer within \${time}, the agent goes on without this step.',
     'permission_send_failed': 'Could not send permission: \${e}',
     'allow_short': 'Allow',
 
@@ -5455,8 +5533,10 @@ class L10n {
         'Are you sure you want to clear all permanent agent permissions?',
     'clear_all': 'Clear All',
     'permissions_desc':
-        'Permissions you confirmed with "Allow Forever" or "Deny Forever" are listed here.',
-    'no_permissions': 'No permanent permissions yet.',
+        'Commands and tools you chose to always allow when the agent asked. Remove one and the agent asks about it again.',
+    'no_permissions': 'You have not always allowed anything. Tick the box inside a permission question to add something.',
+    'permission_rule_project': 'Project: \${path}',
+    'permission_rule_everywhere': 'In every project',
     'revoke_permission': 'Revoke Permission',
 
     // Setup wizard
@@ -5469,6 +5549,8 @@ class L10n {
     'notif_channel_reminders_desc': 'Reminders for upcoming events',
     'notif_starts_in_min': 'Starts in {n} minutes',
     'notif_starts_soon': 'Starting soon',
+    'notif_agent_waiting_title': 'The agent is waiting for your permission',
+    'notif_agent_waiting_body': 'It wants to use: \${tool}',
     'notif_permission_title': 'Reminder notifications',
     'notif_permission_desc':
         'Let Memo notify your phone about calendar events, even when Memo is closed.',

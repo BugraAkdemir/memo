@@ -104,9 +104,12 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/agent/enabled` | Get agent mode status |
 | `PUT` | `/api/agent/enabled` | Enable/disable agent mode |
-| `POST` | `/api/agent/permission` | Respond to a permission request |
-| `GET` | `/api/agent/permissions` | List permanent permissions |
+| `POST` | `/api/agent/permission` | Respond to a permission request: `{request_id, policy, reason?}`. `policy` is `allow_once`, `allow_session`, `allow_forever` or `deny_once`/`deny_forever`, anything else is a 400; `reason` reaches the agent with a refusal. The request's `agent_event` carries `preview`, `cwd`, `risk` (`outside`, `destructive`, `opaque`), `risk_detail`, `remember` (what "always" covers: `command`, `tool` or nothing) and `wait_secs` |
+| `POST` | `/api/agent/permission/seen` | `{request_id, visible}` → `{wait_secs}`. Says that the question is on a person's screen, so it waits longer (15 min visible, 5 min hidden, otherwise 60 s). An unanswered question lets the agent go on without the step |
+| `GET` | `/api/agent/permissions` | List permanent permissions (`command` and `project` say what a rule covers) |
 | `DELETE` | `/api/agent/permissions` | Revoke (with `?id=`) or clear all permissions |
+| `GET` | `/api/agent/undo?chat_id=` | The chat's last file change by the agent: `{id, path, name, action, time, changed_since}`; 404 when there is none. Needs the agent permission |
+| `POST` | `/api/agent/undo` | `{chat_id?, id?, keep_both?}` takes that change back. 409 when the file was changed since (or `id` is no longer the last change); `keep_both` then leaves the file and writes the earlier version next to it (`kept_as`) |
 
 ### 💚 WhatsApp
 | Method | Endpoint | Description |

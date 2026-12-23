@@ -182,7 +182,7 @@ class AgentPermissionsNotifier extends AsyncNotifier<List<AgentPermission>> {
     } catch (e) {
       debugPrint('agent: revoke error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: İzin kaldırılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('permission_remove_failed', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -193,7 +193,7 @@ class AgentPermissionsNotifier extends AsyncNotifier<List<AgentPermission>> {
     } catch (e) {
       debugPrint('agent: clearAll error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: İzinler temizlenemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('permission_remove_failed', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }
@@ -222,6 +222,10 @@ class AgentEventBus {
 final agentEventStreamProvider = StreamProvider<AgentEvent>((ref) {
   return ref.watch(agentEventBusProvider).stream;
 });
+
+/// How many permission questions are on screen right now. The tray controller
+/// brings a hidden or covered window forward when a new one arrives.
+final waitingPermissionsProvider = StateProvider<int>((ref) => 0);
 
 final agentAutoPermissionProvider =
     StateNotifierProvider<AgentAutoPermissionNotifier, bool>((ref) {

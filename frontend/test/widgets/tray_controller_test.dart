@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/providers/agent_provider.dart'
+    show waitingPermissionsProvider;
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/core/tray_controller.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
@@ -111,6 +113,36 @@ void main() {
   }
 
   List<String> calls() => windowCalls.map((c) => c.method).toList();
+
+  testWidgets('a waiting question brings the hidden window back and is in the menu', (
+    tester,
+  ) async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(windowChannel, (
+      call,
+    ) async {
+      windowCalls.add(call);
+      return switch (call.method) {
+        'isFocused' || 'isVisible' || 'isMinimized' => false,
+        _ => null,
+      };
+    });
+    await mount(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TrayController)),
+    );
+    trayCalls.clear();
+    container.read(waitingPermissionsProvider.notifier).state = 1;
+    for (var i = 0; i < 6; i++) {
+      await tester.pump();
+    }
+    final show = windowCalls.lastWhere((c) => c.method == 'show');
+    expect(show.arguments, {'inactive': true});
+    expect(
+      trayCalls.lastWhere((c) => c.method == 'setContextMenu').arguments.toString(),
+      contains(L10n.t('tray_agent_waiting')),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('successful tray hides without destroying the window', (
     tester,

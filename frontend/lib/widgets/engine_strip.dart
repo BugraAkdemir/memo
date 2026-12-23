@@ -510,23 +510,27 @@ class _CodeSubModeIndicator extends ConsumerWidget {
     final Color color;
     final IconData icon;
     final String label;
+    final String tip;
     switch (subMode) {
       case 'plan':
+        tip = L10n.t('code_submode_plan_tip');
         color = MemoTheme.accent;
         icon = Icons.checklist_outlined;
         label = L10n.t('code_submode_plan');
       case 'build':
+        tip = L10n.t('code_submode_build_tip');
         color = MemoTheme.warningOrange;
         icon = Icons.bolt;
         label = L10n.t('code_submode_build');
       default:
+        tip = L10n.t('code_submode_auto_tip');
         color = MemoTheme.green;
         icon = Icons.code;
         label = L10n.t('code_submode_auto');
     }
 
     return Tooltip(
-      message: L10n.t('code_submode_tab_hint'),
+      message: '$tip\n${L10n.t('code_submode_tab_hint')}',
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(

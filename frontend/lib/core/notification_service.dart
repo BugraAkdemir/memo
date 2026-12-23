@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, WidgetsBinding, debugPrint;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -175,6 +178,39 @@ class NotificationService {
       }
     }
     return ids;
+  }
+
+  /// Below [_reminderBase], so reminders never touch it.
+  static const int _permissionId = 99001;
+
+  /// Says that the agent waits for an answer, when Memo is not on screen. A
+  /// no-op on desktop (the window comes forward instead) and on the web.
+  static Future<void> showPermissionWaiting(String toolName) async {
+    if (!_initialized) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == null || state == AppLifecycleState.resumed) return;
+    try {
+      await _plugin.show(
+        _permissionId,
+        L10n.t('notif_agent_waiting_title'),
+        L10n.t('notif_agent_waiting_body', {'tool': toolName}),
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            'agent_permission',
+            L10n.t('notif_agent_waiting_title'),
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+        ),
+      );
+    } on PlatformException catch (e) {
+      debugPrint('notification: agent question not shown: $e');
+    }
+  }
+
+  static Future<void> cancelPermissionWaiting() async {
+    if (!_initialized) return;
+    await _plugin.cancel(_permissionId);
   }
 
   /// Cancels a previously scheduled reminder. A no-op when nothing was

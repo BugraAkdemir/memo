@@ -209,6 +209,10 @@ Memo acts as an AI agent with full computer control:
 - **Danger Level System:** `safe` (auto-allowed), `medium` (prompt user), `dangerous` (prompt + delay)
 
 ### Permission System
+- **The question shows what will happen:** the whole command and its folder, or the file and its changed lines with real counts. What is shortened says so and opens with a tap.
+- **Answers:** allow once, always allow (this command, or this file tool, in this project; removable in Settings › Agent Permissions), deny, deny and say why (the agent reads it). Sending messages, deleting files and leaving the project are asked every time.
+- **No answer means "not now":** the agent is told and goes on without the step. A question on screen waits 15 minutes, behind a hidden window 5, unseen 60 seconds; that time does not count against the turn. The desktop window comes forward and the tray menu says that Memo waits; a phone gets a notification.
+- **Undo is per chat:** it names the file and asks first, never overwrites a file that was changed since (you can keep both), and also brings back deleted files and folders. Shell commands are not covered.
 - **6 Policy Types:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever
 - **Session Persistence:** Permissions stored in `data/permissions.json`
 - **Arg Hashing:** SHA-256 hashing for permission matching
@@ -237,8 +241,8 @@ Memo acts as an AI agent with full computer control:
 ### Code Mode: Plan / Auto / Build (new in v4.5.0)
 Code Mode used to be a single on/off switch. It's now three presets, cycled with **Ctrl+Tab** in the message box (or a tap on the chip in the bottom engine strip), each with its own editable system prompt (Settings):
 - **Plan** — investigates the codebase and writes a concrete, step-by-step plan without touching a single file. The plan is saved to disk (`data/plans/<project>/plan.md`, via the dedicated `save_code_plan` tool — sandboxed outside the project directory), and once ready Memo asks in plain chat whether to move on to Build or Auto.
-- **Auto** — today's familiar Code Mode: file edits still go through a quick confirm.
-- **Build** — the fast lane: file edits and `run_command` calls run without waiting.
+- **Auto** — the default for a project chat: files are edited without asking (each change can be undone); commands and deletes are asked about.
+- **Build** — the fast lane: `run_command` runs without asking too. A command that leaves the project folder (`cd ..`, a bare `cd`, an outside path), deletes a folder, discards unsaved Git work or runs hidden text (`eval`, a pipe into a shell) is still asked about. This is a guard, not a sandbox: a script it starts can do anything you can.
 - If the global auto-permission toggle is already on when a plan finishes, Memo skips the question and chains straight into Build **within the same reply** (one SSE stream, no second round trip) instead of waiting for an answer.
 
 ### Project folders: `.memo/`, a memory of their own, project skills (new)

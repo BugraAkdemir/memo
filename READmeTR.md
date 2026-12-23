@@ -231,7 +231,7 @@ Memo'yu bir proje klasörüne yönelt; konuşmayı bırakıp **yapmaya** başlar
 
 Her araç çağrısı önce sorar. **Bir kez, oturum boyunca ya da sonsuza dek** izin ver veya reddet. Çalışırken canlı izle: modelin sözleri, düşünceleri ve her araç çağrısı sırayla akar, gruplanır ("3 komut çalıştırdı") ve açılabilir. Bir yanıtı durdurmak, gördüklerini korur.
 
-**Code Mode'un üç vitesi var:** Plan / Auto / Build, **Ctrl+Tab** ile değişir. Plan, dosyaya dokunmadan araştırır ve kayıtlı bir plan yazar; Auto her düzenlemeden önce sorar; Build beklemeden çalışır.
+**Code Mode'un üç vitesi var:** Plan / Auto / Build, **Ctrl+Tab** ile değişir. Plan araştırır, kayıtlı bir plan yazar ve her değişiklikten önce sorar; Auto dosyaları sormadan düzenler (geri alabilirsin), komutlardan ve silmeden önce sorar; Build komutları da sormadan çalıştırır, proje klasöründen çıkan ya da çok şey silen komutlar hariç.
 
 **Alt ajanlar** sen konuşmaya devam ederken sınırlı işleri arka planda alır. Her biri yalnız görevini, kodlama kurallarını ve kendisi için seçilen skill'leri alır; kişisel hafızanı asla. Paralel yazanlar projenin kendi kopyasında çalışır ve tek tek birleştirilir.
 

@@ -261,6 +261,9 @@ String toolArgSummary(String tool, dynamic args) {
   return oneLine.length > 160 ? '${oneLine.substring(0, 160)}…' : oneLine;
 }
 
+/// A tool call's arguments as a map, whichever shape the backend sent.
+Map<String, dynamic>? toolArgsAsMap(dynamic args) => _argsAsMap(args);
+
 Map<String, dynamic>? _argsAsMap(dynamic args) {
   try {
     var a = args;

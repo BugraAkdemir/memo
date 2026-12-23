@@ -227,7 +227,7 @@ Point Memo at a project folder and it stops talking and starts **doing**: readin
 
 Every tool call asks first. Allow or deny **once, for the session, or forever**. Watch it work live: the model's words, its thinking and each tool call stream in order, grouped ("Ran 3 commands") and expandable. Stopping an answer keeps what you already saw.
 
-**Code Mode has three gears:** Plan / Auto / Build, cycled with **Ctrl+Tab**. Plan investigates and writes a saved plan without touching a file; Auto asks before each edit; Build runs without waiting.
+**Code Mode has three gears:** Plan / Auto / Build, cycled with **Ctrl+Tab**. Plan investigates and writes a saved plan and asks before any change; Auto edits files without asking (you can undo) and asks before commands and deletes; Build also runs commands without asking, except ones that leave the project folder or delete a lot.
 
 **Sub-agents** take bounded jobs in the background while you keep talking. Each gets only its task, the coding rules and the skills picked for it, never your personal memory. Parallel writers each work in their own copy of the project and are merged one at a time.
 

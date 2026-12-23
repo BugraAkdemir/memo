@@ -126,8 +126,8 @@
 - New Agent Chat: picks project folder
 - Agent chat list
 - Agent messages: tool execution cards with status
-- Permission requests: dialog (allow/deny/always)
-- Undo button for edits
+- Permission requests: dialog with the command and folder or the file and its changed lines; allow once, always allow (this command or file tool in this project), deny, deny and say why; counts down with the backend
+- Undo for file changes of this chat: names the file, asks first, keeps both versions when the file was changed since
 - **Code Mode sub-mode chip** (bottom engine strip, `engine_strip.dart`): shows the active sub-mode (Plan/Auto/Build); cycle with **Ctrl+Tab** anywhere in the app, or tap the chip
 - **Plan approval**: when a Plan sub-mode turn finishes, Memo asks in plain chat whether to proceed to Build or Auto (skipped — chains straight to Build — if the global auto-permission toggle is already on)
 
@@ -460,7 +460,8 @@ Five sections switched with a pill bar, each pill carrying a live count (v4.6.0)
 - POST /api/agent/permission
 - DELETE /api/agent/permission
 - POST /api/agent/permissions/clear
-- POST /api/agent/undo
+- GET/POST /api/agent/undo
+- POST /api/agent/permission/seen
 - POST /api/agent/chat
 
 ### Sync

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/friendly_error.dart';
 import '../../../core/theme.dart';
 import '../../../core/l10n.dart';
 import '../../../providers/settings_provider.dart';
@@ -80,7 +81,7 @@ class _CodeSubModePromptSection extends StatefulWidget {
   final String desc;
   final AsyncValue<String> asyncPrompt;
   final VoidCallback onRetry;
-  final ValueChanged<String> onSave;
+  final Future<void> Function(String) onSave;
   final VoidCallback onReset;
 
   const _CodeSubModePromptSection({
@@ -97,6 +98,29 @@ class _CodeSubModePromptSection extends StatefulWidget {
 }
 
 class _CodeSubModePromptSectionState extends State<_CodeSubModePromptSection> {
+  bool _saving = false;
+
+  Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
+    try {
+      await widget.onSave(_controller.text);
+      messenger.showSnackBar(
+        SnackBar(content: Text(L10n.t('save_successful'))),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(L10n.t(
+              'code_submode_save_failed', {'e': FriendlyError.describeGeneric(e)})),
+          backgroundColor: MemoTheme.red,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   final _controller = TextEditingController();
   // Same "sync from async data, not from _controller.text" guard as
   // SystemPromptTabState — nothing else writes into this controller here,
@@ -159,12 +183,7 @@ class _CodeSubModePromptSectionState extends State<_CodeSubModePromptSection> {
                     ),
                     const SizedBox(width: 12),
                     ElevatedButton(
-                      onPressed: () {
-                        widget.onSave(_controller.text);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(L10n.t('save_successful'))),
-                        );
-                      },
+                      onPressed: _saving ? null : _save,
                       child: Text(L10n.t('save')),
                     ),
                   ],

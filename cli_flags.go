@@ -107,8 +107,7 @@ SUNUCU / SERVER
   --port <n>                  Backend portu (varsayılan 8090) / backend port
   --lan                       (--headless ile) ağdaki diğer cihazlara aç, onlar anahtar ister
                               (with --headless) open to other devices on the network; they need a token
-  --os-mode                   KorteksOS Ring-1 OS modunu etkinleştir / enable KorteksOS Ring-1 bridge
-  --oobe                      KorteksOS ilk kurulum sihirbazı modu / KorteksOS OOBE mode
+  --os-mode                   Hale'de sistemi değiştiren araçları aç / Hale only: tools that change the system
 
 YÖNETİM / MANAGEMENT (SSH-only self-hosted kurulum için / for SSH-only self-hosted setups)
   memo config get/set <key> [value]         config.yaml'ı düzenle / edit config.yaml

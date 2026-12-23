@@ -62,7 +62,6 @@ type Server struct {
 	port        int
 	listenAddr  string
 	stopCleaner chan struct{}
-	oobeState   oobeCompletionState
 	devices     otherDevices
 	listener    net.Listener
 }
@@ -637,10 +636,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/mood/self-interest", s.adminWrites(s.handleSelfInterestSettings))
 	route("/api/mood/system-management", s.adminWrites(s.handleSystemManagementSettings))
 
-	// KorteksOS Ring-1 OS Bridge, Doctor & OOBE
+	// Hale: the system service and its health reports
 	route("/api/os/doctor/event", s.adminOnly(s.handleOSDoctorEvent))
 	route("/api/os/status", s.handleOSStatus)
-	route("/api/os/oobe/complete", s.adminOnly(s.handleOSOOBEComplete))
 
 	// Minimal browser client (index.html/app.js/style.css) — a catch-all,
 	// lowest-priority route: Go's ServeMux always prefers the more specific

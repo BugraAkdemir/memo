@@ -14,7 +14,7 @@ func TestDoctorBridge_IngestIncidentAndPendingStore(t *testing.T) {
 	bridge := NewDoctorBridge(store)
 
 	sugg := bridge.Ingest(DoctorEventPayload{
-		Source: "korteks-doctor",
+		Source: "hale-doctor",
 		Report: DoctorHealthReport{
 			Status:      "degraded",
 			FailedUnits: []string{"docker.service"},
@@ -50,7 +50,7 @@ func TestDoctorBridge_IngestIncidentAndPendingStore(t *testing.T) {
 	}
 
 	brief := bridge.FormatDailyBriefingSection(4)
-	if !strings.Contains(brief, "Btrfs Pre-Memo Snapshot Sayısı:** 4") {
+	if !strings.Contains(brief, "Geri dönüş noktası sayısı:** 4") {
 		t.Fatalf("expected snapshot count in briefing, got %s", brief)
 	}
 	if !strings.Contains(brief, "docker.service") {

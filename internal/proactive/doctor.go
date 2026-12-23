@@ -13,7 +13,7 @@ import (
 
 const maxDoctorHistory = 50
 
-// DoctorIncident mirrors doctor.Incident sent by korteks-doctor.
+// DoctorIncident mirrors doctor.Incident sent by hale-doctor.
 type DoctorIncident struct {
 	ID            string    `json:"id"`
 	Category      string    `json:"category"` // systemd, pipewire, gpu, btrfs, oom
@@ -25,7 +25,7 @@ type DoctorIncident struct {
 	DetectedAt    time.Time `json:"detected_at"`
 }
 
-// DoctorHealthReport mirrors doctor.HealthReport from korteks-doctor.
+// DoctorHealthReport mirrors doctor.HealthReport from hale-doctor.
 type DoctorHealthReport struct {
 	Status      string           `json:"status"` // healthy, degraded, critical
 	FailedUnits []string         `json:"failed_units,omitempty"`
@@ -33,7 +33,7 @@ type DoctorHealthReport struct {
 	CheckedAt   time.Time        `json:"checked_at"`
 }
 
-// DoctorVRAMDecision mirrors gpu.ArbiterDecision from korteks-doctor.
+// DoctorVRAMDecision mirrors gpu.ArbiterDecision from hale-doctor.
 type DoctorVRAMDecision struct {
 	Action      string `json:"action"` // keep, swap-to-light, unload
 	Reason      string `json:"reason"`
@@ -49,7 +49,7 @@ type DoctorEventPayload struct {
 	SentAt time.Time          `json:"sent_at"`
 }
 
-// DoctorBridge receives OS anomaly reports from korteks-doctor, turns them
+// DoctorBridge receives OS anomaly reports from hale-doctor, turns them
 // into proactive remediation suggestions, and feeds Daily Briefing summaries.
 type DoctorBridge struct {
 	mu      sync.RWMutex
@@ -75,14 +75,14 @@ func NewDoctorBridge(pending *PendingStore) *DoctorBridge {
 	return &DoctorBridge{pending: pending}
 }
 
-// Ingest stores a health event from korteks-doctor and returns a proactive
+// Ingest stores a health event from hale-doctor and returns a proactive
 // suggestion when actionable warnings, critical incidents, or VRAM pressure occur.
 func (b *DoctorBridge) Ingest(payload DoctorEventPayload) *PendingSuggestion {
 	if payload.SentAt.IsZero() {
 		payload.SentAt = time.Now().UTC()
 	}
 	if payload.Source == "" {
-		payload.Source = "korteks-doctor"
+		payload.Source = "hale-doctor"
 	}
 
 	b.mu.Lock()
@@ -99,7 +99,7 @@ func (b *DoctorBridge) Ingest(payload DoctorEventPayload) *PendingSuggestion {
 	return suggestion
 }
 
-// Latest returns the most recently ingested korteks-doctor event, if any.
+// Latest returns the most recently ingested hale-doctor event, if any.
 func (b *DoctorBridge) Latest() (DoctorEventPayload, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -109,7 +109,7 @@ func (b *DoctorBridge) Latest() (DoctorEventPayload, bool) {
 	return b.history[len(b.history)-1], true
 }
 
-// History returns a shallow copy of recent korteks-doctor events (oldest first).
+// History returns a shallow copy of recent hale-doctor events (oldest first).
 func (b *DoctorBridge) History() []DoctorEventPayload {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -119,25 +119,25 @@ func (b *DoctorBridge) History() []DoctorEventPayload {
 }
 
 // FormatDailyBriefingSection builds a Markdown summary card suitable for
-// Memo's Daily Briefing based on recent korteks-doctor telemetry and Btrfs snapshots.
+// Memo's Daily Briefing based on recent hale-doctor telemetry and Btrfs snapshots.
 func (b *DoctorBridge) FormatDailyBriefingSection(snapshotCount int) string {
 	latest, ok := b.Latest()
 	var sb strings.Builder
-	sb.WriteString("### KorteksOS Sistem Sağlığı & Btrfs Snapshot Özeti\n")
+	sb.WriteString("### Hale sistem durumu\n")
 	if !ok {
-		sb.WriteString(fmt.Sprintf("- **Durum:** Sağlıklı (korteks-doctor aktif olay bildirmedi)\n- **Btrfs Pre-Memo Snapshot Sayısı:** %d\n", snapshotCount))
+		sb.WriteString(fmt.Sprintf("- **Durum:** Sorun bildirilmedi\n- **Geri dönüş noktası sayısı:** %d\n", snapshotCount))
 		return sb.String()
 	}
 
 	incCount := len(latest.Report.Incidents)
-	statusLabel := "Sağlıklı"
+	statusLabel := "Sorun yok"
 	if incCount > 0 {
-		statusLabel = fmt.Sprintf("%d anomali tespit edildi (%s)", incCount, latest.Report.Status)
+		statusLabel = fmt.Sprintf("%d sorun bulundu (%s)", incCount, latest.Report.Status)
 	}
 	sb.WriteString(fmt.Sprintf("- **Durum:** %s\n", statusLabel))
-	sb.WriteString(fmt.Sprintf("- **Btrfs Pre-Memo Snapshot Sayısı:** %d (`@memo-vault` izole)\n", snapshotCount))
+	sb.WriteString(fmt.Sprintf("- **Geri dönüş noktası sayısı:** %d\n", snapshotCount))
 	if latest.VRAM.Action != "" && latest.VRAM.Action != "keep" {
-		sb.WriteString(fmt.Sprintf("- **VRAM Arbiter:** `%s` (%s)\n", latest.VRAM.Action, latest.VRAM.Reason))
+		sb.WriteString(fmt.Sprintf("- **Ekran kartı belleği:** `%s` (%s)\n", latest.VRAM.Action, latest.VRAM.Reason))
 	}
 	for _, inc := range latest.Report.Incidents {
 		rem := inc.SuggestedTool
@@ -171,18 +171,18 @@ func buildDoctorSuggestion(payload DoctorEventPayload) *PendingSuggestion {
 
 	if top != nil {
 		patternID = "os_doctor:" + top.Category + ":" + top.ID
-		rem := "Son pre-memo snapshot'ı kontrol edip kurtarmamı ister misin?"
+		rem := "Son geri dönüş noktasına bakıp düzeltmemi ister misin?"
 		if top.SuggestedTool != "" {
 			rem = fmt.Sprintf("%s(%s)", top.SuggestedTool, top.SuggestedArgs)
 		}
-		msg = fmt.Sprintf("[Korteks Doctor - %s] %s (%s): %s. Önerilen adım: %s",
+		msg = fmt.Sprintf("[Hale sistem denetimi - %s] %s (%s): %s. Önerilen adım: %s",
 			strings.ToUpper(top.Severity), top.ID, top.Category, top.Summary, rem)
 		if strings.EqualFold(top.Severity, "critical") {
 			action = ActionNotify
 		}
 	} else {
 		patternID = "os_vram:" + payload.VRAM.Action
-		msg = fmt.Sprintf("[VRAM Arbiter] Bellek baskısı nedeniyle %s kararı alındı (%s).",
+		msg = fmt.Sprintf("[Hale ekran kartı belleği] Bellek baskısı nedeniyle %s kararı alındı (%s).",
 			payload.VRAM.Action, payload.VRAM.Reason)
 		action = ActionNotify
 	}

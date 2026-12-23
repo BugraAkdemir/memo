@@ -17,3 +17,12 @@ bool? debugPartOfSystem;
 /// what Memo does. So the window offers no uninstalling, no tray icon and no
 /// mascot.
 bool get partOfSystem => debugPartOfSystem ?? _marker;
+
+@visibleForTesting
+String? debugMemoHere;
+
+/// Where this person's Memo answers. Two people who use the computer at the same
+/// time each have a Memo, so the port is not always the usual one; `memo gui`
+/// knows it and starts the window with it (cli_system.go). Empty anywhere else.
+String get memoHere =>
+    debugMemoHere ?? (partOfSystem ? platform.environment('MEMO_BACKEND_URL') : '');

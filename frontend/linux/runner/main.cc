@@ -1,6 +1,7 @@
 #include <stdlib.h>
 
 #include "my_application.h"
+#include "system_install.h"
 
 int main(int argc, char** argv) {
   // Forces XWayland instead of native Wayland, even on a
@@ -15,7 +16,10 @@ int main(int argc, char** argv) {
   // setting it from Dart would be too late. setenv's overwrite=1: this
   // must win over whatever GDK_BACKEND the launching shell already set,
   // which is the whole point.
-  setenv("GDK_BACKEND", "x11", 1);
+  //
+  // A Memo that belongs to the system has no mascot, so neither gap exists
+  // there, and a native window is sharp at every scale of the screen.
+  if (!part_of_system()) setenv("GDK_BACKEND", "x11", 1);
 
   g_autoptr(MyApplication) app = my_application_new();
   return g_application_run(G_APPLICATION(app), argc, argv);

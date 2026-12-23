@@ -96,7 +96,7 @@ KOMUTLAR / COMMANDS
   memo doctor [--port n]      Her şey yerinde mi, değilse ne yapmalı / is everything there, and what to do if not
   memo kill [--port n]        Memo'ya ait her şeyi durdur / stop everything Memo owns
   memo update                 En son sürüme güncelle / update to the latest release
-  memo gui                    Masaüstü uygulamasını aç / open the desktop app
+  memo gui [--chat id]        Masaüstü uygulamasını aç / open the desktop app
   memo docs                   Kullanım kılavuzunu aç / open the guide
                               (--help, --version, --status, ... biçimleri de çalışır / work too)
   --github                    GitHub deposunu aç / open the GitHub repo
@@ -176,12 +176,12 @@ func runUpdate() int {
 
 // runGUI opens the bundled desktop app, reusing the REPL's own /gui
 // discovery rules rather than duplicating them here.
-func runGUI() int {
+func runGUI(chat string) int {
 	chooseLanguage()
 	if bysystem.Installed() {
-		return becomeWindow()
+		return becomeWindow(chat)
 	}
-	if err := replcli.LaunchGUI(); err != nil {
+	if err := replcli.LaunchGUI(guiArguments(chat)...); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}

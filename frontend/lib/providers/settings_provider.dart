@@ -12,6 +12,7 @@ import '../core/backend_url.dart';
 import '../core/l10n.dart';
 import '../core/local_session_state.dart';
 import '../core/platform_capabilities.dart';
+import '../core/system_install.dart';
 import '../models/browser_install_progress.dart';
 import '../models/dev_gateway.dart';
 import '../models/live_mode_config.dart';
@@ -236,7 +237,7 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
       // a single failed read (server still starting, a flaky mobile link)
       // would leave it hidden for the whole session. Ask again; other
       // platforms keep their one-shot behaviour.
-      if ((isMobilePlatform || kIsWeb) && mounted) {
+      if ((isMobilePlatform || kIsWeb || partOfSystem) && mounted) {
         _retry?.cancel();
         _retry = Timer(const Duration(seconds: 5), _init);
       }
@@ -1226,8 +1227,11 @@ final themeModeProvider = StateNotifierProvider<ThemeModeNotifier, String>(
 class ThemeModeNotifier extends StateNotifier<String> {
   final SharedPreferences _prefs;
 
+  // The Memo of an operating system is light or dark together with the desktop
+  // until the person decides otherwise.
   ThemeModeNotifier(this._prefs)
-      : super(_prefs.getString('memo_theme_mode') ?? 'light');
+      : super(_prefs.getString('memo_theme_mode') ??
+            (partOfSystem ? 'system' : 'light'));
 
   Future<void> setMode(String mode) async {
     await _prefs.setString('memo_theme_mode', mode);

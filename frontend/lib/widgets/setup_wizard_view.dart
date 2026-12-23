@@ -8,6 +8,7 @@ import '../core/l10n.dart';
 import '../core/local_session_state.dart';
 import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
+import '../core/system_install.dart';
 import '../core/theme.dart';
 import '../models/curated_models.dart';
 import '../models/gpu_info.dart';
@@ -53,13 +54,14 @@ class SetupWizardOverlay extends ConsumerWidget {
       return SizedBox.shrink();
     }
 
-    if (isMobilePlatform || kIsWeb) {
+    if (isMobilePlatform || kIsWeb || partOfSystem) {
       // A phone connects (MobileConnectScreen) and signs in (AuthGateOverlay)
       // before anything else, and the wizard is only for a server that has
       // never been set up. Until the server has actually answered "onboarding
       // complete?", the local preference's `false` is just the default of a
       // fresh install — acting on it is what showed the full wizard against
-      // servers that were long since configured.
+      // servers that were long since configured. A Memo of the system may have
+      // been set up before its window opened for the first time (cli_setup.go).
       final gate = ref.watch(authGateProvider).valueOrNull;
       if ((isMobilePlatform && ref.watch(backendUrlProvider).isEmpty) ||
           gate == null ||

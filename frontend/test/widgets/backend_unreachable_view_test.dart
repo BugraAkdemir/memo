@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/scope_restart.dart';
+import 'package:memo_flutter/core/system_install.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
@@ -107,6 +108,47 @@ void main() {
         expect(find.text(L10n.t('tab_gpu_config')), findsNothing);
       },
     );
+
+    testWidgets('a Memo of the system that stopped can be started from here', (
+      tester,
+    ) async {
+      debugPartOfSystem = true;
+      addTearDown(() => debugPartOfSystem = null);
+      var restarts = 0;
+      Future<void> open(String url) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: ValueKey(url),
+            overrides: [
+              prefsProvider.overrideWithValue(await SharedPreferences.getInstance()),
+              apiClientProvider.overrideWithValue(MemoApiClient(baseUrl: url)),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: BackendUnreachableView(onRestart: () => restarts++),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+      }
+
+      SharedPreferences.setMockInitialValues({});
+      for (final language in MemoLocale.values) {
+        L10n.setLocale(language);
+        await open('http://127.0.0.1:8091');
+        expect(find.text(L10n.t('memo_stopped_title')), findsOneWidget);
+        expect(find.textContaining('127.0.0.1'), findsNothing);
+        expect(find.text(L10n.t('backend_unreachable_change_server')), findsNothing);
+        await tester.tap(find.text(L10n.t('backend_unreachable_restart')));
+      }
+      expect(restarts, MemoLocale.values.length);
+
+      // A home server that does not answer is still a matter of its address.
+      await open('http://192.168.1.106:8090');
+      expect(find.textContaining('192.168.1.106:8090'), findsOneWidget);
+      expect(find.text(L10n.t('backend_unreachable_change_server')), findsOneWidget);
+    });
 
     testWidgets(
       'desktop address changes reconnect in place without closing the app',

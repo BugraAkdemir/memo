@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/local_session_state.dart';
+import 'package:memo_flutter/core/system_install.dart';
 import 'package:memo_flutter/models/local_model.dart';
 import 'package:memo_flutter/models/mail.dart';
 import 'package:memo_flutter/models/twin.dart';
@@ -248,6 +249,38 @@ void main() {
     },
     variant: TargetPlatformVariant({TargetPlatform.android}),
   );
+
+  // A system can have set its Memo up before the window opened for the first time.
+  testWidgets('a Memo of the system shows the wizard only when it is not set up', (
+    tester,
+  ) async {
+    debugPartOfSystem = true;
+    addTearDown(() => debugPartOfSystem = null);
+    final done = _Api()..completed = true;
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          apiClientProvider.overrideWithValue(done),
+          authGateProvider.overrideWith(
+            (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: SetupWizardOverlay())),
+      ),
+    );
+    for (var frame = 0; frame < 5; frame++) {
+      expect(find.byKey(const Key('setup_next')), findsNothing, reason: 'frame $frame');
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    await pumpMobileWizard(tester, api: _Api());
+    expect(find.byKey(const Key('setup_next')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'phone: the wizard waits for a saved server address and for sign-in',

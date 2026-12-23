@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 	"time"
@@ -24,10 +25,33 @@ func startBackend(port int) (int, error) {
 	return port, spawnDetachedBackend(port)
 }
 
+// runGUICommand is `memo gui [--chat ID]`. A desktop with its own way to talk to
+// Memo opens the chat it wrote in with that.
+func runGUICommand(args []string) int {
+	fs := flag.NewFlagSet("gui", flag.ContinueOnError)
+	chat := fs.String("chat", "", "The chat to show, instead of a new one")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	silenceLogs()
+	return runGUI(*chat)
+}
+
+// guiArguments is what the window is started with to show chat
+// (frontend/lib/core/desktop_link.dart).
+func guiArguments(chat string) []string {
+	if chat == "" {
+		return nil
+	}
+	return []string{"--chat=" + chat}
+}
+
+var runWindow = execProgram // replaced in tests
+
 // becomeWindow replaces this process with Memo's window, so that the desktop
 // takes the program it started for the window it sees. A window that is already
-// open comes to the front instead (frontend/linux/runner).
-func becomeWindow() int {
+// open comes to the front instead and shows chat (frontend/linux/runner).
+func becomeWindow(chat string) int {
 	path, err := replcli.GUIPath()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
@@ -42,7 +66,7 @@ func becomeWindow() int {
 			fmt.Fprintf(os.Stderr, "%v\n", err) // the window says what is missing
 		}
 	}
-	if err := execProgram(path, append(os.Environ(), replcli.GUIBackendEnv(port))); err != nil {
+	if err := runWindow(path, guiArguments(chat), append(os.Environ(), replcli.GUIBackendEnv(port))); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1
 	}

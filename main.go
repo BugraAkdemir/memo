@@ -60,7 +60,7 @@ var subcommandDispatch = map[string]func([]string) int{
 	"status":  portCommand("status", runStatus),
 	"kill":    portCommand("kill", runKill),
 	"update":  wordCommand(runUpdate),
-	"gui":     wordCommand(runGUI),
+	"gui":     runGUICommand,
 	"docs":    wordCommand(func() int { return runOpenURL("Kılavuz / guide", guideURL) }),
 	"doctor":  runDoctorCommand, // is everything there, and what to do if not (cli_doctor.go)
 	"setup":   runSetupCommand,  // before the first start, for a system that brings Memo (cli_setup.go)
@@ -154,7 +154,7 @@ func main() {
 	case *doUpdate:
 		os.Exit(runUpdate())
 	case *doGUI:
-		os.Exit(runGUI())
+		os.Exit(runGUI(""))
 	case *openGitHub:
 		os.Exit(runOpenURL("GitHub", githubURL))
 	case *openBugReport || *openBugRep:

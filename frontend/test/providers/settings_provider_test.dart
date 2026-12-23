@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/core/system_install.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 
 /// Builds a ProviderContainer wired to a fresh, in-memory SharedPreferences
@@ -57,6 +58,22 @@ void main() {
       expect(container.read(prefsProvider).getString('memo_locale'), 'tr');
       expect(L10n.locale, MemoLocale.tr);
     });
+  });
+
+  test('light by default, like the desktop for the Memo of an operating system, '
+      'and a choice always wins', () async {
+    addTearDown(() => debugPartOfSystem = null);
+    Future<String> first(Map<String, Object> saved) async {
+      final container = await _containerWith(saved);
+      addTearDown(container.dispose);
+      return container.read(themeModeProvider);
+    }
+
+    debugPartOfSystem = false;
+    expect(await first({}), 'light');
+    debugPartOfSystem = true;
+    expect(await first({}), 'system');
+    expect(await first({'memo_theme_mode': 'light'}), 'light');
   });
 
   group('SetupCompleteNotifier', () {

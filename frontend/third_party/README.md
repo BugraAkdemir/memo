@@ -96,7 +96,9 @@ the result, not an assertion that those upstream warnings disappeared.
 ## tray_manager (0.2.4, MIT)
 
 Vendored from the pub.dev 0.2.4 archive; LICENSE and upstream CHANGELOG retained.
-Dart/Linux/macOS sources are unchanged. Memo patches in the Windows plugin and
+Dart/Linux/macOS sources are unchanged; on Linux `MEMO_WITHOUT_TRAY=1` builds
+`tray_manager_plugin_none.cc` instead of them, for a system without a tray
+library. Memo patches in the Windows plugin and
 `notification_icon.h`:
 
 - Zero-initialize shell structures, retain one fixed window/icon identity, check

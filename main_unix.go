@@ -12,6 +12,6 @@ func detachAttr() *syscall.SysProcAttr {
 }
 
 // execProgram replaces this process with the program at path.
-func execProgram(path string, env []string) error {
-	return syscall.Exec(path, []string{path}, env)
+func execProgram(path string, args, env []string) error {
+	return syscall.Exec(path, append([]string{path}, args...), env)
 }

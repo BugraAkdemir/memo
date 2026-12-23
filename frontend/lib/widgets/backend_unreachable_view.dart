@@ -4,9 +4,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/backend_url.dart';
 import '../core/l10n.dart';
 import '../core/platform_capabilities.dart';
 import '../core/scope_restart.dart';
+import '../core/system_install.dart';
 import '../core/theme.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
@@ -80,12 +82,18 @@ class BackendUnreachableOverlay extends ConsumerWidget {
 /// that needs the backend — previously that raw exception text, unfiltered,
 /// was the *entire* error experience.
 class BackendUnreachableView extends ConsumerWidget {
-  const BackendUnreachableView({super.key});
+  const BackendUnreachableView({super.key, this.onRestart = restartApp});
+
+  /// What starting Memo again does, injectable for tests.
+  final void Function() onRestart;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final baseUrl = ref.watch(apiClientProvider).baseUrl;
     final theme = MemoTheme.of(context);
+    // The Memo of this computer has stopped, and here it can be started from the
+    // window: there is no address to correct and no server to look for.
+    final stopped = partOfSystem && isThisDeviceUrl(baseUrl);
 
     return Center(
       child: SingleChildScrollView(
@@ -123,7 +131,7 @@ class BackendUnreachableView extends ConsumerWidget {
               ),
               const SizedBox(height: 20),
               Text(
-                L10n.t('backend_unreachable_title'),
+                L10n.t(stopped ? 'memo_stopped_title' : 'backend_unreachable_title'),
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -132,7 +140,9 @@ class BackendUnreachableView extends ConsumerWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                L10n.t('backend_unreachable_desc', {'url': baseUrl}),
+                stopped
+                    ? L10n.t('memo_stopped_desc')
+                    : L10n.t('backend_unreachable_desc', {'url': baseUrl}),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: theme.textDim,
@@ -145,10 +155,12 @@ class BackendUnreachableView extends ConsumerWidget {
                 width: double.infinity,
                 height: 44,
                 child: ElevatedButton(
-                  onPressed: () {
-                    ref.invalidate(connectionStatusProvider);
-                    ref.invalidate(messagesProvider);
-                  },
+                  onPressed: stopped
+                      ? onRestart
+                      : () {
+                          ref.invalidate(connectionStatusProvider);
+                          ref.invalidate(messagesProvider);
+                        },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: MemoTheme.accent,
                     foregroundColor: theme.textInverse,
@@ -157,53 +169,55 @@ class BackendUnreachableView extends ConsumerWidget {
                     ),
                   ),
                   child: Text(
-                    L10n.t('retry'),
+                    L10n.t(stopped ? 'backend_unreachable_restart' : 'retry'),
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                height: 40,
-                child: OutlinedButton(
-                  // Deliberately its own small dialog, not a hop into the full
-                  // Settings dialog — a user stuck here can't do anything else
-                  // in the app anyway, and shouldn't have to go find Remote
-                  // Access among 20 settings tabs just to fix the one field
-                  // that's actually blocking them right now.
-                  onPressed: () => showDialog(
-                    context: context,
-                    builder: (context) => const ChangeServerDialog(),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: theme.textMain,
-                    side: BorderSide(color: theme.borderSoft),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
+              if (!stopped) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 40,
+                  child: OutlinedButton(
+                    // Deliberately its own small dialog, not a hop into the full
+                    // Settings dialog — a user stuck here can't do anything else
+                    // in the app anyway, and shouldn't have to go find Remote
+                    // Access among 20 settings tabs just to fix the one field
+                    // that's actually blocking them right now.
+                    onPressed: () => showDialog(
+                      context: context,
+                      builder: (context) => const ChangeServerDialog(),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: theme.textMain,
+                      side: BorderSide(color: theme.borderSoft),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
+                      ),
+                    ),
+                    child: Text(
+                      L10n.t('backend_unreachable_change_server'),
+                      style: const TextStyle(fontWeight: FontWeight.w500),
                     ),
                   ),
+                ),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: () => _confirmRestart(context),
                   child: Text(
-                    L10n.t('backend_unreachable_change_server'),
-                    style: const TextStyle(fontWeight: FontWeight.w500),
+                    L10n.t('backend_unreachable_restart'),
+                    style: TextStyle(
+                      color: theme.textDim,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed: () => _confirmRestart(context),
-                child: Text(
-                  L10n.t('backend_unreachable_restart'),
-                  style: TextStyle(
-                    color: theme.textDim,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              // "Cannot reach the backend" is also what a client stuck on a
-              // credential the server no longer honours can look like, so the
-              // escape hatch belongs here too, not only on the auth gate.
-              const ClearSavedSignInButton(),
+                // "Cannot reach the backend" is also what a client stuck on a
+                // credential the server no longer honours can look like, so the
+                // escape hatch belongs here too, not only on the auth gate.
+                const ClearSavedSignInButton(),
+              ],
             ],
           ),
         ),

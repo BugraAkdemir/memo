@@ -16,8 +16,8 @@ func detachAttr() *syscall.SysProcAttr {
 }
 
 // execProgram runs the program at path; Windows cannot replace a process.
-func execProgram(path string, env []string) error {
-	cmd := exec.Command(path)
+func execProgram(path string, args, env []string) error {
+	cmd := exec.Command(path, args...)
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, os.Stdout, os.Stderr
 	return cmd.Run()
 }

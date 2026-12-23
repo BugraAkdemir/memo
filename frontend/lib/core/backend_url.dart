@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
 import 'platform_capabilities.dart';
+import 'system_install.dart';
 
 /// A launcher may select its own backend for this run without rewriting the
 /// user's saved remote server. Ordinary launches keep the saved preference.
@@ -13,9 +14,11 @@ void clearLaunchBackendUrlOverride() => _launchBackendUrl = '';
 
 String configuredBackendUrl(String saved) {
   final launchUrl = _launchBackendUrl;
-  return normalizeBackendUrl(
-    !kIsWeb && launchUrl.trim().isNotEmpty ? launchUrl : saved,
-  );
+  if (!kIsWeb && launchUrl.trim().isNotEmpty) return normalizeBackendUrl(launchUrl);
+  final url = normalizeBackendUrl(saved);
+  // "This computer" is this person's Memo, whatever port it had when that was
+  // saved. A home server stays the server.
+  return memoHere.isNotEmpty && isThisDeviceUrl(url) ? normalizeBackendUrl('') : url;
 }
 
 /// The address to fall back on when nothing has been configured yet.
@@ -33,16 +36,18 @@ String configuredBackendUrl(String saved) {
 ///   no defensible guess at all: 127.0.0.1 would point at the phone itself
 ///   and guarantee a broken state. Empty means "the user has to tell us",
 ///   which is what the setup wizard's server-address step is for.
-/// - **desktop** → `http://127.0.0.1:8090`, where the user plausibly
-///   started a backend themselves.
+/// - **desktop** → [here], where a Memo that came with the system says it
+///   answers, else `http://127.0.0.1:8090`, where the user plausibly started a
+///   backend themselves.
 String defaultBackendUrl({
   required bool isWeb,
   required bool isMobile,
   required String pageOrigin,
+  String here = '',
 }) {
   if (isWeb) return pageOrigin;
   if (isMobile) return '';
-  return 'http://127.0.0.1:8090';
+  return here.isNotEmpty ? here : 'http://127.0.0.1:8090';
 }
 
 /// Normalizes a user-typed backend address into a full URL Dio's
@@ -84,6 +89,7 @@ String normalizeBackendUrl(String input) {
     isWeb: kIsWeb,
     isMobile: isMobilePlatform,
     pageOrigin: kIsWeb ? Uri.base.origin : '',
+    here: memoHere,
   );
   final trimmed = input.trim().replaceAll(RegExp(r'/+$'), '');
   if (trimmed.isEmpty) return fallback;

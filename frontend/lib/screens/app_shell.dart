@@ -7,11 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/calendar_reminder_bridge.dart';
+import '../core/desktop_link.dart';
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
 import '../core/startup_timing.dart';
+import '../core/system_install.dart';
 import '../core/theme.dart';
 import '../core/top_messenger.dart';
 import '../models/agent.dart';
@@ -136,6 +138,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleKey);
+    onChatFromDesktop(null);
     super.dispose();
   }
 
@@ -179,16 +182,41 @@ class _AppShellState extends ConsumerState<AppShell> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleKey);
+    onChatFromDesktop((id) async {
+      if (mounted) await _openChat(id);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       StartupTiming.instance.mark('first_frame_rasterized');
       StartupTiming.instance.reportOnce();
       if (!mounted) return;
-      final setupComplete = ref.read(setupCompleteProvider);
-      if (setupComplete) {
-        _checkOnboarding();
-        _startFreshChatOnLaunch();
+      if (!ref.read(setupCompleteProvider)) return;
+      final chat = takeChatAtStart();
+      if (chat.isNotEmpty) {
+        unawaited(_openChat(chat));
+        return;
       }
+      _checkOnboarding();
+      _startFreshChatOnLaunch();
     });
+  }
+
+  /// Shows a chat the desktop asked for, where the person already wrote with Memo.
+  /// The first-run overview would cover it, so it is over.
+  Future<void> _openChat(String id) async {
+    setState(() => _showLaunchpad = _showTour = false);
+    _handleTabChange(0);
+    if (!ref.read(launchpadSeenProvider)) {
+      unawaited(ref.read(launchpadSeenProvider.notifier).markSeen());
+    }
+    try {
+      await ref.read(activeChatIdProvider.notifier).switchTo(id);
+      if (!mounted) return;
+      ref.invalidate(chatListProvider); // it may be newer than the list
+      ref.read(composerFocusRequestProvider.notifier).state++;
+    } catch (e) {
+      debugPrint('app_shell: could not open the chat of the desktop: '
+          '${FriendlyError.describeGeneric(e)}');
+    }
   }
 
   /// Every cold start opens a brand-new, empty chat instead of silently
@@ -342,6 +370,9 @@ class _AppShellState extends ConsumerState<AppShell> {
           _consecutiveBackendFailures = 0;
         } else if (_hasEverConnectedToBackend) {
           _consecutiveBackendFailures++;
+          // The system starts its Memo again, and the page that covers the app
+          // meanwhile offers to do it now.
+          if (partOfSystem) return;
           if (_consecutiveBackendFailures >= 3 && !_backendDeadDialogShown && mounted) {
             _backendDeadDialogShown = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -646,6 +677,11 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _afterSetup() {
     if (!mounted) return;
+    final chat = takeChatAtStart();
+    if (chat.isNotEmpty) {
+      unawaited(_openChat(chat));
+      return;
+    }
     final next = ref.read(afterSetupProvider);
     ref.read(afterSetupProvider.notifier).state = AfterSetup.launchpad;
     switch (next) {

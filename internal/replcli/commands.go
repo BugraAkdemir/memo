@@ -899,12 +899,12 @@ func (s *session) cmdGui() {
 // window. Exported because `memo --gui` (main.go) needs exactly the same
 // binary-discovery rules as the REPL's own /gui command, and having two
 // copies of them is how they drift apart.
-func LaunchGUI() error {
+func LaunchGUI(args ...string) error {
 	guiPath, err := GUIPath()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(guiPath)
+	cmd := exec.Command(guiPath, args...)
 	// The Flutter build's lib/ and flutter_assets/ live next to the binary
 	// itself, not next to the CLI — run from guiPath's own directory.
 	cmd.Dir = filepath.Dir(guiPath)

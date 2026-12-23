@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/core/system_install.dart';
+import 'package:memo_flutter/core/theme.dart';
 import 'package:memo_flutter/models/gpu_info.dart';
 import 'package:memo_flutter/models/local_model.dart';
 import 'package:memo_flutter/models/orchestra_config.dart';
@@ -276,6 +278,20 @@ void main() {
 
     expect(find.text(L10n.t('engine_memory_missing')), findsOneWidget);
     expect(find.text(L10n.t('engine_memory_stopped')), findsNothing);
+  });
+
+  testWidgets('a system that left the memory model out is not warned about', (tester) async {
+    debugPartOfSystem = true;
+    addTearDown(() => debugPartOfSystem = null);
+    await _pumpEngineStrip(
+      tester,
+      overrides: baseline(memoryEnabled: true, localModels: const []),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(L10n.t('engine_memory_missing')), findsNothing);
+    final said = tester.widget<Text>(find.text(L10n.t('engine_memory_stopped')));
+    expect(said.style!.color, isNot(MemoTheme.warningOrange));
   });
 
   testWidgets(

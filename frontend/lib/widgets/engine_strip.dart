@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
+import '../core/system_install.dart';
 import '../core/theme.dart';
 import '../models/local_model.dart';
 import '../models/model_display.dart';
@@ -694,6 +695,9 @@ class _MemoryWarningIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A system leaves the model out on purpose: that is no fault to warn about.
+    final asDelivered = partOfSystem && !hasModel;
+    final color = asDelivered ? MemoTheme.of(context).textMuted : MemoTheme.warningOrange;
     return MouseRegion(
       cursor: _cursorFor(onTap),
       child: GestureDetector(
@@ -704,15 +708,14 @@ class _MemoryWarningIndicator extends StatelessWidget {
             Container(
               width: 7,
               height: 7,
-              decoration: BoxDecoration(
-                  color: MemoTheme.warningOrange, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
             Text(
-              hasModel
+              hasModel || asDelivered
                   ? L10n.t('engine_memory_stopped')
                   : L10n.t('engine_memory_missing'),
-              style: TextStyle(fontSize: 12, color: MemoTheme.warningOrange),
+              style: TextStyle(fontSize: 12, color: color),
             ),
             if (onTap != null) ...[
               const SizedBox(width: 10),

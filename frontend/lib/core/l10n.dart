@@ -2726,6 +2726,9 @@ class L10n {
     'skip': 'Şimdilik Atla (Daha Sonra Ayarlardan Kur)',
 
     // Backend unreachable
+    'memo_stopped_title': 'Memo şu an yanıt vermiyor',
+    'memo_stopped_desc':
+        'Arka planda çalışan Memo durmuş olabilir. Yeniden başlayınca yazışmaların ve ayarların olduğu gibi kalır.',
     'backend_unreachable_title': 'Sunucuya bağlanılamıyor',
     'backend_unreachable_desc':
         'Memo şu adrese bağlanmaya çalışıyor ama yanıt alamıyor:\n\${url}\n\nSunucu kapalı olabilir ya da bu adres artık geçerli değil.',
@@ -6841,6 +6844,9 @@ class L10n {
     'installing': 'Installing...',
     'skip': 'Skip (Install Later from Settings)',
 
+    'memo_stopped_title': 'Memo is not responding right now',
+    'memo_stopped_desc':
+        'Memo works in the background and may have stopped. Your chats and settings stay as they are when it starts again.',
     'backend_unreachable_title': 'Can\'t connect to the server',
     'backend_unreachable_desc':
         'Memo is trying to reach this address but isn\'t getting a response:\n\${url}\n\nThe server may be off, or this address may no longer be valid.',

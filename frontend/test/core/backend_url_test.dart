@@ -3,8 +3,36 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:memo_flutter/core/backend_url.dart';
+import 'package:memo_flutter/core/system_install.dart';
 
 void main() {
+  // Two people at one computer: the second one's Memo has another port, and the
+  // launcher says which.
+  group('a Memo of the system', () {
+    setUp(() {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      debugMemoHere = 'http://127.0.0.1:8093';
+    });
+    tearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      debugMemoHere = null;
+    });
+
+    test('is found where the launcher says', () {
+      expect(configuredBackendUrl(''), 'http://127.0.0.1:8093');
+      expect(normalizeBackendUrl(''), 'http://127.0.0.1:8093');
+    });
+
+    test('is what an address of this computer means, whatever port was saved', () {
+      expect(configuredBackendUrl('http://127.0.0.1:8090'), 'http://127.0.0.1:8093');
+      expect(configuredBackendUrl('localhost'), 'http://127.0.0.1:8093');
+    });
+
+    test('does not replace a home server', () {
+      expect(configuredBackendUrl('192.168.1.106'), 'http://192.168.1.106:8090');
+    });
+  });
+
   group('normalizeBackendUrl', () {
     test('bare host with no scheme or port gets both defaults', () {
       expect(normalizeBackendUrl('127.0.0.1'), 'http://127.0.0.1:8090');

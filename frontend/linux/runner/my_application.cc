@@ -7,14 +7,17 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "gtk_clipboard_log_filter.h"
+#include "system_install.h"
 
 #include <math.h>
+#include <string.h>
 
 #include "desktop_multi_window/desktop_multi_window_plugin.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  FlMethodChannel* desktop_channel;  // to lib/core/desktop_link.dart
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -66,6 +69,34 @@ static void set_mascot_input_shape(GtkWindow* window) {
   cairo_region_destroy(region);
 }
 
+// The argument that names the chat to show: `memo gui --chat ID`.
+static const char kChatArgument[] = "--chat=";
+
+// A second start of a Memo that runs once has a chat to show: the window that
+// is open shows it.
+static void open_chat_cb(GSimpleAction* action, GVariant* chat, gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  if (self->desktop_channel == nullptr) return;
+  g_autoptr(FlValue) id = fl_value_new_string(g_variant_get_string(chat, nullptr));
+  fl_method_channel_invoke_method(self->desktop_channel, "openChat", id,
+                                  nullptr, nullptr, nullptr);
+}
+
+// A first size that leaves the rest of the desktop visible on a small screen.
+static void set_first_size(GtkWindow* window) {
+  int width = 1280, height = 800;
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+  GdkMonitor* monitor = gdk_display_get_primary_monitor(display);
+  if (monitor == nullptr) monitor = gdk_display_get_monitor(display, 0);
+  if (monitor != nullptr) {
+    GdkRectangle screen;
+    gdk_monitor_get_geometry(monitor, &screen);
+    width = MIN(width, screen.width * 84 / 100);
+    height = MIN(height, screen.height * 80 / 100);
+  }
+  gtk_window_set_default_size(window, width, height);
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -74,6 +105,12 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+  // Started again while it runs (only a Memo of the system runs once).
+  GList* open = gtk_application_get_windows(GTK_APPLICATION(application));
+  if (open != nullptr) {
+    gtk_window_present(GTK_WINDOW(open->data));
+    return;
+  }
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
@@ -84,7 +121,8 @@ static void my_application_activate(GApplication* application) {
   // in case the window manager does more exotic layout, e.g. tiling.
   // If running on Wayland assume the header bar will work (may need changing
   // if future cases occur).
-  gboolean use_header_bar = TRUE;
+  // The desktop that brought Memo draws the frame of its windows itself.
+  gboolean use_header_bar = !part_of_system();
 #ifdef GDK_WINDOWING_X11
   GdkScreen* screen = gtk_window_get_screen(window);
   if (GDK_IS_X11_SCREEN(screen)) {
@@ -114,7 +152,11 @@ static void my_application_activate(GApplication* application) {
     }
   }
 
-  gtk_window_set_default_size(window, 1280, 720);
+  if (part_of_system()) {
+    set_first_size(window);
+  } else {
+    gtk_window_set_default_size(window, 1280, 720);
+  }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -137,6 +179,11 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->desktop_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "memo/desktop",
+      FL_METHOD_CODEC(codec));
 
   // Registers every plugin (window_manager included) for the desktop
   // mascot's window too — desktop_multi_window gives each sub-window its
@@ -174,6 +221,16 @@ static gboolean my_application_local_command_line(GApplication* application,
     return TRUE;
   }
 
+  if (g_application_get_is_remote(application)) {
+    for (char** argument = self->dart_entrypoint_arguments;
+         *argument != nullptr; argument++) {
+      if (g_str_has_prefix(*argument, kChatArgument)) {
+        g_action_group_activate_action(
+            G_ACTION_GROUP(application), "open-chat",
+            g_variant_new_string(*argument + strlen(kChatArgument)));
+      }
+    }
+  }
   g_application_activate(application);
   *exit_status = 0;
 
@@ -182,11 +239,12 @@ static gboolean my_application_local_command_line(GApplication* application,
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
+
+  g_autoptr(GSimpleAction) open_chat =
+      g_simple_action_new("open-chat", G_VARIANT_TYPE_STRING);
+  g_signal_connect(open_chat, "activate", G_CALLBACK(open_chat_cb), application);
+  g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(open_chat));
 }
 
 // Implements GApplication::shutdown.
@@ -202,6 +260,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  g_clear_object(&self->desktop_channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -224,7 +283,11 @@ MyApplication* my_application_new() {
   g_set_prgname(APPLICATION_ID);
   install_gtk_clipboard_log_filter();
 
+  // A Memo of the system has one window: started again, it comes to the front.
+  // Any other Memo may run several times beside each other.
+  GApplicationFlags flags = part_of_system() ? static_cast<GApplicationFlags>(0)
+                                             : G_APPLICATION_NON_UNIQUE;
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     flags, nullptr));
 }

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/desktop_link.dart';
 import 'core/l10n.dart';
 import 'core/local_session_state.dart';
 import 'core/notification_service.dart';
@@ -28,6 +29,7 @@ void main(List<String> args) async {
   if (isMascotSubWindow(args)) {
     return runMascotWindow();
   }
+  readDesktopArguments(args);
 
   StartupTiming.instance.mark('dart_main');
   WidgetsFlutterBinding.ensureInitialized();

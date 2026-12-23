@@ -13,6 +13,7 @@ import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/desktop_alert.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/notification_service.dart';
+import 'package:memo_flutter/core/system_install.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/learning_provider.dart';
@@ -392,6 +393,41 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
+
+  // A desktop hands over the chat it wrote in, also when Memo's window was opened
+  // for the first time and still shows the overview.
+  testWidgets('a chat of the desktop is not hidden by the first-run overview', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    debugPartOfSystem = true;
+    addTearDown(() => debugPartOfSystem = null);
+    final (adapter, api, container) = await createHarness();
+    await container.read(launchpadSeenProvider.notifier).reset();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: AppShell()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(LaunchpadView), findsOneWidget);
+
+    // Its answer comes after the requests, which need the pumps below.
+    unawaited(tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'memo/desktop',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('openChat', 'a-1')),
+      (_) {},
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(LaunchpadView), findsNothing);
+    expect(container.read(launchpadSeenProvider), isTrue);
+    expect(adapter.requestedPaths, contains('/api/chats/switch'));
+
+    await disposeHarness(tester, api, container);
+  });
 
   // The backend refuses what these pages show, so a button would lead to an error.
   const pages = {

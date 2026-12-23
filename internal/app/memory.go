@@ -775,7 +775,11 @@ func (a *App) RunDreamNow(ctx context.Context) (before, after int, ran bool, err
 	if store == nil {
 		return 0, 0, false, fmt.Errorf("memory store not initialized")
 	}
-	return store.RunDreamNow(ctx)
+	before, after, ran, err = store.RunDreamNow(ctx)
+	if ran {
+		a.notifyMemoryNotes()
+	}
+	return before, after, ran, err
 }
 
 // mergeMemoriesLLM sends two memory contents to the active provider and returns
@@ -796,21 +800,30 @@ func (a *App) mergeMemoriesLLM(ctx context.Context, content1, content2 string) (
 	return strings.TrimSpace(reply), nil
 }
 
-const dreamSystemPrompt = `You compress a list of durable personal facts about a user into a shorter list, for long-term memory storage.
+const dreamSystemPrompt = `You find duplicates in a numbered list of short facts about a user. Memo keeps the list; you only point out lines that say the same thing twice.
+
+For each group of lines that state the SAME fact, write one line in exactly this form:
+<line numbers separated by commas> => <one sentence that keeps every detail of all of them>
 
 Rules:
-- Merge facts that are about the same specific topic (e.g. several facts about the same pet, the same job, the same relationship) into ONE denser fact that preserves every piece of information from all of them.
-- Leave facts about unrelated topics unchanged, each on its own line.
-- Never drop, guess, or invent information. Every detail present in the input must still be present in the output somewhere.
-- Each output line must be a short, self-contained, third-person statement (e.g. "User's dog is named Zeytin", not "my dog is named Zeytin").
-- Output ONLY the resulting facts, one per line. No numbering, no markdown, no explanation, no headers.`
+- Merge only lines that say the same thing; one of them may carry an extra detail. Lines about the same subject that say different things are not duplicates.
+- Lines that disagree (another city, number, date or name) are not duplicates. Never choose between them, leave them out.
+- Keep every name, number and date exactly as it is written. Never add, guess, translate or drop anything.
+- Do not write lines that have no duplicate. They stay as they are.
+- After the last line write END. If there are no duplicates at all, answer only NONE.
 
-// dreamPinnedFactsLLM sends the entire current pinned-facts set to the
-// active model in one batch and asks it to rewrite the set as a whole,
-// compressing facts about the same topic together — see runDream's doc
-// comment (internal/memory/store.go) for why this needs a batch rewrite
-// rather than mergeMemoriesLLM's pairwise shape. Used as the Store's
-// DreamFunc.
+Example list:
+1. User's dog is named Zeytin
+2. User lives in Ankara
+3. User has a golden retriever called Zeytin
+4. User walks Zeytin every morning
+Example answer:
+1,3 => User has a golden retriever named Zeytin
+END`
+
+// dreamPinnedFactsLLM asks the active model which of facts repeat each other
+// (memory.DreamFunc). The store checks every proposal and changes nothing the
+// model does not name — see internal/memory/dream.go.
 //
 // Routes through a.callLLM (Orchestra → external provider → local model),
 // not a.providerRouter directly — a local-only setup with no external
@@ -819,12 +832,10 @@ Rules:
 // AGENTS.md's Memory / Vector Store notes for the same anti-pattern found
 // and fixed twice before). mergeMemoriesLLM above used to have this exact
 // bug too — fixed the same way.
-func (a *App) dreamPinnedFactsLLM(ctx context.Context, facts []string) ([]string, error) {
+func (a *App) dreamPinnedFactsLLM(ctx context.Context, facts []string) ([]memory.DreamMerge, error) {
 	var sb strings.Builder
-	for _, f := range facts {
-		sb.WriteString("- ")
-		sb.WriteString(f)
-		sb.WriteString("\n")
+	for i, f := range facts {
+		fmt.Fprintf(&sb, "%d. %s\n", i+1, strings.Join(strings.Fields(f), " "))
 	}
 
 	msgs := []api.Message{
@@ -835,16 +846,7 @@ func (a *App) dreamPinnedFactsLLM(ctx context.Context, facts []string) ([]string
 	if isLLMErrorReply(reply) {
 		return nil, fmt.Errorf("dream LLM call: %s", reply)
 	}
-
-	var out []string
-	for _, line := range strings.Split(reply, "\n") {
-		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-"))
-		line = strings.TrimSpace(line)
-		if line != "" {
-			out = append(out, line)
-		}
-	}
-	return out, nil
+	return memory.ParseDreamReply(reply, len(facts))
 }
 
 // SetMemoryEnabled preserves a manual embedding stop across memory toggles.

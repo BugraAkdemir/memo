@@ -22,7 +22,7 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen altı odaklı bölümd�
 - Her silme — tek satır ya da bir seçim — önce onay ister ve kaç kaydı sildiğini bildirir. Silme kesin kayıt kimliğiyledir, asla bir desenle değil.
 - **Son Silinenler** — silinen, değişen ya da birleştirilen her şey, neden gittiğiyle birlikte 30 gün geri getirilebilir. Yalnız "Tüm belleği temizle" kesindir.
 - **`/forget <kelime>`** önce o tam kelimenin geçtiği kayıtları gösterir, yalnız onayladığını siler: uygulamada onay kutulu liste; terminalde, Telegram ve WhatsApp'ta bir liste, ardından silmek için `/forget! <kelime>`, geri almak için `/unforget`. Eski sohbet mesajlarına yalnız `+sohbet` eklersen bakar. Türkçe adlar da çalışır: `/hatırla`, `/unut`.
-- **Dream** (eski, ilişkili sabitlenmiş bilgileri daha temiz özetlere sıkıştıran arka plan geçişi) artık Memo'yla birlikte başlıyor; öncesinde taze bir açılışta, alakasız bir eylem onu uyandırana kadar uyuyordu.
+- **Dream**, Memo'nun aynı şeyi başka sözlerle iki kez kaydettiği bilgileri birleştiren arka plan geçişidir. Model, birleşen her satırın hangi satırların yerine geçtiğini söylemek zorundadır; gerisi olduğu gibi kalır ve boş, yarım ya da bir adı veya sayıyı kaybeden bir cevap hiçbir şeyi değiştirmez. Senin yazdığın ya da düzenlediğin satırlar, kurallar, kararlar ve kaynaklar ona hiç gösterilmez. Ayarlar › Dream her çalışmanın neyi değiştirdiğini listeler ve geri alabilir.
 - "Bunu hatırla", gömme modeli olmayan yalnızca-bulut kurulum dahil her kurulumda çalışır.
 
 ### Hafıza notları — önemli hafıza birbirine bağlı Markdown notlarında (yeni)

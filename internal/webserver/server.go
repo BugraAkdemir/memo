@@ -174,6 +174,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/memory/enabled", s.handleMemoryEnabled)
 	route("/api/memory/dream/settings", s.requirePermission(s.handleMemoryDreamSettings, hasMemoryPerm))
 	route("/api/memory/dream/run", s.requirePermissionStrict(s.handleMemoryDreamRun, hasMemoryPerm))
+	route("/api/memory/dream/runs", s.requirePermissionStrict(s.handleMemoryDreamRuns, hasMemoryPerm))
+	route("/api/memory/dream/undo", s.requirePermissionStrict(s.handleMemoryDreamUndo, hasMemoryPerm))
 	route("/api/memory/debug-search", s.requirePermissionStrict(s.handleMemoryDebugSearch, hasMemoryPerm))
 	route("/api/memory/known-facts", s.requirePermissionStrict(s.handleMemoryKnownFacts, hasMemoryPerm))
 	route("/api/memory/conversation", s.requirePermissionStrict(s.handleMemoryConversation, hasMemoryPerm))

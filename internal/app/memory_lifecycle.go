@@ -56,3 +56,25 @@ func (a *App) PurgeDeletedMemories(ids []string) (n int, err error) {
 	})
 	return n, err
 }
+
+// ListMemoryTidyRuns returns the background runs that merged memories and can
+// still be undone (memory.ListTidyRuns).
+func (a *App) ListMemoryTidyRuns() (out []memory.TidyRun, err error) {
+	err = a.withStore(func(ctx context.Context, st *memory.Store) error {
+		out, err = st.ListTidyRuns(ctx)
+		return err
+	})
+	return out, err
+}
+
+// UndoMemoryTidyRun undoes one of them as a whole.
+func (a *App) UndoMemoryTidyRun(id string) (n int, err error) {
+	err = a.withStore(func(ctx context.Context, st *memory.Store) error {
+		n, err = st.UndoTidyRun(ctx, id)
+		return err
+	})
+	if n > 0 {
+		a.notifyMemoryNotes()
+	}
+	return n, err
+}

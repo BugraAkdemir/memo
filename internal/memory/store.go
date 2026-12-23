@@ -28,14 +28,6 @@ type EmbeddingFunc func(ctx context.Context, text string) ([]float32, error)
 // Implementations call an LLM and return the merged text.
 type ConsolidationFunc func(ctx context.Context, content1, content2 string) (string, error)
 
-// DreamFunc is ConsolidationFunc's N-to-M counterpart: given the
-// full current pinned-facts set, it returns a compressed replacement set
-// that preserves all information but merges facts about the same topic into
-// fewer, denser lines (e.g. four separate facts about one pet into a single
-// sentence) — see runDream's doc comment for why this needs a
-// different shape than ConsolidationFunc's pairwise near-duplicate merge.
-type DreamFunc func(ctx context.Context, facts []string) ([]string, error)
-
 // DreamSettingsFunc reports the current Dream schedule — read fresh on
 // every scheduler tick (see runDreamScheduler) so a settings change takes
 // effect from the next check onward without needing to restart the
@@ -93,8 +85,8 @@ func (s *Store) SetConsolidationFunc(fn ConsolidationFunc) {
 	s.mu.Unlock()
 }
 
-// SetDreamFunc registers the LLM-backed batch summarizer used by
-// runDream. Pass nil to disable.
+// SetDreamFunc registers the LLM-backed duplicate finder used by Dream
+// (dream.go). Pass nil to disable.
 func (s *Store) SetDreamFunc(fn DreamFunc) {
 	s.mu.Lock()
 	s.dreamFn = fn
@@ -228,6 +220,9 @@ func (s *Store) initSchema() error {
 		{"deleted_reason", "TEXT NOT NULL DEFAULT ''"},
 		{"replaced_by", "TEXT NOT NULL DEFAULT ''"},
 		{"change_id", "TEXT NOT NULL DEFAULT ''"},
+		// A person changed this pinned fact (notes, Settings): Memo never
+		// merges or replaces it on its own (machineMade).
+		{"user_edited", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var count int
 		_ = s.db.QueryRowContext(ctx,
@@ -2366,10 +2361,10 @@ const (
 	// much extra background load runPinnedConsolidation can add per day.
 	pinnedConsolidateMaxPairs = 3
 
-	// dreamThreshold gates runDream: below this many
-	// pinned facts, there's nothing worth compressing yet. Deliberately well
-	// under pinnedFactsLimit (75) so summarization kicks in with headroom to
-	// spare, rather than only once the set is already at its cap.
+	// dreamThreshold gates runDream: below this many facts written by Memo
+	// itself, there is nothing worth tidying yet. Deliberately well under
+	// pinnedFactsLimit (75) so Dream kicks in with headroom to spare, rather
+	// than only once the set is already at its cap.
 	dreamThreshold = 40
 )
 
@@ -2389,14 +2384,14 @@ const (
 // own, separate dedup path that keeps the merge result pinned.
 func (s *Store) FindMergeCandidates(ctx context.Context, limit int) ([]MergeCandidate, error) {
 	return s.findMergeCandidates(ctx, `
-		SELECT id, content, embedding
+		SELECT id, content, embedding, tags, user_edited
 		FROM memories
 		WHERE embedding IS NOT NULL
 		  AND pending_deletion = 0
 		  AND source NOT IN ('merged', 'explicit', 'mail')`+s.generalOnlySQL()+`
 		ORDER BY timestamp DESC
 		LIMIT ?
-	`, consolidateSampleSize, limit)
+	`, consolidateSampleSize, limit, nil)
 }
 
 // FindPinnedMergeCandidates is FindMergeCandidates' counterpart for the
@@ -2407,9 +2402,11 @@ func (s *Store) FindMergeCandidates(ctx context.Context, limit int) ([]MergeCand
 // no reason to look at only a fraction of a set this size. Results must be
 // saved via savePinnedMerged, not saveMerged, or the merge would silently
 // un-pin the fact (the exact bug this split was built to keep impossible).
+// Only facts Memo wrote itself are eligible (machineMade): what a person
+// saved, edited or marked as a rule is never merged.
 func (s *Store) FindPinnedMergeCandidates(ctx context.Context, limit int) ([]MergeCandidate, error) {
 	return s.findMergeCandidates(ctx, `
-		SELECT id, content, embedding
+		SELECT id, content, embedding, tags, user_edited
 		FROM memories
 		WHERE embedding IS NOT NULL
 		  AND pending_deletion = 0
@@ -2417,16 +2414,17 @@ func (s *Store) FindPinnedMergeCandidates(ctx context.Context, limit int) ([]Mer
 		  AND importance = 5`+s.generalOnlySQL()+`
 		ORDER BY timestamp DESC
 		LIMIT ?
-	`, pinnedFactsLimit, limit)
+	`, pinnedFactsLimit, limit, machineMade)
 }
 
-// findMergeCandidates runs query (expected to select id, content, embedding
-// and take a single sample-size LIMIT parameter), then pairs up results
+// findMergeCandidates runs query (expected to select id, content, embedding,
+// tags, user_edited and take a single sample-size LIMIT parameter), keeps the
+// rows eligible accepts (nil = all), then pairs up mergeable results
 // whose embeddings have cosine similarity ≥ consolidateSimilarityThreshold,
 // returning up to limit pairs ranked by similarity descending. Shared by
 // FindMergeCandidates and FindPinnedMergeCandidates — the two differ only in
 // which rows are eligible, never in how pairing/ranking works.
-func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSize, limit int) ([]MergeCandidate, error) {
+func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSize, limit int, eligible func(tags string, userEdited bool) bool) ([]MergeCandidate, error) {
 	rows, err := s.db.QueryContext(ctx, query, sampleSize)
 	if err != nil {
 		return nil, err
@@ -2444,7 +2442,12 @@ func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSiz
 	for rows.Next() {
 		var it item
 		var blob []byte
-		if err := rows.Scan(&it.id, &it.content, &blob); err != nil {
+		var tags string
+		var edited bool
+		if err := rows.Scan(&it.id, &it.content, &blob, &tags, &edited); err != nil {
+			continue
+		}
+		if eligible != nil && !eligible(tags, edited) {
 			continue
 		}
 		it.vec = blobToFloats(blob)
@@ -2470,7 +2473,7 @@ func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSiz
 	for i := 0; i < len(items); i++ {
 		for j := i + 1; j < len(items); j++ {
 			sim := cosineSimilarityFast(items[i].vec, items[i].norm, items[j].vec, items[j].norm)
-			if sim >= consolidateSimilarityThreshold {
+			if sim >= consolidateSimilarityThreshold && mergeable(items[i].content, items[j].content) {
 				pairs = append(pairs, pair{i, j, sim})
 			}
 		}
@@ -2502,7 +2505,7 @@ func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSiz
 // saveMerged inserts the merged content as a new memory (source='merged') and
 // marks the two originals as pending_deletion in a single transaction.
 func (s *Store) saveMerged(ctx context.Context, content string, id1, id2 int64) error {
-	return s.saveMergedAs(ctx, content, id1, id2, "merged", "merged", 4)
+	return s.saveMergedAs(ctx, content, id1, id2, "merged", "merged", "merged", 4)
 }
 
 // savePinnedMerged is saveMerged's counterpart for FindPinnedMergeCandidates'
@@ -2510,15 +2513,14 @@ func (s *Store) saveMerged(ctx context.Context, content string, id1, id2 int64) 
 // still matches GetPinnedFacts' WHERE clause — a merge here must never
 // silently un-pin a fact the way running it through plain saveMerged would.
 func (s *Store) savePinnedMerged(ctx context.Context, content string, id1, id2 int64) error {
-	return s.saveMergedAs(ctx, content, id1, id2, "pinned_merged", "explicit", 5)
+	return s.saveMergedAs(ctx, content, id1, id2, "pinned_merged", "dream", "explicit", 5)
 }
 
 // saveMergedAs is saveMerged/savePinnedMerged's shared implementation —
 // identical insert/embed/link-cleanup logic, differing only in the new row's
-// uuid prefix, source, and importance.
-func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64, uuidPrefix, source string, importance int) error {
+// uuid prefix, tag, source, and importance.
+func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64, uuidPrefix, tag, source string, importance int) error {
 	uuid := fmt.Sprintf("%s_%d", uuidPrefix, time.Now().UnixNano())
-	timestamp := time.Now().UTC().Format(time.RFC3339)
 
 	var embedBlob []byte
 	var embedding []float32
@@ -2532,12 +2534,23 @@ func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64
 	}
 
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		// As recent as the newer of the two: merging is not news. And if one
+		// of them was deleted while the model was thinking, the merged text
+		// must not bring it back.
+		var live int
+		var timestamp string
+		if err := tx.QueryRow("SELECT COUNT(*), COALESCE(MAX(timestamp), '') FROM memories WHERE id IN (?, ?) AND pending_deletion = 0", id1, id2).Scan(&live, &timestamp); err != nil {
+			return err
+		}
+		if live != 2 {
+			return fmt.Errorf("a memory of the pair is gone")
+		}
 		res, err := tx.Exec(
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count)
 			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', ?, ?, ?, 0)`,
-			uuid, content, timestamp, content, embedBlob, uuid, importance, source, source,
+			uuid, content, timestamp, content, embedBlob, uuid, importance, tag, source,
 		)
 		if err != nil {
 			return err
@@ -2576,205 +2589,6 @@ func (s *Store) runPinnedConsolidation(ctx context.Context, fn ConsolidationFunc
 	s.runConsolidationWith(ctx, fn, s.FindPinnedMergeCandidates, s.savePinnedMerged, pinnedConsolidateMaxPairs, "pinned consolidation")
 }
 
-// runDream is runPinnedConsolidation's complement, not its
-// replacement: consolidation only ever catches near-duplicate pairs
-// (cosine similarity ≥ 0.92 — the same fact stated twice). It never touches
-// facts that are topically related but not near-duplicates — e.g. "User's
-// dog is named Zeytin", "User has a golden retriever", "User walks Zeytin
-// every morning at 7am", and "User's dog is 3 years old" are four genuinely
-// different facts, so consolidation's pairwise pass leaves all four as
-// separate pinned rows forever, each costing its own slice of every future
-// prompt. This pass instead sends the *entire* current pinned set to fn in
-// one batch and asks it to rewrite the set as a whole, compressing related
-// facts together (four lines above → one: "User has a 3-year-old golden
-// retriever named Zeytin, walks him every morning at 7am") while leaving
-// unrelated facts untouched — the same "periodic full resynthesis" approach
-// ChatGPT's and MemGPT/Letta's memory systems use to keep a bounded
-// footprint instead of a monotonically growing one (see AGENTS.md's Memory
-// / Vector Store notes on GetPinnedFacts for the mem0/Letta research this
-// package's pinned-facts design already drew on once).
-//
-// Fails closed at every step: any error, an empty result, or a result that
-// isn't actually smaller than the input leaves the existing pinned set
-// completely untouched. Compression is a nice-to-have; losing facts is not
-// an acceptable trade for it.
-//
-// runDream (the automatic, scheduled path — see runDreamScheduler) and
-// RunDreamNow (the manual, user-triggered path) share this exact logic via
-// dreamPass, differing only in minCount: the scheduler uses dreamThreshold
-// (40) so the automatic daily check doesn't waste an LLM call on a pinned
-// set that's barely grown; an explicit user request has no such reason to
-// wait, so it only needs enough facts (2) for "compress" to mean anything.
-func (s *Store) runDream(ctx context.Context, fn DreamFunc) {
-	before, after, ran, err := s.dreamPass(ctx, fn, dreamThreshold)
-	if err != nil {
-		logx.Printf("MEMORY: dream: %v", err)
-		return
-	}
-	if ran {
-		logx.Printf("MEMORY: dream: %d facts -> %d facts", before, after)
-	}
-}
-
-// RunDreamNow runs a Dream pass immediately, bypassing the scheduler's
-// dreamThreshold — see runDream's doc comment. Returns the pinned-fact count
-// before/after and whether a pass actually ran (false if Dream is disabled,
-// i.e. SetDreamFunc(nil), or there weren't enough pinned facts to compress).
-func (s *Store) RunDreamNow(ctx context.Context) (before, after int, ran bool, err error) {
-	s.mu.RLock()
-	fn := s.dreamFn
-	s.mu.RUnlock()
-	if fn == nil {
-		return 0, 0, false, fmt.Errorf("dream is disabled")
-	}
-	return s.dreamPass(ctx, fn, 2)
-}
-
-// dreamPass is runDream/RunDreamNow's shared implementation.
-func (s *Store) dreamPass(ctx context.Context, fn DreamFunc, minCount int) (before, after int, ran bool, err error) {
-	ids, contents, err := s.fetchFactsForDream(ctx)
-	if err != nil {
-		return 0, 0, false, fmt.Errorf("scan: %w", err)
-	}
-	before = len(contents)
-	if before < minCount {
-		return before, before, false, nil
-	}
-
-	dreamCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	newFacts, err := fn(dreamCtx, contents)
-	cancel()
-	if err != nil {
-		return before, before, false, fmt.Errorf("LLM: %w", err)
-	}
-
-	var cleaned []string
-	for _, f := range newFacts {
-		f = strings.TrimSpace(f)
-		if f != "" {
-			cleaned = append(cleaned, f)
-		}
-	}
-	if len(cleaned) == 0 {
-		return before, before, false, fmt.Errorf("returned nothing usable, keeping existing %d pinned facts untouched", before)
-	}
-	if len(cleaned) >= len(contents) {
-		return before, before, false, nil
-	}
-
-	if err := s.replaceFactsWithDream(ctx, ids, cleaned); err != nil {
-		return before, before, false, fmt.Errorf("save: %w", err)
-	}
-	return before, len(cleaned), true, nil
-}
-
-// fetchFactsForDream returns every current pinned fact's
-// integer row id (needed to mark it pending_deletion — GetPinnedFacts only
-// exposes the uuid, not the id, since callers that build prompts from it
-// never needed the id) alongside its content, in the same order.
-func (s *Store) fetchFactsForDream(ctx context.Context) ([]int64, []string, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, content FROM memories
-		WHERE source = 'explicit' AND importance = 5 AND pending_deletion = 0`+s.generalOnlySQL()+`
-		ORDER BY timestamp DESC
-		LIMIT ?
-	`, pinnedFactsLimit)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-
-	var ids []int64
-	var contents []string
-	for rows.Next() {
-		var id int64
-		var content string
-		if err := rows.Scan(&id, &content); err != nil {
-			continue
-		}
-		ids = append(ids, id)
-		contents = append(contents, content)
-	}
-	return ids, contents, rows.Err()
-}
-
-// replaceFactsWithDream atomically retires oldIDs (pending_deletion,
-// same as saveMergedAs — never a hard delete, consistent with how every
-// other merge/consolidation path in this file leaves originals recoverable)
-// and inserts newFacts as fresh pinned rows (source='explicit', importance=5,
-// so they still match GetPinnedFacts' WHERE clause exactly like
-// savePinnedMerged's results do). Embeddings are computed before the
-// transaction opens, same reasoning as saveMergedAs: embedding calls out to
-// an external process/HTTP client and must never happen while holding the
-// db write lock.
-func (s *Store) replaceFactsWithDream(ctx context.Context, oldIDs []int64, newFacts []string) error {
-	type newRow struct {
-		uuid    string
-		content string
-		blob    []byte
-		vec     []float32
-	}
-	rows := make([]newRow, len(newFacts))
-	now := time.Now()
-	for i, content := range newFacts {
-		r := newRow{
-			uuid:    fmt.Sprintf("dream_%d_%d", now.UnixNano(), i),
-			content: content,
-		}
-		if emb, err := s.embed(ctx, content); err != nil {
-			logx.Printf("MEMORY: replaceFactsWithDream embed failed (uuid=%s): %v — will be saved without a vector", r.uuid, err)
-		} else if len(emb) != s.dim {
-			logx.Printf("MEMORY: replaceFactsWithDream embed dimension mismatch (uuid=%s): got %d, want %d — will be saved without a vector", r.uuid, len(emb), s.dim)
-		} else {
-			r.vec = emb
-			r.blob = floatsToBlob(emb)
-		}
-		rows[i] = r
-	}
-
-	timestamp := now.UTC().Format(time.RFC3339)
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, r := range rows {
-			res, err := tx.Exec(
-				`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
-				                      chunk_index, parent_uuid, total_chunks,
-				                      session_id, importance, tags, source, retrieve_count)
-				 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, 'explicit', 'explicit', 0)`,
-				r.uuid, r.content, timestamp, r.content, r.blob, r.uuid,
-			)
-			if err != nil {
-				return err
-			}
-			rowID, _ := res.LastInsertId()
-			if r.vec != nil && s.useVec {
-				vecJSON, _ := json.Marshal(r.vec)
-				if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
-					logx.Printf("MEMORY: replaceFactsWithDream vec insert: %v", err)
-				}
-			}
-			if s.useFTS {
-				if _, err := tx.Exec(
-					"INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, '')",
-					rowID, r.content, r.content,
-				); err != nil {
-					logx.Printf("MEMORY: replaceFactsWithDream fts insert: %v", err)
-				}
-			}
-		}
-		if len(oldIDs) > 0 {
-			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(oldIDs)), ",")
-			args := make([]any, len(oldIDs))
-			for i, id := range oldIDs {
-				args[i] = id
-			}
-			if _, err := tx.Exec("UPDATE memories SET pending_deletion = 1 WHERE id IN ("+placeholders+")", args...); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
 // runConsolidationWith is runConsolidation/runPinnedConsolidation's shared
 // implementation: find candidates, ask fn to merge each pair's content, and
 // save. find and save are swapped between the two pools so a pinned-fact
@@ -2805,7 +2619,8 @@ func (s *Store) runConsolidationWith(
 			continue
 		}
 		merged = strings.TrimSpace(merged)
-		if merged == "" {
+		if !keepsDetail([]string{mergeText(c.Content1), mergeText(c.Content2)}, merged) {
+			logx.Printf("MEMORY: %s: the merged text would lose something, skipped", label)
 			continue
 		}
 		saveCtx, saveCancel := context.WithTimeout(ctx, 15*time.Second)

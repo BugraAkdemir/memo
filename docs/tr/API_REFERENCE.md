@@ -56,6 +56,8 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | `/api/memory/delete-by-ids` | `POST` | `{ids: [...]}` — tam olarak bu kayıtları sil (asla bir desen değil); `{deleted: n}` döner. 30 gün boyunca geri getirilebilirler. |
 | `/api/memory/deleted?limit=&offset=` | `GET` | Son silinenler: `{results: [{id, content, user_msg, deleted_at, reason, replaced_by}], total, keep_days}`; `reason`: `user`, `notes`, `replaced`, `dream`, `merged` ya da `stale`. |
 | `/api/memory/deleted/restore`, `/api/memory/deleted/purge` | `POST` | `{ids: [...]}` — silinenleri geri getir (`{restored: n}`) ya da hemen tamamen sil (`{purged: n}`). |
+| `/api/memory/dream/runs` | `GET` | Dream'in ve günlük tekrar temizliğinin son 30 günde birleştirdikleri: `[{id, at, reason, changes: [{from: [...], into}]}]`. |
+| `/api/memory/dream/undo` | `POST` | `{id}` — bir çalışmayı bütünüyle geri al; `{restored: n}` döner. |
 | `/api/memory/pinned/update` | `POST` | `{id, content, tags}` — tek bir sabitlenmiş bilgiyi yeniden yaz. |
 | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | `GET` | `/forget` neyi silerdi: `q` içindeki her kelimenin (tam kelime, joker yok) geçtiği kayıtlı bilgiler ya da `chats=1` ile eski sohbet mesajları: `{results, total}`. Hiçbir şey silmez. |
 | `/api/memory/explicit/save` | `POST` | Açık bir "bunu hatırla" hafızasını kaydet (gömme modeli yapılandırılmamış olsa da çalışır). |

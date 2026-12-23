@@ -22,7 +22,7 @@ Settings › Memory is six focused sections switched with a pill bar (each pill 
 - Every delete — one row or a selection — asks for confirmation first and reports how many records it removed. Deletion is by exact record id, never by pattern.
 - **Recently Deleted** — everything deleted, replaced or merged stays restorable for 30 days, with the reason it left. Only "Clear all memory" is final.
 - **`/forget <word>`** first shows what contains that whole word and deletes only what you confirm: a checklist in the app; in the terminal, Telegram and WhatsApp a list, then `/forget! <word>` to delete and `/unforget` to undo. Old chat messages are searched only when you add `+chats`.
-- **Dream** (the background pass that compresses old, related pinned facts into cleaner summaries) now starts with Memo; before this it stayed dormant on a fresh launch until an unrelated action happened to wake it.
+- **Dream** is the background pass that merges facts Memo saved twice in different words. The model has to name the lines each merged line replaces; everything else stays as it is, and an answer that is empty, cut off or loses a name or number changes nothing. Lines you wrote or edited, rules, decisions and sources are never offered to it. Settings › Dream lists what every run changed and can undo it.
 - "Remember this" works on every setup, including a cloud-only one with no embedding model.
 
 ### Memory notes — the important memory as linked Markdown (new)

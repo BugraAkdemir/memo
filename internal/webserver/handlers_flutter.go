@@ -938,14 +938,18 @@ func (s *Server) handleMemoryDreamRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before, after, ran, err := s.fullBridge.RunDreamNow(r.Context())
-	if err != nil {
+	// The model answered, but not in a way Memo may act on: nothing changed,
+	// and that is what the person should read, not a server error.
+	unusable := errors.Is(err, memory.ErrUnusableAnswer)
+	if err != nil && !unusable {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, map[string]any{
-		"ran":    ran,
-		"before": before,
-		"after":  after,
+		"ran":      ran,
+		"before":   before,
+		"after":    after,
+		"unusable": unusable,
 	})
 }
 

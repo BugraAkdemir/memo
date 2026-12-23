@@ -280,10 +280,10 @@ func TestFindPinnedMergeCandidates_MatchesNearDuplicatePinnedFacts(t *testing.T)
 	}
 	defer store.Close()
 
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(1) error = %v", err)
 	}
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(2) error = %v", err)
 	}
 
@@ -350,10 +350,10 @@ func TestSavePinnedMerged_StaysPinned(t *testing.T) {
 	}
 	defer store.Close()
 
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(1) error = %v", err)
 	}
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(2) error = %v", err)
 	}
 
@@ -405,10 +405,10 @@ func TestRunPinnedConsolidation_MergesAndKeepsPinned(t *testing.T) {
 	}
 	defer store.Close()
 
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(1) error = %v", err)
 	}
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(2) error = %v", err)
 	}
 

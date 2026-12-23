@@ -112,3 +112,42 @@ func (s *Server) memoryIDs(w http.ResponseWriter, r *http.Request) ([]string, bo
 	}
 	return body.IDs, true
 }
+
+// handleMemoryDreamRuns lists what Dream and the daily duplicate pass merged
+// in the last 30 days: GET → [{id, at, reason, changes: [{from, into}]}].
+func (s *Server) handleMemoryDreamRuns(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || s.fullBridge == nil {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	runs, err := s.fullBridge.ListMemoryTidyRuns()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if runs == nil {
+		runs = []memory.TidyRun{}
+	}
+	writeJSON(w, runs)
+}
+
+// handleMemoryDreamUndo undoes one run as a whole: POST {id} → {restored}.
+func (s *Server) handleMemoryDreamUndo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ID == "" {
+		http.Error(w, "id required", http.StatusBadRequest)
+		return
+	}
+	n, err := s.fullBridge.UndoMemoryTidyRun(body.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]int{"restored": n})
+}

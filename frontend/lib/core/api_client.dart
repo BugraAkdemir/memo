@@ -1050,6 +1050,23 @@ class MemoApiClient {
     return DreamRunResult.fromJson(data);
   }
 
+  /// What Dream merged in the last 30 days, newest run first.
+  Future<List<TidyRun>> listDreamRuns() async {
+    final res = await _dio.get('/api/memory/dream/runs');
+    if (res.data is! List) return const [];
+    return _guard<List>(res.data)
+        .whereType<Map<String, dynamic>>()
+        .map(TidyRun.fromJson)
+        .toList();
+  }
+
+  /// Undoes one run as a whole. Returns how many memories came back.
+  Future<int> undoDreamRun(String id) async {
+    final res = await _dio.post('/api/memory/dream/undo', data: {'id': id});
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return (data['restored'] as num?)?.toInt() ?? 0;
+  }
+
   Future<List<MemorySearchResult>> debugMemorySearch(String query) async {
     final res = await _dio.get(
       '/api/memory/debug-search',

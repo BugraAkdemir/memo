@@ -59,6 +59,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/memory/delete-by-ids` | `{ids: [...]}` — delete exactly those records (never a pattern); returns `{deleted: n}`. They stay restorable for 30 days |
 | `GET` | `/api/memory/deleted?limit=&offset=` | Recently deleted: `{results: [{id, content, user_msg, deleted_at, reason, replaced_by}], total, keep_days}`; `reason` is `user`, `notes`, `replaced`, `dream`, `merged` or `stale` |
 | `POST` | `/api/memory/deleted/restore`, `/api/memory/deleted/purge` | `{ids: [...]}` — bring deleted records back (`{restored: n}`) or remove them for good now (`{purged: n}`) |
+| `GET` | `/api/memory/dream/runs` | What Dream and the daily duplicate pass merged in the last 30 days: `[{id, at, reason, changes: [{from: [...], into}]}]` |
+| `POST` | `/api/memory/dream/undo` | `{id}` — undo one run as a whole; returns `{restored: n}` |
 | `POST` | `/api/memory/pinned/update` | `{id, content, tags}` — rewrite one pinned fact |
 | `GET` | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | What `/forget` would delete: saved facts containing every word of `q` (whole words, no wildcards), or old chat messages with `chats=1`: `{results, total}`. Deletes nothing |
 | `POST` | `/api/memory/explicit/save` | Save an explicit "remember this" memory (works with no embedding model configured) |

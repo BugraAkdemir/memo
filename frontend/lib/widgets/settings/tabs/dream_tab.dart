@@ -8,6 +8,7 @@ import '../../error_retry.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../models/dream.dart';
+import '../../../models/memory_lifecycle.dart';
 
 class DreamTab extends ConsumerStatefulWidget {
   const DreamTab({super.key});
@@ -27,6 +28,46 @@ class _DreamTabState extends ConsumerState<DreamTab> {
   bool _running = false;
   DreamRunResult? _runResult;
   String? _runError;
+
+  List<TidyRun> _runs = const [];
+  bool _undoing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRuns();
+  }
+
+  Future<void> _loadRuns() async {
+    try {
+      final runs = await ref.read(apiClientProvider).listDreamRuns();
+      if (mounted) setState(() => _runs = runs);
+    } catch (_) {
+      // Older backend, or not signed in yet: the list just stays empty.
+    }
+  }
+
+  Future<void> _undo(TidyRun run) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _undoing = true);
+    try {
+      final n = await ref.read(apiClientProvider).undoDreamRun(run.id);
+      messenger.showSnackBar(
+        SnackBar(content: Text(L10n.t('memory_restored_success', {'n': '$n'}))),
+      );
+      if (mounted) await _loadRuns();
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _undoing = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -79,6 +120,7 @@ class _DreamTabState extends ConsumerState<DreamTab> {
     try {
       final result = await ref.read(apiClientProvider).runDreamNow();
       if (mounted) setState(() => _runResult = result);
+      if (mounted) await _loadRuns();
     } catch (e) {
       if (mounted) setState(() => _runError = FriendlyError.describeGeneric(e));
     } finally {
@@ -237,14 +279,77 @@ class _DreamTabState extends ConsumerState<DreamTab> {
                       'before': '${_runResult!.before}',
                       'after': '${_runResult!.after}',
                     })
-                  : L10n.t('dream_run_result_not_enough'),
+                  : _runResult!.unusable
+                  ? L10n.t('dream_run_result_unusable')
+                  : _runResult!.before < 2
+                  ? L10n.t('dream_run_result_not_enough')
+                  : L10n.t('dream_run_result_nothing'),
               style: TextStyle(
                 fontSize: 13,
                 color: _runResult!.ran ? MemoTheme.accent : theme.textDim,
               ),
             ),
           ),
+        if (_runs.isNotEmpty) ...[
+          const SizedBox(height: 28),
+          Text(
+            L10n.t('dream_runs_title'),
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: theme.textMain,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            L10n.t('dream_runs_hint'),
+            style: TextStyle(color: theme.textDim, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          for (final run in _runs) _runTile(context, run),
+        ],
       ],
+    );
+  }
+
+  Widget _runTile(BuildContext context, TidyRun run) {
+    final theme = MemoTheme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      decoration: BoxDecoration(
+        color: theme.bgPanel,
+        borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+        border: Border.all(color: theme.borderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            memoryDate(run.at),
+            style: TextStyle(fontSize: 11, color: theme.textDim),
+          ),
+          for (final change in run.changes) ...[
+            const SizedBox(height: 8),
+            for (final line in change.from)
+              Text(
+                '− $line',
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: theme.textDim),
+              ),
+            Text(
+              '+ ${change.into}',
+              maxLines: 6,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: theme.textMain),
+            ),
+          ],
+          TextButton(
+            onPressed: _undoing ? null : () => _undo(run),
+            child: Text(L10n.t('dream_undo_btn')),
+          ),
+        ],
+      ),
     );
   }
 }

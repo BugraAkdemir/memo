@@ -758,18 +758,25 @@ class L10n {
     'tab_report_bug': 'Hata Bildir',
     'tab_dream': 'Dream',
     'dream_subtitle':
-        'Sabitlenmiş hafıza (pinned facts) zamanla büyür. Dream, aynı konudaki fact\'leri periyodik olarak tek, daha yoğun bir cümlede birleştirir — hiçbir bilgi kaybetmeden. Örnek: "Köpeğinin adı Zeytin", "Golden Retriever\'ı var", "Her sabah 7\'de gezdiriyor" → "3 yaşındaki Golden Retriever\'ı Zeytin\'i her sabah 7\'de gezdiriyor".',
+        'Aynı bilgi zamanla birkaç kez kaydedilebilir ("Köpeğinin adı Zeytin", "Zeytin adında bir köpeği var"). Dream bu tekrarları bulup tek satırda birleştirir. Senin yazdığın, düzenlediğin ya da kural yaptığın satırlara dokunmaz. Her çalışmayı aşağıda görür, geri alabilirsin.',
     'dream_enabled_label': 'Otomatik çalışsın',
     'dream_initial_delay_label': 'İlk çalışma gecikmesi (dakika)',
     'dream_interval_label': 'Tekrar aralığı (saat)',
     'dream_run_now_title': 'Şimdi çalıştır',
     'dream_run_now_hint':
-        'Zamanlamayı beklemeden, elindeki sabitlenmiş fact\'leri şimdi sıkıştır (en az 2 fact gerekir).',
+        'Zamanlamayı beklemeden, Memo\'nun kendi öğrendiği bilgilerde tekrarları şimdi ara.',
     'dream_run_now_btn': 'Şimdi Çalıştır',
     'dream_run_result_compressed':
-        '\${before} fact, \${after} fact\'e indirildi.',
+        'Tekrarlar birleşti: \${before} bilgi, \${after} bilgi oldu.',
     'dream_run_result_not_enough':
-        'Sıkıştırılacak yeterli sabitlenmiş fact yok (en az 2 gerekir).',
+        'Memo\'nun kendi öğrendiği yeterli bilgi yok (en az 2 gerekir).',
+    'dream_run_result_nothing': 'Tekrar eden bir bilgi yok, hiçbir şey değişmedi.',
+    'dream_run_result_unusable':
+        'Modelin cevabı güvenle kullanılamadı, hiçbir şey değişmedi.',
+    'dream_runs_title': 'Neyi birleştirdi',
+    'dream_runs_hint':
+        'Son 30 gündeki birleştirmeler. Geri alınca eski satırların hepsi geri gelir.',
+    'dream_undo_btn': 'Bu çalışmayı geri al',
     'swarm_title': 'Memo Swarm',
     'swarm_subtitle':
         'Bir bilgisayara sığmayan modeli birkaç bilgisayarın gücünü birleştirerek çalıştır',
@@ -859,7 +866,7 @@ class L10n {
         'Hangi tür çağrının en çok token harcadığı — sohbet cevabı mı, arka planda çalışan Dream/hafıza/learning gibi işler mi.',
     'stats_category_chat': 'Sohbet',
     'stats_category_agent': 'Agent (Araçlar)',
-    'stats_category_dream': 'Dream (Hafıza Sıkıştırma)',
+    'stats_category_dream': 'Dream (Hafıza toparlama)',
     'stats_category_fact_extraction': 'Hafıza Fact Çıkarma',
     'stats_category_consolidation': 'Hafıza Birleştirme',
     'stats_category_memory_import': 'Hafıza İçe Aktarma',
@@ -1545,7 +1552,7 @@ class L10n {
     'setup_memory_enabled_desc': 'Memo seni ve geçmiş konuşmalarını hatırlasın.',
     'setup_memory_enabled_needs_embedding': 'Hafıza açık ama gömme modeli yok; çalışması için önceki adımdan bir gömme modeli indir.',
     'setup_dream_title': 'Rüya (gece birleştirme)',
-    'setup_dream_desc': 'Memo arka planda anıları düzenler ve birleştirir.',
+    'setup_dream_desc': 'Memo arka planda tekrar eden bilgileri birleştirir; geri alabilirsin.',
     'setup_step_channels': 'Kanallar',
     'setup_step_channels_desc': 'WhatsApp ve Telegram üzerinden Memo’ya yazmak ve onay vermek için. İsteğe bağlı.',
     'setup_channels_tip': 'Eşleştirme için telefonunun yanında olması gerekir. Şimdi yapmak zorunda değilsin.',
@@ -4053,18 +4060,25 @@ class L10n {
     'tab_report_bug': 'Report Bug',
     'tab_dream': 'Dream',
     'dream_subtitle':
-        'Pinned facts grow over time. Dream periodically rewrites facts about the same topic into one denser sentence — no information lost. Example: "Dog is named Zeytin", "Has a golden retriever", "Walks him every morning at 7am" → "Has a 3-year-old golden retriever named Zeytin, walks him every morning at 7am".',
+        'The same fact can be saved more than once over time ("Dog is named Zeytin", "Has a dog called Zeytin"). Dream finds such repeats and merges them into one line. It never touches lines you wrote, edited or made a rule. Every run is listed below and can be undone.',
     'dream_enabled_label': 'Run automatically',
     'dream_initial_delay_label': 'Initial delay (minutes)',
     'dream_interval_label': 'Repeat interval (hours)',
     'dream_run_now_title': 'Run now',
     'dream_run_now_hint':
-        'Compress your current pinned facts right now, without waiting for the schedule (needs at least 2 facts).',
+        'Look for repeats among the facts Memo learned itself right now, without waiting for the schedule.',
     'dream_run_now_btn': 'Run Now',
     'dream_run_result_compressed':
-        'Compressed \${before} facts into \${after}.',
+        'Repeats merged: \${before} facts became \${after}.',
     'dream_run_result_not_enough':
-        'Not enough pinned facts to compress yet (need at least 2).',
+        'Memo has not learned enough facts itself yet (needs at least 2).',
+    'dream_run_result_nothing': 'No repeats found, nothing was changed.',
+    'dream_run_result_unusable':
+        'The model\'s answer could not be used safely, nothing was changed.',
+    'dream_runs_title': 'What it merged',
+    'dream_runs_hint':
+        'Merges of the last 30 days. Undoing one brings all of its old lines back.',
+    'dream_undo_btn': 'Undo this run',
     'swarm_title': 'Memo Swarm',
     'swarm_subtitle':
         'Run a model that will not fit on one PC by pooling several machines',
@@ -4154,7 +4168,7 @@ class L10n {
         'Which kind of call is spending the most tokens — the chat reply itself, or background work like Dream/memory/learning.',
     'stats_category_chat': 'Chat',
     'stats_category_agent': 'Agent (Tools)',
-    'stats_category_dream': 'Dream (Memory Compression)',
+    'stats_category_dream': 'Dream (Memory tidying)',
     'stats_category_fact_extraction': 'Memory Fact Extraction',
     'stats_category_consolidation': 'Memory Consolidation',
     'stats_category_memory_import': 'Memory Import',
@@ -4841,7 +4855,7 @@ class L10n {
     'setup_memory_enabled_desc': 'Let Memo remember you and past conversations.',
     'setup_memory_enabled_needs_embedding': 'Memory is on but there is no embedding model; download one in the earlier step for it to work.',
     'setup_dream_title': 'Dream (nightly consolidation)',
-    'setup_dream_desc': 'Memo tidies and merges memories in the background.',
+    'setup_dream_desc': 'Memo merges repeated facts in the background; you can undo it.',
     'setup_step_channels': 'Channels',
     'setup_step_channels_desc': 'To write to Memo and approve things from WhatsApp and Telegram. Optional.',
     'setup_channels_tip': 'Pairing needs your phone at hand. You do not have to do it now.',

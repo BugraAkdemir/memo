@@ -109,6 +109,9 @@ type FullBridge interface {
 	ListDeletedMemories(limit, offset int) ([]memory.DeletedMemory, int, error)
 	RestoreMemories(ids []string) (int, error)
 	PurgeDeletedMemories(ids []string) (int, error)
+	// What Dream and the duplicate pass merged, and undoing one run.
+	ListMemoryTidyRuns() ([]memory.TidyRun, error)
+	UndoMemoryTidyRun(id string) (int, error)
 	ListConversationMemories(limit, offset int) ([]memory.MemoryResult, int, error)
 	UpdatePinnedFact(oldID, content, tags string) error
 	ImportMemoryFromText(ctx context.Context, rawText string) (factsSaved int, styleUpdated bool, err error)

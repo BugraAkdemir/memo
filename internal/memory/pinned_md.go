@@ -94,7 +94,8 @@ func (s *Store) embedForRow(ctx context.Context, text string) ([]float32, []byte
 }
 
 // InsertPinned adds a pinned row carrying its mirror bookkeeping and
-// returns its row id and uuid.
+// returns its row id and uuid. It came from the notes, so it counts as the
+// person's own: Memo never merges or replaces it by itself (machineMade).
 func (s *Store) InsertPinned(ctx context.Context, w PinnedWrite) (int64, string, error) {
 	if w.ProjectID != "" && !s.hasProjectID {
 		return 0, "", fmt.Errorf("memory.InsertPinned: project memory is unavailable")
@@ -108,8 +109,8 @@ func (s *Store) InsertPinned(ctx context.Context, w PinnedWrite) (int64, string,
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count,
-			                      md_id, md_hash, md_note)
-			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, ?, 'explicit', 0, ?, ?, ?)`,
+			                      md_id, md_hash, md_note, user_edited)
+			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, ?, 'explicit', 0, ?, ?, ?, 1)`,
 			uuid, w.Content, now.UTC().Format(time.RFC3339), w.Content, blob, uuid, w.Tags,
 			w.MDID, w.MDHash, w.MDNote,
 		)
@@ -131,11 +132,14 @@ func (s *Store) InsertPinned(ctx context.Context, w PinnedWrite) (int64, string,
 // retrieve counts and links to it survive — re-embedding only when the
 // text changed.
 func (s *Store) UpdatePinned(ctx context.Context, rowID int64, w PinnedWrite) error {
-	var old string
-	if err := s.db.QueryRowContext(ctx, "SELECT content FROM memories WHERE id = ?", rowID).Scan(&old); err != nil {
+	var old, oldHash string
+	if err := s.db.QueryRowContext(ctx, "SELECT content, md_hash FROM memories WHERE id = ?", rowID).Scan(&old, &oldHash); err != nil {
 		return fmt.Errorf("memory.UpdatePinned: %w", err)
 	}
 	textChanged := old != w.Content
+	// The notes are where a person edits: a changed entry (its text, its
+	// kind, its AI mark) is theirs from now on.
+	edited := oldHash != w.MDHash
 	var emb []float32
 	var blob []byte
 	if textChanged {
@@ -157,6 +161,11 @@ func (s *Store) UpdatePinned(ctx context.Context, rowID int64, w PinnedWrite) er
 		} else if _, err := tx.Exec(`UPDATE memories SET tags = ?, md_id = ?, md_hash = ?, md_note = ? WHERE id = ?`,
 			w.Tags, w.MDID, w.MDHash, w.MDNote, rowID); err != nil {
 			return err
+		}
+		if edited {
+			if _, err := tx.Exec("UPDATE memories SET user_edited = 1 WHERE id = ?", rowID); err != nil {
+				return err
+			}
 		}
 		if s.hasProjectID {
 			if _, err := tx.Exec("UPDATE memories SET project_id = ? WHERE id = ?", w.ProjectID, rowID); err != nil {

@@ -2,7 +2,9 @@ package memory
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,56 +24,257 @@ func pinnedContents(t *testing.T, ctx context.Context, store *Store) []string {
 	return out
 }
 
+// seedPinnedFacts saves n facts the way automatic extraction does: only
+// facts Memo wrote itself are ever offered to Dream.
 func seedPinnedFacts(t *testing.T, ctx context.Context, store *Store, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
-		if err := store.SaveExplicit(ctx, AllProjects, fmt.Sprintf("fact number %d", i), ""); err != nil {
+		if err := store.SaveExplicit(ctx, AllProjects, fmt.Sprintf("fact number %d", i), "auto-extracted"); err != nil {
 			t.Fatalf("SaveExplicit(%d) error = %v", i, err)
 		}
 	}
 }
 
-// TestRunDream_CompressesRelatedFacts covers the main path:
-// once the pinned set is at/above dreamThreshold, the whole set is
-// handed to the summarize function in one batch, and — as long as it
-// returns fewer, non-empty facts — the old rows are retired and the new,
-// compressed set takes their place.
-func TestRunDream_CompressesRelatedFacts(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	store, err := NewStore(StoreConfig{Dir: dir, Dimension: 3, EmbeddingFunc: testEmbedding})
+func dreamStore(t *testing.T) *Store {
+	t.Helper()
+	store, err := NewStore(StoreConfig{Dir: t.TempDir(), Dimension: 3, EmbeddingFunc: testEmbedding})
 	if err != nil {
 		t.Fatalf("NewStore() error = %v", err)
 	}
-	defer store.Close()
+	t.Cleanup(func() { store.Close() })
+	return store
+}
 
+// mergeLines is a fake model that merges the facts containing any of texts
+// into one line and leaves the rest alone.
+func mergeLines(into string, texts ...string) DreamFunc {
+	return func(_ context.Context, facts []string) ([]DreamMerge, error) {
+		m := DreamMerge{Text: into}
+		for i, f := range facts {
+			for _, want := range texts {
+				if f == want {
+					m.From = append(m.From, i+1)
+				}
+			}
+		}
+		return []DreamMerge{m}, nil
+	}
+}
+
+func has(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// TestRunDream_MergesOnlyWhatTheModelNames: the two lines about the same dog
+// become one, everything the model did not mention stays exactly as it was.
+func TestRunDream_MergesOnlyWhatTheModelNames(t *testing.T) {
+	ctx := context.Background()
+	store := dreamStore(t)
 	seedPinnedFacts(t, ctx, store, dreamThreshold)
-
-	var gotBatchSize int
-	compressed := []string{
-		"User has a 3-year-old golden retriever named Zeytin, walks him every morning at 7am",
-		"User works as a backend engineer",
+	dog1, dog2 := "User's dog is named Zeytin", "User has a golden retriever called Zeytin"
+	for _, f := range []string{dog1, dog2} {
+		if err := store.SaveExplicit(ctx, AllProjects, f, "auto-extracted"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	fn := func(_ context.Context, facts []string) ([]string, error) {
-		gotBatchSize = len(facts)
-		return compressed, nil
-	}
-
-	store.runDream(ctx, fn)
-
-	if gotBatchSize != dreamThreshold {
-		t.Fatalf("summarize fn saw %d facts, want %d", gotBatchSize, dreamThreshold)
-	}
+	merged := "User has a golden retriever named Zeytin"
+	store.runDream(ctx, mergeLines(merged, dog1, dog2))
 
 	got := pinnedContents(t, ctx, store)
-	if len(got) != len(compressed) {
-		t.Fatalf("pinned facts after summarization = %d, want %d (got %v)", len(got), len(compressed), got)
+	if len(got) != dreamThreshold+1 || !has(got, merged) || has(got, dog1) || has(got, dog2) || !has(got, "fact number 0") {
+		t.Fatalf("after Dream: %d facts, %v", len(got), got)
 	}
-	want := map[string]bool{compressed[0]: true, compressed[1]: true}
-	for _, c := range got {
-		if !want[c] {
-			t.Errorf("unexpected pinned fact after summarization: %q", c)
+}
+
+// TestRunDream_NeverOffersWhatAPersonWrote: rules, decisions, sources,
+// /remember, facts saved through MCP and hand-edited lines are not shown to
+// the model at all, so no answer can touch them.
+func TestRunDream_NeverOffersWhatAPersonWrote(t *testing.T) {
+	ctx := context.Background()
+	store := dreamStore(t)
+	for content, tags := range map[string]string{
+		"typed with remember": "",
+		"a rule":              "auto-extracted,rule",
+		"a decision":          "decision",
+		"a source":            "imported,source",
+		"from an agent":       "mcp,mcp:claude",
+		"learned one":         "auto-extracted",
+		"learned two":         "imported",
+		"an old dream line":   "explicit",
+	} {
+		if err := store.SaveExplicit(ctx, AllProjects, content, tags); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A learned fact the person then changed in the notes is theirs.
+	id, _, err := store.InsertPinned(ctx, PinnedWrite{Content: "learned three", Tags: "auto-extracted", MDID: "m-aaaaaa", MDHash: "h1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdatePinned(ctx, id, PinnedWrite{Content: "corrected by hand", Tags: "auto-extracted", MDID: "m-aaaaaa", MDHash: "h2"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var offered []string
+	store.SetDreamFunc(func(_ context.Context, facts []string) ([]DreamMerge, error) {
+		offered = facts
+		return nil, nil
+	})
+	if _, _, ran, err := store.RunDreamNow(ctx); err != nil || ran {
+		t.Fatalf("RunDreamNow: ran=%v err=%v", ran, err)
+	}
+	if len(offered) != 3 || !has(offered, "learned one") || !has(offered, "learned two") || !has(offered, "an old dream line") {
+		t.Fatalf("offered to the model: %v", offered)
+	}
+}
+
+// TestRunDream_DropsAMergeThatLosesSomething: a name, a number or a "not"
+// missing from the merged line, or no line at all, leaves the facts alone.
+func TestRunDream_DropsAMergeThatLosesSomething(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct{ a, b, into string }{
+		{"User pays 5000 rent", "User pays rent of 5000 lira", "User pays rent"},
+		{"User's brother is Ali", "User has a brother, Ali", "User has a brother"},
+		{"User lives in Ankara", "User lives in Istanbul", "User lives in Istanbul"},
+		{"User does not eat meat", "User eats meat", "User eats meat"},
+		{"User likes tea", "User enjoys tea", "  "},
+	} {
+		store := dreamStore(t)
+		for _, f := range []string{c.a, c.b} {
+			if err := store.SaveExplicit(ctx, AllProjects, f, "auto-extracted"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		store.SetDreamFunc(mergeLines(c.into, c.a, c.b))
+		if _, _, ran, err := store.RunDreamNow(ctx); err != nil || ran {
+			t.Errorf("%q + %q => %q was applied (ran=%v err=%v)", c.a, c.b, c.into, ran, err)
+		}
+		if got := pinnedContents(t, ctx, store); !has(got, c.a) || !has(got, c.b) {
+			t.Errorf("facts changed: %v", got)
+		}
+	}
+}
+
+// TestRunDream_RefusesToRemoveMostFacts: an answer that folds the whole list
+// into one line is a broken answer, not a tidy list.
+func TestRunDream_RefusesToRemoveMostFacts(t *testing.T) {
+	ctx := context.Background()
+	store := dreamStore(t)
+	for _, f := range []string{"one", "two", "three", "four", "five", "six"} {
+		if err := store.SaveExplicit(ctx, AllProjects, f, "auto-extracted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.SetDreamFunc(mergeLines("one two three four five six", "one", "two", "three", "four", "five", "six"))
+	if _, _, ran, err := store.RunDreamNow(ctx); ran || !errors.Is(err, ErrUnusableAnswer) {
+		t.Fatalf("ran=%v err=%v, want ErrUnusableAnswer", ran, err)
+	}
+	if got := pinnedContents(t, ctx, store); len(got) != 6 {
+		t.Fatalf("facts = %v", got)
+	}
+}
+
+// TestDreamRun_ShowsWhatItChangedAndCanBeUndone as a whole; a merged line the
+// person has edited since stays.
+func TestDreamRun_ShowsWhatItChangedAndCanBeUndone(t *testing.T) {
+	ctx := context.Background()
+	store := dreamStore(t)
+	a, b, merged := "User likes tea", "User enjoys drinking tea", "User likes drinking tea"
+	for _, f := range []string{a, b, "User plays chess"} {
+		if err := store.SaveExplicit(ctx, AllProjects, f, "auto-extracted"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.SetDreamFunc(mergeLines(merged, a, b))
+	before, after, ran, err := store.RunDreamNow(ctx)
+	if err != nil || !ran || before != 3 || after != 2 {
+		t.Fatalf("RunDreamNow = %d -> %d, ran=%v, %v", before, after, ran, err)
+	}
+	runs, err := store.ListTidyRuns(ctx)
+	if err != nil || len(runs) != 1 || runs[0].Reason != ReasonDream || len(runs[0].Changes) != 1 {
+		t.Fatalf("runs = %+v, %v", runs, err)
+	}
+	if c := runs[0].Changes[0]; c.Into != merged || len(c.From) != 2 || !has(c.From, a) || !has(c.From, b) {
+		t.Fatalf("change = %+v", c)
+	}
+	if gone := deletedRows(t, store); len(gone) != 2 || gone[0].Reason != ReasonDream || gone[0].ReplacedBy != merged {
+		t.Fatalf("recently deleted = %+v", gone)
+	}
+
+	if n, err := store.UndoTidyRun(ctx, runs[0].ID); err != nil || n != 2 {
+		t.Fatalf("UndoTidyRun = %d, %v", n, err)
+	}
+	if got := pinnedContents(t, ctx, store); len(got) != 3 || !has(got, a) || !has(got, b) || has(got, merged) {
+		t.Fatalf("after undo: %v", got)
+	}
+	if runs, _ = store.ListTidyRuns(ctx); len(runs) != 0 {
+		t.Fatalf("an undone run is still listed: %+v", runs)
+	}
+	if len(deletedRows(t, store)) != 0 {
+		t.Fatal("undo left something in recently deleted")
+	}
+	if n, err := store.UndoTidyRun(ctx, "dream_0"); err != nil || n != 0 {
+		t.Fatalf("undoing an unknown run = %d, %v", n, err)
+	}
+}
+
+func TestParseDreamReply(t *testing.T) {
+	good := []struct {
+		reply string
+		want  []DreamMerge
+	}{
+		{"NONE", nil},
+		{"none.\nEND", nil},
+		{"END", nil},
+		{"3,7 => User has a dog\nEND", []DreamMerge{{From: []int{3, 7}, Text: "User has a dog"}}},
+		{"<think>1,2 are close</think>\n- 1, 2 -> a\n\n[3 + 4] → b\n**END**", []DreamMerge{{From: []int{1, 2}, Text: "a"}, {From: []int{3, 4}, Text: "b"}}},
+		{"5 => the same line again\nEND", nil}, // nothing merged: the fact stays
+	}
+	for _, c := range good {
+		got, err := ParseDreamReply(c.reply, 8)
+		if err != nil || fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("ParseDreamReply(%q) = %v, %v; want %v", c.reply, got, err, c.want)
+		}
+	}
+	for _, reply := range []string{
+		"",
+		"I'm sorry, I can't help with that.",
+		"1,2 => User has a dog", // no END: cut off
+		"Here is the list:\n1,2 => a\nEND",
+		"1,9 => a\nEND",            // 9 was not offered
+		"1,2 => a\n2,3 => b\nEND", // 2 used twice
+		"User has a dog\nUser lives in Ankara\nEND",
+		"END\nand one more thing",
+	} {
+		if got, err := ParseDreamReply(reply, 8); !errors.Is(err, ErrUnusableAnswer) {
+			t.Errorf("ParseDreamReply(%q) = %v, %v; want ErrUnusableAnswer", reply, got, err)
+		}
+	}
+}
+
+func TestKeepsDetail(t *testing.T) {
+	cases := []struct {
+		from []string
+		into string
+		want bool
+	}{
+		{[]string{"User's dog is named Zeytin", "Zeytin is a golden retriever"}, "User has a golden retriever named Zeytin", true},
+		{[]string{"Kullanıcının köpeği Zeytin'i her sabah gezdirir", "Zeytin her sabah gezer"}, "Kullanıcı köpeği Zeytini her sabah gezdirir", true},
+		{[]string{"Ankara'da yaşıyor", "başkentte yaşıyor"}, "başkentte yaşıyor", false},
+		{[]string{"born on 5 May 1995", "birthday is 5 May"}, "birthday is 5 May 1995", true},
+		{[]string{"born on 5 May 1995", "birthday is 5 May"}, "birthday is 5 May", false},
+		{[]string{"does not smoke", "never smokes"}, "does not smoke", true},
+		{[]string{"does not smoke", "never smokes"}, "smokes", false},
+		{[]string{"a", "b"}, strings.Repeat("x", mergedFactMaxRunes+1), false},
+	}
+	for _, c := range cases {
+		if got := keepsDetail(c.from, c.into); got != c.want {
+			t.Errorf("keepsDetail(%q, %q) = %v, want %v", c.from, c.into, got, c.want)
 		}
 	}
 }
@@ -94,7 +297,7 @@ func TestRunDream_BelowThresholdSkipsLLM(t *testing.T) {
 	before := pinnedContents(t, ctx, store)
 
 	called := false
-	fn := func(_ context.Context, facts []string) ([]string, error) {
+	fn := func(_ context.Context, facts []string) ([]DreamMerge, error) {
 		called = true
 		return nil, fmt.Errorf("must not be called below threshold")
 	}
@@ -107,63 +310,6 @@ func TestRunDream_BelowThresholdSkipsLLM(t *testing.T) {
 	after := pinnedContents(t, ctx, store)
 	if len(after) != len(before) {
 		t.Fatalf("pinned fact count changed with no summarization run: before=%d after=%d", len(before), len(after))
-	}
-}
-
-// TestRunDream_RejectsResultThatDoesNotShrink covers the
-// "fails closed" contract: a summarize fn that doesn't actually reduce the
-// count (buggy provider, or a model that just echoed the input back) must
-// not be applied — losing nothing is worse than gaining nothing.
-func TestRunDream_RejectsResultThatDoesNotShrink(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	store, err := NewStore(StoreConfig{Dir: dir, Dimension: 3, EmbeddingFunc: testEmbedding})
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
-	defer store.Close()
-
-	seedPinnedFacts(t, ctx, store, dreamThreshold)
-	before := pinnedContents(t, ctx, store)
-
-	fn := func(_ context.Context, facts []string) ([]string, error) {
-		return facts, nil // same count back — no real compression
-	}
-
-	store.runDream(ctx, fn)
-
-	after := pinnedContents(t, ctx, store)
-	if len(after) != len(before) {
-		t.Fatalf("non-shrinking result was applied: before=%d after=%d", len(before), len(after))
-	}
-}
-
-// TestRunDream_RejectsEmptyResult covers the other fail-closed
-// case: an empty or whitespace-only result (extraction failure, provider
-// error surfaced as an empty string) must never wipe out the pinned set.
-func TestRunDream_RejectsEmptyResult(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	store, err := NewStore(StoreConfig{Dir: dir, Dimension: 3, EmbeddingFunc: testEmbedding})
-	if err != nil {
-		t.Fatalf("NewStore() error = %v", err)
-	}
-	defer store.Close()
-
-	seedPinnedFacts(t, ctx, store, dreamThreshold)
-	before := pinnedContents(t, ctx, store)
-
-	fn := func(_ context.Context, facts []string) ([]string, error) {
-		return []string{"", "   "}, nil
-	}
-
-	store.runDream(ctx, fn)
-
-	after := pinnedContents(t, ctx, store)
-	if len(after) != len(before) {
-		t.Fatalf("empty result was applied: before=%d after=%d", len(before), len(after))
 	}
 }
 
@@ -186,8 +332,8 @@ func TestRunDreamNow_BypassesSchedulerThreshold(t *testing.T) {
 	}
 	seedPinnedFacts(t, ctx, store, seeded)
 
-	store.SetDreamFunc(func(_ context.Context, facts []string) ([]string, error) {
-		return []string{"one compressed fact"}, nil
+	store.SetDreamFunc(func(_ context.Context, facts []string) ([]DreamMerge, error) {
+		return []DreamMerge{{From: []int{1, 2}, Text: facts[0] + " and " + facts[1]}}, nil
 	})
 
 	before, after, ran, err := store.RunDreamNow(ctx)
@@ -200,8 +346,8 @@ func TestRunDreamNow_BypassesSchedulerThreshold(t *testing.T) {
 	if before != seeded {
 		t.Errorf("before = %d, want %d", before, seeded)
 	}
-	if after != 1 {
-		t.Errorf("after = %d, want 1", after)
+	if after != seeded-1 {
+		t.Errorf("after = %d, want %d", after, seeded-1)
 	}
 }
 
@@ -230,7 +376,7 @@ func TestRunDreamNow_DisabledReturnsError(t *testing.T) {
 }
 
 // TestRunDreamNow_TooFewFactsSkipsWithoutError covers the manual path's own
-// (lower) floor: 1 pinned fact can't meaningfully be "compressed", so this
+// (lower) floor: 1 pinned fact cannot be a duplicate, so this
 // should cleanly skip — not error, since nothing went wrong, there just
 // wasn't enough to do.
 func TestRunDreamNow_TooFewFactsSkipsWithoutError(t *testing.T) {
@@ -244,7 +390,7 @@ func TestRunDreamNow_TooFewFactsSkipsWithoutError(t *testing.T) {
 	defer store.Close()
 
 	seedPinnedFacts(t, ctx, store, 1)
-	store.SetDreamFunc(func(_ context.Context, facts []string) ([]string, error) {
+	store.SetDreamFunc(func(_ context.Context, facts []string) ([]DreamMerge, error) {
 		t.Fatal("dream fn must not be called with only 1 pinned fact")
 		return nil, nil
 	})
@@ -296,12 +442,12 @@ func TestRunDreamScheduler_RespectsEnabledFlag(t *testing.T) {
 		defer store.Close()
 
 		seedPinnedFacts(t, ctx, store, dreamThreshold)
-		store.SetDreamFunc(func(_ context.Context, facts []string) ([]string, error) {
+		store.SetDreamFunc(func(_ context.Context, facts []string) ([]DreamMerge, error) {
 			select {
 			case called <- struct{}{}:
 			default:
 			}
-			return []string{"compressed"}, nil
+			return nil, nil
 		})
 
 		select {
@@ -327,12 +473,12 @@ func TestRunDreamScheduler_RespectsEnabledFlag(t *testing.T) {
 		defer store.Close()
 
 		seedPinnedFacts(t, ctx, store, dreamThreshold)
-		store.SetDreamFunc(func(_ context.Context, facts []string) ([]string, error) {
+		store.SetDreamFunc(func(_ context.Context, facts []string) ([]DreamMerge, error) {
 			select {
 			case called <- struct{}{}:
 			default:
 			}
-			return []string{"compressed"}, nil
+			return nil, nil
 		})
 
 		select {

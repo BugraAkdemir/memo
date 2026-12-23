@@ -14,6 +14,9 @@ func processSignalTerm(p *os.Process) error {
 	return p.Signal(syscall.SIGTERM)
 }
 
+// hideConsole is only needed on Windows, where a console helper opens a window.
+func hideConsole(*exec.Cmd) {}
+
 func processIsAlive(p *os.Process) bool {
 	return p.Signal(syscall.Signal(0)) == nil
 }

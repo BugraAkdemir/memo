@@ -176,6 +176,12 @@ func TestAutoGPULayers(t *testing.T) {
 		}
 	})
 
+	t.Run("graphics inside the processor get no layers", func(t *testing.T) {
+		if got := autoGPULayers(writeModel(t, 2400), GPUInfo{Type: GPUTypeAMD, VRAM: 512, GPULayers: 8}, 8192); got != 0 {
+			t.Errorf("autoGPULayers with 512 MB = %d, want 0", got)
+		}
+	})
+
 	t.Run("an Apple computer cannot give all its memory to the model", func(t *testing.T) {
 		mac := func(mb int) GPUInfo { return GPUInfo{Type: GPUTypeMetal, VRAM: mb, GPULayers: 999} }
 		if got := autoGPULayers(writeModel(t, 2400), mac(8192), 4096); got != 999 {

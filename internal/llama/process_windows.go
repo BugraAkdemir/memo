@@ -44,7 +44,7 @@ func processPath(pid int) string {
 		return ""
 	}
 	cmd := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/NH", "/FO", "CSV")
-	cmd.SysProcAttr = hiddenWindow()
+	hideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
@@ -61,7 +61,7 @@ func processPath(pid int) string {
 
 func pidListeningOnPort(port int) int {
 	cmd := exec.Command("netstat", "-ano")
-	cmd.SysProcAttr = hiddenWindow()
+	hideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		logx.Printf("llama: netstat failed: %v", err)
@@ -70,7 +70,7 @@ func pidListeningOnPort(port int) int {
 	return parseNetstatListener(string(out), port)
 }
 
-// hiddenWindow keeps a console helper from flashing a window over the app.
-func hiddenWindow() *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+// hideConsole keeps a console helper from flashing a window over the app.
+func hideConsole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 }

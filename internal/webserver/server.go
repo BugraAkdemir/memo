@@ -959,8 +959,15 @@ func (s *Server) handleNewChat(w http.ResponseWriter, r *http.Request) {
 	// call creates a chat, as before.
 	var req struct {
 		ReuseEmpty bool `json:"reuse_empty"`
+		// Activate=false leaves the chat that is open in the app alone, as for
+		// /api/agent/chat: the desktop starts its own chat beside it.
+		Activate *bool `json:"activate"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	if bg, ok := s.bridge.(interface{ NewChatNoActivate() string }); ok && req.Activate != nil && !*req.Activate {
+		writeJSON(w, map[string]string{"id": bg.NewChatNoActivate()})
+		return
+	}
 	if rb, ok := s.bridge.(interface{ NewOrReuseEmptyChat() string }); ok && req.ReuseEmpty {
 		writeJSON(w, map[string]string{"id": rb.NewOrReuseEmptyChat()})
 		return

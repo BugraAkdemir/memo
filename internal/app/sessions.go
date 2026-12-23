@@ -36,6 +36,16 @@ func (a *App) NewOrReuseEmptyChat() string {
 	return sm.NewOrReuseEmptyChat()
 }
 
+// NewChatNoActivate creates a chat without switching the globally active one,
+// for a client that must not move the chat the person has open in the app.
+func (a *App) NewChatNoActivate() string {
+	sm := a.getSessionManager()
+	if sm == nil {
+		return ""
+	}
+	return sm.NewBackgroundChat("New Chat")
+}
+
 // NewAgentChat creates a new agent chat session tied to a project path.
 func (a *App) NewAgentChat(projectPath string) string {
 	sm := a.getSessionManager()

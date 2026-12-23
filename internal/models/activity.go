@@ -26,11 +26,16 @@ const (
 	// available Live Mode signal today; there is deliberately no
 	// "listening" counterpart (see that hook's doc comment for why).
 	ActivitySpeaking ActivityState = "speaking"
+	// ActivityWaiting: Memo has asked the person something and cannot go on
+	// without the answer, in the chat or on the approval screen of the system.
+	ActivityWaiting ActivityState = "waiting"
 )
 
 // ActivityStatus is what GET /api/mascot/activity returns.
 type ActivityStatus struct {
 	State    ActivityState `json:"state"`
 	ToolName string        `json:"tool_name,omitempty"`
-	Since    time.Time     `json:"since"`
+	// Action is what a system tool (sys_*) does; one tool has many.
+	Action string    `json:"action,omitempty"`
+	Since  time.Time `json:"since"`
 }

@@ -45,11 +45,11 @@ var activityDoneTimeout = 2500 * time.Millisecond // var, not const: shortened i
 var activitySpeakingTimeout = 4 * time.Second // var, not const: shortened in tests
 
 type activityTracker struct {
-	mu       sync.Mutex
-	state    models.ActivityState
-	toolName string
-	since    time.Time
-	gen      uint64 // invalidates a stale auto-idle timer race
+	mu      sync.Mutex
+	status  models.ActivityStatus
+	turns   int           // chat turns under way
+	gen     uint64        // invalidates a stale auto-idle timer race
+	changed chan struct{} // closed and replaced when status changes
 }
 
 // globalActivity is intentionally package-level, not a field on *App: the
@@ -60,59 +60,120 @@ type activityTracker struct {
 // per-App field would need the hook closure to capture *App, which is
 // fine too, but this keeps the tracker's own concurrency story (a single
 // mutex, no relation to App's own locks) fully self-contained.
-var globalActivity = &activityTracker{state: models.ActivityIdle, since: time.Now()}
+var globalActivity = &activityTracker{
+	status:  models.ActivityStatus{State: models.ActivityIdle, Since: time.Now()},
+	changed: make(chan struct{}),
+}
+
+// setLocked changes the status and wakes those who watch it. The caller holds mu.
+func (t *activityTracker) setLocked(st models.ActivityStatus) {
+	st.Since = time.Now()
+	t.status = st
+	t.gen++
+	close(t.changed)
+	t.changed = make(chan struct{})
+}
 
 func setActivity(state models.ActivityState, toolName string) {
-	globalActivity.mu.Lock()
-	globalActivity.state = state
-	globalActivity.toolName = toolName
-	globalActivity.since = time.Now()
-	globalActivity.gen++
-	gen := globalActivity.gen
-	globalActivity.mu.Unlock()
+	setActivityStatus(models.ActivityStatus{State: state, ToolName: toolName})
+}
 
-	if state == models.ActivityIdle {
+func setActivityStatus(st models.ActivityStatus) {
+	t := globalActivity
+	t.mu.Lock()
+	t.setLocked(st)
+	gen := t.gen
+	t.mu.Unlock()
+
+	var timeout time.Duration
+	switch st.State {
+	case models.ActivityIdle:
 		return
-	}
-	timeout := activityIdleTimeout
-	switch state {
 	case models.ActivityDone:
 		timeout = activityDoneTimeout
 	case models.ActivitySpeaking:
 		timeout = activitySpeakingTimeout
+	default:
+		timeout = activityIdleTimeout
 	}
 	time.AfterFunc(timeout, func() {
-		globalActivity.mu.Lock()
-		defer globalActivity.mu.Unlock()
-		if globalActivity.gen == gen {
-			globalActivity.state = models.ActivityIdle
-			globalActivity.toolName = ""
-			globalActivity.since = time.Now()
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.gen != gen {
+			return
+		}
+		next := models.ActivityIdle
+		if t.turns > 0 {
+			// Silence inside a turn is a slow model or a slow tool, not the end:
+			// the turn says itself when it is over (beginTurn).
+			if st.State != models.ActivityDone && st.State != models.ActivitySpeaking {
+				return
+			}
+			next = models.ActivityThinking
+		}
+		t.setLocked(models.ActivityStatus{State: next})
+	})
+}
+
+// beginTurn notes that a chat turn has started, from any surface. The function it
+// returns ends it: with the last one, whatever is still shown as work is over.
+func beginTurn() (end func()) {
+	t := globalActivity
+	t.mu.Lock()
+	t.turns++
+	t.mu.Unlock()
+	setActivity(models.ActivityThinking, "")
+	return sync.OnceFunc(func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.turns--
+		switch t.status.State {
+		case models.ActivityIdle, models.ActivityDone, models.ActivitySpeaking:
+		default:
+			if t.turns == 0 {
+				t.setLocked(models.ActivityStatus{State: models.ActivityIdle})
+			}
 		}
 	})
 }
 
 // wireGlobalActivityHook sets agent.GlobalActivityHook once at App
 // construction. Deliberately coarse and best-effort (see
-// models.ActivityStatus's doc comment): EventPermissionRequest/Denied
-// aren't distinguished from an executing tool, and two concurrent agent
-// turns (the task loop now allows this) just overwrite each other's
-// state — good enough for a decorative desktop companion, not a queue or
-// per-session record. Live Mode's activity signal is wired separately, see
-// wireLiveModeActivityHook.
+// models.ActivityStatus's doc comment): two concurrent agent turns (the task
+// loop now allows this) just overwrite each other's state — good enough for a
+// decorative desktop companion, not a queue or per-session record. Live Mode's
+// activity signal is wired separately, see wireLiveModeActivityHook.
 func wireGlobalActivityHook() {
 	agent.GlobalActivityHook = func(ev agent.AgentEvent) {
+		st := models.ActivityStatus{ToolName: ev.ToolName, Action: agent.SystemAction(ev.ToolName, ev.Args)}
+		waiting := ev.Step != nil && ev.Step.State == agent.StepWaiting
 		switch ev.Type {
-		case agent.EventToolExecuting:
-			if codeModeWriteTools[ev.ToolName] {
-				setActivity(models.ActivityWriting, ev.ToolName)
-			} else {
-				setActivity(models.ActivityTool, ev.ToolName)
+		case agent.EventToolExecuting, agent.EventPermissionRequest:
+			switch {
+			case waiting || ev.Type == agent.EventPermissionRequest:
+				st.State = models.ActivityWaiting
+			case codeModeWriteTools[ev.ToolName]:
+				st.State = models.ActivityWriting
+			default:
+				st.State = models.ActivityTool
 			}
+			setActivityStatus(st)
 		case agent.EventToolResult:
-			setActivity(models.ActivityGenerating, ev.ToolName)
-		case agent.EventToolError:
-			setActivity(models.ActivityIdle, "")
+			st.State = models.ActivityGenerating
+			if waiting {
+				st.State = models.ActivityWaiting
+			}
+			setActivityStatus(st)
+		case agent.EventToolError, agent.EventPermissionDenied:
+			// The model reads the refusal and goes on; outside a turn it is over.
+			globalActivity.mu.Lock()
+			inTurn := globalActivity.turns > 0
+			globalActivity.mu.Unlock()
+			if inTurn {
+				setActivity(models.ActivityGenerating, "")
+			} else {
+				setActivity(models.ActivityIdle, "")
+			}
 		case agent.EventFinalResponse:
 			setActivity(models.ActivityDone, "")
 		}
@@ -157,11 +218,14 @@ func wireLiveModeActivityHook() {
 // desktop mascot's own polling loop (a separate window/process with no chat
 // context) via GET /api/mascot/activity.
 func (a *App) GetActivityStatus() models.ActivityStatus {
+	st, _ := a.WatchActivity()
+	return st
+}
+
+// WatchActivity is GetActivityStatus plus a channel that is closed when the
+// status it returned has changed.
+func (a *App) WatchActivity() (models.ActivityStatus, <-chan struct{}) {
 	globalActivity.mu.Lock()
 	defer globalActivity.mu.Unlock()
-	return models.ActivityStatus{
-		State:    globalActivity.state,
-		ToolName: globalActivity.toolName,
-		Since:    globalActivity.since,
-	}
+	return globalActivity.status, globalActivity.changed
 }

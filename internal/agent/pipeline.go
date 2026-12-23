@@ -58,6 +58,9 @@ type AgentEvent struct {
 	// TurnID and Files are set on file_changes only (see changes.go).
 	TurnID string       `json:"turn_id,omitempty"`
 	Files  []FileChange `json:"files,omitempty"`
+
+	// Step is set by the executor on the events a person can follow (step.go).
+	Step *Step `json:"step,omitempty"`
 }
 
 // AgentProvider is an interface that wraps ChatCompletion.

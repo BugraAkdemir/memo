@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -17,10 +18,8 @@ import (
 func resetActivity(t *testing.T) *App {
 	t.Helper()
 	globalActivity.mu.Lock()
-	globalActivity.state = models.ActivityIdle
-	globalActivity.toolName = ""
-	globalActivity.since = time.Now()
-	globalActivity.gen++
+	globalActivity.turns = 0
+	globalActivity.setLocked(models.ActivityStatus{State: models.ActivityIdle})
 	globalActivity.mu.Unlock()
 	lastLiveModeSpeaking.Store(0)
 	wireGlobalActivityHook()
@@ -197,5 +196,67 @@ func TestSetActivity_NewerEventCancelsStaleAutoIdle(t *testing.T) {
 	time.Sleep(15 * time.Millisecond)
 	if got := a.GetActivityStatus().State; got != models.ActivityWriting {
 		t.Errorf("State = %q, want writing (stale timer must not have reset it)", got)
+	}
+}
+
+// Inside a turn a long silence is a slow model or a slow tool. The state stays
+// until the turn says that it is over.
+func TestTurn_KeepsTheStateUntilItEnds(t *testing.T) {
+	a := resetActivity(t)
+	original := activityIdleTimeout
+	activityIdleTimeout = 10 * time.Millisecond
+	defer func() { activityIdleTimeout = original }()
+
+	end := beginTurn()
+	if got := a.GetActivityStatus().State; got != models.ActivityThinking {
+		t.Fatalf("at the start: %q, want thinking", got)
+	}
+	args := json.RawMessage(`{"action":"logs","unit":"NetworkManager.service"}`)
+	agent.GlobalActivityHook(agent.AgentEvent{Type: agent.EventToolExecuting, ToolName: "sys_systemd_manage", Args: args})
+	time.Sleep(40 * time.Millisecond)
+	if got := a.GetActivityStatus(); got.State != models.ActivityTool || got.Action != "logs" {
+		t.Errorf("a slow tool: %+v, want tool with its action", got)
+	}
+	agent.GlobalActivityHook(agent.AgentEvent{Type: agent.EventToolError, ToolName: "sys_systemd_manage"})
+	if got := a.GetActivityStatus().State; got != models.ActivityGenerating {
+		t.Errorf("after a tool error inside a turn: %q, want generating", got)
+	}
+	end()
+	end()
+	if got := a.GetActivityStatus().State; got != models.ActivityIdle {
+		t.Errorf("after the turn: %q, want idle", got)
+	}
+}
+
+func TestActivity_WaitingForThePerson(t *testing.T) {
+	a := resetActivity(t)
+	hook := agent.GlobalActivityHook
+	hook(agent.AgentEvent{Type: agent.EventPermissionRequest, ToolName: "run_command"})
+	if got := a.GetActivityStatus().State; got != models.ActivityWaiting {
+		t.Errorf("asked in the chat: %q, want waiting", got)
+	}
+	hook(agent.AgentEvent{Type: agent.EventToolExecuting, ToolName: "run_command", Step: &agent.Step{State: agent.StepWorking}})
+	if got := a.GetActivityStatus().State; got != models.ActivityTool {
+		t.Errorf("allowed: %q, want tool", got)
+	}
+	hook(agent.AgentEvent{Type: agent.EventToolResult, ToolName: "sys_systemd_manage", Step: &agent.Step{State: agent.StepWaiting}})
+	if got := a.GetActivityStatus().State; got != models.ActivityWaiting {
+		t.Errorf("asked on the approval screen: %q, want waiting", got)
+	}
+}
+
+func TestWatchActivity_WakesOnChange(t *testing.T) {
+	a := resetActivity(t)
+	_, changed := a.WatchActivity()
+	select {
+	case <-changed:
+		t.Fatal("woken without a change")
+	default:
+	}
+	setActivity(models.ActivityThinking, "")
+	select {
+	case <-changed:
+	case <-time.After(time.Second):
+		t.Fatal("a change went unnoticed")
 	}
 }

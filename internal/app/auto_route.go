@@ -433,9 +433,15 @@ func (a *App) turnProviderLabel(ctx context.Context) string {
 }
 
 // Metadata travels separately from reply text, including in incognito streams.
-func (a *App) routeStream(ctx context.Context, messages []api.Message, user, image, file, chat string, agent bool) <-chan api.StreamChunk {
+func (a *App) routeStream(ctx context.Context, messages []api.Message, user, image, file, chat string, agent bool) (out <-chan api.StreamChunk) {
+	end := beginTurn()
+	defer func() {
+		if out == nil { // a panic on the way (recovered by the caller): nothing else ends the turn
+			end()
+		}
+	}()
 	inner := a.routeStreamInner(ctx, messages, user, image, file, chat, agent)
-	return a.relayModelRoute(ctx, inner)
+	return activityRelay(ctx, a.relayModelRoute(ctx, inner), end)
 }
 func (a *App) relayModelRoute(ctx context.Context, inner <-chan api.StreamChunk) <-chan api.StreamChunk {
 	r := subscriptionTextRouteFromCtx(ctx)

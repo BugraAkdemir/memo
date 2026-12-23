@@ -378,7 +378,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// an image prompt isn't padded with tool instructions.
 	if !imageOnlyModel {
 		if ch, ok := a.autoRouteImageTurn(ctx, messages, userMsg, sessionID); ok {
-			return activityRelay(ch)
+			return ch
 		}
 	}
 
@@ -478,7 +478,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	if a.GetWebSearchEnabled() && !orchestraEnabled && !imageOnlyModel && !a.identity.GetMinimalMode() && (hasProvider || localModelRunning) {
 		return a.callWebSearchAgentStream(ctx, messages, userMsg, sessionID)
 	}
-	return activityRelay(a.callLLMStream(ctx, messages, userMsg, imagePath, filePath, sessionID))
+	return a.callLLMStream(ctx, messages, userMsg, imagePath, filePath, sessionID)
 }
 
 // sendMessageStreamInner is the core of SendMessageStream: it records the
@@ -761,7 +761,7 @@ func (a *App) handleIncognitoStream(ctx context.Context, userMsg string, b64 str
 	return answer()
 }
 
-func (a *App) answerIncognito(ctx context.Context, userMsg string, b64 string) <-chan api.StreamChunk {
+func (a *App) answerIncognito(ctx context.Context, userMsg string, b64 string) (out <-chan api.StreamChunk) {
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, "", userMsg, b64 != "", false)
 	if routeErr != nil {
@@ -769,6 +769,12 @@ func (a *App) answerIncognito(ctx context.Context, userMsg string, b64 string) <
 	}
 	msgs := a.beginIncognitoTurn(ctx, incognitoUserMessage(withDocumentText(ctx, userMsg), b64))
 
+	end := beginTurn()
+	defer func() {
+		if out == nil { // see routeStream
+			end()
+		}
+	}()
 	var inner <-chan api.StreamChunk
 	drawing := false
 	if a.GetActiveProvider() == AutoRouteProvider {
@@ -779,7 +785,7 @@ func (a *App) answerIncognito(ctx context.Context, userMsg string, b64 string) <
 	if !drawing {
 		inner = a.callLLMStream(ctx, msgs, userMsg, "", "", "")
 	}
-	return a.relayModelRoute(ctx, activityRelay(inner))
+	return activityRelay(ctx, a.relayModelRoute(ctx, inner), end)
 }
 
 // updateMoodAsync duygu skorunu arka planda asenkron günceller.

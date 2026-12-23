@@ -463,7 +463,9 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 		early   = map[string]*PermissionRequest{}
 	)
 
+	steps := &stepTracker{}
 	wrappedOnEvent := func(ev AgentEvent) {
+		ev = steps.mark(ev)
 		if ev.Type == EventPermissionRequest && ev.RequestID != "" {
 			req := e.registerPending(ctx, sessionID, ev)
 			earlyMu.Lock()

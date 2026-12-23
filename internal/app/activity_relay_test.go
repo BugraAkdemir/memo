@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"testing"
 
 	"memo/internal/api"
@@ -10,7 +11,7 @@ import (
 func TestActivityRelay_ContentReportsGenerating(t *testing.T) {
 	resetActivity(t)
 	in := make(chan api.StreamChunk, 4)
-	out := activityRelay(in)
+	out := activityRelay(context.Background(), in, func() {})
 
 	in <- api.StreamChunk{Content: "merhaba"}
 	<-out
@@ -26,7 +27,7 @@ func TestActivityRelay_ContentReportsGenerating(t *testing.T) {
 func TestActivityRelay_DoneChunkReportsActivityDone(t *testing.T) {
 	resetActivity(t)
 	in := make(chan api.StreamChunk, 4)
-	out := activityRelay(in)
+	out := activityRelay(context.Background(), in, func() {})
 
 	in <- api.StreamChunk{Content: "merhaba"}
 	<-out
@@ -43,7 +44,7 @@ func TestActivityRelay_DoneChunkReportsActivityDone(t *testing.T) {
 func TestActivityRelay_PassesChunksThroughUnchanged(t *testing.T) {
 	resetActivity(t)
 	in := make(chan api.StreamChunk, 4)
-	out := activityRelay(in)
+	out := activityRelay(context.Background(), in, func() {})
 
 	in <- api.StreamChunk{Content: "hello"}
 	in <- api.StreamChunk{Content: " world"}
@@ -62,7 +63,7 @@ func TestActivityRelay_PassesChunksThroughUnchanged(t *testing.T) {
 func TestActivityRelay_DoesNotReArmWithinReArmWindow(t *testing.T) {
 	resetActivity(t)
 	in := make(chan api.StreamChunk, 4)
-	out := activityRelay(in)
+	out := activityRelay(context.Background(), in, func() {})
 
 	in <- api.StreamChunk{Content: "a"}
 	<-out
@@ -77,4 +78,25 @@ func TestActivityRelay_DoesNotReArmWithinReArmWindow(t *testing.T) {
 	}
 	close(in)
 	<-out
+}
+
+func TestActivityRelay_ErrorsAreNotDoneAndEventsAreNotAnswers(t *testing.T) {
+	resetActivity(t)
+	end := beginTurn()
+	in := make(chan api.StreamChunk, 2)
+	out := activityRelay(context.Background(), in, end)
+
+	in <- api.StreamChunk{Content: `{"type":"tool_executing"}`, FinishReason: "agent_event"}
+	<-out
+	if got := (&App{}).GetActivityStatus().State; got != models.ActivityThinking {
+		t.Errorf("an agent event counted as the answer: %q", got)
+	}
+	in <- api.StreamChunk{Error: "no connection", Done: true}
+	<-out
+	close(in)
+	for range out {
+	}
+	if got := (&App{}).GetActivityStatus().State; got != models.ActivityIdle {
+		t.Errorf("after an error: %q, want idle", got)
+	}
 }

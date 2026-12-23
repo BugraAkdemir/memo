@@ -114,7 +114,7 @@ Tamamen **senin** makinende çalışır. Haftalar önceki konuşmaları hatırla
 <td width="33%" valign="top">
 
 **🎨 Beş tasarım**<br/>
-Klasik, Sayfa, Yumuşak, Stüdyo ya da Konsol; hepsi açık ve koyu modda, kendi rengi ve yazı boyutuyla. Ayarlar → Görünüm'de tek dokunuş.<br/>
+Klasik, Sayfa, Yumuşak, Stüdyo ya da Konsol; hepsi açık ve koyu modda, sekiz renk takımı ve senin yazı boyutunla. Ayarlar → Görünüm'de tek dokunuş.<br/>
 <sub><a href="docs/UI_FEATURES.md">Belgeler →</a></sub>
 
 </td>
@@ -174,7 +174,7 @@ Tekrarlanan etkinlikler, "cuma 15:00 dişçi", .ics dosyaları, masaüstünde ha
 <td valign="top">
 
 **🏠 Telefon, aile ve yedekler**<br/>
-Telefonu QR kodla eşleştir, aileye yalnız sohbet edebilen hesaplar ver, son yedi günden birine dön. Kalanını <code>memo doctor</code> denetler.<br/>
+Telefonu QR kodla eşleştir, aileye yalnız sohbet edebilen hesaplar ver, son yedi günlük kopyadan birine dön. Kalanını <code>memo doctor</code> denetler.<br/>
 <sub><a href="docs/tr/SELF_HOSTED.md">Belgeler →</a></sub>
 
 </td>

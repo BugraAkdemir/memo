@@ -80,6 +80,30 @@ live testing.
   reorganization, **Go 1.26.11**, **`llama.cpp b12359` (v1.0.0 stable)**,
   **`CLIProxyAPI v8.0.79`**, and **`gosearch/browser v0.4.0`** (`WithMarkdown`).
   Release notes: [`versinNote/v5.1.0.md`](../versinNote/v5.1.0.md).
+- **v5.2.0 (2026-12-04)** — the **MCP server** (your coding agents use Memo's
+  memory, calendar and web search), **memory notes in Markdown** and the new
+  mail screen. Release notes: [`versinNote/v5.2.0.md`](../versinNote/v5.2.0.md).
+- **v5.3.0 (2026-12-23)** — every feature looked at again: **five interface
+  designs**, answers that go on when you leave, a **memory you can see, correct
+  and restore**, an agent that shows the exact command and the changed files,
+  **"Only on this computer"**, local models that start by themselves (Macs with
+  Apple Silicon included), MCP for eight agents, repeating events and `.ics`,
+  one switch that pauses everything, daily backups, `memo doctor`. Release
+  notes: [`versinNote/v5.3.0.md`](../versinNote/v5.3.0.md).
+
+## Left out of v5.3 on purpose
+
+- **Separate chats and memory per family account** — accounts differ in what
+  they may do; the data is still shared.
+- **Memory search across languages** — a multilingual embedding model with
+  query and document prefixes, measured on a real Turkish question set.
+- **Memo's tools for an agent on another computer** (remote MCP), **calendar
+  subscriptions** (an `.ics` address that is read again) and an **app lock**.
+- **Changes made outside Memo's own file tools** — files that a shell command,
+  Claude Code or Codex changed are not in "Changed files" and have no undo.
+- **Engines on demand** — the speech model comes when it is needed; the
+  graphics-card builds of llama.cpp are still part of every Linux package
+  ([plan](plans/PLAN_engine_on_demand.md)).
 
 ## Open after v5.1 — what is built but not yet proven
 

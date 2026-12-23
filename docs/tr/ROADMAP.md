@@ -82,6 +82,32 @@ bug/tasarım eksiklerini görmek için repo'nun `BUG_REPORT.md`'sine bakın.
   gruplu Ayarlar menüsü, **Go 1.26.11**, **`llama.cpp b12359` (v1.0.0 stable)**,
   **`CLIProxyAPI v8.0.79`** ve **`gosearch/browser v0.4.0`** (`WithMarkdown`).
   Sürüm notları: [`versinNote/tr/v5.1.0.md`](../../versinNote/tr/v5.1.0.md).
+- **v5.2.0 (4 Aralık 2026)** — **MCP sunucusu** (kod ajanların Memo'nun
+  hafızasını, takvimini ve web aramasını kullanır), **Markdown hafıza notları**
+  ve yeni mail ekranı. Sürüm notları:
+  [`versinNote/tr/v5.2.0.md`](../../versinNote/tr/v5.2.0.md).
+- **v5.3.0 (23 Aralık 2026)** — her özelliğe yeniden bakıldı: **beş tasarım**,
+  sen başka yere geçsen de süren yanıtlar, **görüp düzeltebildiğin ve geri
+  getirebildiğin hafıza**, komutun tamamını ve değişen dosyaları gösteren ajan,
+  **"Yalnızca bu bilgisayarda"**, kendiliğinden başlayan yerel modeller (Apple
+  Silicon Mac dahil), sekiz ajan için MCP, tekrarlanan etkinlikler ve `.ics`,
+  her şeyi duraklatan tek anahtar, günlük yedek, `memo doctor`. Sürüm notları:
+  [`versinNote/tr/v5.3.0.md`](../../versinNote/tr/v5.3.0.md).
+
+## v5.3'te bilerek bırakılanlar
+
+- **Aile hesabı başına ayrı sohbet ve hafıza** — hesaplar yapabildikleriyle
+  ayrılıyor; veriler hâlâ ortak.
+- **Diller arası hafıza araması** — çok dilli bir embedding modeli, gerçek bir
+  Türkçe soru takımıyla ölçülerek.
+- **Başka bilgisayardaki ajan için Memo araçları** (uzak MCP), **takvim
+  aboneliği** (düzenli okunan bir `.ics` adresi) ve **uygulama kilidi**.
+- **Memo'nun kendi dosya araçları dışındaki değişiklikler** — bir kabuk
+  komutunun, Claude Code'un ya da Codex'in değiştirdiği dosyalar "Değişen
+  dosyalar" listesinde yok ve geri alınamıyor.
+- **İhtiyaç olunca inen motorlar** — ses modeli gerektiğinde iniyor; llama.cpp'nin
+  ekran kartı derlemeleri hâlâ her Linux paketinin içinde
+  ([plan](../plans/PLAN_engine_on_demand.md)).
 
 ## v5.1 sonrası açık — yapıldı ama henüz kanıtlanmadı
 

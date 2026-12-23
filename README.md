@@ -113,7 +113,7 @@ It runs entirely on **your** machine. It remembers conversations from weeks ago.
 <td width="33%" valign="top">
 
 **🎨 Five designs**<br/>
-Classic, Page, Soft, Studio or Console, each in light and dark with its own colour and text size. One tap in Settings → Appearance.<br/>
+Classic, Page, Soft, Studio or Console, each in light and dark, with eight colour sets and your text size. One tap in Settings → Appearance.<br/>
 <sub><a href="docs/UI_FEATURES.md">Docs →</a></sub>
 
 </td>
@@ -173,7 +173,7 @@ Repeating events, "dentist Friday 3 pm", .ics files, reminders on the desktop, r
 <td valign="top">
 
 **🏠 Phone, family and backups**<br/>
-Pair a phone with a QR code, give the family accounts that can only chat, go back to any of the last seven days. <code>memo doctor</code> checks the rest.<br/>
+Pair a phone with a QR code, give the family accounts that can only chat, go back to any of the last seven daily copies. <code>memo doctor</code> checks the rest.<br/>
 <sub><a href="docs/SELF_HOSTED.md">Docs →</a></sub>
 
 </td>

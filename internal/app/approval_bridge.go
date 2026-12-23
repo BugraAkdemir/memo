@@ -17,6 +17,9 @@ import (
 
 func (a *App) approvalBridge(s *twin.Store) *autonomy.ApprovalBridge {
 	return &autonomy.ApprovalBridge{Store: s, Deliver: func(ctx context.Context, id, mode string) error {
+		if mode == "automatic" && a.EverythingPaused() {
+			return errEverythingPaused // the bridge keeps the reply for the person
+		}
 		_, err := a.deliverTwinAction(ctx, id, "", "", mode, false)
 		return err
 	}, Notify: a.notifyApproval, Asked: func(ctx context.Context, target string) (string, bool) {
@@ -163,6 +166,9 @@ func (a *App) notifyApproval(ctx context.Context, v twin.Action, phase string) {
 		v = current
 	}
 	a.publishApprovalOnce(ctx, s, v, phase)
+	if a.EverythingPaused() {
+		return // told after resuming, if it still waits then
+	}
 	status := a.twinText("Onay bekliyor", "Pending review")
 	switch v.State {
 	case "sent":

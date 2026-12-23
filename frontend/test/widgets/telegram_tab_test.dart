@@ -32,6 +32,18 @@ class _Api extends MemoApiClient {
   }
 }
 
+/// Builds [child] once the gate is open, and keeps it open, as AppShell does.
+class _AfterGate extends ConsumerWidget {
+  const _AfterGate({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final open = ref.watch(authGateProvider).valueOrNull?.state == AuthGateState.ok;
+    return open ? child : const SizedBox.shrink();
+  }
+}
+
 Future<void> _pump(WidgetTester tester, Map<String, dynamic> extra) async {
   L10n.setLocale(MemoLocale.en);
   tester.view.physicalSize = const Size(900, 1200);
@@ -43,9 +55,10 @@ Future<void> _pump(WidgetTester tester, Map<String, dynamic> extra) async {
         apiClientProvider.overrideWithValue(_Api(extra)),
         authGateProvider.overrideWith((ref) => Stream.value(const AuthGateInfo(AuthGateState.ok))),
       ],
-      child: const MaterialApp(home: Scaffold(body: TelegramTab())),
+      child: const MaterialApp(home: Scaffold(body: _AfterGate(child: TelegramTab()))),
     ),
   );
+  await tester.pump();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 50));
 }

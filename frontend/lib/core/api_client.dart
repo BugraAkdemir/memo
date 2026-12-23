@@ -3275,6 +3275,18 @@ class MemoApiClient {
     await _dio.delete('/api/calendar/events/$id');
   }
 
+  /// Whether everything Memo does by itself is paused.
+  Future<bool> getEverythingPaused() async {
+    final res = await _dio.get('/api/pause');
+    return res.data is Map && (res.data as Map)['paused'] == true;
+  }
+
+  /// Pauses or resumes it; returns what is in force now.
+  Future<bool> setEverythingPaused(bool paused) async {
+    final res = await _dio.put('/api/pause', data: {'paused': paused});
+    return res.data is Map && (res.data as Map)['paused'] == true;
+  }
+
   /// What messages changed on the calendar, and what Memo asks first.
   Future<List<Map<String, dynamic>>> getCalendarNotices() async {
     final res = await _dio.get('/api/calendar/notices');

@@ -22,7 +22,7 @@ func (a *App) runBriefings(ctx context.Context, now time.Time) (int, error) {
 		return 0, nil
 	}
 	prefs, err := store.Preferences(ctx)
-	if err != nil || (!prefs.Briefing.Morning && !prefs.Briefing.PreMeeting) {
+	if err != nil || a.EverythingPaused() || (!prefs.Briefing.Morning && !prefs.Briefing.PreMeeting) {
 		return 0, err
 	}
 	b := &autonomy.Briefer{Store: store, Now: func() time.Time { return now }}

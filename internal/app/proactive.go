@@ -69,7 +69,7 @@ func (a *App) proactiveEmit(p proactive.PendingSuggestion) {
 
 // proactiveLevel reports the live proactivity level from config.
 func (a *App) proactiveLevel() proactive.Level {
-	if a.cfg == nil || !a.cfg.Proactive.Enabled {
+	if a.cfg == nil || !a.cfg.Proactive.Enabled || a.EverythingPaused() {
 		return proactive.LevelOff
 	}
 	return proactive.ParseLevel(a.cfg.Proactive.Level)
@@ -108,7 +108,7 @@ func (a *App) SetProactiveSettings(enabled bool, level string) error {
 // callers that resolve suggestions programmatically (checkAmbientNudgeOutcome)
 // go through PendingStore.Get directly, bypassing this filter.
 func (a *App) GetPendingSuggestion() *proactive.PendingSuggestion {
-	if a.proactivePending == nil {
+	if a.proactivePending == nil || a.EverythingPaused() {
 		return nil
 	}
 	p, err := a.proactivePending.Get()

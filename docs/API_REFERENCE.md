@@ -113,7 +113,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/whatsapp/status` | Pairing/connection status |
 | `POST` | `/api/whatsapp/start` | Start the client, generate a QR pairing code |
-| `POST` | `/api/whatsapp/stop` | Stop the client |
+| `POST` | `/api/whatsapp/stop` | Pause: disconnect and stay disconnected, also after a restart; the session is kept. `start` resumes |
 | `POST` | `/api/whatsapp/logout` | Log out and clear the paired session |
 | `POST` | `/api/whatsapp/send` | Send a message |
 | `GET` | `/api/whatsapp/search` | Search WhatsApp message history |
@@ -337,6 +337,7 @@ Every mail route needs an admin session except `stats`; `settings` is readable b
 | `GET` | `/api/mail/stats` | The watcher's counters (messages evaluated, filtered, blocked by the security shield). Reason codes only, never message text |
 | `POST` | `/api/mail/security/check` | Dry-run the inbound injection shield and the outbound scan on pasted text. Sends nothing, stores nothing, counts nothing |
 | `GET`/`PUT` | `/api/mail/settings` | Watcher and triage settings |
+| `GET`/`PUT` | `/api/pause` | `{"paused": bool}` — stops everything Memo does by itself: suggestions, routines, briefings, automatic replies, Telegram/WhatsApp notifications. Changing it is admin only. `/pause` and `/resume` in the Telegram and WhatsApp self-chat do the same |
 | `GET`/`PUT` | `/api/message-reading` | Whether an AI model may read what others write: `whatsapp_plans`, `mail_ai`, `mail_memory`; the answer also names the models and says whether the one-time notice is open (`told: true` closes it). Admin only |
 
 ### 🪞 Digital Twin (admin only) — see [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md)

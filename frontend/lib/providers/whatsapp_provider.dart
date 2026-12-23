@@ -195,10 +195,11 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: WhatsApp bağlantısı başlatılamadı (${FriendlyError.describeGeneric(e)})';
+          '${L10n.t('error')}: ${L10n.t('whatsapp_connect_failed')} (${FriendlyError.describeGeneric(e)})';
     }
   }
 
+  /// Pauses: the session is kept, also over a restart.
   Future<void> disconnect() async {
     try {
       await _api.stopWhatsApp();
@@ -206,7 +207,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: WhatsApp bağlantısı kesilemedi (${FriendlyError.describeGeneric(e)})';
+          '${L10n.t('error')}: ${L10n.t('whatsapp_pause_failed')} (${FriendlyError.describeGeneric(e)})';
     }
   }
 
@@ -217,7 +218,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: WhatsApp oturumu kapatılamadı (${FriendlyError.describeGeneric(e)})';
+          '${L10n.t('error')}: ${L10n.t('whatsapp_logout_failed')} (${FriendlyError.describeGeneric(e)})';
     }
   }
 

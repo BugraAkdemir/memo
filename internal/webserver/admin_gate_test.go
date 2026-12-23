@@ -113,6 +113,7 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"POST", "/api/v1/twin/hold_action"},
 		{"GET", "/api/message-reading"},
 		{"PUT", "/api/message-reading"},
+		{"PUT", "/api/pause"},
 		{"POST", "/api/mail/security/check"},
 		{"GET", "/api/mail/accounts"},
 		{"DELETE", "/api/mail/accounts"},

@@ -19,6 +19,31 @@ func newTestLoop(t *testing.T, generate GenerateFn, deliver DeliverFn) (*Routine
 	return loop, st
 }
 
+// While Memo is paused nothing fires; after resuming on the same day it does.
+func TestTick_PausedRunsNothingUntilResumed(t *testing.T) {
+	var calls int32
+	loop, st := newTestLoop(t,
+		func(context.Context, Routine) (string, error) { atomic.AddInt32(&calls, 1); return "x", nil },
+		func(context.Context, Routine, string) error { return nil })
+	if _, err := st.Create(Routine{Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryTelegram: true, Enabled: true}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	paused := true
+	loop.Paused = func() bool { return paused }
+	now := time.Date(2026, 7, 17, 8, 1, 0, 0, time.Local)
+	loop.tick(context.Background(), now)
+	loop.waitIdle()
+	if n := atomic.LoadInt32(&calls); n != 0 {
+		t.Fatalf("a routine ran %d time(s) while paused", n)
+	}
+	paused = false
+	loop.tick(context.Background(), now.Add(time.Hour))
+	loop.waitIdle()
+	if n := atomic.LoadInt32(&calls); n != 1 {
+		t.Fatalf("after resuming it ran %d time(s), want 1", n)
+	}
+}
+
 func TestTick_WhatsAppOnly_GeneratesAndDeliversAtFireTime(t *testing.T) {
 	var generateCalls, deliverCalls int
 	var deliveredContent string

@@ -29,9 +29,15 @@ var scTr = map[string]string{
 	"sc_model_switched":     "✅ Model değişti: %s",
 	"sc_model_switch_err":   "⚠️ Model değiştirilemedi: %s",
 
+	"sc_paused":        "⏸️ Duraklatıldı. Memo artık kendiliğinden bir şey yapmaz: öneri, rutin, brifing, otomatik yanıt ve bildirim yok. Bana yazarsan cevap veririm. Devam için: /resume",
+	"sc_resumed":       "▶️ Devam ediyor. Duraklatmadan önce kendiliğinden gidecek olan yanıtlar artık onayını bekliyor.",
+	"sc_pause_err":     "⚠️ Ayar kaydedilemedi, hiçbir şey değişmedi.",
+	"sc_status_paused": "⏸️ Kendiliğinden yaptıkları duraklatıldı (/resume)",
+
 	"sc_menu_model":  "Modelleri listele ve değiştir",
 	"sc_menu_image":  "Görsel çiz (açıklamayla)",
 	"sc_menu_new":    "Yeni sohbet başlat",
+	"sc_menu_pause":  "Kendiliğinden yaptıklarını durdur",
 	"sc_menu_status": "Memo'nun durumunu göster",
 	"sc_menu_help":   "Komutları göster",
 
@@ -55,9 +61,15 @@ var scEn = map[string]string{
 	"sc_model_switched":     "✅ Model switched: %s",
 	"sc_model_switch_err":   "⚠️ Couldn't switch the model: %s",
 
+	"sc_paused":        "⏸️ Paused. Memo does nothing by itself now: no suggestions, routines, briefings, automatic replies or notifications. If you write to me, I answer. To go on: /resume",
+	"sc_resumed":       "▶️ Going on. Replies that were about to be sent by themselves before the pause wait for your approval now.",
+	"sc_pause_err":     "⚠️ The setting could not be saved, nothing changed.",
+	"sc_status_paused": "⏸️ What Memo does by itself is paused (/resume)",
+
 	"sc_menu_model":  "List and switch models",
 	"sc_menu_image":  "Draw a picture (with a prompt)",
 	"sc_menu_new":    "Start a new chat",
+	"sc_menu_pause":  "Stop what Memo does by itself",
 	"sc_menu_status": "Show Memo's status",
 	"sc_menu_help":   "Show the commands",
 

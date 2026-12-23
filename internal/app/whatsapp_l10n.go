@@ -85,6 +85,8 @@ var waTr = map[string]string{
 /auto-perm — Otomatik izin durumunu göster
 /model — Modelleri listele ve değiştir (/model 3, /model gemini)
 /image <açıklama> — Görsel çiz; bir görsele yazarsan onu düzenler
+/pause — Memo'nun kendiliğinden yaptığı her şeyi durdur
+/resume — Yeniden başlat
 /status — Memo'nun anlık durumunu göster
 /help — Bu listeyi göster
 
@@ -138,6 +140,8 @@ var waEn = map[string]string{
 /auto-perm — Show auto-approve's status
 /model — List and switch models (/model 3, /model gemini)
 /image <prompt> — Draw a picture; captioning a photo edits it
+/pause — Stop everything Memo does by itself
+/resume — Start it again
 /status — Show Memo's current status
 /help — Show this list
 

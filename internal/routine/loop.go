@@ -35,6 +35,10 @@ type RoutineLoop struct {
 	generate GenerateFn
 	deliver  DeliverFn
 
+	// Paused, when set, is asked on every tick: while it says true nothing runs.
+	// A routine that was due in the meantime runs after resuming on the same day.
+	Paused func() bool
+
 	runningMu sync.Mutex
 	running   map[string]bool
 	wg        sync.WaitGroup // lets tests wait for a tick's launched goroutines to finish
@@ -85,6 +89,9 @@ func (r *RoutineLoop) Start(ctx context.Context) {
 // completes, so without this a slow routine could otherwise be picked up
 // again before its first run finishes).
 func (r *RoutineLoop) tick(ctx context.Context, now time.Time) {
+	if r.Paused != nil && r.Paused() {
+		return
+	}
 	today := now.Format("2006-01-02")
 	for _, rt := range r.store.List() {
 		if !rt.Enabled || rt.LastRunDate == today {

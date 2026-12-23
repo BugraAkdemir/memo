@@ -149,6 +149,9 @@ type AppConfig struct {
 	Image          ImageConfig        `yaml:"image" json:"image"`
 	ActiveProvider string             `yaml:"active_provider" json:"active_provider"`
 
+	// PauseEverything stops all that Memo does without being asked (suggestions,
+	// routines, briefings, automatic replies, messages to Telegram/WhatsApp).
+	PauseEverything bool `yaml:"pause_everything" json:"pause_everything"`
 	// MessageReadingTold: the person knows that an AI model reads what others
 	// write to them only when they switch it on (WhatsApp.ExtractPlans,
 	// Mail.ReadIncoming). False in a config from before that rule.
@@ -495,7 +498,11 @@ type SyncConfig struct {
 
 // WhatsAppConfig holds WhatsApp integration settings.
 type WhatsAppConfig struct {
-	Enabled        bool   `yaml:"enabled" json:"enabled"`
+	// Enabled: the person pressed Connect. Without it (or a stored session)
+	// Memo does not contact WhatsApp at all.
+	Enabled bool `yaml:"enabled" json:"enabled"`
+	// Paused: the session is kept, but Memo stays disconnected until resumed.
+	Paused         bool   `yaml:"paused" json:"paused"`
 	DataDir        string `yaml:"data_dir" json:"data_dir"`
 	AutoIndex      bool   `yaml:"auto_index" json:"auto_index"`
 	MaxHistoryDays int    `yaml:"max_history_days" json:"max_history_days"`
@@ -1107,7 +1114,7 @@ func Default() *AppConfig {
 			IntervalMessages: 50,
 		},
 		WhatsApp: WhatsAppConfig{
-			Enabled:           true,
+			Enabled:           false,
 			DataDir:           "./data/whatsapp",
 			AutoIndex:         true,
 			MaxHistoryDays:    7,

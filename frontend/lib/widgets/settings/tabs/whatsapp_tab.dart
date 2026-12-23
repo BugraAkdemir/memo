@@ -86,6 +86,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
   }
 
   Widget _buildStatusBody(ThemeColors theme, WhatsAppStatus status) {
+    if (status.paused) return _buildPaused(theme);
     if (!status.initialized) return _buildWelcome(theme);
     if (!status.loggedIn) {
       return status.qrCodes.isNotEmpty ? _buildQR(theme, status) : _buildConnecting(theme, status);
@@ -104,6 +105,38 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
     );
   }
+
+  Widget _buildPaused(ThemeColors theme) {
+    return _buildCard(theme, children: [
+      Text(
+        L10n.t('whatsapp_paused_title'),
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textMain),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        L10n.t('whatsapp_paused_desc'),
+        style: TextStyle(fontSize: 12, height: 1.45, color: theme.textDim),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 4,
+        children: [
+          TextButton.icon(
+            onPressed: () => ref.read(whatsAppStatusProvider.notifier).connect(),
+            icon: const Icon(Icons.play_circle_outline, size: 16),
+            label: Text(L10n.t('channel_resume')),
+          ),
+          _logoutButton(),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _logoutButton() => TextButton.icon(
+        onPressed: _confirmLogout,
+        icon: Icon(Icons.logout, size: 16, color: MemoTheme.red),
+        label: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
+      );
 
   Widget _buildWelcome(ThemeColors theme) {
     return _buildCard(theme, children: [
@@ -246,6 +279,12 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textMain),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            children: [
               if (!status.connected && !status.reconnecting)
                 TextButton.icon(
                   onPressed: () => ref.read(whatsAppStatusProvider.notifier).connect(),
@@ -253,10 +292,11 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
                   label: Text(L10n.t('reconnect')),
                 ),
               TextButton.icon(
-                onPressed: _confirmLogout,
-                icon: Icon(Icons.logout, size: 16, color: MemoTheme.red),
-                label: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
+                onPressed: () => ref.read(whatsAppStatusProvider.notifier).disconnect(),
+                icon: Icon(Icons.pause_circle_outline, size: 16, color: theme.textDim),
+                label: Text(L10n.t('telegram_pause'), style: TextStyle(color: theme.textDim)),
               ),
+              _logoutButton(),
             ],
           ),
         ]),

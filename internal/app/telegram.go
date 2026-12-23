@@ -399,8 +399,11 @@ func (a *App) handleTelegramCommand(text string) (reply string, handled bool) {
 		defer cancel()
 		return a.selfChatModelCommand(ctx, lang, strings.TrimSpace(strings.TrimPrefix(text, fields[0]))), true
 
+	case "/pause", "/resume":
+		return a.selfChatPauseCommand(lang, cmd == "/pause"), true
+
 	case "/status":
-		return a.telegramStatusText(lang), true
+		return a.telegramStatusText(lang) + a.selfChatPausedLine(lang), true
 
 	// "/start" is what Telegram sends when the chat with the bot is opened.
 	case "/help", "/start":
@@ -571,6 +574,7 @@ func (a *App) telegramCommandMenu() []telegram.BotCommand {
 		{Command: "model", Description: scT(lang, "sc_menu_model")},
 		{Command: "image", Description: scT(lang, "sc_menu_image")},
 		{Command: "new", Description: scT(lang, "sc_menu_new")},
+		{Command: "pause", Description: scT(lang, "sc_menu_pause")},
 		{Command: "status", Description: scT(lang, "sc_menu_status")},
 		{Command: "help", Description: scT(lang, "sc_menu_help")},
 	}

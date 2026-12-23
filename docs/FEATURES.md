@@ -145,6 +145,7 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 - **Whitelist File Transfer**: Trusted contacts can request files from whitelisted directories.
 - **Agent Tools**: `SendWhatsApp`, `SearchWhatsApp`, `LatestWhatsAppChats`, `GetWhatsAppMessages`.
 - **Dedicated Chat Mode**: Isolated executor and tool registry for WhatsApp-only interactions.
+- **Pause**: Nothing contacts WhatsApp until you press Connect. *Pause* disconnects and stays off over a restart without pairing again. Settings → General (also the tray menu, and `/pause` / `/resume` in the Telegram and WhatsApp self-chat) has one switch for everything Memo does by itself: suggestions, routines, briefings, automatic replies and Telegram/WhatsApp notifications.
 - **Self-Chat Assistant**: Message your own WhatsApp number (the number paired for QR login) and Memo replies as a full assistant — chat, memory, and agent tools all reachable from your phone's WhatsApp app without opening Memo itself.
 - **Routines via Chat**: Ask in plain language ("her sabah 8'de bana hava durumunu hatırlat") and Memo creates, lists, or cancels a routine directly from the conversation, using the same `create_routine`/`list_routines`/`cancel_routine` agent tools available in-app.
 - **`/auto-perm`**: A self-chat slash command that flips tool-call permission prompts to auto-allow for that conversation, so routine/agent actions triggered from chat don't stall waiting for a desktop click that isn't coming.

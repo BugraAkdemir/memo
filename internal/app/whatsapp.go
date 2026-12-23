@@ -39,8 +39,73 @@ func (a *App) whatsAppHasStoredSession() bool {
 	return whatsapp.HasRegisteredDevice(ctx, sessionDB)
 }
 
-// initWhatsApp initializes the WhatsApp client and message store.
+// whatsAppWanted reports whether the person connected WhatsApp and did not
+// pause it.
+func (a *App) whatsAppWanted() bool {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg != nil && a.cfg.WhatsApp.Enabled && !a.cfg.WhatsApp.Paused
+}
+
+// startWhatsAppAtLaunch connects a session that was paired before, unless it is
+// paused. Without one nothing contacts WhatsApp until the person presses
+// Connect. "enabled" used to be on by default, so it says nothing about
+// installations from before and is set right here.
+func (a *App) startWhatsAppAtLaunch() {
+	paired := a.whatsAppHasStoredSession()
+	a.cfgMu.RLock()
+	enabled := a.cfg.WhatsApp.Enabled
+	a.cfgMu.RUnlock()
+	if enabled != paired {
+		if err := a.updateConfig(func(cfg *config.AppConfig) { cfg.WhatsApp.Enabled = paired }); err != nil {
+			logx.Printf("WhatsApp: save settings: %v", err)
+		}
+	}
+	if paired && a.whatsAppWanted() {
+		a.waMu.Lock()
+		a.initWhatsApp()
+		a.waMu.Unlock()
+	}
+}
+
+// initWhatsApp opens the client and connects it in the background. The caller
+// holds waMu.
 func (a *App) initWhatsApp() {
+	a.openWhatsApp()
+	if a.waClient != nil {
+		a.connectWhatsApp(a.waClient)
+	}
+}
+
+// connectWhatsApp connects client in the background and keeps trying.
+func (a *App) connectWhatsApp(client *whatsapp.Client) {
+	goRecover("waClient.Start", func() {
+		// Retry the initial connect instead of giving up on the first
+		// failure. Right after a reboot the network/DNS often isn't ready
+		// when Memo starts, so a one-shot Start() left the bridge dead until
+		// a manual reconnect. Client.Start cleans up its own sqlstore handle
+		// on failure, so it is safe to call again.
+		retryWithBackoff(a.lifecycleCtx, 5*time.Second, 2*time.Minute, func() bool {
+			if !a.whatsAppWanted() {
+				return true // paused or logged out meanwhile
+			}
+			if err := client.Start(a.lifecycleCtx); err != nil {
+				logx.Printf("WhatsApp: startup connect failed (%v); will retry", err)
+				return false
+			}
+			if !a.whatsAppWanted() {
+				client.Stop() // paused while it was connecting
+				return true
+			}
+			logx.Info("WhatsApp client connected")
+			return true
+		})
+	})
+	logx.Info("WhatsApp client initialized and connecting...")
+}
+
+// openWhatsApp creates the client and the message store without connecting.
+func (a *App) openWhatsApp() {
 	cfg := a.cfg.WhatsApp
 
 	dataDir := cfg.DataDir
@@ -73,29 +138,8 @@ func (a *App) initWhatsApp() {
 	// Wire up WhatsApp client for agent tools (package-level global)
 	tools.WhatsAppClient = waToolAdapter{a.waClient, a}
 
-	go func() {
-		defer recoverPanic("waClient.Start")
-		// Retry the initial connect instead of giving up on the first
-		// failure. Right after a reboot the network/DNS often isn't ready
-		// when Memo starts, so a one-shot Start() left the bridge dead until
-		// a manual reconnect. Client.Start cleans up its own sqlstore handle
-		// on failure, so it is safe to call again.
-		ok := retryWithBackoff(a.lifecycleCtx, 5*time.Second, 2*time.Minute, func() bool {
-			err := a.waClient.Start(a.lifecycleCtx)
-			if err != nil {
-				logx.Printf("WhatsApp: startup connect failed (%v); will retry", err)
-			}
-			return err == nil
-		})
-		if ok {
-			logx.Info("WhatsApp client connected")
-		}
-	}()
-
 	// Consume incoming messages for intent extraction and observer recording.
 	goRecover("runWhatsAppIntentLoop", func() { a.runWhatsAppIntentLoop(a.lifecycleCtx) })
-
-	logx.Info("WhatsApp client initialized and connecting...")
 }
 
 // runWhatsAppIntentLoop hands every WhatsApp message on. It exits when ctx is
@@ -469,8 +513,11 @@ func (a *App) handleWhatsAppSelfChatCommand(text string) (reply string, handled 
 		defer cancel()
 		return a.selfChatModelCommand(ctx, lang, strings.TrimSpace(strings.TrimPrefix(text, fields[0]))), true
 
+	case "/pause", "/resume":
+		return a.selfChatPauseCommand(lang, cmd == "/pause"), true
+
 	case "/status":
-		return a.whatsAppSelfChatStatusText(lang), true
+		return a.whatsAppSelfChatStatusText(lang) + a.selfChatPausedLine(lang), true
 
 	case "/help":
 		return waT(lang, "wa_help"), true
@@ -681,8 +728,14 @@ func (a *App) routeWhatsAppPermissionAnswer(msg whatsapp.Message) bool {
 	return true
 }
 
-// StartWhatsApp connects to WhatsApp Web.
+// StartWhatsApp connects to WhatsApp Web, for the first time or after a pause.
 func (a *App) StartWhatsApp(ctx context.Context) error {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.WhatsApp.Enabled = true
+		cfg.WhatsApp.Paused = false
+	}); err != nil {
+		return err
+	}
 	a.waMu.Lock()
 	defer a.waMu.Unlock()
 	if a.waClient == nil {
@@ -692,11 +745,21 @@ func (a *App) StartWhatsApp(ctx context.Context) error {
 		}
 		return nil
 	}
-	return a.waClient.Start(ctx)
+	a.connectWhatsApp(a.waClient)
+	return nil
 }
 
-// StopWhatsApp disconnects from WhatsApp Web.
+// StopWhatsApp pauses WhatsApp: the session is kept, but nothing is received or
+// sent until the person resumes, also after a restart.
 func (a *App) StopWhatsApp() {
+	if err := a.updateConfig(func(cfg *config.AppConfig) { cfg.WhatsApp.Paused = true }); err != nil {
+		logx.Printf("WhatsApp: save pause: %v", err)
+	}
+	a.closeWhatsApp()
+}
+
+// closeWhatsApp disconnects without remembering it.
+func (a *App) closeWhatsApp() {
 	a.waMu.Lock()
 	defer a.waMu.Unlock()
 	// Reset the dedicated WhatsApp chat/self-chat sessions so the next
@@ -713,6 +776,13 @@ func (a *App) StopWhatsApp() {
 
 // LogoutWhatsApp removes the local session.
 func (a *App) LogoutWhatsApp() error {
+	paired := a.whatsAppHasStoredSession()
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.WhatsApp.Enabled = false
+		cfg.WhatsApp.Paused = false
+	}); err != nil {
+		return err
+	}
 	a.waMu.Lock()
 	defer a.waMu.Unlock()
 	// A logout pairs a (possibly different) account next time, so the
@@ -722,17 +792,36 @@ func (a *App) LogoutWhatsApp() error {
 		a.whatsAppSessionID = ""
 		a.waSelfChatSessionID = ""
 	}()
+	if a.waClient == nil && paired {
+		a.openWhatsApp() // paused since the start
+	}
 	if a.waClient == nil {
 		return nil
+	}
+	if paired && !a.waClient.IsConnected() {
+		// Connect once more, so that the phone is told too. If that fails, the
+		// session on this computer is deleted all the same.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := a.waClient.Start(ctx); err != nil {
+			logx.Printf("WhatsApp: connect for logout: %v", err)
+		}
 	}
 	return a.waClient.Logout()
 }
 
 // WhatsAppStatus returns QR codes (if pairing) and connection state.
 func (a *App) WhatsAppStatus() map[string]interface{} {
-	if a.waClient == nil {
+	a.cfgMu.RLock()
+	enabled, paused := a.cfg.WhatsApp.Enabled, a.cfg.WhatsApp.Enabled && a.cfg.WhatsApp.Paused
+	a.cfgMu.RUnlock()
+	a.waMu.Lock()
+	client := a.waClient
+	a.waMu.Unlock()
+	if client == nil || !enabled {
 		return map[string]interface{}{
 			"initialized":  false,
+			"paused":       paused,
 			"connected":    false,
 			"logged_in":    false,
 			"reconnecting": false,
@@ -741,11 +830,12 @@ func (a *App) WhatsAppStatus() map[string]interface{} {
 	}
 	return map[string]interface{}{
 		"initialized":  true,
-		"connected":    a.waClient.IsConnected(),
-		"logged_in":    a.waClient.IsLoggedIn(),
-		"qr_codes":     a.waClient.QRCodes(),
-		"reconnecting": a.waClient.IsReconnecting(),
-		"last_error":   a.waClient.LastError(),
+		"paused":       paused,
+		"connected":    client.IsConnected(),
+		"logged_in":    client.IsLoggedIn(),
+		"qr_codes":     client.QRCodes(),
+		"reconnecting": client.IsReconnecting(),
+		"last_error":   client.LastError(),
 	}
 }
 

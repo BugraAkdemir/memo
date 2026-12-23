@@ -334,6 +334,29 @@ func (c *Client) Stop() {
 	c.reconnecting = false
 }
 
+// deleteStoredSession removes a paired session without contacting WhatsApp.
+func deleteStoredSession(sessionDB string) error {
+	if _, err := os.Stat(sessionDB); err != nil {
+		return nil // never paired
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	storeDB, err := sqlstore.New(ctx, "sqlite3",
+		"file:"+sessionDB+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on", nil)
+	if err != nil {
+		return fmt.Errorf("whatsapp: session db: %w", err)
+	}
+	defer storeDB.Close()
+	device, err := storeDB.GetFirstDevice(ctx)
+	if err != nil {
+		return fmt.Errorf("whatsapp: get device: %w", err)
+	}
+	if device == nil || device.ID == nil {
+		return nil
+	}
+	return device.Delete(ctx)
+}
+
 // Logout disconnects and removes the local session so the next Start() will show a QR code.
 func (c *Client) Logout() error {
 	c.startMu.Lock()
@@ -342,7 +365,9 @@ func (c *Client) Logout() error {
 		c.started = false
 		c.reconnecting = false
 		c.qrCodes = nil
-		return nil
+		// Stopped or never connected: the session is still on disk and would
+		// connect again on the next Start().
+		return deleteStoredSession(c.config.SessionDB)
 	}
 
 	// whatsmeow's Logout() first sends a network IQ to deregister the device and

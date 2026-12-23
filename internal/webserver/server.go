@@ -479,6 +479,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/mail/settings", s.adminWrites(s.handleMailSettings))
 	// Whether an AI model may read what others write to the owner (WhatsApp, mail).
 	route("/api/message-reading", s.adminOnly(s.handleMessageReading))
+	// Stops everything Memo does by itself. Every client shows that it is on.
+	route("/api/pause", s.adminWrites(s.handlePause))
 
 	route("/api/export", s.adminOnly(s.handleExport))
 

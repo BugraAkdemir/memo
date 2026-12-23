@@ -163,7 +163,7 @@ func (a *App) dispatchTaskFinishReport(listID, event string) {
 	}
 	body := strings.TrimSpace(a.generateTaskReport(tl))
 	if body == "" {
-		body = factualTaskRollup(tl) // last-resort, still not a canned per-event string
+		body = factualTaskRollup(tl, a.GetUILanguage()) // last-resort, still not a canned per-event string
 	}
 	full := fmt.Sprintf("%s %s\n\n%s", header, tl.Title, body)
 
@@ -236,7 +236,7 @@ func (a *App) generateTaskReport(tl *taskloop.TaskList) string {
 }
 
 // factualTaskRollup is the plain-facts fallback when no model is reachable.
-func factualTaskRollup(tl *taskloop.TaskList) string {
+func factualTaskRollup(tl *taskloop.TaskList, lang string) string {
 	done, stuck := 0, 0
 	var stuckNotes []string
 	for _, it := range tl.Items {
@@ -250,9 +250,13 @@ func factualTaskRollup(tl *taskloop.TaskList) string {
 			}
 		}
 	}
-	msg := fmt.Sprintf("%d/%d madde tamamlandı", done, len(tl.Items))
+	doneText, stuckText := "%d/%d items done", ", %d stuck"
+	if lang == "tr" {
+		doneText, stuckText = "%d/%d madde tamamlandı", ", %d takıldı"
+	}
+	msg := fmt.Sprintf(doneText, done, len(tl.Items))
 	if stuck > 0 {
-		msg += fmt.Sprintf(", %d takıldı", stuck)
+		msg += fmt.Sprintf(stuckText, stuck)
 		if len(stuckNotes) > 0 {
 			msg += ":\n" + strings.Join(stuckNotes, "\n")
 		}
@@ -260,24 +264,30 @@ func factualTaskRollup(tl *taskloop.TaskList) string {
 	return msg
 }
 
-func formatTaskNotification(n taskloop.Notification) string {
+// taskNotificationLabels is what a task did, in Turkish and English.
+var taskNotificationLabels = map[string][2]string{
+	"started":           {"başladı", "started"},
+	"finished":          {"tamamlandı ✅", "finished ✅"},
+	"failed":            {"başarısız oldu ❌", "failed ❌"},
+	"item_started":      {"yeni madde", "next item"},
+	"item_done":         {"madde bitti", "item done"},
+	"item_stuck":        {"madde takıldı ⚠️", "item stuck ⚠️"},
+	"waiting_limit":     {"kullanım limiti — bekleniyor", "usage limit — waiting"},
+	"waiting_user":      {"sağlayıcı çalışmıyor — müdahale gerekiyor ⛔", "the provider does not work — needs you ⛔"},
+	"waiting_retry":     {"geçici hata — tekrar denenecek ⏳", "temporary error — trying again ⏳"},
+	"provider_switched": {"sağlayıcı değiştirildi", "provider changed"},
+	"config_changed":    {"ayar değişti", "setting changed"},
+	"subagent_spawned":  {"alt-agent'lar açıldı", "sub-agents started"},
+}
+
+func formatTaskNotification(n taskloop.Notification, lang string) string {
 	if strings.TrimSpace(n.Body) != "" {
 		return n.Body
 	}
-	label := map[string]string{
-		"started":           "başladı",
-		"finished":          "tamamlandı ✅",
-		"failed":            "başarısız oldu ❌",
-		"item_started":      "yeni madde",
-		"item_done":         "madde bitti",
-		"item_stuck":        "madde takıldı ⚠️",
-		"waiting_limit":     "kullanım limiti — bekleniyor",
-		"waiting_user":      "sağlayıcı çalışmıyor — müdahale gerekiyor ⛔",
-		"waiting_retry":     "geçici hata — tekrar denenecek ⏳",
-		"provider_switched": "sağlayıcı değiştirildi",
-		"config_changed":    "ayar değişti",
-		"subagent_spawned":  "alt-agent'lar açıldı",
-	}[n.Event]
+	label := taskNotificationLabels[n.Event][1]
+	if lang == "tr" {
+		label = taskNotificationLabels[n.Event][0]
+	}
 	if label == "" {
 		label = n.Event
 	}
@@ -302,14 +312,17 @@ func (s *appNotifySender) SendNotification(ctx context.Context, n taskloop.Notif
 type telegramNotifySender struct{ a *App }
 
 func (s *telegramNotifySender) SendNotification(ctx context.Context, n taskloop.Notification) error {
-	if s.a.tgStore == nil {
+	s.a.tgMu.Lock()
+	store := s.a.tgStore
+	s.a.tgMu.Unlock()
+	if store == nil || s.a.EverythingPaused() {
 		return nil
 	}
-	st := s.a.tgStore.Get()
-	if st.OwnerChatID == 0 {
+	st := store.Get()
+	if !st.Enabled || !st.Linked() {
 		return nil
 	}
-	return s.a.TelegramSend(ctx, st.OwnerChatID, formatTaskNotification(n))
+	return s.a.TelegramSend(ctx, st.OwnerChatID, formatTaskNotification(n, s.a.GetUILanguage()))
 }
 
 type whatsappNotifySender struct{ a *App }
@@ -318,13 +331,13 @@ func (s *whatsappNotifySender) SendNotification(ctx context.Context, n taskloop.
 	s.a.waMu.Lock()
 	cli := s.a.waClient
 	s.a.waMu.Unlock()
-	if cli == nil || !cli.IsConnected() {
+	if cli == nil || !cli.IsConnected() || s.a.EverythingPaused() {
 		return nil
 	}
 	jids := cli.OwnJIDs()
 	if len(jids) == 0 {
 		return nil
 	}
-	_, err := s.a.WhatsAppSend(ctx, jids[0], formatTaskNotification(n))
+	_, err := s.a.WhatsAppSend(ctx, jids[0], formatTaskNotification(n, s.a.GetUILanguage()))
 	return err
 }

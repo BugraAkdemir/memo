@@ -33,6 +33,7 @@ func (a *App) initRoutines(ctx context.Context) {
 	}
 	a.routineStore = st
 	a.routineLoop = routine.NewRoutineLoop(st, a.runRoutineGenerate, a.runRoutineDeliver)
+	a.routineLoop.Paused = a.EverythingPaused
 	loop := a.routineLoop
 	goRecover("routineLoop.Start", func() { loop.Start(ctx) })
 	logx.Info("Routine system initialized")

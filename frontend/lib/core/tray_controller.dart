@@ -16,6 +16,7 @@ import '../providers/chat_provider.dart'
     show apiClientProvider, currentClientIdProvider;
 import '../providers/mascot_provider.dart';
 import '../providers/models_provider.dart';
+import '../providers/pause_provider.dart';
 import '../providers/settings_provider.dart';
 import 'l10n.dart';
 
@@ -154,6 +155,12 @@ class _TrayControllerState extends ConsumerState<TrayController>
                 ? L10n.t('tray_mascot_hide')
                 : L10n.t('tray_mascot_show'),
             onClick: (_) => ref.read(mascotWindowProvider.notifier).toggle(),
+          ),
+          MenuItem(
+            label: L10n.t(ref.read(everythingPausedProvider) ? 'tray_resume' : 'tray_pause'),
+            onClick: (_) => ref
+                .read(everythingPausedProvider.notifier)
+                .change(!ref.read(everythingPausedProvider)),
           ),
           MenuItem.separator(),
           MenuItem(label: L10n.t('tray_quit'), onClick: (_) => _quit()),
@@ -327,6 +334,7 @@ class _TrayControllerState extends ConsumerState<TrayController>
       // mascot's own hover close button (mascot_provider.dart's
       // onWindowsChanged listener is what notices that last one).
       ref.listen(mascotWindowProvider, (_, _) => _rebuildMenu());
+      ref.listen(everythingPausedProvider, (_, _) => _rebuildMenu());
     }
     return widget.child;
   }

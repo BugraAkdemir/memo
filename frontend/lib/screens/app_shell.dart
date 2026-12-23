@@ -29,6 +29,7 @@ import '../providers/agent_provider.dart';
 import '../providers/mail_provider.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/memo_mascot.dart';
+import '../widgets/pause_strip.dart';
 import '../widgets/llama_installer_view.dart';
 import '../widgets/backend_unreachable_view.dart';
 import '../widgets/auth_gate_overlay.dart';
@@ -432,6 +433,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                               ),
                             ),
                           ),
+                          const PauseStrip(),
                           // Hidden on mobile — the model/memory status strip
                           // reads as clutter at phone width and its info is
                           // secondary to the actual conversation there.

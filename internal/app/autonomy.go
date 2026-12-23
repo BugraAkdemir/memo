@@ -47,6 +47,9 @@ func (a *App) autonomyEngine(store *twin.Store, selection twin.ReplyModel) auton
 	return engine
 }
 func (a *App) handleAutonomyIncoming(ctx context.Context, in autonomy.IncomingEvent) error {
+	if a.EverythingPaused() {
+		return nil
+	}
 	a.twinMu.RLock()
 	defer a.twinMu.RUnlock()
 	if a.twinStore == nil {

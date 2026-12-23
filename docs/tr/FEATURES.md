@@ -145,6 +145,7 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 - **İzinli Dosya Transferi**: Güvenilir kişiler izinli dizinlerden dosya isteyebilir.
 - **Ajan Araçları**: `SendWhatsApp`, `SearchWhatsApp`, `LatestWhatsAppChats`, `GetWhatsAppMessages`.
 - **Özel Sohbet Modu**: Sadece-WhatsApp etkileşimleri için izole executor ve tool registry.
+- **Duraklatma**: Sen Bağlan'a basana kadar WhatsApp'a hiç bağlanılmaz. *Duraklat* bağlantıyı keser ve yeniden başlatmadan sonra da kapalı tutar; yeniden eşleştirme gerekmez. Ayarlar → Genel'de (ayrıca tepsi menüsünde, Telegram'da ve WhatsApp'ta kendi sohbetinde `/pause` / `/resume` ile) Memo'nun kendiliğinden yaptığı her şey için tek anahtar vardır: öneriler, rutinler, brifingler, otomatik yanıtlar ve Telegram/WhatsApp bildirimleri.
 - **Kendine-Sohbet Asistanı**: Kendi WhatsApp numaranıza (QR girişi için eşleştirilen numara) mesaj atın ve Memo tam bir asistan olarak yanıt versin — sohbet, hafıza ve ajan araçlarının hepsi Memo'yu açmadan telefonunuzun WhatsApp uygulamasından erişilebilir.
 - **Sohbetten Rutinler**: Sade dilde isteyin ("her sabah 8'de bana hava durumunu hatırlat") ve Memo, uygulama içinde de mevcut olan aynı `create_routine`/`list_routines`/`cancel_routine` ajan araçlarını kullanarak konuşmadan doğrudan bir rutin oluşturur, listeler ya da iptal eder.
 - **`/auto-perm`**: O konuşma için tool-çağrısı izin sorularını otomatik-izne çeviren bir kendine-sohbet slash komutu, böylece sohbetten tetiklenen rutin/ajan eylemleri gelmeyecek bir masaüstü tıklamasını bekleyerek takılmaz.

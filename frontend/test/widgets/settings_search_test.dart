@@ -54,8 +54,8 @@ void main() {
 
   test('a hit says why, unless the name of the page says it already', () {
     L10n.setLocale(MemoLocale.tr);
-    expect(_search(3, 'memory', 'hafıza')!.reason, isNotNull);
-    expect(_search(3, 'memory', 'bellek')!.reason, isNull);
+    expect(_search(3, 'memory', 'bellek')!.reason, isNotNull);
+    expect(_search(3, 'memory', 'hafıza')!.reason, isNull);
     expect(_search(3, 'memory', '')!.reason, isNull);
   });
 

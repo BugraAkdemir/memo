@@ -45,7 +45,7 @@ func NewStore(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("calendar: open db: %w", err)
 	}
-	if _, err := db.ExecContext(context.Background(), schema); err != nil {
+	if _, err := db.ExecContext(context.Background(), schema+reminderAnswersSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("calendar: schema: %w", err)
 	}

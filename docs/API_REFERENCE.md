@@ -197,6 +197,12 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET`/`PUT`/`DELETE` | `/api/routines/{id}` | Get/update/delete a routine |
 | `POST` | `/api/routines/sync-offset` | Resync a device's timezone offset for its routines |
 
+### ⏲️ Calendar reminders
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/calendar/reminders` | The events to remind of now: every event field plus `minutes_left` (negative once it began). One stays listed until it is dismissed or 12 hours have passed since the event began (calendar permission also for reading) |
+| `POST` | `/api/calendar/reminders/{event id}` | `{action, start_time, minutes}`: `dismiss`, or `snooze` for `minutes` (default 10); `start_time` as the list gave it |
+
 ### 🔔 Proactive Learning & Self-Insight
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |

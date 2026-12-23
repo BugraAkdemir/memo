@@ -288,6 +288,27 @@ func TestHandleCalendarSettings_PUT_UpdatesAndReturnsNewSettings(t *testing.T) {
 	}
 }
 
+// 0 minutes is "when it starts"; a field left out keeps what is set.
+func TestHandleCalendarSettings_PUT_ZeroIsAChoiceAndMissingKeeps(t *testing.T) {
+	b := &calendarMoodStubBridge{calSettings: config.CalendarConfig{ReminderLeadMinutes: 60, DisableTimeGuess: true}}
+	s := newCalendarMoodServer(b)
+	put := func(body string) {
+		w := httptest.NewRecorder()
+		s.handleCalendarSettings(w, httptest.NewRequest(http.MethodPut, "/api/calendar/settings", bytes.NewBufferString(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("PUT %s = %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	put(`{"disable_time_guess":false}`)
+	if b.lastLeadMin != 60 || b.lastDisableTG {
+		t.Errorf("without the minutes = %d/%v, want 60/false", b.lastLeadMin, b.lastDisableTG)
+	}
+	put(`{"reminder_lead_minutes":0}`)
+	if b.lastLeadMin != 0 || b.lastDisableTG {
+		t.Errorf("zero minutes = %d/%v, want 0/false", b.lastLeadMin, b.lastDisableTG)
+	}
+}
+
 func TestHandleCalendarSettings_PUT_UpdateErrorReturns500(t *testing.T) {
 	b := &calendarMoodStubBridge{updateCalErr: errPlain("write failed")}
 	s := newCalendarMoodServer(b)

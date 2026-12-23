@@ -318,7 +318,7 @@ type LearningConfig struct {
 // CalendarConfig controls the calendar system.
 type CalendarConfig struct {
 	// ReminderLeadMinutes is how many minutes before an event the reminder
-	// notification fires. Default 30.
+	// notification fires. 0 is "when it starts". Default 30.
 	ReminderLeadMinutes int `yaml:"reminder_lead_minutes" json:"reminder_lead_minutes"`
 
 	// DisableTimeGuess turns off creating calendar events when the message did
@@ -1589,7 +1589,7 @@ func (c *AppConfig) validate() []string {
 		fixes = append(fixes, "Sync.IntervalMessages")
 	}
 
-	if c.Calendar.ReminderLeadMinutes <= 0 {
+	if c.Calendar.ReminderLeadMinutes < 0 {
 		c.Calendar.ReminderLeadMinutes = 30
 		fixes = append(fixes, "Calendar.ReminderLeadMinutes")
 	}

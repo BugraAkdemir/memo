@@ -60,8 +60,11 @@ func (r *ReminderLoop) Start(ctx context.Context) {
 
 func (r *ReminderLoop) tick(ctx context.Context, now time.Time) {
 	lead := r.lead()
-	if lead <= 0 {
+	if lead < 0 {
 		return
+	}
+	if lead == 0 {
+		lead = 1 // "at the start": the tick that comes right before it
 	}
 
 	events, err := r.store.ClaimPendingReminders(ctx, now, lead)

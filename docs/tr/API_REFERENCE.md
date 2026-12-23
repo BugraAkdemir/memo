@@ -106,6 +106,12 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/sync/settings` | `GET` | Google Drive senkronizasyon durumunu al. |
 | `/api/sync/start` | `POST` | Manuel bir E2E şifreli senkronizasyon tetikle. |
 
+### ⏲️ Takvim hatırlatmaları
+| Endpoint | Metot | Açıklama |
+| :--- | :--- | :--- |
+| `/api/calendar/reminders` | `GET` | Şimdi hatırlatılacak etkinlikler: etkinliğin bütün alanları ve `minutes_left` (başladıysa eksi). Biri kapatılana ya da etkinlik başlayalı 12 saat olana kadar listede kalır (okumak da takvim izni ister) |
+| `/api/calendar/reminders/{etkinlik id}` | `POST` | `{action, start_time, minutes}`: `dismiss` ya da `minutes` dakikalık `snooze` (varsayılan 10); `start_time` listede geldiği gibi |
+
 ### ✉️ Mail (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md)
 `stats` dışındaki her mail rotası yönetici oturumu ister; `settings` herkese okunur ama yalnız yönetici yazar. Bir hesap bağlanana kadar mail kapalıdır.
 

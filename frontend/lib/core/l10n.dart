@@ -2619,14 +2619,39 @@ class L10n {
     'backup_save_error': 'Kaydetme hatası: \${e}',
     'backup_enter_creds_first': 'Lütfen önce Client ID ve Client Secret girin',
     'backup_connection_error': 'Bağlantı hatası: \${e}',
-    'backup_drive_started':
-        'Drive yedeklemesi başlatıldı (arka planda çalışıyor)',
     'backup_error': 'Yedekleme hatası: \${e}',
-    'backup_restore_cloud_title': 'Buluttan Geri Yükle',
-    'backup_restore_cloud_confirm':
-        'Drive\'daki son yedek geri yüklenecek.\nMevcut hafıza verilerinin üzerine yazılacak.\nDevam etmek istiyor musunuz?',
-    'backup_restore_started':
-        'Geri yükleme başlatıldı. Tamamlandığında uygulamayı yeniden başlatın.',
+    'backup_restore_confirm_title': 'Bu yedek geri yüklensin mi?',
+    'backup_restore_confirm_file': '\${name} · \${size}',
+    'backup_restore_confirm_what':
+        'Yedekte ne varsa buradakinin yerine geçer: sohbetler, hafıza, takvim, rutinler, görevler, WhatsApp mesajları, API anahtarları, hesaplar ve ayarlar. Yalnızca burada olan sohbetler kalır.',
+    'backup_restore_confirm_copy':
+        'Önce şu anki verinin bir kopyası alınır. Bu sayfada "Geri yüklemeyi geri al" altından ona dönebilirsin.',
+    'backup_restore_confirm_btn': 'Geri yükle ve yeniden başlat',
+    'backup_no_copy_title': 'Kopya alınamadı',
+    'backup_no_copy_body':
+        '\${reason}\n\nKopya olmadan devam edersen bu geri yükleme geri alınamaz.',
+    'backup_no_copy_continue': 'Kopyasız devam et',
+    'backup_restored_title': 'Yedek geri yüklendi',
+    'backup_restored_body':
+        'Geri yüklenen ayarlar Memo yeniden başlayınca geçerli olur. O zamana kadar değiştirdiğin ayarlar kaydedilmez.',
+    'backup_copies_title': 'Geri yüklemeyi geri al',
+    'backup_copies_desc':
+        'Memo her geri yüklemeden önce verinin bir kopyasını alır ve son üçünü saklar.',
+    'backup_copy_item': '\${when} tarihli kopya',
+    'backup_copy_restore': 'Buna dön',
+    'backup_sync_last': 'Son yedek: \${when} · \${size}',
+    'backup_sync_never': 'Henüz hiç yedek alınmadı.',
+    'backup_sync_running_backup': 'Yedekleniyor. Bu sayfayı kapatabilirsin.',
+    'backup_sync_running_restore': 'Geri yükleniyor. Memo\'yu kapatma.',
+    'backup_sync_failed_backup': '\${when} yedeği alınamadı: \${reason}',
+    'backup_sync_failed_restore': '\${when} geri yüklemesi olmadı: \${reason}',
+    'backup_restart_here':
+        'Memo kapanıp yeniden açılır. Kendiliğinden açılmazsa onu sen başlat.',
+    'backup_restart_elsewhere':
+        'Memo\'yu çalıştığı bilgisayarda yeniden başlat. Buradan yapılamaz.',
+    'backup_restart_reload': 'Başlattım, sayfayı yenile',
+    'backup_restart_close_app': 'Bu uygulamayı kapat',
+    'backup_restore_cloud_title': 'Drive yedeği geri yüklensin mi?',
     'backup_restore_error': 'Geri yükleme hatası: \${e}',
     'backup_disconnect_drive_title': 'Drive Bağlantısını Kes',
     'backup_disconnect_drive_body':
@@ -2642,10 +2667,7 @@ class L10n {
     'backup_password_label': 'Parola',
     'backup_password_export_help': 'En az 8 karakter kullan. Bu parola başka cihazda sohbetleri ve resimleri açmak için gerekir. Parola kaydedilmez; kaybedilirse yedek açılamaz.',
     'backup_password_import_help': 'Bu yedeği oluştururken kullandığın parolayı gir.',
-    'backup_import_success':
-        'Yedek başarıyla içe aktarıldı. Uygulamayı yeniden başlatın.',
     'backup_import_error': 'İçe aktarma hatası: \${e}',
-    'backup_wipe_done': 'Tüm veriler silindi. Uygulamayı yeniden başlatın.',
     'backup_wipe_error': 'Silme hatası: \${e}',
     'backup_section_title': 'Yedekleme',
     'backup_section_desc':
@@ -2655,20 +2677,25 @@ class L10n {
     'backup_export_btn': 'Dışa Aktar',
     'backup_export_desc': 'Tüm verileri .memo dosyasına kaydeder',
     'backup_import_btn': 'İçe Aktar',
-    'backup_import_desc': '.memo dosyasından verileri geri yükler',
+    'backup_import_desc':
+        'Buradaki verinin yerine bir .memo dosyasını koyar; önce sorar',
     'backup_wipe_title': 'Tüm Verileri Sil',
     'backup_wipe_desc':
-        'Sohbet geçmişi, WhatsApp mesajları, hafıza ve yapılandırma kalıcı olarak silinir.',
+        'Silinenler: sohbetler, hafıza, takvim, rutinler, görevler, WhatsApp, Telegram ve mail bağlantıları, API anahtarları, hesaplar, ayarlar ve Memo\'nun kendi yedek kopyaları.',
+    'backup_wipe_keeps':
+        'Kalanlar: indirilen modeller ve motorlar, dil ve motor seçimi, dışa aktardığın dosyalar, Google Drive\'daki yedekler ve onları açan anahtar, kendi proje ve not klasörlerin.',
+    'backup_wipe_closes_remote':
+        'Uzaktan erişim de kapanır. Başka bir cihazdan bağlıysan bağlantın kopar.',
     'backup_wipe_btn': 'Tüm Verileri Sil',
     'backup_wipe_irreversible': 'Bu işlem geri alınamaz',
     'backup_wipe_confirm_title': 'Emin misiniz?',
     'backup_wipe_confirm_body':
-        'Tüm verileriniz silinecek. Onaylamak için tekrar tıklayın.',
+        'Sayılan her şey silinecek. Emin olduğunu göstermek için tekrar tıkla.',
     'backup_wipe_final_confirm':
         'Bu işlem geri alınamaz. Tüm veriler silinecek.',
     'backup_cloud_title': 'Bulut Yedekleme (Google Drive)',
     'backup_cloud_desc':
-        'Hafıza verilerini AES-256 şifreli olarak Google Drive\'a yedekle ve farklı cihazlara geri yükle. Sadece bu uygulamanın oluşturduğu dosyalara erişim sağlanır.',
+        'Sohbetlerini, hafızanı, API anahtarlarını ve ayarlarını şifreleyip (AES-256) kendi Google Drive\'ına yedekler; başka bir bilgisayarda geri yükleyebilirsin. Memo yalnızca kendi oluşturduğu dosyaları görür.',
     'backup_drive_connected': 'Drive Bağlı',
     'backup_drive_not_connected': 'Bağlı Değil',
     'backup_connect_drive_btn': 'Google Drive\'a Bağlan',
@@ -2685,9 +2712,10 @@ class L10n {
     'backup_close_settings': 'Ayarları Kapat',
     'backup_edit_creds': 'Kimlik Bilgilerini Düzenle',
     'backup_backup_now': 'Şimdi Yedekle',
-    'backup_backup_now_desc': 'Hafızayı Drive\'a gönder',
+    'backup_backup_now_desc':
+        'Sohbetleri, hafızayı, anahtarları ve ayarları Drive\'a gönder',
     'backup_restore_btn_short': 'Geri Yükle',
-    'backup_restore_desc': 'Son yedeği indir ve uygula',
+    'backup_restore_desc': 'Drive\'daki son yedeği buradaki verinin yerine koy',
     'backup_enter_creds_to_connect': 'Kimlik bilgilerini girin ve bağlan',
     'backup_passphrase_warning_title': 'Şifreleme Parolası Boş',
     'backup_passphrase_warning_body':
@@ -2699,9 +2727,8 @@ class L10n {
     'backup_auth_check_failed':
         'Yetkilendirme durumu kontrol edilemiyor. Bağlantınızı kontrol edip tekrar deneyin.',
     'backup_restart_title': 'Tüm veriler silindi',
-    'backup_restart_body':
-        'Verileriniz silindi. Her şeyin temiz başlaması için uygulamanın yeniden başlatılması gerekiyor.',
-    'backup_restart_later': 'Daha sonra',
+    'backup_wiped_body':
+        'Sayılan her şey silindi. Memo\'nun temiz başlaması için yeniden başlaması gerekiyor.',
     'backup_restart_now': 'Şimdi yeniden başlat',
 
     // Learning tab
@@ -5913,12 +5940,39 @@ class L10n {
     'backup_enter_creds_first':
         'Please enter Client ID and Client Secret first',
     'backup_connection_error': 'Connection error: \${e}',
-    'backup_drive_started': 'Drive backup started (running in background)',
     'backup_error': 'Backup error: \${e}',
-    'backup_restore_cloud_title': 'Restore from Cloud',
-    'backup_restore_cloud_confirm':
-        'The latest backup from Drive will be restored.\nExisting memory data will be overwritten.\nDo you wish to continue?',
-    'backup_restore_started': 'Restore started. Restart the app when complete.',
+    'backup_restore_confirm_title': 'Restore this backup?',
+    'backup_restore_confirm_file': '\${name} · \${size}',
+    'backup_restore_confirm_what':
+        'What is in the backup takes the place of what is here: chats, memory, calendar, routines, tasks, WhatsApp messages, API keys, accounts and settings. Chats that exist only here stay.',
+    'backup_restore_confirm_copy':
+        'A copy of your current data is made first. You can go back to it on this page under "Undo a restore".',
+    'backup_restore_confirm_btn': 'Restore and restart',
+    'backup_no_copy_title': 'No copy could be made',
+    'backup_no_copy_body':
+        '\${reason}\n\nIf you go on without a copy, this restore cannot be undone.',
+    'backup_no_copy_continue': 'Go on without a copy',
+    'backup_restored_title': 'Backup restored',
+    'backup_restored_body':
+        'The restored settings take effect when Memo starts again. Settings you change before that are not saved.',
+    'backup_copies_title': 'Undo a restore',
+    'backup_copies_desc':
+        'Memo makes a copy of your data before every restore and keeps the last three.',
+    'backup_copy_item': 'Copy from \${when}',
+    'backup_copy_restore': 'Go back to this',
+    'backup_sync_last': 'Last backup: \${when} · \${size}',
+    'backup_sync_never': 'No backup has been made yet.',
+    'backup_sync_running_backup': 'Backing up. You can close this page.',
+    'backup_sync_running_restore': 'Restoring. Do not close Memo.',
+    'backup_sync_failed_backup': 'The backup of \${when} failed: \${reason}',
+    'backup_sync_failed_restore': 'The restore of \${when} failed: \${reason}',
+    'backup_restart_here':
+        'Memo closes and opens again. If it does not open by itself, start it.',
+    'backup_restart_elsewhere':
+        'Restart Memo on the computer it runs on. That cannot be done from here.',
+    'backup_restart_reload': 'Done, reload the page',
+    'backup_restart_close_app': 'Close this app',
+    'backup_restore_cloud_title': 'Restore the backup from Drive?',
     'backup_restore_error': 'Restore error: \${e}',
     'backup_disconnect_drive_title': 'Disconnect Drive',
     'backup_disconnect_drive_body':
@@ -5934,9 +5988,7 @@ class L10n {
     'backup_password_label': 'Password',
     'backup_password_export_help': 'Use at least 8 characters. This password is needed to recover chats and pictures on another device. It is not saved; a lost password cannot be recovered.',
     'backup_password_import_help': 'Enter the password used when creating this backup.',
-    'backup_import_success': 'Backup imported successfully. Restart the app.',
     'backup_import_error': 'Import error: \${e}',
-    'backup_wipe_done': 'All data deleted. Restart the app.',
     'backup_wipe_error': 'Wipe error: \${e}',
     'backup_section_title': 'Backup',
     'backup_section_desc':
@@ -5946,20 +5998,25 @@ class L10n {
     'backup_export_btn': 'Export',
     'backup_export_desc': 'Saves all data to a .memo file',
     'backup_import_btn': 'Import',
-    'backup_import_desc': 'Restores data from a .memo file',
+    'backup_import_desc':
+        'Puts a .memo file in place of the data here; asks first',
     'backup_wipe_title': 'Wipe All Data',
     'backup_wipe_desc':
-        'Chat history, WhatsApp messages, memory and configuration will be permanently deleted.',
+        'Deleted: chats, memory, calendar, routines, tasks, WhatsApp, Telegram and mail connections, API keys, accounts, settings and the backup copies Memo keeps.',
+    'backup_wipe_keeps':
+        'Stays: downloaded models and engines, language and engine choice, files you exported, backups in Google Drive and the key that opens them, your own project and note folders.',
+    'backup_wipe_closes_remote':
+        'Remote access is closed too. If you are connected from another device, your connection ends.',
     'backup_wipe_btn': 'Wipe All Data',
     'backup_wipe_irreversible': 'This action cannot be undone',
     'backup_wipe_confirm_title': 'Are you sure?',
     'backup_wipe_confirm_body':
-        'All your data will be deleted. Click again to confirm.',
+        'Everything listed above will be deleted. Click again to show that you are sure.',
     'backup_wipe_final_confirm':
         'This action is irreversible. All data will be deleted.',
     'backup_cloud_title': 'Cloud Backup (Google Drive)',
     'backup_cloud_desc':
-        'Backup memory data AES-256 encrypted to Google Drive and restore across devices. Only files created by this app are accessible.',
+        'Encrypts your chats, memory, API keys and settings (AES-256) and backs them up to your own Google Drive, so you can restore them on another computer. Memo only sees the files it created itself.',
     'backup_drive_connected': 'Drive Connected',
     'backup_drive_not_connected': 'Not Connected',
     'backup_connect_drive_btn': 'Connect to Google Drive',
@@ -5975,9 +6032,10 @@ class L10n {
     'backup_close_settings': 'Close Settings',
     'backup_edit_creds': 'Edit Credentials',
     'backup_backup_now': 'Backup Now',
-    'backup_backup_now_desc': 'Send memory to Drive',
+    'backup_backup_now_desc': 'Send chats, memory, keys and settings to Drive',
     'backup_restore_btn_short': 'Restore',
-    'backup_restore_desc': 'Download and apply latest backup',
+    'backup_restore_desc':
+        'Put the latest backup from Drive in place of the data here',
     'backup_enter_creds_to_connect': 'Enter credentials and connect',
     'backup_passphrase_warning_title': 'Encryption Passphrase Empty',
     'backup_passphrase_warning_body':
@@ -5988,9 +6046,8 @@ class L10n {
     'backup_auth_check_failed':
         "Can't check authorization status. Check your connection and try again.",
     'backup_restart_title': 'All data deleted',
-    'backup_restart_body':
-        'Your data has been deleted. The app needs to restart for everything to start clean.',
-    'backup_restart_later': 'Later',
+    'backup_wiped_body':
+        'Everything listed was deleted. Memo has to start again to begin clean.',
     'backup_restart_now': 'Restart now',
 
     // Learning tab

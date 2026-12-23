@@ -147,6 +147,9 @@ String webBackendUrl(String saved, String pageOrigin) {
   return resolved;
 }
 
+/// Whether [url] points at this very device.
+bool isThisDeviceUrl(String url) => _isLoopbackHost(url);
+
 bool _isLoopbackHost(String url) {
   final uri = Uri.tryParse(url);
   if (uri == null) return false;

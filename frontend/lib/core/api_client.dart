@@ -1737,8 +1737,21 @@ class MemoApiClient {
     await _dio.post('/api/sync/trigger');
   }
 
-  Future<void> pullSync() async {
-    await _dio.post('/api/sync/pull');
+  /// Starts restoring the latest Drive backup in the background. The backend
+  /// copies the current data first; [withoutCopy] goes on when it cannot.
+  Future<void> pullSync({bool withoutCopy = false}) async {
+    await _dio.post(
+      '/api/sync/pull',
+      queryParameters: {if (withoutCopy) 'without_copy': '1'},
+    );
+  }
+
+  /// What the Drive backup does now, when it last worked and what went wrong
+  /// last ({op, phase, last_backup_at, last_backup_size, last_error,
+  /// last_error_code, last_error_op, last_error_at, restored_at}).
+  Future<Map<String, dynamic>> getSyncStatus() async {
+    final res = await _dio.get('/api/sync/status');
+    return _guard<Map<String, dynamic>>(res.data);
   }
 
   Future<void> syncNow() async {
@@ -1772,22 +1785,58 @@ class MemoApiClient {
     return _guard<List<int>>(res.data);
   }
 
-  /// Import from .memo bytes.
-  Future<void> importData(List<int> data, {String? password}) async {
+  /// Import from .memo bytes. The backend copies the current data first and
+  /// refuses (code safety_copy_failed) when it cannot; [withoutCopy] goes on
+  /// anyway.
+  Future<void> importData(
+    List<int> data, {
+    String? password,
+    bool withoutCopy = false,
+  }) async {
+    final query = {if (withoutCopy) 'without_copy': '1'};
     if (password != null) {
       await _dio.post(
         '/api/import',
+        queryParameters: query,
         data: {'data': base64Encode(data), 'password': password},
+        options: Options(receiveTimeout: _restoreTimeout),
       );
       return;
     }
     await _dio.post(
       '/api/import',
+      queryParameters: query,
       data: Stream.fromIterable([data]),
       options: Options(
         contentType: 'application/octet-stream',
         headers: {'Content-Length': data.length.toString()},
+        receiveTimeout: _restoreTimeout,
       ),
+    );
+  }
+
+  /// Copying hundreds of megabytes on a slow disk outlasts the usual limit,
+  /// and a restore that looks failed but goes on is worse than a long wait.
+  static const _restoreTimeout = Duration(minutes: 15);
+
+  /// The copies Memo made before each restore, newest first
+  /// ({name, kind, created_at, size}).
+  Future<List<Map<String, dynamic>>> listBackupCopies() async {
+    final res = await _dio.get('/api/backups');
+    final list = res.data is Map ? (res.data as Map)['backups'] : null;
+    if (list is! List) return const [];
+    return [
+      for (final e in list)
+        if (e is Map) Map<String, dynamic>.from(e),
+    ];
+  }
+
+  /// Puts one of those copies back.
+  Future<void> restoreBackupCopy(String name, {bool withoutCopy = false}) async {
+    await _dio.post(
+      '/api/backups/restore',
+      data: {'name': name, 'without_copy': withoutCopy},
+      options: Options(receiveTimeout: _restoreTimeout),
     );
   }
 

@@ -1,6 +1,6 @@
 /// GPU info — mirrors Go `llama.GPUInfo`
 class GPUInfo {
-  final String type; // "nvidia", "amd", "cpu"
+  final String type; // "nvidia", "amd", "metal", "cpu"
   final String name;
   final int vramMb;
   final int recommendedLayers;

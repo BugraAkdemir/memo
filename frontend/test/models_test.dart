@@ -507,6 +507,55 @@ void main() {
       expect(recommendedChatModel(gpu).repoId, 'Qwen/Qwen3-1.7B-GGUF');
     });
 
+    // Memory alone used to decide: 32 GB and no graphics card meant 14B at 3-4
+    // tokens a second, and an 8 GB Mac was offered a 5 GB model as "fast".
+    for (final (name, json, repo) in [
+      ('8 GB, no graphics card', {'ram_total_mb': 8192}, 'Qwen/Qwen3-4B-GGUF'),
+      ('16 GB, no graphics card', {'ram_total_mb': 16384}, 'Qwen/Qwen3-4B-GGUF'),
+      ('32 GB, no graphics card', {'ram_total_mb': 32768}, 'Qwen/Qwen3-4B-GGUF'),
+      (
+        '32 GB with processor graphics',
+        {'type': 'amd', 'vram_mb': 512, 'ram_total_mb': 32768},
+        'Qwen/Qwen3-4B-GGUF',
+      ),
+      (
+        '32 GB with a 4 GB card',
+        {'type': 'nvidia', 'vram_mb': 4096, 'ram_total_mb': 32768},
+        'Qwen/Qwen3-4B-GGUF',
+      ),
+      (
+        '8 GB NVIDIA card',
+        {'type': 'nvidia', 'vram_mb': 8192, 'ram_total_mb': 32768},
+        'Qwen/Qwen3-8B-GGUF',
+      ),
+      (
+        '8 GB Mac',
+        {'type': 'metal', 'vram_mb': 8192, 'ram_total_mb': 8192},
+        'Qwen/Qwen3-4B-GGUF',
+      ),
+      (
+        '16 GB Mac',
+        {'type': 'metal', 'vram_mb': 16384, 'ram_total_mb': 16384},
+        'Qwen/Qwen3-8B-GGUF',
+      ),
+    ]) {
+      test('$name: a model that is pleasant to use there', () {
+        expect(recommendedChatModel(GPUInfo.fromJson(json)).repoId, repo);
+      });
+    }
+
+    test('a big model stays on offer without a graphics card, marked as slow', () {
+      final gpu = GPUInfo.fromJson({'ram_total_mb': 32768});
+      final fit = hardwareFit(9001752960, gpu);
+      expect(fit.level, FitLevel.ok);
+      expect(fit.slow, isTrue);
+      expect(fit.label, L10n.t('fit_cpu_slow'));
+      expect(
+        curatedForSystem(gpu).models.map((m) => m.repoId),
+        contains('Qwen/Qwen3-14B-GGUF'),
+      );
+    });
+
     test('never recommends the specialist coder model as the default', () {
       for (final ram in [2048, 4096, 8192, 16384, 32768, 65536]) {
         final gpu = GPUInfo.fromJson({'ram_total_mb': ram});

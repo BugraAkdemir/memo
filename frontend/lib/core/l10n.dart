@@ -489,6 +489,8 @@ class L10n {
     'fit_good_tooltip': 'Bu model bilgisayarında rahatça çalışır.',
     'fit_ok_tooltip':
         'Ekran kartı hızlandırması olmadan, işlemci ile çalışır — biraz daha yavaş olabilir.',
+    'fit_slow_tooltip':
+        'Belleğe sığar ama ekran kartı olmadan cevaplar belirgin şekilde yavaş gelir. Küçük bir model daha rahat.',
     'fit_warn_tooltip':
         'Bu model bilgisayarının belleğine göre büyük olabilir — yavaş çalışabilir ya da hiç başlamayabilir. Daha küçük bir model denemeni öneririz.',
 
@@ -2402,6 +2404,7 @@ class L10n {
     'fit_gpu_cpu': 'GPU + CPU ile çalışır',
     'fit_good': 'Cihazına uygun',
     'fit_cpu_ok': 'Çalışır (CPU)',
+    'fit_cpu_slow': 'Bu bilgisayarda yavaş',
     'fit_most': 'Çoğu bilgisayarda çalışır',
     'fit_strong': 'Güçlü bilgisayar önerilir',
     'fit_heavy': 'Çok güçlü donanım gerekir',
@@ -3792,6 +3795,8 @@ class L10n {
     'fit_good_tooltip': 'This model runs comfortably on your computer.',
     'fit_ok_tooltip':
         'Runs on your CPU without graphics-card acceleration — may be a bit slower.',
+    'fit_slow_tooltip':
+        'It fits in memory, but without a graphics card the answers come noticeably slowly. A small model is more pleasant.',
     'fit_warn_tooltip':
         'This model may be too large for your computer\'s memory — it could run slowly or fail to start at all. Consider a smaller model instead.',
 
@@ -5665,6 +5670,7 @@ class L10n {
     'fit_gpu_cpu': 'Runs on GPU + CPU',
     'fit_good': 'Fits your device',
     'fit_cpu_ok': 'Runs (CPU)',
+    'fit_cpu_slow': 'Slow on this computer',
     'fit_most': 'Runs on most computers',
     'fit_strong': 'A strong computer is recommended',
     'fit_heavy': 'Needs very powerful hardware',

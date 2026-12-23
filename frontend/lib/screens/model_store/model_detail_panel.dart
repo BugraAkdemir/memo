@@ -613,6 +613,12 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
             L10n.t('fits'),
             L10n.t('fit_good_tooltip'),
           ),
+        FitLevel.ok when fit.slow => (
+            MemoTheme.warningOrange,
+            Icons.hourglass_bottom,
+            L10n.t('fit_cpu_slow'),
+            L10n.t('fit_slow_tooltip'),
+          ),
         FitLevel.ok => (
             MemoTheme.accent,
             Icons.check_circle_outline,

@@ -170,17 +170,40 @@ enum FitLevel { good, ok, warn }
 class HardwareFit {
   final FitLevel level;
   final String label;
-  const HardwareFit(this.level, this.label);
+
+  /// It runs, but every answer takes long on this computer.
+  final bool slow;
+  const HardwareFit(this.level, this.label, {this.slow = false});
 }
 
+/// Graphics memory below this is the slice of main memory a processor's own
+/// graphics reserve, not a card that runs a model (the backend uses the same
+/// line, internal/llama/ctxsize.go).
+const kDedicatedVramMb = 2048;
+
+/// What a computer without a graphics card still answers with at a pleasant
+/// speed. Measured: about 13 tokens a second with a 2.4 GB model on a Ryzen 5;
+/// the time per token grows with the size of the file.
+const kComfortableCpuBytes = 3000000000;
+
 /// Conservative, hardware-aware verdict on whether a model of [sizeBytes] is a
-/// good match. Prefers VRAM when a GPU is present, falls back to system RAM,
-/// then to absolute-size tiers when neither is known. Language is deliberately
-/// hedged ("may be insufficient") because the heuristic is approximate.
+/// good match: does it fit in memory, and is it fast enough to enjoy. Prefers
+/// VRAM when a real GPU is present, falls back to system RAM, then to
+/// absolute-size tiers when neither is known. Language is deliberately hedged
+/// ("may be insufficient") because the heuristic is approximate.
 HardwareFit hardwareFit(int sizeBytes, GPUInfo gpu) {
   final gb = sizeBytes / 1e9;
 
-  if (gpu.hasGpu && gpu.vramMb > 0) {
+  if (gpu.type == 'metal' && gpu.vramMb > 0) {
+    // Apple's figure is all of the computer's memory. macOS lets the graphics
+    // side use about two thirds, and the conversation needs room there too.
+    final ramGb = gpu.vramMb / 1024;
+    if (gb < 0.5 * ramGb) return HardwareFit(FitLevel.good, L10n.t('fit_gpu_fast'));
+    if (gb < 0.6 * ramGb) return HardwareFit(FitLevel.ok, L10n.t('fit_gpu_cpu'));
+    return HardwareFit(FitLevel.warn, L10n.t('fit_insufficient'));
+  }
+
+  if (gpu.hasGpu && gpu.vramMb >= kDedicatedVramMb) {
     final vramGb = gpu.vramMb / 1024;
     if (gb < 0.85 * vramGb) return HardwareFit(FitLevel.good, L10n.t('fit_gpu_fast'));
     if (gb < 1.4 * vramGb) return HardwareFit(FitLevel.ok, L10n.t('fit_gpu_cpu'));
@@ -188,9 +211,12 @@ HardwareFit hardwareFit(int sizeBytes, GPUInfo gpu) {
 
   if (gpu.ramTotalMb > 0) {
     final ramGb = gpu.ramTotalMb / 1024;
+    if (gb >= 0.75 * ramGb) return HardwareFit(FitLevel.warn, L10n.t('fit_insufficient'));
+    if (sizeBytes > kComfortableCpuBytes) {
+      return HardwareFit(FitLevel.ok, L10n.t('fit_cpu_slow'), slow: true);
+    }
     if (gb < 0.5 * ramGb) return HardwareFit(FitLevel.good, L10n.t('fit_good'));
-    if (gb < 0.75 * ramGb) return HardwareFit(FitLevel.ok, L10n.t('fit_cpu_ok'));
-    return HardwareFit(FitLevel.warn, L10n.t('fit_insufficient'));
+    return HardwareFit(FitLevel.ok, L10n.t('fit_cpu_ok'));
   }
 
   if (gb < 3) return HardwareFit(FitLevel.ok, L10n.t('fit_most'));

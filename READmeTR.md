@@ -366,6 +366,7 @@ flowchart TD
 ### Gizlilik ve Güvenlik
 
 - **Önce yerel.** Yapılandırma dosyaları `0600`; Gizli mod iz bırakmaz; gözlemci zaman damgalarını saklar, mesaj içeriğini asla; iki yerel ağ geçidi uç noktası da loopback dışı her çağıran için anahtarını ister; içe aktarılan skill'ler kendiliğinden etkinleşmez.
+- **"Yalnızca bu bilgisayarda"** (Ayarlar → Gizlilik): tek anahtar her bulut modelini, CLI ajanını, ses servisini, yardımcı çağrıyı ve yedeği backend'de engeller. Model adının yanındaki işaret, yazdıklarının nereye gittiğini hep söyler.
 - **Mail düşmanca metin sayılır.** Belirleyici injection denetimleri, hata durumunda kapalı kalan isteğe bağlı ikinci inceleme, araçları sınırlı bir araştırma asistanı ve giden sır taraması ([ayrıntı](docs/MAIL_SECURITY.md)).
 - **İmzalı güncellemeler.** Her indirme, bakımcının imzaladığı bir manifestle denetlenir; eşleşmeyen dosya silinir ve hiçbir şey kurulmaz.
 - **Bulut eşitleme isteğe bağlıdır ve yüklemeden önce şifrelenir:** AES-256-GCM ve PBKDF2 (600K yineleme) ile Google Drive yedeği.

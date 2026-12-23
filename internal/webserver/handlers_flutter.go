@@ -2302,7 +2302,7 @@ func (s *Server) handleTTSProviderTest(w http.ResponseWriter, r *http.Request) {
 	if err := s.fullBridge.TestTTSProviderConnection(cfg); err != nil {
 		writeJSON(w, map[string]interface{}{
 			"connected": false,
-			"error":     err.Error(),
+			"error":     s.fullBridge.FriendlyError(err.Error()),
 		})
 		return
 	}

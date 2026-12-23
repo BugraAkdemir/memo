@@ -295,8 +295,9 @@ func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision,
 	if !auto && (!a.localEngineAnswers() || a.localModelRunning()) {
 		return ctx, nil
 	}
-	// An explicit drawing request keeps the existing dedicated image route.
-	if imageForced(ctx) || (a.GetImageConfig().AutoRoute && !codeModeActive(ctx) && classifyImageIntent(user, vision) != imageIntentNone) {
+	// An explicit drawing request keeps the existing dedicated image route, in
+	// Incognito only with Auto Route (answerIncognito).
+	if (auto || !isPrivateTurn(ctx)) && (imageForced(ctx) || (a.GetImageConfig().AutoRoute && !codeModeActive(ctx) && classifyImageIntent(user, vision) != imageIntentNone)) {
 		if _, ok := a.resolveImageTarget(ctx); ok {
 			return ctx, nil
 		}

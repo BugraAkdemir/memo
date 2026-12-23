@@ -760,7 +760,17 @@ func (a *App) answerIncognito(ctx context.Context, userMsg string, b64 string) <
 	}
 	msgs := a.beginIncognitoTurn(ctx, incognitoUserMessage(withDocumentText(ctx, userMsg), b64))
 
-	return a.relayModelRoute(ctx, activityRelay(a.callLLMStream(ctx, msgs, userMsg, "", "", "")))
+	var inner <-chan api.StreamChunk
+	drawing := false
+	if a.GetActiveProvider() == AutoRouteProvider {
+		// prepareAutoRoute leaves a picture to the image model. A model the person
+		// chose answers by itself: in Incognito their words go to no other one.
+		inner, drawing = a.autoRouteImageTurn(ctx, msgs, userMsg, "")
+	}
+	if !drawing {
+		inner = a.callLLMStream(ctx, msgs, userMsg, "", "", "")
+	}
+	return a.relayModelRoute(ctx, activityRelay(inner))
 }
 
 // updateMoodAsync duygu skorunu arka planda asenkron günceller.

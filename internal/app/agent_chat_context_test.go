@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"memo/internal/agent"
 	"memo/internal/config"
+	"memo/internal/truncate"
 )
 
 func TestCodeSubModeDirective_DefaultsPerSubMode(t *testing.T) {
@@ -92,5 +94,22 @@ func TestAgentPrompts_AskTheModelToNarrate(t *testing.T) {
 		if !strings.Contains(p, "İlerlemeyi Anlat") || !strings.Contains(p, "ÖNCE tek kısa cümleyle") {
 			t.Errorf("%s prompt lacks the narration rule", name)
 		}
+	}
+}
+
+// As the assistant of the system Memo has to know where it runs, and the desktop
+// announces the tools itself.
+func TestAgentPrompts_OnHale(t *testing.T) {
+	if !agent.OSMode() && strings.Contains(buildAgentSystemPrompt(), "Hale") {
+		t.Error("an ordinary computer is described as Hale")
+	}
+	t.Setenv("KORTEKS_OS_MODE", "1")
+	for name, p := range map[string]string{"agent": buildAgentSystemPrompt(), "code": buildCodeAgentSystemPrompt()} {
+		if strings.Count(p, osPrompt) != 1 || strings.Contains(p, agentPromptNarration) {
+			t.Errorf("%s prompt: the rules of the system must replace the general narration rule", name)
+		}
+	}
+	if n := truncate.EstimateTokens(osPrompt); n > 480 {
+		t.Errorf("the rules of the system cost ~%d tokens, too much for a small window", n)
 	}
 }

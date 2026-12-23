@@ -128,6 +128,31 @@ func TestCompactTools_LoadToolsDefinitionIsSmall(t *testing.T) {
 	}
 }
 
+// As the assistant of the system, Memo reaches the system tools on a small window
+// as well: each group fits the tool share of an 8k window (a fifth of it).
+func TestCompactTools_SystemToolsOnASmallWindow(t *testing.T) {
+	if _, ok := toolGroupByName("os"); ok && !OSMode() {
+		t.Error("the system group is offered on an ordinary computer")
+	}
+	t.Setenv("KORTEKS_OS_MODE", "1")
+	all := NewRegistry().ToOpenAITools(nil)
+	seen := map[string]bool{}
+	for _, g := range osToolGroups {
+		c := NewCompactTools(8192/5, nil, nil)
+		if got := c.Load([]byte(`{"groups":["`+g.Name+`"]}`), all, nil); !strings.HasPrefix(got, "Loaded "+g.Name+": ") {
+			t.Errorf("group %s: %s", g.Name, got)
+		}
+		for _, name := range g.Tools {
+			seen[name] = c.offers(name)
+		}
+	}
+	for _, name := range OSToolNames {
+		if !seen[name] {
+			t.Errorf("%s cannot be reached on a small window", name)
+		}
+	}
+}
+
 func TestCompactTools_BuiltInGroupToolsExist(t *testing.T) {
 	reg := NewRegistry()
 	for _, g := range ToolGroups {

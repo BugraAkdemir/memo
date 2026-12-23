@@ -408,9 +408,12 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 		for i, msg := range messages {
 			if msg.Role == "system" {
 				if content, ok := msg.Content.(string); ok {
-					if code {
+					switch {
+					case code:
 						messages[i].Content = content + buildCodeAgentSystemPrompt()
-					} else {
+					case agent.OSMode() && a.compactTurnWindow(ctx) > 0:
+						messages[i].Content = content + "\n\n" + osPrompt
+					default:
 						messages[i].Content = content + buildAgentSystemPrompt()
 					}
 					if onDemand {
@@ -913,7 +916,7 @@ func agentPromptTasks() string {
 // buildAgentSystemPrompt returns agent-specific instructions that guide the
 // model to behave as an efficient coding agent with proper tool usage.
 func buildAgentSystemPrompt() string {
-	return agentPromptHead + agentPromptDelegation + agentPromptWork + agentPromptEfficiency + agentPromptNarration + agentPromptToolFormat + agentPromptMemoryCalendar + agentPromptTasks()
+	return agentPromptHead + agentPromptDelegation + agentPromptWork + agentPromptEfficiency + narrationPrompt() + agentPromptToolFormat + agentPromptMemoryCalendar + agentPromptTasks()
 }
 
 // codeAgentPromptWork replaces agentPromptWork in Code Mode: the same five
@@ -936,7 +939,7 @@ const codeAgentPromptWork = `### Çalışma Sırası
 // memory or calendar rules (Code Mode has neither the memory block nor the
 // calendar tool), code-specific work rules instead.
 func buildCodeAgentSystemPrompt() string {
-	return agentPromptHead + agentPromptDelegation + codeAgentPromptWork + agentPromptEfficiency + agentPromptNarration + agentPromptToolFormat + agentPromptTasks()
+	return agentPromptHead + agentPromptDelegation + codeAgentPromptWork + agentPromptEfficiency + narrationPrompt() + agentPromptToolFormat + agentPromptTasks()
 }
 
 // Normal chat delegation is asynchronous: yielding ends this model turn without

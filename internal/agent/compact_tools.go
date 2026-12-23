@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -52,13 +53,29 @@ var ExtendedToolGroups = []ToolGroup{
 	{"skills", "list, load or install skills", []string{"use_skill", "install_project_skill"}},
 	{"system", "working dir, provider config, clone", []string{"change_directory", "configure_provider", "self_clone"}},
 	{"browser", "open apps and interactive browser", []string{"open_app", "browser_navigate", "browser_click", "browser_type", "browser_scroll", "browser_screenshot", "browser_get_text", "browser_close"}},
-	{"os", "system snapshots, services, packages, GPU", []string{"sys_btrfs_snapshot", "sys_systemd_manage", "sys_package_env", "sys_kde_control", "sys_gpu_model_orchestrator", "sys_network_security"}},
 }
 
-var allToolGroups = append(append([]ToolGroup(nil), ToolGroups...), ExtendedToolGroups...)
+// osToolGroups are the system tools (tools_os.go). Looking after the computer is
+// the reason Memo is there at all when it runs as the assistant of the system, so
+// a small window gets them too: two groups, each of which fits the tool space of
+// an 8k window together with load_tools.
+var osToolGroups = []ToolGroup{
+	{"os", "THIS COMPUTER: services and their logs, open ports, firewall, restore points, graphics card", []string{"sys_systemd_manage", "sys_network_security", "sys_btrfs_snapshot", "sys_gpu_model_orchestrator"}},
+	{"os_apps", "THIS COMPUTER: install or remove apps, system version and update, sound, display, power, look", []string{"sys_package_env", "sys_kde_control"}},
+}
+
+var allToolGroups = slices.Concat(ToolGroups, ExtendedToolGroups, osToolGroups)
+
+// compactGroups are the groups of a small window.
+func compactGroups() []ToolGroup {
+	if OSMode() {
+		return slices.Concat(ToolGroups, osToolGroups)
+	}
+	return ToolGroups
+}
 
 func toolGroupByName(name string) (ToolGroup, bool) {
-	return groupByNameIn(ToolGroups, name)
+	return groupByNameIn(compactGroups(), name)
 }
 
 func groupByNameIn(groups []ToolGroup, name string) (ToolGroup, bool) {
@@ -127,7 +144,7 @@ func (c *CompactTools) groups() []ToolGroup {
 	if c.Extended {
 		return allToolGroups
 	}
-	return ToolGroups
+	return compactGroups()
 }
 
 // Loaded returns the loaded group names, sorted.
@@ -165,7 +182,7 @@ func (c *CompactTools) offers(tool string) bool {
 
 // groupOf names the group a tool belongs to ("" if none).
 func groupOf(tool string) string {
-	return groupOfIn(ToolGroups, tool)
+	return groupOfIn(compactGroups(), tool)
 }
 
 func groupOfIn(groups []ToolGroup, tool string) string {
@@ -182,7 +199,7 @@ func groupOfIn(groups []ToolGroup, tool string) string {
 // LoadToolsDefinition is load_tools as the model sees it on a small window.
 // Static text so the definition itself never changes the prompt.
 func LoadToolsDefinition() provider.ToolDefinition {
-	return buildLoadToolsDef(ToolGroups)
+	return buildLoadToolsDef(compactGroups())
 }
 
 // LoadToolsDefinitionFor builds load_tools advertising only groups from

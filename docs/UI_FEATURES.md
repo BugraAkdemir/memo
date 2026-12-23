@@ -422,7 +422,7 @@ Six sections switched with a pill bar:
 - POST /api/messages/delete
 - POST /api/messages/truncate (try again, save and send)
 - GET /api/messages/memories (memories used)
-- GET /api/notices, POST /api/notices/dismiss (card above the chat: damaged settings or chat files, chats that are not being saved)
+- GET /api/notices, POST /api/notices/dismiss (card above the chat: damaged settings or chat files, chats that are not being saved, agents that reach the general memory since 5.3)
 
 ### Sessions
 - GET /api/chats

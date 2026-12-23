@@ -10,9 +10,10 @@ import '../providers/chat_provider.dart';
 import '../providers/data_notice_provider.dart';
 
 /// Tells the person that something of theirs could not be read or is not being
-/// saved: a damaged settings file, damaged chats, a full disk. Stays until it is
-/// closed. Above the setup wizard on purpose: that is what a reset settings file
-/// brings up, and without a word it looks as if everything was lost.
+/// saved: a damaged settings file, damaged chats, a full disk. Or that connected
+/// agents reach the general memory since an update. Stays until it is closed.
+/// Above the setup wizard on purpose: that is what a reset settings file brings
+/// up, and without a word it looks as if everything was lost.
 class DataNoticeCard extends ConsumerWidget {
   const DataNoticeCard({super.key});
 
@@ -22,6 +23,8 @@ class DataNoticeCard extends ConsumerWidget {
         'chats_damaged' =>
           L10n.t('notice_chats_damaged', {'n': '${n.count}', 'path': n.path}),
         'chats_not_saved' => L10n.t('notice_chats_not_saved'),
+        'mcp_general_memory' =>
+          L10n.t('notice_mcp_general_memory', {'names': n.names.join(', ')}),
         _ => null,
       };
 

@@ -53,21 +53,34 @@ func TestRemoteStatusCmd_PrintsTheSetupCode(t *testing.T) {
 	}
 }
 
-func TestHintIfUnauthorized_PrintsJournalHintOn401(t *testing.T) {
+func TestHintIfUnauthorized_SaysHowToGetATokenOn401(t *testing.T) {
 	got := captureStderr(t, func() {
 		hintIfUnauthorized(fmt.Errorf("GET /api/remote-access: 401 Unauthorized (unauthorized)"))
 	})
-	if !strings.Contains(got, "journalctl --user -u memo.service") {
-		t.Errorf("expected the journalctl hint for a 401 error, got: %q", got)
+	if !strings.Contains(got, "memo remote add-device") || !strings.Contains(got, "--token") {
+		t.Errorf("expected the way to a token for a 401 error, got: %q", got)
 	}
 }
 
 func TestHintIfUnauthorized_SilentOnOtherErrors(t *testing.T) {
 	got := captureStderr(t, func() {
-		hintIfUnauthorized(fmt.Errorf("connection refused"))
+		hintIfUnauthorized(fmt.Errorf("GET /api/providers: 500 Internal Server Error (boom)"))
 	})
 	if got != "" {
-		t.Errorf("expected no output for a non-401 error, got: %q", got)
+		t.Errorf("expected no output for an error without a known way out, got: %q", got)
+	}
+}
+
+// "failed to list providers: dial tcp ... connection refused" was all a person
+// saw when Memo was simply not running.
+func TestHintIfUnauthorized_SaysThatMemoIsNotRunning(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	code := 0
+	got := captureStderr(t, func() { code = providerListCmd(context.Background(), replcli.NewClient(url)) })
+	if code == 0 || !strings.Contains(got, "Memo is not running") || !strings.Contains(got, "memo service restart") {
+		t.Errorf("exit %d, output %q", code, got)
 	}
 }
 

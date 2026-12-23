@@ -40,7 +40,7 @@ If more than one provider shares a type, the **enabled** one wins — there's no
 
 ## Authentication
 
-`DevGateway.RequireAPIKey` **defaults to off** — matching how plain localhost access is already unauthenticated (see `remoteAuthOK`). When turned on:
+`DevGateway.RequireAPIKey` **defaults to off**: programs on Memo's own computer connect without a key. Every other device always needs the key, which is why the Developer screen shows it with the switch off too. When turned on, or for a request from another device:
 
 - The request must carry an `x-api-key` header (what real Anthropic clients — including Claude Code — send automatically) or `Authorization: Bearer <token>` as a fallback.
 - The token is the **same one** Remote Access uses (`RemoteAccess.Token`) — shown as copyable in the Developer screen, rotatable via `POST /api/dev-gateway/token/rotate`.
@@ -72,7 +72,7 @@ Claude Code's actual power — tool calling (reading/writing files, running comm
 - **A subtle but critical format detail:** Anthropic's `tool_use.input` is a real JSON object, while OpenAI's `function.arguments` is a JSON *string* carrying that object's text — conflating the two (e.g. passing the same bytes straight through) either double-encodes or produces the exact bug found and fixed via a live end-to-end test: Claude Code would receive a plain string in `input` instead of an object. `anthropicInputToOpenAIArguments`/`openAIArgumentsToJSONText` are the exact inverse of each other and handle this correctly.
 - Tool-calling requests always go to the backend **non-streaming** (`DevGatewayChat`) — Memo's own agent pipeline (`internal/agent/pipeline.go`) already only ever decides tool calls via non-streaming `ChatCompletion`; no provider's streaming path decodes `tool_calls` deltas at all. If the client asked for streaming, the complete response is replayed as Anthropic's SSE event sequence in one shot.
 
-**Known limitation:** `ollama` doesn't support tool calling yet — its `internal/provider` implementation doesn't decode/encode Tools/ToolCalls at all (a pre-existing gap, unrelated to the gateway itself). A tools-bearing request routed to it gets a clear error instead of silently dropping the tools. (`gemini` and `claude` **used to** be in this list too — both gained real tool-calling in v4.4.0.)
+This works with every API provider type, `claude`, `gemini` and `ollama` included (since 5.3.0). For Gemini a tool's schema is cut down to the part Gemini accepts.
 
 Token counts are also **estimates** (word-count based), not the real provider-reported numbers — the same approach the rest of the codebase's live counter already uses.
 

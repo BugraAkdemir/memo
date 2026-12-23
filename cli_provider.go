@@ -29,7 +29,7 @@ func runProviderCommand(args []string) int {
 	fs := flag.NewFlagSet("provider "+verb, flag.ContinueOnError)
 	fs.Usage = printProviderUsage
 	port := fs.Int("port", 8090, "Backend port")
-	token := fs.String("token", "", "Device or session token — required if the backend was started with --lan")
+	token := fs.String("token", "", tokenFlagHelp)
 	ptype := fs.String("type", "", "Sağlayıcı tipi / provider type (openai, claude, gemini, grok, groq, openrouter, ollama, opencode-zen, opencode-go, custom)")
 	name := fs.String("name", "", "Görünen ad — set-active/list için benzersiz kimlik olarak kullanılır / display name — used as the unique identifier in set-active/list")
 	model := fs.String("model", "", "Kullanılacak model / model name to use")
@@ -92,10 +92,10 @@ func printProviderUsage() {
   memo provider active
 
 her komut / every command: [--port N] [--token T]
-  --lan ile başlatılmış bir backend her istekte kimlik ister — o zaman
-  --token (mevcut bir cihaz/oturum token'ı) gerekir.
-  a backend started with --lan requires a credential on every request —
-  pass --token (an existing device/session token) in that case.
+  --token yalnızca istek bir proxy, tünel ya da konteynerden geçiyorsa
+  gerekir; Memo'nun çalıştığı bilgisayarda gerekmez.
+  --token is only needed when the request passes a proxy, a tunnel or a
+  container; on the computer Memo runs on it is not.
 
   --key verilmezse terminalden gizli (görünmez) olarak sorulur.
   if --key is omitted, it is prompted for interactively, hidden.`)

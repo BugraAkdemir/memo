@@ -2,6 +2,11 @@ package main
 
 import "strings"
 
+// tokenFlagHelp describes --token, the same for every subcommand. Requests
+// from Memo's own computer need no credential whatever the auth mode is
+// (remoteAuthOK in internal/webserver/server.go).
+const tokenFlagHelp = "Device or session token — only needed when the request passes a proxy, a tunnel or a container; on Memo's own computer none is asked for"
+
 // splitFlagsAndPositional separates a subcommand's remaining args into
 // flag-related tokens (in order, ready for flag.FlagSet.Parse) and
 // positional tokens (also in order) — needed because Go's flag package

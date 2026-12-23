@@ -25,7 +25,7 @@ func runAgentCommand(args []string) int {
 	fs := flag.NewFlagSet("agent "+verb, flag.ContinueOnError)
 	fs.Usage = printAgentUsage
 	port := fs.Int("port", 8090, "Backend port")
-	token := fs.String("token", "", "Device or session token — required if the backend was started with --lan")
+	token := fs.String("token", "", tokenFlagHelp)
 	flagArgs, positional := splitFlagsAndPositional(args[1:], nil)
 	if err := fs.Parse(flagArgs); err != nil {
 		return 1
@@ -75,10 +75,10 @@ func printAgentUsage() {
   memo agent auto-permission status|on|off
 
 her komut / every command: [--port N] [--token T]
-  --lan ile başlatılmış bir backend her istekte kimlik ister — o zaman
-  --token (mevcut bir cihaz/oturum token'ı) gerekir.
-  a backend started with --lan requires a credential on every request —
-  pass --token (an existing device/session token) in that case.
+  --token yalnızca istek bir proxy, tünel ya da konteynerden geçiyorsa
+  gerekir; Memo'nun çalıştığı bilgisayarda gerekmez.
+  --token is only needed when the request passes a proxy, a tunnel or a
+  container; on the computer Memo runs on it is not.
 
   auto-permission açıkken hiçbir tool çağrısı onay istemez — DİKKATLİ
   kullanın, agent dosya sistemi/shell üzerinde insan onayı olmadan işlem

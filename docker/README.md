@@ -138,7 +138,8 @@ trusting it in production:
 ```bash
 docker build -t memo-backend:test .
 docker run --rm -p 8090:8090 -v memo-test-data:/memo memo-backend:test
-docker logs <container> # confirm it boots, binds 0.0.0.0, prints a token
+docker logs <container> # confirm it boots, binds 0.0.0.0, prints a setup code
+docker exec <container> /app/memo remote add-device test # prints a token
 curl -i http://127.0.0.1:8090/api/status                          # expect 401
 curl -i -H "X-Memo-Token: <token>" http://127.0.0.1:8090/api/status # expect 200
 ```

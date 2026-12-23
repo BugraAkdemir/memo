@@ -101,6 +101,11 @@ memo remote add-device "Telefonum"     # token'ı bir kez yazdırır — şimdi 
 memo remote revoke-device <id>
 ```
 
+Bu komutlar sunucunun kendisinde, mod ne olursa olsun, token istemez: ilk token'a
+`memo remote add-device` ile ulaşılır. `--token` yalnızca istek bir konteyner,
+proxy ya da tünelden geçiyorsa gerekir (Docker'da komutu içeride çalıştır:
+`docker exec memo /app/memo remote add-device "Telefonum"`).
+
 Birden fazla hesap açılabilir, ama sohbetler ve hafıza ortaktır. Hiçbir izni
 olmayan bir hesap yalnızca sohbet edebilir: ajan araçlarını kullanamaz, görev
 başlatamaz, onay sorularını yanıtlayamaz. Herkesi etkileyen ayarları (sistem
@@ -180,9 +185,9 @@ gerçek doğrulamayı yapıyor.
   (ikisi de taşımayı zaten senin için şifreliyor, ekstra kurulum yok).
 - **`memo service` sadece Linux'ta** (systemd). macOS için henüz bir
   launchd unit'i yok.
-- **CLI'dan tünel yönetimi henüz yok** — Tailscale/ngrok açma/kapama hâlâ
-  sadece Settings'te; `memo remote`/`memo config`/`memo service` auth,
-  config ve süreç yaşam döngüsünü kapsıyor, tünelleri değil.
+- **Tailscale yalnızca Ayarlar'dan açılır.** ngrok tünelini terminal
+  sohbetinden `/remote` ile açabilirsin; hepsini Ayarlar › Uzaktan erişim'deki
+  tek düğme kapatır.
 
 ---
 

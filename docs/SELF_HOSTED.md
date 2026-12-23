@@ -98,6 +98,11 @@ memo remote add-device "My Phone"      # prints its token once — copy it now
 memo remote revoke-device <id>
 ```
 
+These commands need no token on the server itself, whatever the mode is:
+`memo remote add-device` is the way to a first token. Pass `--token` only when
+the request goes through a container, a proxy or a tunnel (with Docker, run
+them inside: `docker exec memo /app/memo remote add-device "My Phone"`).
+
 On top of that, `password`/`token_password` modes support a real **multi-account
 model**: an admin account plus any number of user accounts, each with its
 own password and its own set of seven granular permissions (Models, Memory,
@@ -209,9 +214,9 @@ to — see [Memo on your phone](../obsidian-doc-en/Memo/Mobile%20App.md).
   reverse proxy, or Memo's built-in Tailscale/ngrok tunnels (both already
   encrypt the transport for you, no extra setup).
 - **`memo service` is Linux-only** (systemd). No launchd unit for macOS yet.
-- **No tunnel management from the CLI yet** — Tailscale/ngrok start/stop is
-  still Settings-only; `memo remote`/`memo config`/`memo service` cover
-  auth, config, and process lifecycle, not tunnels.
+- **Tailscale is switched in Settings only.** An ngrok tunnel can be opened
+  from the terminal chat with `/remote`; everything is closed again with the
+  one button in Settings › Remote access.
 - **Accounts share one backend, not isolated data.** Multiple accounts on
   one server get their own login and their own permission toggles, but
   memory/chat history/models are still one shared store — this is

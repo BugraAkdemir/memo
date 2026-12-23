@@ -28,7 +28,7 @@ func runRemoteCommand(args []string) int {
 	fs := flag.NewFlagSet("remote "+verb, flag.ContinueOnError)
 	fs.Usage = printRemoteUsage
 	port := fs.Int("port", 8090, "Backend port")
-	token := fs.String("token", "", "Device or session token — required if the backend was started with --lan (0.0.0.0 bind requires a credential on every request, including from this same machine)")
+	token := fs.String("token", "", tokenFlagHelp)
 	username := fs.String("username", "", "Username (set-mode/login)")
 	password := fs.String("password", "", "Password (set-mode/login, add-account)")
 	role := fs.String("role", "user", "Account role for add-account: admin|user")
@@ -155,10 +155,10 @@ func printRemoteUsage() {
   memo remote delete-account <id>
 
 her komut / every command: [--port N] [--token T]
-  --lan ile başlatılmış bir backend her istekte kimlik ister — o zaman
-  --token (mevcut bir cihaz/oturum token'ı) gerekir.
-  a backend started with --lan requires a credential on every request —
-  pass --token (an existing device/session token) in that case.
+  --token yalnızca istek bir proxy, tünel ya da konteynerden geçiyorsa
+  gerekir; Memo'nun çalıştığı bilgisayarda gerekmez.
+  --token is only needed when the request passes a proxy, a tunnel or a
+  container; on the computer Memo runs on it is not.
 
   --password verilmezse, set-mode (password/token_password), login ve
   add-account terminalden gizli (görünmez) olarak sorar.
@@ -174,21 +174,28 @@ her komut / every command: [--port N] [--token T]
   everything), comma-separated from the same seven names above.`)
 }
 
-// hintIfUnauthorized appends a pointer to the systemd journal when the
-// error looks like a 401 — the single most common first-run confusion:
-// once bound to 0.0.0.0 (--lan), the API requires a credential for EVERY
-// request, including these CLI calls run locally on the same box, so
-// there's no bootstrap "just ask the CLI" path for a freshly auto-
-// generated device token. It's only ever visible in the backend's own
-// process log (main.go's --lan startup line), which under systemd means
-// the journal, not this terminal.
+// hintIfUnauthorized adds the way out to the two errors a command meets most:
+// nothing is running, and a request that does not count as local. A command
+// typed on Memo's own computer never needs a token, so a 401 means that
+// something stands in between: a container, a proxy, a tunnel.
 func hintIfUnauthorized(err error) {
-	if err == nil || !strings.Contains(err.Error(), "401") {
-		return
+	switch {
+	case err == nil:
+	case isNotRunning(err):
+		fmt.Fprintln(os.Stderr, "Memo çalışmıyor. Başlat: memo, sunucuda memo service restart. Başka bir porttaysa --port ver.")
+		fmt.Fprintln(os.Stderr, "Memo is not running. Start it: memo, on a server memo service restart. If it uses another port, pass --port.")
+	case strings.Contains(err.Error(), ": 401 "):
+		fmt.Fprintln(os.Stderr, "Bu istek Memo'ya kendi bilgisayarından gelmiyor (arada bir konteyner, proxy ya da tünel var), o yüzden anahtar istiyor.")
+		fmt.Fprintln(os.Stderr, "This request does not reach Memo from its own computer (a container, a proxy or a tunnel is in between), so it needs a token.")
+		fmt.Fprintln(os.Stderr, "  memo remote add-device <ad/name>   # Memo'nun olduğu yerde çalıştır / run it where Memo runs")
+		fmt.Fprintln(os.Stderr, "  --token <token>                    # sonra bunu ekle / then add this")
 	}
-	fmt.Fprintln(os.Stderr, "İpucu / Hint: --lan ile ilk kurulumda üretilen token'ı görmek için:")
-	fmt.Fprintln(os.Stderr, "  journalctl --user -u memo.service --no-pager | grep -i token")
-	fmt.Fprintln(os.Stderr, "Ya da --token ile geçerli bir cihaz/oturum token'ı ver, veya `memo remote login` kullan.")
+}
+
+// isNotRunning reports whether err means that nothing listens on the port.
+func isNotRunning(err error) bool {
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "connection refused") || strings.Contains(text, "actively refused")
 }
 
 func remoteStatusCmd(ctx context.Context, c *replcli.Client) int {

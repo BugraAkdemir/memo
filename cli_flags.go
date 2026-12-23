@@ -68,6 +68,12 @@ KULLANIM / USAGE
   memo                        Terminal sohbetini başlat / start the terminal chat
   memo -p "mesaj"             Tek mesaj gönder, cevabı yazdır, çık
                               send one message, print the reply, exit
+                              Çıkış kodu 0: cevap geldi / exit code 0: an answer came
+  memo -p "özetle" < notlar.txt
+                              Dosyayı ya da başka komutun çıktısını mesaja ekle
+                              add a file or another command's output to the message
+  memo -p "..." -auto-allow   Araçlara sormadan izin ver; yalnızca güvendiğin bir ortamda
+                              let the agent use its tools without asking; only where that is safe
   memo -chat <id> -p "mesaj"  Var olan bir sohbete aynı şekilde devam et
                               continue an existing chat the same way
   memo -chat <id> -list       O sohbetin mesajlarını listele, mesaj gönderme
@@ -85,32 +91,37 @@ KULLANIM / USAGE
                               then the system's (inside the chat: /lang)
 
 KOMUTLAR / COMMANDS
-  --help, -h                  Bu yardımı göster / show this help
-  --version, -v               Sürümü göster / show the version
-  --status                    Backend çalışıyor mu, hangi portta / backend status
-  --kill                      Memo'ya ait her şeyi durdur / stop everything Memo owns
-  --update                    En son sürüme güncelle / update to the latest release
-  --gui                       Masaüstü uygulamasını aç / open the desktop app
+  memo help                   Bu yardımı göster / show this help
+  memo version                Sürümü göster / show the version
+  memo status [--port n]      Backend çalışıyor mu, hangi portta / backend status
+  memo kill [--port n]        Memo'ya ait her şeyi durdur / stop everything Memo owns
+  memo update                 En son sürüme güncelle / update to the latest release
+  memo gui                    Masaüstü uygulamasını aç / open the desktop app
+  memo docs                   Kullanım kılavuzunu aç / open the guide
+                              (--help, --version, --status, ... biçimleri de çalışır / work too)
   --github                    GitHub deposunu aç / open the GitHub repo
   --bugreport, --bugrep       Hata bildirme sayfasını aç / open the bug report page
-  --docs                      Kullanım kılavuzunu aç / open the guide
 
 SUNUCU / SERVER
   --headless                  REPL'siz, sadece backend / backend only, no REPL
   --port <n>                  Backend portu (varsayılan 8090) / backend port
-  --lan                       (--headless ile) 0.0.0.0'a bağlan, X-Memo-Token zorunlu
-                              (with --headless) bind 0.0.0.0, require X-Memo-Token
+  --lan                       (--headless ile) ağdaki diğer cihazlara aç, onlar anahtar ister
+                              (with --headless) open to other devices on the network; they need a token
   --os-mode                   KorteksOS Ring-1 OS modunu etkinleştir / enable KorteksOS Ring-1 bridge
   --oobe                      KorteksOS ilk kurulum sihirbazı modu / KorteksOS OOBE mode
 
 YÖNETİM / MANAGEMENT (SSH-only self-hosted kurulum için / for SSH-only self-hosted setups)
   memo config get/set <key> [value]         config.yaml'ı düzenle / edit config.yaml
   memo remote status|list-devices|...       uzaktan erişim/auth yönetimi / remote-access/auth management
-  memo service install|uninstall|status     systemd --user servisi / systemd --user service
+  memo service install|uninstall|status|restart
+                                            systemd --user servisi / systemd --user service
   memo provider list|add|set-active|active  harici LLM sağlayıcıları / external LLM providers
   memo agent status|enable|disable|...      agent modu / agent (tool-use) mode
   memo telemetry status|preview|on|off|...  isteğe bağlı anonim günlük özet / the optional anonymous daily summary
   memo model list|search|download|start|... yerel/embedding modelleri / local & embedding models
+  memo mcp setup|doctor|install|uninstall   Claude Code, Codex, Cursor… Memo'yu kullansın / let your coding agents use Memo
+  memo project init|status [klasör/folder]  klasöre kendi hafızasını ver / give a folder a memory of its own
+  memo notes [sync | vault <dir>]           hafızayı Markdown notu olarak gör, Obsidian'a bağla / your memory as Markdown notes
                               Her biri için kullanım detayı: argümansız çalıştır, ör. "memo provider"
                               Full usage for any of these: run with no arguments, e.g. "memo provider"
 

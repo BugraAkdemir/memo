@@ -51,6 +51,14 @@ var subcommandDispatch = map[string]func([]string) int{
 	"telemetry": runTelemetryCommand, // the optional anonymous daily summary (docs/TELEMETRY.md)
 	"mcp":       runMCPCommand,       // MCP server: stdio bridge for agents + client management (cli_mcp.go)
 	"notes":     runNotesCommand,     // important memory as Markdown notes: where, sync, Obsidian vault (cli_notes.go)
+	// The flags of the same names as words, which is what people type first.
+	"help":    func([]string) int { printHelp(versionFile); return 0 },
+	"version": func([]string) int { printVersion(versionFile); return 0 },
+	"status":  portCommand("status", runStatus),
+	"kill":    portCommand("kill", runKill),
+	"update":  wordCommand(runUpdate),
+	"gui":     wordCommand(runGUI),
+	"docs":    wordCommand(func() int { return runOpenURL("Kılavuz / guide", guideURL) }),
 	// Capability probe for the memo-mcp npm launcher: a flag-shaped token on
 	// purpose, because a Memo without MCP support stops at flag parsing
 	// ("flag provided but not defined", exit 2) instead of starting its
@@ -76,7 +84,7 @@ func main() {
 	autoAllow := flag.Bool("auto-allow", false, "With -p: automatically allow any tool permission request instead of denying it, so a scripted turn can actually run agent tools (file edit, command, web search) instead of being blocked. DANGEROUS outside a disposable test environment — the agent gets to act on the filesystem/shell with zero human review.")
 	listMessages := flag.Bool("list", false, "Requires -chat <id>: print that chat's message history and exit — no message sent. Cannot be combined with -p or -memory.")
 	memoryQuery := flag.String("memory", "", "Requires -chat <id>: usage|saved — show memory info for that chat and exit instead of sending a message. \"usage\" prints each message's memory_used count (real, persisted data). \"saved\" is refused with an explanation: memory entries don't record which chat produced them, so it can't be answered honestly. Cannot be combined with -p or -list.")
-	lanMode := flag.Bool("lan", false, "Headless mode only: bind 0.0.0.0 instead of 127.0.0.1 and require the X-Memo-Token/Authorization Bearer header on every request (same auth remote access uses), instead of a 127.0.0.1-only bind that nothing outside the host — including Docker's own port-forwarding — can reach. For running the backend as a LAN-reachable service (Docker/CasaOS, a home server), not for the interactive REPL/GUI path. A token is generated on first use and persisted to config.yaml; it is printed to the log on every boot.")
+	lanMode := flag.Bool("lan", false, "Headless mode only: bind 0.0.0.0 instead of 127.0.0.1 and require the X-Memo-Token/Authorization Bearer header on every request from another device (same auth remote access uses), instead of a 127.0.0.1-only bind that nothing outside the host — including Docker's own port-forwarding — can reach. For running the backend as a LAN-reachable service (Docker/CasaOS, a home server), not for the interactive REPL/GUI path. A token is generated on first use and persisted to config.yaml; it is printed to the log on every boot.")
 	osMode := flag.Bool("os-mode", false, "KorteksOS Ring-1 OS mode: enable memo-sysd Unix socket bridge (/run/korteksos/sysd.sock) and OS tools")
 	oobeMode := flag.Bool("oobe", false, "KorteksOS First-Boot OOBE mode: expose first-boot hardware/model/ring wizard state")
 
@@ -125,8 +133,7 @@ func main() {
 	// short readable result. Silence it so each runX function fully owns
 	// what reaches the terminal.
 	if isStandaloneCommand() {
-		logx.SetOutput(io.Discard)
-		log.SetOutput(io.Discard)
+		silenceLogs()
 	}
 
 	switch {
@@ -167,6 +174,15 @@ func main() {
 		}
 	})
 
+	// Words nothing above took. --desktop-session hands its own to the UI.
+	if rest := flag.Args(); len(rest) > 0 && !*desktopSession {
+		if promptFlagPassed {
+			fmt.Fprintln(os.Stderr, "FATAL: mesajı tırnak içine al / put the message in quotes: memo -p \"...\"")
+			os.Exit(2)
+		}
+		os.Exit(unknownCommand(rest, subcommandDispatch))
+	}
+
 	// -list/-memory are chat-scoped scripting flags, never standalone —
 	// there is deliberately no `memo -list`/`memo -memory` that means
 	// anything on its own, only `memo -chat <id> -list`/`-memory`. Checked
@@ -193,8 +209,7 @@ func main() {
 	}
 
 	if promptFlagPassed {
-		runPrintMode(*port, *prompt, *chatID, *autoAllow)
-		return
+		os.Exit(runPrintMode(*port, *prompt, *chatID, *autoAllow))
 	}
 
 	if *desktopSession {
@@ -531,30 +546,40 @@ func reapInBackground(cmd *exec.Cmd) {
 // raw mode, works from a plain pipe or a driving process with no TTY at all.
 // Ensures a backend is up exactly like the interactive path (attaches to one
 // already listening on *port, otherwise spawns a detached one via
-// spawnDetachedBackend — which never self-shuts-down here since this mode
-// never registers a client, see internal/app/clients.go's sawClient gate),
+// spawnDetachedBackend, which ends itself a while after the last such run),
 // then either continues chatID (if given) or starts a brand-new agent chat,
 // mirroring session.startFreshChat/activateChat so a -p run exercises the
-// exact same code path a real interactive turn does.
-func runPrintMode(port int, prompt, chatID string, autoAllow bool) {
+// exact same code path a real interactive turn does. Text piped in is added
+// to the message: memo -p "summarise this" < notes.txt.
+//
+// The exit code is what a script goes by: 0 only when an answer came.
+func runPrintMode(port int, prompt, chatID string, autoAllow bool) int {
+	piped, err := readPipedText(os.Stdin, pipedTextWait)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "FATAL: %v\n", err)
+		return 1
+	}
+	if piped = strings.TrimSpace(piped); piped != "" {
+		prompt = strings.TrimSpace(prompt + "\n\n" + piped)
+	}
 	if strings.TrimSpace(prompt) == "" {
-		fmt.Fprintln(os.Stderr, "FATAL: boş mesaj gönderilemez (-p için bir metin verin)")
-		os.Exit(1)
+		fmt.Fprintln(os.Stderr, "FATAL: boş mesaj gönderilemez, -p için bir metin ver / empty message, give -p some text")
+		return 1
 	}
 
 	ctx := context.Background()
 	client, err := ensureBackendRunning(port)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "FATAL: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	if chatID == "" {
 		cwd, _ := os.Getwd()
 		id, err := client.NewAgentChat(ctx, cwd)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "FATAL: sohbet oluşturulamadı: %v\n", err)
-			os.Exit(1)
+			fmt.Fprintf(os.Stderr, "FATAL: sohbet oluşturulamadı / could not create a chat: %v\n", err)
+			return 1
 		}
 		chatID = id
 	}
@@ -574,9 +599,11 @@ func runPrintMode(port int, prompt, chatID string, autoAllow bool) {
 	}
 
 	var reply strings.Builder
+	failed := false
 	onChunk := func(chunk api.StreamChunk) error {
 		if chunk.Error != "" {
 			fmt.Fprintf(os.Stderr, "[error] %s\n", chunk.Error)
+			failed = true
 			return nil
 		}
 		switch chunk.FinishReason {
@@ -587,11 +614,11 @@ func runPrintMode(port int, prompt, chatID string, autoAllow bool) {
 			}
 			switch ev.Type {
 			case "tool_executing":
-				fmt.Fprintf(os.Stderr, "[tool: %s çalışıyor]\n", ev.Tool)
+				fmt.Fprintf(os.Stderr, "[tool: %s]\n", ev.Tool)
 			case "tool_result":
-				fmt.Fprintf(os.Stderr, "[tool: %s tamamlandı]\n", ev.Tool)
+				fmt.Fprintf(os.Stderr, "[tool: %s ✓]\n", ev.Tool)
 			case "tool_error":
-				fmt.Fprintf(os.Stderr, "[tool: %s hata: %s]\n", ev.Tool, ev.Error)
+				fmt.Fprintf(os.Stderr, "[tool: %s ✗ %s]\n", ev.Tool, ev.Error)
 			case "permission_request":
 				// Scripting mode has no interactive prompt to answer this —
 				// resolve it automatically one way or the other rather than
@@ -605,24 +632,35 @@ func runPrintMode(port int, prompt, chatID string, autoAllow bool) {
 				_ = client.SendPermission(ctx, ev.RequestID, policy)
 				fmt.Fprintf(os.Stderr, "[permission: %s %s (print mode)]\n", ev.Tool, verb)
 			}
-		case "status", "usage", "activity":
-			// not needed for scripted output
+		case "status", "usage", "activity", "memory_used", "browser_frame", "model_route":
+			// Data for the app, not words of the answer.
 		default:
 			reply.WriteString(chunk.Content)
 		}
 		return nil
 	}
-	if err := client.SendStreamWith(ctx, chatID, prompt, replcli.SendOptions{AutoPermission: &autoAllow}, onChunk); err != nil {
+	// Ctrl+C ends the turn on the backend too, not only this process.
+	streamCtx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	err = client.SendStreamWith(streamCtx, chatID, prompt, replcli.SendOptions{AutoPermission: &autoAllow}, onChunk)
+	stopSignals()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "FATAL: %v\n", err)
-		os.Exit(1)
+		return 1
 	}
 
 	fmt.Println(reply.String())
 	fmt.Printf("[chat:%s]\n", chatID)
+	if !failed && strings.TrimSpace(reply.String()) == "" {
+		fmt.Fprintln(os.Stderr, "[error] cevap boş geldi / the answer came back empty")
+		failed = true
+	}
+	if failed {
+		return 1
+	}
 
 	if !memoryLikely {
 		fmt.Println("[memory:embedding-not-running]")
-		return
+		return 0
 	}
 	const attempts = 6
 	const interval = 400 * time.Millisecond
@@ -634,14 +672,15 @@ func runPrintMode(port int, prompt, chatID string, autoAllow bool) {
 		}
 		if replcli.MemorySavedSince(events, lastSeqBefore) {
 			fmt.Println("[memory:saved]")
-			return
+			return 0
 		}
 		if msg, ok := replcli.EventDataSince(events, lastSeqBefore, "memory:error"); ok {
 			fmt.Printf("[memory:error:%s]\n", msg)
-			return
+			return 0
 		}
 	}
 	fmt.Println("[memory:none-detected]")
+	return 0
 }
 
 // waitForBackend polls /api/status until it responds or timeout elapses.

@@ -7,6 +7,7 @@ import (
 	"memo/internal/logx"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -97,13 +98,15 @@ func (a *App) initWhatsApp() {
 	logx.Info("WhatsApp client initialized and connecting...")
 }
 
-// runWhatsAppIntentLoop drains the WhatsApp message channel and runs intent
-// extraction on each message. It exits when ctx is cancelled.
+// runWhatsAppIntentLoop hands every WhatsApp message on. It exits when ctx is
+// cancelled. Nothing slow may run in it: see chatQueue.
 func (a *App) runWhatsAppIntentLoop(ctx context.Context) {
-	if a.waClient == nil {
+	client := a.waClient
+	if client == nil {
 		return
 	}
-	ch := a.waClient.MessageChannel()
+	queue := newChatQueue(3, 500, goRecover)
+	ch := client.MessageChannel()
 	for {
 		select {
 		case <-ctx.Done():
@@ -112,50 +115,86 @@ func (a *App) runWhatsAppIntentLoop(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if msg.Audio != nil {
-				if !a.autonomyVoiceEnabled(ctx) || time.Since(msg.Timestamp) > 6*time.Hour {
-					continue
-				}
-				data, err := a.waClient.DownloadAudio(ctx, msg)
-				if err != nil {
-					a.emitEvent("autonomy:voice_failed", "")
-					continue
-				}
-				text, err := a.transcribeExternalVoice(ctx, data)
-				if err != nil {
-					a.emitEvent("autonomy:voice_failed", "")
-					continue
-				}
-				msg.Text = text
-			}
-			if a.routeWhatsAppApproval(ctx, msg, true) {
-				continue
-			}
-			a.recordTwinWhatsApp(ctx, a.waClient, msg)
-			a.autonomyWhatsApp(ctx, msg)
-			if a.routeWhatsAppPermissionAnswer(msg) {
-				continue
-			}
-			if a.routeWhatsAppApproval(ctx, msg, false) {
-				continue
-			}
-			// Recovered per-message: a panic while recording one WhatsApp
-			// message must not permanently kill this loop for the rest of
-			// the process's life — every future WhatsApp message would
-			// silently stop reaching the observer/intent pipeline.
-			func() {
-				defer recoverPanic("runWhatsAppIntentLoop/learnFromWhatsApp")
-				if !a.waClient.IsSelfSentRecently(msg.ID) { // Memo's words are not the person's
-					a.learnFromWhatsApp(ctx, msg, a.waClient.OwnJIDs())
-				}
-			}()
-			if a.shouldAutoReplyToWhatsApp(msg) {
-				goRecover("whatsAppSelfChatReply", func() {
-					a.handleWhatsAppSelfChatMessage(msg)
-				})
-			}
+			routeWhatsAppMessage(queue, msg, client.OwnJIDs(),
+				func(m whatsapp.Message) { a.handleOwnerWhatsApp(ctx, client, m) },
+				func(m whatsapp.Message) { a.handleOtherWhatsApp(ctx, client, m) })
 		}
 	}
+}
+
+// routeWhatsAppMessage runs owner at once for what the person writes to
+// themselves (commands, answers, questions to the assistant) and queues other
+// for everything else, where one message can take minutes: a voice message is
+// transcribed, a reply is researched and written.
+func routeWhatsAppMessage(queue *chatQueue, msg whatsapp.Message, ownJIDs []string, owner, other func(whatsapp.Message)) {
+	if msg.FromMe && slices.Contains(ownJIDs, msg.ChatJID) {
+		if msg.Audio == nil {
+			// Recovered per message: a panic must not end the loop, or every
+			// later message would silently go unanswered.
+			defer recoverPanic("whatsAppOwnerMessage")
+			owner(msg)
+			return
+		}
+		// A voice note has to be transcribed first, but must not wait behind
+		// somebody else's messages. Its own chat keeps it in order.
+		other = owner
+	}
+	if !queue.add(msg.ChatJID, func() { other(msg) }) {
+		logx.Printf("WhatsApp: too many messages are waiting, one was not looked at")
+	}
+}
+
+// whatsAppVoiceText puts the transcript into a voice message. It reports false
+// when there is nothing to go on with.
+func (a *App) whatsAppVoiceText(ctx context.Context, client *whatsapp.Client, msg *whatsapp.Message) bool {
+	if msg.Audio == nil {
+		return true
+	}
+	if !a.autonomyVoiceEnabled(ctx) || time.Since(msg.Timestamp) > 6*time.Hour {
+		return false
+	}
+	data, err := client.DownloadAudio(ctx, *msg)
+	if err == nil {
+		msg.Text, err = a.transcribeExternalVoice(ctx, data)
+	}
+	if err != nil {
+		a.emitEvent("autonomy:voice_failed", "")
+		return false
+	}
+	return true
+}
+
+// handleOwnerWhatsApp handles a message in the person's own "Message Yourself"
+// chat: a decision about a prepared reply, an answer to a permission question,
+// or a turn for the self-chat assistant.
+func (a *App) handleOwnerWhatsApp(ctx context.Context, client *whatsapp.Client, msg whatsapp.Message) {
+	if !a.whatsAppVoiceText(ctx, client, &msg) {
+		return
+	}
+	if a.routeWhatsAppApproval(ctx, msg, true) || a.routeWhatsAppPermissionAnswer(msg) || a.routeWhatsAppApproval(ctx, msg, false) {
+		return
+	}
+	if !client.IsSelfSentRecently(msg.ID) { // Memo's words are not the person's
+		a.learnFromWhatsApp(ctx, msg, client.OwnJIDs())
+	}
+	if a.shouldAutoReplyToWhatsApp(msg) {
+		goRecover("whatsAppSelfChatReply", func() {
+			a.handleWhatsAppSelfChatMessage(msg)
+		})
+	}
+}
+
+// handleOtherWhatsApp handles a message in any other chat.
+func (a *App) handleOtherWhatsApp(ctx context.Context, client *whatsapp.Client, msg whatsapp.Message) {
+	if ctx.Err() != nil || !a.whatsAppVoiceText(ctx, client, &msg) {
+		return
+	}
+	// The history first: preparing a reply looks the sender up in it.
+	a.recordTwinWhatsApp(ctx, client, msg)
+	if !client.IsSelfSentRecently(msg.ID) {
+		a.learnFromWhatsApp(ctx, msg, client.OwnJIDs())
+	}
+	a.autonomyWhatsApp(ctx, msg)
 }
 
 // shouldAutoReplyToWhatsApp reports whether msg is a genuine incoming turn

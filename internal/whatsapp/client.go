@@ -1104,6 +1104,8 @@ func (c *Client) handleMessage(evt *waEvent.Message) {
 	select {
 	case c.msgCh <- msg:
 	default:
+		// Saved above, but nobody will answer it or look for a plan in it.
+		logx.Printf("WhatsApp: message queue is full, one message was not looked at")
 	}
 }
 

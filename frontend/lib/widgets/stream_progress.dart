@@ -34,6 +34,10 @@ String toolLabel(String? toolName) {
       return L10n.t('tool_label_message_search');
     case 'use_skill':
       return L10n.t('tool_label_skill');
+    case 'remember_fact':
+      return L10n.t('tool_label_remember');
+    case 'forget_memory':
+      return L10n.t('tool_label_memory_search');
     default:
       return toolName ?? L10n.t('tool_label_generic');
   }

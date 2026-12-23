@@ -69,3 +69,39 @@ func TestMemoryForget_AsksFirstAndCanBeUndone(t *testing.T) {
 		t.Fatalf("a wildcard delete = %d, want 400", code)
 	}
 }
+
+// TestMemoryPlainWords_RememberAndForget: the same in ordinary sentences. The
+// model is told what was saved; forgetting asks first and needs no model.
+func TestMemoryPlainWords_RememberAndForget(t *testing.T) {
+	h := NewHarness(t)
+	if err := h.App.SetMemoryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	chat := h.NewChat()
+	h.SendMessageStream(chat, "Remember that my dog is called Zeytin")
+	if !knownFact(h, "my dog is called Zeytin") {
+		t.Fatal("nothing was saved")
+	}
+	told := false
+	for _, req := range h.Fake.Requests() {
+		told = told || strings.Contains(string(req.Raw), "Memo has just saved it")
+	}
+	if !told {
+		t.Fatal("the model was not told that the fact is saved")
+	}
+
+	if reply := FinalContent(h.SendMessageStream(chat, "please forget everything about my dog")); !strings.Contains(reply, "my dog is called Zeytin") {
+		t.Fatalf("list:\n%s", reply)
+	}
+	if !knownFact(h, "my dog is called Zeytin") {
+		t.Fatal("deleted without asking")
+	}
+	h.SendMessageStream(chat, "yes")
+	if knownFact(h, "my dog is called Zeytin") {
+		t.Fatal("still there after yes")
+	}
+	msgs := h.storedMessages(chat)
+	if n := len(msgs); n != 6 {
+		t.Fatalf("%d messages in the chat's history, want all 6", n)
+	}
+}

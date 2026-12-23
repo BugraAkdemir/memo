@@ -251,6 +251,11 @@ type App struct {
 	learnRunMu   sync.Mutex  // held by the one run at a time
 	lastChatTurn atomic.Int64
 
+	// The list of facts a chat was asked about before forgetting
+	// (memory_plain.go), by chat id.
+	pendingForgetMu sync.Mutex
+	pendingForgets  map[string]pendingForget
+
 	// workingSets is a per-chat digest of files/commands an agent turn has
 	// already touched this session, injected into later turns so the model
 	// doesn't re-read what it read two turns ago. In-memory, session-scoped.
@@ -818,6 +823,7 @@ func (a *App) Startup(ctx context.Context) {
 	tools.PlanSaver = planSaverAdapter{a}
 	tools.ProjectSkills = projectSkillToolAdapter{a}
 	tools.Skills = skillToolAdapter{a}
+	tools.Memories = memoryToolAdapter{a}
 
 	basePath := a.defaultWorkspaceDir()
 	a.providerMu.RLock()

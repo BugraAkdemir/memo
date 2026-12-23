@@ -111,6 +111,9 @@ IconData _toolIcon(String tool) {
       return Icons.public;
     case 'use_skill':
       return Icons.extension_outlined;
+    case 'remember_fact':
+    case 'forget_memory':
+      return Icons.lightbulb_outline;
     default:
       return Icons.build_outlined;
   }

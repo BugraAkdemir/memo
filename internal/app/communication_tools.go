@@ -104,6 +104,10 @@ func (a *App) excludedAgentTools(ctx context.Context) map[string]bool {
 		excluded["telegram_send"] = true
 	}
 
+	if !tools.MemoryAllowed(ctx) {
+		excluded["remember_fact"], excluded["forget_memory"] = true, true
+	}
+
 	if len(excluded) == 0 {
 		return nil
 	}

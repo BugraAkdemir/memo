@@ -623,6 +623,12 @@ func (a *App) sendMessageStreamInnerTo(ctx context.Context, chatID, userMsg stri
 // auto-permission scoping can't leak into a concurrent interactive stream —
 // see runAgentRoutine's doc comment.
 func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string, forceAgent bool) <-chan api.StreamChunk {
+	// "Remember that …" / "forget …" in plain words, and the answer to "which
+	// of these?" (memory_plain.go).
+	var answered <-chan api.StreamChunk
+	if ctx, answered = a.memoryRequestForTurn(ctx, chatID, userMsg); answered != nil {
+		return answered
+	}
 	a.observerRecorder.RecordMessage(userMsg)
 
 	// Code Mode: a coding-tuned preset resolved per chat. Attached to ctx here
@@ -1100,8 +1106,10 @@ kodlama ajanı olarak çalışıyorsun. Aşağıdaki kurallara uy:
 - Aynı şekilde, hatırlaman gerektiğinde HİÇBİR ZAMAN kendi başına bir dosyaya (ör. "memory.json"
   gibi uydurma bir dosya) yazarak "hatırlamaya" çalışma. Hafıza kaydı tamamen otomatik ve arka
   planda hallediliyor — konuşmadan sonra sistem, kalıcı bilgileri kendisi tespit edip kaydediyor.
-  Senin bu konuda hiçbir şey yapmana gerek yok, dosya okuma/yazma araçlarını hafıza amacıyla
-  asla kullanma.
+  Dosya okuma/yazma araçlarını hafıza amacıyla asla kullanma.
+- Kullanıcı senden açıkça bir şeyi hatırlamanı isterse remember_fact aracını kullan. Bir şeyi unutmanı
+  isterse forget_memory aracını çağır, verdiği listeyi aynen göster ve hangisinin silineceğini sor;
+  silmeyi kullanıcının cevabı yapar. Kendin silemezsin, "sildim" ya da "unuttum" deme.
 
 ### Takvim Hakkında
 - Kullanıcı "takvimimde ne var", "bu hafta ne yapacağım" gibi bir şey sorduğunda hafızandan/RAG'dan

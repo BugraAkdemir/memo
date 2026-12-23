@@ -1358,7 +1358,8 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized: missing or invalid credential", http.StatusUnauthorized)
 			return
 		}
-		r = r.WithContext(tools.WithCommunicationAccess(r.Context(), s.callerIsAdmin(r)))
+		r = r.WithContext(tools.WithMemoryAccess(
+			tools.WithCommunicationAccess(r.Context(), s.callerIsAdmin(r)), s.callerHasPermission(r, hasMemoryPerm)))
 		next.ServeHTTP(w, r)
 	})
 }

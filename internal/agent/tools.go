@@ -224,6 +224,7 @@ func (r *ToolRegistry) registerBuiltins() {
 	r.registerCodePlanTool()
 	r.registerProjectSkillTool()
 	r.registerUseSkillTool()
+	r.registerMemoryTools()
 
 	r.Register(ToolDef{
 		Name:        "get_task_status",
@@ -245,6 +246,27 @@ func (r *ToolRegistry) registerBuiltins() {
 		Parameters:  json.RawMessage(`{"type":"object","properties":{}}`),
 		DangerLevel: Safe,
 		ExecuteFn:   tools.ResumeTask,
+	})
+}
+
+// registerMemoryTools adds what the model may do with memory when the person
+// asks for it. Saving asks for permission like any change, so that a web page
+// cannot plant a memory. Forgetting only ever shows the list: the person's next
+// message deletes (internal/app/memory_plain.go), whatever the auto-permission.
+func (r *ToolRegistry) registerMemoryTools() {
+	r.Register(ToolDef{
+		Name:        "remember_fact",
+		Description: "Saves one lasting fact to memory. Only when the user asks you to remember something; ordinary facts are picked up by themselves.",
+		Parameters:  json.RawMessage(`{"type":"object","properties":{"fact":{"type":"string","description":"One self-contained sentence in the user's language"}},"required":["fact"]}`),
+		DangerLevel: Medium,
+		ExecuteFn:   tools.RememberFact,
+	})
+	r.Register(ToolDef{
+		Name:        "forget_memory",
+		Description: "Finds saved facts the user wants forgotten and returns a numbered list. Show it as it is and ask which to delete; the user's answer deletes them, you cannot. Never say something was deleted.",
+		Parameters:  json.RawMessage(`{"type":"object","properties":{"what":{"type":"string","description":"What to forget, in the user's words"}},"required":["what"]}`),
+		DangerLevel: Safe,
+		ExecuteFn:   tools.ForgetMemory,
 	})
 }
 

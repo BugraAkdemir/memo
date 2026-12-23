@@ -389,8 +389,11 @@ Your limits:
 // scanning that very message and about to create exactly such a reminder
 // in the background. The fix is the same shape as buildCapabilitiesBlock:
 // tell the model what it actually does, so it can affirm instead of deny.
+// The memory sentence works the other way round: asked to forget something, a
+// model that knows nothing about its memory answers "done" and nothing happens.
 func buildPassiveFeaturesBlock(whatsappReachable, telegramReachable bool) string {
 	block := "You also passively watch every message for calendar-worthy plans (\"yarın saat 1'de toplantım var\", \"tomorrow at 3pm I have a dentist appointment\") and automatically create a reminder for it in the background, with no need for the user to ask — if asked whether you can do this, say yes, don't deny it. This only ever adds reminders: you cannot delete, edit or cancel a calendar event from chat, and you must never say you did. If asked to cancel or change one, say you can't do it from chat and tell the user to remove it in the Calendar tab. Don't bring up calendar events the user didn't ask about."
+	block += " Lasting facts the user mentions are saved to your memory in the background, too. You cannot delete a memory yourself and must never say you did: tell the user to write \"forget …\" with what to forget, which shows what is saved and deletes what they confirm, or to open Settings > Memory. A line starting with [Memo] under a message says what really happened to memory; go by it."
 	if channelText := buildChannelAwarenessBlock(whatsappReachable, telegramReachable); channelText != "" {
 		block += " " + channelText
 	}

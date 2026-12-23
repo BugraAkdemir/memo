@@ -28,6 +28,11 @@ func (a *App) handleMemoryCommand(chatID, userMsg string) <-chan api.StreamChunk
 	if !ok {
 		return nil
 	}
+	return replyChannel(reply)
+}
+
+// replyChannel is a finished stream that says reply.
+func replyChannel(reply string) <-chan api.StreamChunk {
 	ch := make(chan api.StreamChunk, 2)
 	ch <- api.StreamChunk{Content: reply}
 	ch <- api.StreamChunk{Done: true}
@@ -127,9 +132,7 @@ func (a *App) forgetCommand(ctx context.Context, sc memory.Scope, cmd memcmd.Com
 			return fmt.Sprintf(a.t("\"%s\" geçen bir kayıt bulamadım, bir şey silinmedi.", "I found nothing with \"%s\", so nothing was deleted."), cmd.Text), nil
 		}
 		a.notifyMemoryNotes()
-		return fmt.Sprintf(a.t(
-			"🗑️ %d kayıt silindi. Geri almak için: /unforget\n30 gün boyunca Ayarlar › Hafıza › Son Silinenler'de de dururlar.",
-			"🗑️ Deleted: %d. To undo: /unforget\nThey also stay in Settings › Memory › Recently Deleted for 30 days."), deleted), nil
+		return a.forgottenReply(deleted), nil
 	}
 
 	var b strings.Builder
@@ -160,6 +163,13 @@ func (a *App) forgetCommand(ctx context.Context, sc memory.Scope, cmd memcmd.Com
 		fmt.Fprintf(&b, a.t("\n\n%d eski mesajda da geçiyor. Onlara bakmak için: /forget %s +sohbet", "\n\nOld chat messages that mention it too: %d. To see them: /forget %s +chats"), inChats, cmd.Text)
 	}
 	return b.String(), nil
+}
+
+// forgottenReply says that n memories were deleted and how to get them back.
+func (a *App) forgottenReply(n int) string {
+	return fmt.Sprintf(a.t(
+		"🗑️ %d kayıt silindi. Geri almak için: /unforget\n30 gün boyunca Ayarlar › Hafıza › Son Silinenler'de de dururlar.",
+		"🗑️ Deleted: %d. To undo: /unforget\nThey also stay in Settings › Memory › Recently Deleted for 30 days."), n)
 }
 
 // UndoLastMemoryDelete brings back what the last delete removed.

@@ -15,8 +15,9 @@ import (
 
 // openSwarmLAN opens the network for a room and remembers whether it was closed.
 func (a *App) openSwarmLAN(port int) error {
+	// Not by RemoteAccess.Enabled: 5.2 and --lan leave that on while nothing is open.
+	closed := a.networkClosed()
 	a.cfgMu.RLock()
-	closed := !a.cfg.RemoteAccess.Enabled
 	hadDevices := len(a.cfg.RemoteAccess.Devices) > 0
 	a.cfgMu.RUnlock()
 

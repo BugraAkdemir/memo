@@ -25,7 +25,7 @@ func TestArchiveRejectsFileTooLargeToRestore(t *testing.T) {
 func TestSessionPicturePathsRemapWindowsAndUnix(t *testing.T) {
 	for _, path := range []string{`C:\\Users\\test\\Memo\\data\\images\\one.png`, `/old/data/images/one.png`} {
 		blob := []byte(`{"messages":[{"image_path":"` + path + `"}]}`)
-		got, err := RestoreContent("sessions/one.json", blob, "/new/data")
+		got, err := RestoreContent("sessions/one.json", blob, "/new/data", "/new/data/sessions/one.json")
 		if err != nil {
 			t.Fatal(err)
 		}

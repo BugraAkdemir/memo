@@ -604,7 +604,7 @@ func (m *Manager) restoreZip(zipData []byte) error {
 			cpErr = fmt.Errorf("entry exceeds size limit")
 		}
 		if cpErr == nil {
-			blob, cpErr = backupdata.RestoreContent(zf.Name, blob, m.dataDir)
+			blob, cpErr = backupdata.RestoreContent(zf.Name, blob, m.dataDir, dest)
 		}
 		if cpErr == nil {
 			_, cpErr = out.Write(blob)

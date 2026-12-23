@@ -70,6 +70,53 @@ func TestRestore_NothingOldIsWrittenBack(t *testing.T) {
 	}
 }
 
+// TestRestore_DoesNotOpenTheNetwork: settings of another computer, or of a time
+// when remote access was on, must not make this one reachable at the next start.
+func TestRestore_DoesNotOpenTheNetwork(t *testing.T) {
+	everything := config.RemoteAccessConfig{Enabled: true, KeepOpen: true, NgrokMode: true, TunnelMode: "tailscale"}
+	set := func(t *testing.T, a *App, want config.RemoteAccessConfig) {
+		t.Helper()
+		if err := a.updateConfig(func(cfg *config.AppConfig) {
+			ra := &cfg.RemoteAccess
+			ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.TunnelMode = want.Enabled, want.KeepOpen, want.NgrokMode, want.TunnelMode
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		here config.RemoteAccessConfig // before the restore, and wanted after it
+	}{
+		{"nothing is open here", config.RemoteAccessConfig{TunnelMode: "lan"}},
+		{"only the network is open here", config.RemoteAccessConfig{Enabled: true, KeepOpen: true, TunnelMode: "lan"}},
+		{"everything is open here too", everything},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := newRestoreTestApp(t, "prompt from the backup")
+			set(t, a, everything)
+			backup, err := a.ExportData(false)
+			if err != nil {
+				t.Fatalf("ExportData: %v", err)
+			}
+			setPrompt(t, a, "prompt of today")
+			set(t, a, c.here)
+			if err := a.ImportData(backup); err != nil {
+				t.Fatalf("ImportData: %v", err)
+			}
+
+			config.ResetForTests()
+			cfg, err := config.Load(config.ConfigFilePath())
+			if err != nil || cfg.Identity.SystemRole != "prompt from the backup" {
+				t.Fatalf("after the restart: prompt %q, err %v", cfg.Identity.SystemRole, err)
+			}
+			ra := cfg.RemoteAccess
+			if ra.Enabled != c.here.Enabled || ra.KeepOpen != c.here.KeepOpen || ra.NgrokMode != c.here.NgrokMode || ra.TunnelMode != c.here.TunnelMode {
+				t.Errorf("after the restart: enabled %v, keep open %v, ngrok %v, tunnel %q; want %+v", ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.TunnelMode, c.here)
+			}
+		})
+	}
+}
+
 func TestRestore_CanBeUndone(t *testing.T) {
 	a := newRestoreTestApp(t, "prompt from the backup")
 	backup, err := a.ExportData(false)

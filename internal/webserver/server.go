@@ -61,7 +61,6 @@ type Server struct {
 	running     bool
 	port        int
 	listenAddr  string
-	localIPs    []string
 	stopCleaner chan struct{}
 	oobeState   oobeCompletionState
 }
@@ -650,12 +649,6 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	s.port = port
 	s.listenAddr = addr
 
-	// Detect local IPs for LAN access display
-	s.localIPs = nil
-	if addr == "0.0.0.0" {
-		s.localIPs = getLocalIPs()
-	}
-
 	ln, err := net.Listen("tcp", s.srv.Addr)
 	if err != nil {
 		return fmt.Errorf("cannot listen on port %d: %w", port, err)
@@ -669,16 +662,19 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	if addr == "0.0.0.0" {
 		addrLog = "0.0.0.0 (LAN accessible)"
 	}
-	// Captured as locals rather than read from s.srv/s.localIPs inside the
-	// goroutine below: a rapid Stop()+StartHTTPWithAddr() rebind (e.g.
-	// ensureTailscaleWebServerBind, SetRemoteAccess) reassigns both fields
+	// Captured as a local rather than read from s.srv inside the goroutine
+	// below: a rapid Stop()+StartHTTPWithAddr() rebind (e.g.
+	// ensureTailscaleWebServerBind, SetRemoteAccess) reassigns the field
 	// for the new server while this goroutine — spawned by the *previous*
 	// call — may still be at these very first lines, unsynchronized reads
-	// of the struct fields would then race the new call's writes (caught
+	// of the struct field would then race the new call's writes (caught
 	// live by go test -race once a test actually exercised back-to-back
 	// Stop+Start).
 	srv := s.srv
-	localIPs := s.localIPs
+	var localIPs []string
+	if addr == "0.0.0.0" {
+		localIPs = lanIPs()
+	}
 	go func() {
 		defer logx.Recover("webserver.Server/HTTP serve")
 		logx.Info("Flutter API server (HTTP) started", "addr", fmt.Sprintf("http://%s:%d", addrLog, port))
@@ -746,8 +742,10 @@ func (s *Server) GetAddresses() []string {
 	if s.listenAddr == "127.0.0.1" {
 		return []string{fmt.Sprintf("http://127.0.0.1:%d", s.port)}
 	}
+	// Asked for anew: Memo may be listening since before the Wi-Fi was there, and
+	// a laptop takes it along into other networks.
 	var addrs []string
-	for _, ip := range s.localIPs {
+	for _, ip := range lanIPs() {
 		addrs = append(addrs, fmt.Sprintf("http://%s:%d", ip, s.port))
 	}
 	return addrs
@@ -1619,6 +1617,9 @@ func isVirtualNetworkInterface(name string) bool {
 	}
 	return false
 }
+
+// lanIPs is getLocalIPs, replaceable in tests.
+var lanIPs = getLocalIPs
 
 // getLocalIPs enumerates this machine's non-loopback IPv4 addresses,
 // excluding virtual/container network interfaces (see

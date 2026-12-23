@@ -278,7 +278,9 @@ func (a *App) startupTailscale() {
 	if a.cfg == nil {
 		return
 	}
+	a.cfgMu.RLock()
 	rc := a.cfg.RemoteAccess
+	a.cfgMu.RUnlock()
 	if rc.TunnelMode != "tailscale" || !rc.Enabled {
 		return
 	}

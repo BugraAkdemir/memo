@@ -312,7 +312,7 @@ func main() {
 				log.Printf("Memo backend server running on port %d", *port)
 
 				if *lanMode {
-					if err := a.SetRemoteAccess(true, *port); err != nil {
+					if err := a.OpenNetwork(*port); err != nil {
 						fatalExit("--lan: %v", err)
 					}
 					status, _ := a.GetRemoteAccessStatus().(app.RemoteAccessStatus)

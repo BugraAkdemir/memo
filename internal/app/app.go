@@ -768,11 +768,7 @@ func (a *App) Startup(ctx context.Context) {
 		a.memorySaveWorker()
 	}()
 
-	if cfg.RemoteAccess.Enabled && cfg.RemoteAccess.NgrokMode && cfg.RemoteAccess.NgrokToken != "" {
-		a.remoteAccessEnabled = true
-		a.setTunnelOpenedLAN(true)
-		a.startNgrok(cfg.RemoteAccess.Port, cfg.RemoteAccess.NgrokToken)
-	}
+	a.resumeRemoteAccess()
 
 	goRecover("startSTTServer", a.startSTTServer)
 	goRecover("sealStoredImages", a.sealStoredImages)

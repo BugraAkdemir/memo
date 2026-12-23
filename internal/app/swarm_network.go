@@ -20,7 +20,7 @@ func (a *App) openSwarmLAN(port int) error {
 	hadDevices := len(a.cfg.RemoteAccess.Devices) > 0
 	a.cfgMu.RUnlock()
 
-	if err := a.SetRemoteAccess(true, port); err != nil {
+	if err := a.OpenNetwork(port); err != nil {
 		return err
 	}
 	if !closed {

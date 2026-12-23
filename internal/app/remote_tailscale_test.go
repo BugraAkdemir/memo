@@ -4,7 +4,9 @@ package app
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"testing"
@@ -63,10 +65,10 @@ func (f *fakeTunnel) AuthURL() string   { return "" }
 // server on this computer only, and a stand-in for the tunnel.
 func newRemoteSwitchTestApp(t *testing.T) (*App, *fakeTunnel) {
 	t.Helper()
-	t.Setenv("MEMO_DATA_DIR", t.TempDir())
+	t.Setenv("MEMO_DATA_DIR", filepath.Join(t.TempDir(), "data"))
 	config.ResetForTests()
 	t.Cleanup(config.ResetForTests)
-	cfg, err := config.Load(filepath.Join(t.TempDir(), "config.yaml"))
+	cfg, err := config.Load(config.ConfigFilePath())
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
@@ -80,6 +82,154 @@ func newRemoteSwitchTestApp(t *testing.T) (*App, *fakeTunnel) {
 	}
 	t.Cleanup(func() { _ = ws.Stop() })
 	return a, ft
+}
+
+// startAgain is Memo after a restart: a new App with the saved settings.
+func startAgain(t *testing.T, a *App) *App {
+	t.Helper()
+	a.stopNgrok()
+	_ = a.getWebServer().Stop()
+	cfg, err := config.Load(config.ConfigFilePath())
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	next := &App{cfg: cfg, events: &eventRing{}, tailscaleTunnel: &fakeTunnel{}}
+	next.initSwarm()
+	next.resumeRemoteAccess()
+	t.Cleanup(next.stopNgrok)
+	if err := next.StartWebServerHTTP(0); err != nil {
+		t.Fatalf("StartWebServerHTTP: %v", err)
+	}
+	t.Cleanup(func() { _ = next.getWebServer().Stop() })
+	return next
+}
+
+// fakeNgrok puts a program that only waits in the place of ngrok.
+func fakeNgrok(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	bin := config.DataPath("binaries", runtime.GOOS, "ngrok")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n[ \"$1\" != http ] || exec sleep 60\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRestart_OnlyThePersonsChoiceStaysOpen: a paired phone used to lose Memo at
+// every restart, although nobody had turned remote access off.
+func TestRestart_OnlyThePersonsChoiceStaysOpen(t *testing.T) {
+	const closed, open = "127.0.0.1", "0.0.0.0"
+	type step func(a *App) error
+	person := func(on bool) step { return func(a *App) error { return a.SetRemoteAccess(on, 0) } }
+	// Without a key no tunnel program starts, the network is opened all the same.
+	ngrok := func(on bool) step { return func(a *App) error { return a.SetNgrokMode(on, 0, "") } }
+	tailscale := func(on bool) step { return func(a *App) error { return a.SetTailscaleMode(on, "", "", false, 0) } }
+	room := func(a *App) error { return a.openSwarmLAN(a.getWebServer().GetPort()) }
+	flag := func(a *App) error { return a.OpenNetwork(0) } // --lan
+	left := func(a *App) error {
+		return a.updateConfig(func(cfg *config.AppConfig) { cfg.RemoteAccess.Enabled = true })
+	}
+
+	for _, c := range []struct {
+		name  string
+		steps []step
+		now   string
+		after string
+	}{
+		{"the person opened it", []step{person(true)}, open, open},
+		{"the person turned it off again", []step{person(true), person(false)}, closed, closed},
+		{"ngrok on and off, the person's network stays", []step{person(true), ngrok(true), ngrok(false)}, open, open},
+		{"Tailscale on and off, the person's network stays", []step{person(true), tailscale(true), tailscale(false)}, open, open},
+		{"a room beside the person's network", []step{person(true), room, (*App).closeSwarmLAN}, open, open},
+		{"--lan for one run", []step{flag}, open, closed},
+		{"a room", []step{room}, open, closed},
+		{"ngrok without a key", []step{ngrok(true)}, open, closed},
+		{"everything off closes the person's network too", []step{person(true), ngrok(true), person(false)}, closed, closed},
+		{"turned off, and later a tunnel", []step{person(true), person(false), ngrok(true)}, open, closed},
+		{"5.2 left it on after Tailscale was turned off", []step{left}, closed, closed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			for i, do := range c.steps {
+				if err := do(a); err != nil {
+					t.Fatalf("step %d: %v", i+1, err)
+				}
+			}
+			if got := a.getWebServer().GetListenAddr(); got != c.now {
+				t.Fatalf("before the restart: listening on %s, want %s", got, c.now)
+			}
+			next := startAgain(t, a)
+			if got := next.getWebServer().GetListenAddr(); got != c.after {
+				t.Errorf("after the restart: listening on %s, want %s; settings %+v", got, c.after, next.cfg.RemoteAccess)
+			}
+		})
+	}
+}
+
+// TestRestart_NgrokTurnedOffAfterwards: ngrok comes back after a restart. When it
+// is turned off then, only a network that the person opened stays open.
+func TestRestart_NgrokTurnedOffAfterwards(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		own  bool
+		want string
+	}{{"opened for ngrok", false, "127.0.0.1"}, {"the person's own network", true, "0.0.0.0"}} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			fakeNgrok(t)
+			if c.own {
+				if err := a.SetRemoteAccess(true, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+				t.Fatal(err)
+			}
+			a = startAgain(t, a)
+			if got := a.getWebServer().GetListenAddr(); !a.TunnelUp() || got != "0.0.0.0" {
+				t.Fatalf("after the restart: tunnel up %v, listening on %s", a.TunnelUp(), got)
+			}
+			if err := a.SetNgrokMode(false, 0, ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := a.getWebServer().GetListenAddr(); a.TunnelUp() || got != c.want {
+				t.Errorf("tunnel up %v, listening on %s, want %s", a.TunnelUp(), got, c.want)
+			}
+		})
+	}
+}
+
+// TestOpenNetwork_BringsNoOldTunnelBack: 5.2 left the tunnels switched on in the
+// settings when remote access was turned off. Somebody who pairs a phone later is
+// told that Memo is not reachable from the internet.
+func TestOpenNetwork_BringsNoOldTunnelBack(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	fakeNgrok(t)
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		ra := &cfg.RemoteAccess
+		ra.NgrokMode, ra.NgrokToken = true, "token"
+		ra.TunnelMode, ra.TailscaleFunnel, ra.TailscaleConnectedOnce = "tailscale", true, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a = startAgain(t, a)
+	if err := a.SetRemoteAccess(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if a.TunnelUp() {
+		t.Error("opening the network started a tunnel")
+	}
+	a = startAgain(t, a)
+	if a.TunnelUp() || a.tailscaleWanted() {
+		t.Errorf("after the restart: tunnel up %v, Tailscale wanted %v", a.TunnelUp(), a.tailscaleWanted())
+	}
+	if got := a.getWebServer().GetListenAddr(); got != "0.0.0.0" {
+		t.Errorf("after the restart: listening on %s, want the network", got)
+	}
 }
 
 // TestTurnOff_StopsTheTunnelFirst: pressing "turn off" once left the public

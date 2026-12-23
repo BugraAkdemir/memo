@@ -71,14 +71,17 @@ class _Header extends ConsumerWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    L10n.t('nav_models'),
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: c.textMain,
-                        ),
-                  ),
-                  const SizedBox(width: 24),
+                  // On a phone the two tabs need the room; they say it as well.
+                  if (MemoTheme.menuInset(context) == 0) ...[
+                    Text(
+                      L10n.t('nav_models'),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: c.textMain,
+                          ),
+                    ),
+                    const SizedBox(width: 24),
+                  ],
                   _TabItem(
                     label: L10n.t('tab_discover'),
                     active: tab == 0,

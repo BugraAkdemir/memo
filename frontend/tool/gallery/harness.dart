@@ -54,6 +54,9 @@ class GalleryBackend implements HttpClientAdapter {
         Headers.contentTypeHeader: ['text/event-stream'],
       });
     }
+    if (options.path.startsWith('https://')) {
+      return ResponseBody.fromString('', 404); // nothing is asked from the internet
+    }
     const lists = [
       '/api/models',
       '/api/providers',

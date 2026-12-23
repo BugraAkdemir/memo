@@ -221,9 +221,7 @@ class _LocalModelCard extends ConsumerWidget {
                     _Pill(
                       text: model.isEmbedding
                           ? L10n.t('kind_memory')
-                          : (model.isVision || model.supportsVision
-                              ? L10n.t('kind_vision')
-                              : L10n.t('kind_chat')),
+                          : L10n.t('kind_chat'),
                     ),
                     _Pill(text: model.sizeFormatted),
                     if (model.missingParts > 0)
@@ -235,16 +233,19 @@ class _LocalModelCard extends ConsumerWidget {
                     if (model.supportsTools)
                       _Pill(
                         text: L10n.t('tools'),
+                        icon: Icons.build_outlined,
                         highlight: true,
                       ),
-                    if (model.supportsVision && !model.isVision)
+                    if (model.supportsVision || model.isVision)
                       _Pill(
                         text: L10n.t('vision_3'),
+                        icon: Icons.visibility_outlined,
                         highlight: true,
                       ),
                     if (model.supportsCode)
                       _Pill(
                         text: L10n.t('code'),
+                        icon: Icons.code,
                         highlight: true,
                       ),
                   ],
@@ -581,8 +582,9 @@ class _DownloadBannerRow extends ConsumerWidget {
 
 class _Pill extends StatelessWidget {
   final String text;
+  final IconData? icon;
   final bool highlight;
-  const _Pill({required this.text, this.highlight = false});
+  const _Pill({required this.text, this.icon, this.highlight = false});
 
   @override
   Widget build(BuildContext context) {
@@ -596,13 +598,22 @@ class _Pill extends StatelessWidget {
             ? Border.all(color: MemoTheme.accent.withValues(alpha: 0.4))
             : null,
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          color: highlight ? MemoTheme.accent : c.textMuted,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: highlight ? MemoTheme.accent : c.textMuted),
+            const SizedBox(width: 5),
+          ],
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: highlight ? MemoTheme.accent : c.textMuted,
+            ),
+          ),
+        ],
       ),
     );
   }

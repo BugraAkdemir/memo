@@ -40,12 +40,18 @@ class PauseNotifier extends StateNotifier<bool> {
 
 /// It can also be switched from Telegram or another device, so the app looks
 /// again from time to time. Watched by the strip in AppShell.
-final pausePollProvider = StreamProvider.autoDispose<void>((ref) async* {
+final pausePollProvider = StreamProvider.autoDispose<void>((ref) {
+  // Outside the generator: its body starts later, and by then AppShell may have
+  // replaced this provider already (it does when the auth gate opens).
   var alive = true;
   ref.onDispose(() => alive = false);
-  while (alive) {
-    await ref.read(everythingPausedProvider.notifier).refresh();
-    if (!alive) return;
-    await cancellablePause(ref, const Duration(seconds: 20));
+  Stream<void> poll() async* {
+    while (alive) {
+      await ref.read(everythingPausedProvider.notifier).refresh();
+      if (!alive) return;
+      await cancellablePause(ref, const Duration(seconds: 20));
+    }
   }
+
+  return poll();
 });

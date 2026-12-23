@@ -71,6 +71,16 @@ Map<String, Object> _demo({String? project, List<Map<String, Object>> events = c
         _model('microsoft/Phi-4-mini-instruct-GGUF', 'Phi-4-mini-instruct-Q4_K_M.gguf', 2490000000, tools: true),
         _model('nomic-ai/nomic-embed-text-v1.5-GGUF', 'nomic-embed-text-v1.5.Q8_0.gguf', 146000000, embedding: true),
       ],
+      '/api/models/files': [
+        for (final (quant, size) in const [
+          ('Q8_0', 15700000000),
+          ('Q6_K', 12120000000),
+          ('Q5_K_M', 10510000000),
+          ('Q4_K_M', 9000000000),
+          ('Q3_K_M', 7320000000),
+        ])
+          {'filename': 'Qwen3-14B-$quant.gguf', 'size': size},
+      ],
       '/api/memory/enabled': {'enabled': true},
       '/api/memory/known-facts': [
         for (final (i, fact) in _facts.indexed)
@@ -206,7 +216,8 @@ void main() {
       builder: (_) => const SettingsDialog(initialTab: SettingsDialog.memoryTabIndex),
     ));
   });
-  shot('agent', data: _demo(project: '/home/you/webshop'), messages: _bug, act: (tester, container) async {
+  shot('agent', data: _demo(project: '/home/you/webshop'), messages: _bug);
+  shot('permission', data: _demo(project: '/home/you/webshop'), messages: _bug, act: (tester, container) async {
     container.read(agentEventBusProvider).emit(const AgentEvent(
       type: 'permission_request',
       requestId: 'r1',
@@ -219,7 +230,10 @@ void main() {
     ));
   });
   shot('calendar', data: _demo(events: _events()), act: (tester, _) => openPage(tester, 'calendar_title'));
-  shot('models', act: (tester, _) => openPage(tester, 'model_store'));
+  shot('models', act: (tester, _) async {
+    await openPage(tester, 'model_store');
+    await tester.tap(find.text('Qwen 3 14B'));
+  });
   shot('my_models', act: (tester, _) async {
     await openPage(tester, 'model_store');
     await openPage(tester, 'tab_my_models');

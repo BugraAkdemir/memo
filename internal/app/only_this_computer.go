@@ -20,13 +20,24 @@ func (a *App) GetOnlyThisComputer() bool {
 	return a.cfg != nil && a.cfg.OnlyThisComputer
 }
 
-// SetOnlyThisComputer turns the switch. updateConfig makes it count at once,
-// also for a conversation that is already running.
+// SetOnlyThisComputer turns the switch. config.Save makes it count at once, also
+// for a conversation that is already running. When it cannot be saved it stays as
+// it was: the app says so and goes on showing the old state, which must be true.
 func (a *App) SetOnlyThisComputer(on bool) error {
 	if a.cfg == nil {
 		return fmt.Errorf("config not loaded")
 	}
-	err := a.updateConfig(func(cfg *config.AppConfig) { cfg.OnlyThisComputer = on })
+	before := false
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		before = cfg.OnlyThisComputer
+		cfg.OnlyThisComputer = on
+	}); err != nil {
+		a.cfgMu.Lock()
+		a.cfg.OnlyThisComputer = before
+		localonly.Set(before)
+		a.cfgMu.Unlock()
+		return fmt.Errorf("save config: %w", err)
+	}
 	if on {
 		// A Swarm answers under an address of this computer, but the work is
 		// done on the others.
@@ -37,9 +48,6 @@ func (a *App) SetOnlyThisComputer(on bool) error {
 			}
 		}
 		a.swarmMu.Unlock()
-	}
-	if err != nil {
-		return fmt.Errorf("save config: %w", err)
 	}
 	return nil
 }

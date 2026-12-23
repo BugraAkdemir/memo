@@ -17,11 +17,13 @@ import 'chat_model_selection.dart';
 import 'model_picker.dart';
 
 /// Whether an answer ended in an error. The backend saves one as a last
-/// paragraph that starts with a warning sign, after whatever had arrived.
+/// paragraph that starts with a warning sign, after whatever had arrived. A model
+/// ends a good answer with a warning too, but with bold words in it, which Memo's
+/// own sentences never have.
 bool isFailedAnswer(ChatMessage message) {
   if (!message.isAssistant) return false;
   final last = message.content.trim().split('\n\n').last;
-  return last.startsWith('⚠️') || last.startsWith('⏱️');
+  return (last.startsWith('⚠️') || last.startsWith('⏱️')) && !last.contains('**');
 }
 
 /// Between the conversation and the message box, when the last answer failed:

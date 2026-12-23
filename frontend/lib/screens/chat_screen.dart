@@ -1616,8 +1616,10 @@ class ChatTopBar extends ConsumerWidget {
                     color: MemoTheme.warmBrown,
                     label: L10n.t('incognito_on'),
                     // Not remembered is not the same as not sent.
-                    tooltip:
-                        '${L10n.t('incognito_tooltip')}\n${watchWordsDestination(ref).explanation}',
+                    tooltip: [
+                      L10n.t('incognito_tooltip'),
+                      watchWordsDestination(ref).explanation,
+                    ].where((line) => line.isNotEmpty).join('\n'),
                   ),
                   SizedBox(width: badgeGap),
                 ],

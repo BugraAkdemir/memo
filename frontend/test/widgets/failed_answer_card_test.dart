@@ -173,4 +173,12 @@ void main() {
     ]);
     expect(button, findsNothing);
   });
+
+  testWidgets('stays away when a good answer ends with a warning', (tester) async {
+    await pump(tester, messages: const [
+      ChatMessage(role: 'user', content: 'how do I empty a folder?', timestamp: ''),
+      ChatMessage(role: 'assistant', content: 'Use rm.\n\n⚠️ **Warning:** this cannot be undone.', timestamp: ''),
+    ]);
+    expect(button, findsNothing);
+  });
 }

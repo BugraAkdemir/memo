@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -145,6 +146,28 @@ func TestOnlyThisComputer_IsSavedAndSurvivesOtherSettings(t *testing.T) {
 	}
 	if !cfg.OnlyThisComputer {
 		t.Error("the switch is not in the saved settings")
+	}
+}
+
+// The app goes on showing the old state when a change could not be saved, so the
+// old state has to be the one in force.
+func TestOnlyThisComputer_AFailedSaveChangesNothing(t *testing.T) {
+	a := newCloudApp(t, &capturedRequests{})
+	if err := a.SetOnlyThisComputer(true); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the settings folder belongs: nothing can be saved.
+	if err := os.RemoveAll(config.ConfigDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.ConfigDir(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetOnlyThisComputer(false); err == nil {
+		t.Fatal("want an error when the settings cannot be saved")
+	}
+	if !a.GetOnlyThisComputer() || !localonly.On() {
+		t.Errorf("shown = %v, in force = %v; want both still on", a.GetOnlyThisComputer(), localonly.On())
 	}
 }
 

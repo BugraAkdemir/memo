@@ -116,6 +116,12 @@ void main() {
     expect(find.text(L10n.t('dest_here')), findsOneWidget);
   });
 
+  testWidgets('nothing is claimed while the backend does not answer', (tester) async {
+    await pump(tester, _Backend(readStatus: 500), active: '');
+    expect(find.text(L10n.t('dest_here')), findsNothing);
+    expect(find.byIcon(Icons.shield_outlined), findsNothing);
+  });
+
   testWidgets('turning it on saves it, blocks the cloud model and says what to do', (tester) async {
     final backend = _Backend();
     await pump(tester, backend);

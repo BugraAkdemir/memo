@@ -457,7 +457,7 @@ func (c *Conductor) chiefAttempt(ctx context.Context, pCfg provider.ProviderConf
 
 // runChiefWithFallback tries providerCandidates(primaryType,
 // primaryModel) in order via chiefAttempt, returning the first successful
-// call's content. label is only used for log messages ("chief planlama" /
+// call's content. label is only used for log messages ("chief planning" /
 // "synthesis"). If every candidate fails, returns the last attempt's error.
 func (c *Conductor) runChiefWithFallback(ctx context.Context, label, primaryType, primaryModel string, req provider.ChatRequest, onProgress ProgressFn, onChunk func(chunk string)) (string, error) {
 	candidates := c.providerCandidates(primaryType, primaryModel)

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"memo/internal/fileutil"
+	"memo/internal/localonly"
 	"memo/internal/logx"
 	"memo/internal/remoteauth"
 	"os"
@@ -1352,6 +1353,9 @@ func Save(cfg *AppConfig) error {
 
 	cfg.validate()
 	instance = cfg
+	// Every change of a setting ends here, whoever makes it, so the switch that
+	// is shown is always the one in force.
+	localonly.Set(cfg.OnlyThisComputer)
 	return saveToFile(cfg, cfgPath)
 }
 

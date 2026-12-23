@@ -141,6 +141,12 @@ func (r *ReconnectingSession) supervise() {
 				}
 			}
 
+			// A new connection starts with the system prompt.
+			if err := r.allowed(); err != nil {
+				logx.Printf("livemode: not reconnecting: %v", err)
+				return
+			}
+
 			candidate := r.factory()
 			if err := candidate.Start(r.ctx); err != nil {
 				logx.Printf("livemode: reconnect attempt failed, retrying in %s: %v", backoff, err)

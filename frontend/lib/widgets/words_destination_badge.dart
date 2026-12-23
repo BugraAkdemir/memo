@@ -17,7 +17,15 @@ class WordsDestinationInfo {
   /// The switch "Only on this computer" keeps them from going there.
   final bool blocked;
 
-  const WordsDestinationInfo(this.destination, {this.blocked = false});
+  /// False while it is not known who answers: nothing is claimed then.
+  final bool known;
+
+  const WordsDestinationInfo(this.destination, {this.blocked = false})
+    : known = true;
+  const WordsDestinationInfo.unknown()
+    : destination = const WordsDestination.here(),
+      blocked = false,
+      known = false;
 
   bool get staysHere => destination.staysHere;
 
@@ -31,7 +39,10 @@ class WordsDestinationInfo {
               ? L10n.t('dest_here')
               : L10n.t('dest_sent_to', {'vendor': _vendors});
 
-  String get explanation => blocked
+  /// '' while it is not known.
+  String get explanation => !known
+      ? ''
+      : blocked
       ? L10n.t('dest_blocked_tip', {'vendor': _vendors})
       : destination.varies
           ? L10n.t('dest_varies_tip')
@@ -44,23 +55,30 @@ class WordsDestinationInfo {
 /// changes.
 WordsDestinationInfo watchWordsDestination(WidgetRef ref) {
   final providers = ref.watch(providerListProvider).valueOrNull ?? const [];
-  final active = ref.watch(activeProviderTypeProvider).valueOrNull ?? '';
-  final only =
-      ref.watch(onlyThisComputerProvider).valueOrNull ??
-      const OnlyThisComputer();
+  final activeAnswer = ref.watch(activeProviderTypeProvider);
+  final active = activeAnswer.valueOrNull ?? '';
+  final onlyAnswer = ref.watch(onlyThisComputerProvider);
+  final only = onlyAnswer.valueOrNull ?? const OnlyThisComputer();
+  final cliAnswer = ref.watch(activeChatCLIProviderProvider);
   final model = active == kSubscriptionsProviderName
       ? providers.where((p) => p.name == active).firstOrNull?.model ?? ''
       : '';
   final destination = wordsDestination(
     providers: providers,
     activeProvider: active,
-    cliType: ref.watch(activeChatCLIProviderProvider).valueOrNull ?? '',
+    cliType: cliAnswer.valueOrNull ?? '',
     orchestra: ref.watch(orchestraConfigProvider).valueOrNull,
     localModelHere: only.localModelHere,
     subscriptionVendor: model.isEmpty
         ? ''
         : ref.watch(subscriptionVendorProvider(model)).valueOrNull ?? '',
   );
+  // "On this computer" is what an empty answer looks like as well: it is only said
+  // once the backend has answered.
+  if (destination.staysHere &&
+      !(activeAnswer.hasValue && onlyAnswer.hasValue && cliAnswer.hasValue)) {
+    return const WordsDestinationInfo.unknown();
+  }
   // With the switch on, Auto Route only chooses among the models that are here.
   if (only.enabled && destination.varies) {
     return const WordsDestinationInfo(WordsDestination.here());
@@ -82,6 +100,7 @@ class WordsDestinationBadge extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = MemoTheme.of(context);
     final info = watchWordsDestination(ref);
+    if (!info.known) return const SizedBox.shrink();
     final color = info.blocked
         ? MemoTheme.red
         : info.staysHere

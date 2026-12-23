@@ -68,6 +68,12 @@ Future<void> _pump(WidgetTester tester, _Api api) async {
   await tester.pumpAndSettle();
 }
 
+/// The roles stand below the fold of the dialog, where a finder does not look.
+Future<void> _scrollToRoles(WidgetTester tester) async {
+  await tester.drag(find.byType(ListView), const Offset(0, -2000));
+  await tester.pumpAndSettle();
+}
+
 OrchestraConfig _team({String roleType = 'My Router', String roleModel = 'one'}) => OrchestraConfig(
       enabled: true,
       chiefType: 'My Router',
@@ -89,18 +95,22 @@ void main() {
 
   testWidgets('a model from the catalogue counts as assigned', (tester) async {
     await _pump(tester, _Api(_team(roleModel: 'picked/in-the-catalogue')));
+    await _scrollToRoles(tester);
     expect(find.text(L10n.t('model_not_assigned')), findsNothing);
     expect(find.text('My Router → picked/in-the-catalogue'), findsOneWidget);
   });
 
   testWidgets('a role found by the type of its provider counts as assigned', (tester) async {
     await _pump(tester, _Api(_team(roleType: 'openrouter')));
+    await _scrollToRoles(tester);
+    expect(find.text('My Router → one'), findsOneWidget);
     expect(find.text(L10n.t('model_not_assigned')), findsNothing);
   });
 
   testWidgets('a role without a model is said in the dialog, and opened', (tester) async {
     final api = _Api(_team(roleType: '', roleModel: ''));
     await _pump(tester, api);
+    await _scrollToRoles(tester);
     expect(find.text(L10n.t('model_label')), findsNothing);
     await tester.tap(find.text(L10n.t('save')));
     await tester.pumpAndSettle();

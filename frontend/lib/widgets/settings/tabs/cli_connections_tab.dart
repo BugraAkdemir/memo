@@ -201,18 +201,22 @@ class _CLIRow extends StatelessWidget {
             ),
           // One that is on can be switched off even when it is not found.
           if (inUse != null && (installed || inUse!))
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                L10n.t('cli_connections_use'),
-                style: TextStyle(fontSize: 13, color: theme.textMain),
+            // Its own Material: the box around it has a colour of its own.
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  L10n.t('cli_connections_use'),
+                  style: TextStyle(fontSize: 13, color: theme.textMain),
+                ),
+                subtitle: Text(
+                  L10n.t('cli_connections_use_desc'),
+                  style: TextStyle(fontSize: 12, height: 1.35, color: theme.textDim),
+                ),
+                value: inUse!,
+                onChanged: onUse,
               ),
-              subtitle: Text(
-                L10n.t('cli_connections_use_desc'),
-                style: TextStyle(fontSize: 12, height: 1.35, color: theme.textDim),
-              ),
-              value: inUse!,
-              onChanged: onUse,
             ),
           if (useError != null)
             Text(useError!, style: TextStyle(fontSize: 12, color: MemoTheme.red)),

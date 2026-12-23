@@ -51,6 +51,26 @@ void main() {
     expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
   });
 
+  testWidgets('a step of the system says what it was about and is no command', (tester) async {
+    AgentEvent step(String type, String unit) =>
+        AgentEvent(type: type, toolName: 'sys_systemd_manage', args: {'action': 'restart', 'unit': unit});
+    await tester.pumpWidget(harness([
+      step('tool_executing', 'cups.service'),
+      step('tool_result', 'cups.service'),
+    ]));
+    await tester.pumpAndSettle();
+    expect(header('${L10n.t('tool_sys_systemd_manage')} · cups.service'), findsOneWidget);
+
+    await tester.pumpWidget(harness([
+      for (final unit in ['cups.service', 'bluetooth.service']) ...[
+        step('tool_executing', unit),
+        step('tool_result', unit),
+      ],
+    ]));
+    await tester.pumpAndSettle();
+    expect(header(L10n.t('agent_system_many', {'n': '2'})), findsOneWidget);
+  });
+
   testWidgets('two paired, both-erroring calls are two rows (not four) and both read as errors',
       (tester) async {
     await tester.pumpWidget(harness(const [

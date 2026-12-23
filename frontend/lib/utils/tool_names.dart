@@ -43,6 +43,12 @@ class ToolNames {
     'browser_screenshot': _ToolMeta('tool_browser_screenshot', 'tool_browser_screenshot_desc', Icons.photo_camera_outlined),
     'browser_get_text': _ToolMeta('tool_browser_get_text', 'tool_browser_get_text_desc', Icons.article_outlined),
     'browser_close': _ToolMeta('tool_browser_close', 'tool_browser_close_desc', Icons.close),
+    'sys_btrfs_snapshot': _ToolMeta('tool_sys_btrfs_snapshot', 'tool_sys_btrfs_snapshot_desc', Icons.restore),
+    'sys_systemd_manage': _ToolMeta('tool_sys_systemd_manage', 'tool_sys_systemd_manage_desc', Icons.miscellaneous_services_outlined),
+    'sys_package_env': _ToolMeta('tool_sys_package_env', 'tool_sys_package_env_desc', Icons.apps),
+    'sys_kde_control': _ToolMeta('tool_sys_kde_control', 'tool_sys_kde_control_desc', Icons.desktop_windows_outlined),
+    'sys_gpu_model_orchestrator': _ToolMeta('tool_sys_gpu_model_orchestrator', 'tool_sys_gpu_model_orchestrator_desc', Icons.memory),
+    'sys_network_security': _ToolMeta('tool_sys_network_security', 'tool_sys_network_security_desc', Icons.security_outlined),
   };
 
   static String displayName(String? toolName) {

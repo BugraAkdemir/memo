@@ -43,6 +43,12 @@ void main() {
         'twin_pending_actions',
         'dev_status',
         'telegram_send',
+        'sys_btrfs_snapshot',
+        'sys_systemd_manage',
+        'sys_package_env',
+        'sys_kde_control',
+        'sys_gpu_model_orchestrator',
+        'sys_network_security',
       ]) {
         expect(ToolNames.displayName(name), isNot(name));
         expect(ToolNames.displayName(name), isNot('tool_$name'));

@@ -272,6 +272,10 @@ String toolArgSummary(String tool, dynamic args) {
     default:
       v = pick(['path', 'command', 'pattern', 'query', 'url']);
   }
+  if (tool.startsWith('sys_')) {
+    // The other arguments are names of actions and options, not words.
+    v = pick(['unit', 'app_id', 'command', 'label', 'port']) ?? '';
+  }
   v ??= map.values.whereType<String>().firstWhere(
         (s) => s.trim().isNotEmpty,
         orElse: () => '',

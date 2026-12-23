@@ -6,6 +6,7 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../models/agent.dart';
 import '../models/stream_timing.dart';
+import '../utils/tool_names.dart';
 
 /// How long the backend may stay completely silent (no chunk, not even its
 /// 10-second heartbeat) before the progress line warns that the connection
@@ -38,7 +39,13 @@ String toolLabel(String? toolName) {
       return L10n.t('tool_label_remember');
     case 'forget_memory':
       return L10n.t('tool_label_memory_search');
+    case 'load_tools':
+      return L10n.t('tool_label_prepare');
     default:
+      // The tools that change a Hale computer.
+      if (toolName != null && toolName.startsWith('sys_')) {
+        return ToolNames.displayName(toolName);
+      }
       return toolName ?? L10n.t('tool_label_generic');
   }
 }

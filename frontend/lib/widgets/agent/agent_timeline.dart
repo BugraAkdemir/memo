@@ -178,9 +178,18 @@ class _ToolGroupTile extends StatelessWidget {
           : '${L10n.t('agent_status_running', {'tool': label})} $what';
     }
     final n = group.calls.length;
-    final base = n == 1
-        ? L10n.t('agent_ran_one')
-        : L10n.t('agent_ran_many', {'n': '$n'});
+    final one = group.calls.first;
+    final String base;
+    if (group.calls.every((c) => c.tool.startsWith('sys_'))) {
+      // What the system did for Memo is no command: say what it was about.
+      base = n > 1
+          ? L10n.t('agent_system_many', {'n': '$n'})
+          : [toolLabel(one.tool), one.summary].where((s) => s.isNotEmpty).join(' · ');
+    } else {
+      base = n == 1
+          ? L10n.t('agent_ran_one')
+          : L10n.t('agent_ran_many', {'n': '$n'});
+    }
     final errors = group.errorCount;
     return errors > 0
         ? '$base · ${L10n.t('agent_group_errors', {'n': '$errors'})}'

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/models/agent.dart';
 import 'package:memo_flutter/models/agent_timeline.dart';
+import 'package:memo_flutter/widgets/stream_progress.dart';
 
 void main() {
   group('buildTimeline', () {
@@ -120,7 +121,18 @@ void main() {
       expect(live.single.type, 'skill_skipped');
     });
 
-    test('a use_skill call reads as the skill name', () {
+    test('a system tool shows what it works on, never the name of its action', () {
+    expect(
+        toolArgSummary('sys_systemd_manage',
+            {'action': 'restart', 'unit': 'cups.service'}),
+        'cups.service');
+    expect(toolArgSummary('sys_kde_control', '{"action":"theme_apply","scheme":"HaleNight"}'), '');
+    for (final name in ['sys_kde_control', 'load_tools']) {
+      expect(toolLabel(name), isNot(contains('_')));
+    }
+  });
+
+  test('a use_skill call reads as the skill name', () {
       expect(toolArgSummary('use_skill', {'name': 'pair-programming'}), 'pair-programming');
     });
   });

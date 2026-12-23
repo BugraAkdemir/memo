@@ -294,6 +294,16 @@ func (a *App) linkedTelegramOwnerChatID() int64 {
 	return st.OwnerChatID
 }
 
+// routineTelegramTarget is the chat a routine writes to and asks in: whoever
+// owns the bot now. The chat stored with the routine can belong to an earlier
+// owner, or to a whole group, and must get nothing any more.
+func (a *App) routineTelegramTarget(r routine.Routine) int64 {
+	if a.tgStore == nil {
+		return r.TelegramTargetChatID
+	}
+	return a.linkedTelegramOwnerChatID()
+}
+
 // ListRoutinesForChat is the list_routines agent tool's backing
 // implementation — every routine, one per line, with its real ID (the only
 // way cancel_routine can ever learn one: there is nothing about an ID that
@@ -671,10 +681,10 @@ func (a *App) routinePermissionCallbacks(ctx context.Context, r routine.Routine)
 				return a.awaitWhatsAppPermissionAnswer(waitCtx, r.WhatsAppTargetJID)
 			}
 	}
-	if r.DeliveryTelegram && r.TelegramTargetChatID != 0 {
-		return func(q string) error { return a.TelegramSend(ctx, r.TelegramTargetChatID, q) },
+	if chatID := a.routineTelegramTarget(r); r.DeliveryTelegram && chatID != 0 {
+		return func(q string) error { return a.TelegramSend(ctx, chatID, q) },
 			func(waitCtx context.Context) (string, bool) {
-				return a.awaitTelegramPermissionAnswer(waitCtx, r.TelegramTargetChatID)
+				return a.awaitTelegramPermissionAnswer(waitCtx, chatID)
 			}
 	}
 	return func(string) error { return fmt.Errorf("routine: no chat surface to ask for permission through") },
@@ -711,9 +721,9 @@ func (a *App) runRoutineDeliver(ctx context.Context, r routine.Routine, content 
 		}
 	}
 	if r.DeliveryTelegram {
-		if r.TelegramTargetChatID == 0 {
+		if chatID := a.routineTelegramTarget(r); chatID == 0 {
 			errs = append(errs, fmt.Errorf("routine: no telegram target configured"))
-		} else if err := a.TelegramSend(ctx, r.TelegramTargetChatID, content); err != nil {
+		} else if err := a.TelegramSend(ctx, chatID, content); err != nil {
 			errs = append(errs, fmt.Errorf("telegram: %w", err))
 		}
 	}

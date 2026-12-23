@@ -19,6 +19,7 @@ import '../providers/learning_provider.dart';
 import '../providers/message_reading_provider.dart';
 import '../providers/models_provider.dart';
 import '../providers/orchestra_provider.dart';
+import '../providers/pause_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/skill_provider.dart';
 import '../providers/tasklist_provider.dart';
@@ -285,6 +286,9 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.invalidate(remoteAccessProvider);
         ref.invalidate(whatsAppSelfChatAssistantProvider);
         ref.invalidate(messageReadingProvider);
+        // The poll skipped its first turn while the gate was closed; without this
+        // Memo looks as if it were running for 20 seconds although it is paused.
+        ref.invalidate(pausePollProvider);
         // BUG-ONB13: Live Mode providers were missing from the invalidation list.
         // When the app starts, auth gate is briefly blocked (even on localhost),
         // these providers run, return default config (enabled=false, local engine),

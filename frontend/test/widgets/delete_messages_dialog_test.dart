@@ -19,12 +19,12 @@ void main() {
               checkbox: 'also delete',
               action: 'go',
             )),
-            child: const Text('open'),
+            child: const Icon(Icons.logout),
           ),
         ),
       ),
     ));
-    await tester.tap(find.text('open'));
+    await tester.tap(find.byIcon(Icons.logout));
     await tester.pumpAndSettle();
     return answers;
   }
@@ -35,7 +35,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(answers, [false]);
 
-    await tester.tap(find.text('open'));
+    await tester.tap(find.byIcon(Icons.logout));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Checkbox));
     await tester.pumpAndSettle();

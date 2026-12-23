@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"memo/internal/routine"
 	"memo/internal/telegram"
 )
 
@@ -96,6 +97,52 @@ func TestTelegramPairing_WrongCodesAndTimeEndTheCode(t *testing.T) {
 	a.tgPairing.expires = time.Now().Add(-time.Second)
 	if a.pairTelegramOwner(telegram.Message{ChatID: 555, FromID: 555, Text: code}) {
 		t.Error("an expired code links")
+	}
+}
+
+// A routine remembers the chat it was made for. After the bot got another owner
+// (an earlier version could link a whole group) that chat must neither read the
+// results nor answer whether a tool may run.
+func TestTelegramOwnerChange_RoutinesFollowAndTheFormerOwnerIsOut(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := &App{}
+	tg := attachTelegram(t, a, -100, 0)
+	r := routine.Routine{DeliveryTelegram: true, TelegramTargetChatID: -100}
+	if err := a.runRoutineDeliver(ctx, r, "private"); err == nil || len(tg.messages()) != 0 {
+		t.Fatalf("a group still gets the results: err %v, %d messages", err, len(tg.messages()))
+	}
+
+	a.tgStore.SetOwner(55, "Bugra")
+	if err := a.runRoutineDeliver(ctx, r, "private"); err != nil {
+		t.Fatal(err)
+	}
+	send, await := a.routinePermissionCallbacks(ctx, r)
+	if err := send("May I?"); err != nil {
+		t.Fatal(err)
+	}
+	sent := tg.messages()
+	if len(sent) != 2 || sent[0]["chat_id"] != float64(55) || sent[1]["chat_id"] != float64(55) {
+		t.Fatalf("messages = %v, want both in the owner's chat", sent)
+	}
+
+	go await(ctx)
+	waiting := func() bool {
+		a.tgMu.Lock()
+		defer a.tgMu.Unlock()
+		return a.tgPendingPermChatID == 55
+	}
+	for deadline := time.Now().Add(5 * time.Second); !waiting(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("nobody waits for the answer")
+		}
+	}
+	a.tgStore.SetOwner(77, "Other")
+	if a.routeTelegramPermissionAnswer(telegram.Message{ChatID: 55, FromID: 55, Text: "y"}) {
+		t.Error("the former owner allowed a tool")
+	}
+	if err := a.TelegramSend(ctx, 55, "late answer"); err == nil {
+		t.Error("the former owner still gets answers")
 	}
 }
 

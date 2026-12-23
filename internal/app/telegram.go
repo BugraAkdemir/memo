@@ -678,9 +678,17 @@ func (a *App) TelegramSend(ctx context.Context, chatID int64, text string) error
 	if client == nil {
 		return fmt.Errorf("Telegram not initialized")
 	}
-	// A paused bot keeps its client, but must not write to anybody.
-	if store != nil && !store.Get().Enabled {
-		return fmt.Errorf("%s", a.t("Telegram botu duraklatıldı", "the Telegram bot is paused"))
+	if store != nil {
+		st := store.Get()
+		// A paused bot keeps its client, but must not write to anybody.
+		if !st.Enabled {
+			return fmt.Errorf("%s", a.t("Telegram botu duraklatıldı", "the Telegram bot is paused"))
+		}
+		// An answer that was still being written when the owner was changed, or a
+		// chat id stored earlier, must not reach the former owner.
+		if !st.Linked() || chatID != st.OwnerChatID {
+			return fmt.Errorf("%s", a.t("bu Telegram sohbeti botun sahibi değil", "this Telegram chat does not own the bot"))
+		}
 	}
 	return client.SendMessage(ctx, chatID, text)
 }
@@ -758,6 +766,11 @@ func (a *App) routeTelegramPermissionAnswer(msg telegram.Message) bool {
 	pendingID := a.tgPendingPermChatID
 	a.tgMu.Unlock()
 	if answerCh == nil || msg.ChatID != pendingID {
+		return false
+	}
+	// The question may have gone out before the owner was changed: only the owner
+	// of today decides what a tool may do.
+	if a.tgStore != nil && !a.shouldReplyToTelegram(msg) {
 		return false
 	}
 	select {

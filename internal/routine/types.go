@@ -154,10 +154,9 @@ type Routine struct {
 	// Unlike WhatsApp (any contact, human-picked from a chat list),
 	// TelegramTargetChatID only ever has one legitimate value — the bot's
 	// linked owner (telegram.State.OwnerChatID) — since a Telegram bot has no
-	// concept of "other contacts" to pick from; it's still stored explicitly
-	// rather than always re-read from telegram.State at delivery time so a
-	// routine keeps working (or fails loudly) even if the bot is later
-	// disconnected and reconnected to a different owner.
+	// concept of "other contacts" to pick from. Delivery asks for the owner of
+	// that moment (app.routineTelegramTarget): this stored chat can belong to an
+	// earlier owner after the bot was linked again.
 	DeliveryTelegram     bool  `json:"delivery_telegram"`
 	TelegramTargetChatID int64 `json:"telegram_target_chat_id,omitempty"`
 

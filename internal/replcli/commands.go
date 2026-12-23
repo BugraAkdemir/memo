@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"memo/internal/mail"
 	"memo/internal/twin"
 	"net"
 	"net/url"
@@ -1270,6 +1271,17 @@ func (s *session) setSkill(name string, on bool) {
 	}
 }
 
+// mailAccount is the account /mail works with: the one picked with "/mail
+// use", otherwise the first.
+func (s *session) mailAccount(accts []mail.Account) mail.Account {
+	for _, a := range accts {
+		if a.ID == s.mailAcctID {
+			return a
+		}
+	}
+	return accts[0]
+}
+
 func (s *session) cmdMail(args []string) {
 	accts, err := s.client.MailAccounts(s.ctx)
 	if err != nil {
@@ -1280,7 +1292,8 @@ func (s *session) cmdMail(args []string) {
 		fmt.Fprintln(s.out, dim(t("mail_no_accounts")))
 		return
 	}
-	acctID := accts[0].ID
+	acct := s.mailAccount(accts)
+	acctID := acct.ID
 
 	sub := "inbox"
 	if len(args) > 0 {
@@ -1290,8 +1303,15 @@ func (s *session) cmdMail(args []string) {
 	switch sub {
 	case "inbox", "list":
 		fmt.Fprintf(s.out, "%s\n", bold(t("mail_accounts_header")))
-		for _, a := range accts {
-			fmt.Fprintf(s.out, "  • %s (%s)\n", bold(a.Email), dim(a.ID))
+		for i, a := range accts {
+			mark := "  "
+			if a.ID == acctID {
+				mark = green("▶ ")
+			}
+			fmt.Fprintf(s.out, "  %s%d. %s\n", mark, i+1, bold(a.Email))
+		}
+		if len(accts) > 1 {
+			fmt.Fprintln(s.out, dim(t("mail_use_usage")))
 		}
 		if stats, err := s.client.MailStats(s.ctx); err == nil && stats != nil {
 			fmt.Fprintf(s.out, dim(t("mail_stats_line"))+"\n", stats.TotalEvaluated, stats.DroppedMarketing, stats.IndexedInRAG, stats.SecurityBlocked)
@@ -1305,7 +1325,7 @@ func (s *session) cmdMail(args []string) {
 			fmt.Fprintln(s.out, dim(t("mail_inbox_empty")))
 			return
 		}
-		fmt.Fprintf(s.out, t("mail_inbox_header")+"\n", bold(accts[0].Email), inbox.Total)
+		fmt.Fprintf(s.out, t("mail_inbox_header")+"\n", bold(acct.Email), inbox.Total)
 		for _, m := range inbox.Messages {
 			unread := " "
 			if !m.Seen {
@@ -1314,6 +1334,20 @@ func (s *session) cmdMail(args []string) {
 			fmt.Fprintf(s.out, "  %s [%d] %s — %s (%s)\n", unread, m.SeqNum, bold(m.Subject), m.From, dim(m.Date))
 		}
 		fmt.Fprintln(s.out, dim(t("mail_usage_footer")))
+
+	case "use":
+		if len(args) < 2 {
+			fmt.Fprintln(s.out, yellow(t("mail_use_usage")))
+			return
+		}
+		for i, a := range accts {
+			if fmt.Sprint(i+1) == args[1] || strings.EqualFold(a.Email, args[1]) || a.ID == args[1] {
+				s.mailAcctID = a.ID
+				fmt.Fprintln(s.out, green(fmt.Sprintf(t("mail_using"), a.Email)))
+				return
+			}
+		}
+		fmt.Fprintln(s.out, yellow(fmt.Sprintf(t("mail_account_not_found"), args[1])))
 
 	case "read":
 		if len(args) < 2 {

@@ -328,10 +328,13 @@ var tr = map[string]string{
 	"tasklist_interactive_footer":    "\nKomutlar: /tasklist list | create <başlık> <maddeler> | show <id> | start <id> | stop <id> | delete <id>",
 	"mail_no_accounts":               "Bağlı e-posta hesabı yok.",
 	"mail_accounts_header":           "E-posta Hesapları:",
-	"mail_stats_line":                "  İzleyici: %d işlendi · %d spam · %d tanıtım · %d güvenlik engeli",
+	"mail_stats_line":                "  İzleyici: %d işlendi · %d bülten atlandı · %d hafızaya kaydedildi · %d güvenlik için engellendi",
 	"mail_inbox_empty":               "Gelen kutusu boş.",
 	"mail_inbox_header":              "\nGelen Kutusu — %s (toplam %d):",
-	"mail_usage_footer":              "Komutlar: /mail [inbox | read <sıra_no> | search <sorgu> | sync]",
+	"mail_usage_footer":              "Komutlar: /mail [inbox | use <no|adres> | read <sıra_no> | search <sorgu> | sync]",
+	"mail_use_usage":                 "Hesap değiştirmek için: /mail use <numara|adres>",
+	"mail_using":                     "✓ /mail artık bu hesabı gösteriyor: %s",
+	"mail_account_not_found":         "%s diye bir hesap yok. Numaralar için: /mail",
 	"mail_read_usage":                "Kullanım: /mail read <sıra_no>",
 	"mail_subject_label":             "Konu:",
 	"mail_from_label":                "Kimden:",
@@ -379,7 +382,7 @@ var tr = map[string]string{
   /tasklist start <id>                    görev listesini başlatır (otomatik çalışma)
   /tasklist stop <id>                     çalışan listeyi durdurur
   /tasklist delete <id>                   görev listesini siler
-  /mail [inbox|read|search|sync]          e-posta gelen kutusunu, mesajları ve aramayı yönetir
+  /mail [inbox|use|read|search|sync]      e-posta gelen kutusunu, mesajları ve aramayı yönetir; use hesap değiştirir
   /twin [status|contacts|commitments|...] dijital ikiz durumunu, onayları ve günlüğü yönetir
   /remote                                 ngrok ile uzak erişim tüneli açar ve linkini gösterir
   /update                                 Memo'yu en son sürüme günceller
@@ -610,10 +613,13 @@ var en = map[string]string{
 	"tasklist_interactive_footer":    "\nCommands: /tasklist list | create <title> <items> | show <id> | start <id> | stop <id> | delete <id>",
 	"mail_no_accounts":               "No connected email accounts.",
 	"mail_accounts_header":           "Email Accounts:",
-	"mail_stats_line":                "  Watcher: %d processed · %d spam · %d promo · %d security blocked",
+	"mail_stats_line":                "  Watcher: %d processed · %d newsletters skipped · %d saved to memory · %d blocked for security",
 	"mail_inbox_empty":               "Inbox is empty.",
 	"mail_inbox_header":              "\nInbox — %s (%d total):",
-	"mail_usage_footer":              "Commands: /mail [inbox | read <seq_num> | search <query> | sync]",
+	"mail_usage_footer":              "Commands: /mail [inbox | use <number|address> | read <seq_num> | search <query> | sync]",
+	"mail_use_usage":                 "To switch the account: /mail use <number|address>",
+	"mail_using":                     "✓ /mail now shows this account: %s",
+	"mail_account_not_found":         "There is no account %s. For the numbers: /mail",
 	"mail_read_usage":                "Usage: /mail read <seq_num>",
 	"mail_subject_label":             "Subject:",
 	"mail_from_label":                "From:",
@@ -661,7 +667,7 @@ var en = map[string]string{
   /tasklist start <id>                    starts a task list (runs automatically)
   /tasklist stop <id>                     stops a running list
   /tasklist delete <id>                   deletes a task list
-  /mail [inbox|read|search|sync]          manages email inbox, messages, and search
+  /mail [inbox|use|read|search|sync]      manages email inbox, messages, and search; use switches the account
   /twin [status|contacts|commitments|...] manages digital twin status, approvals, and audit log
   /remote                                 opens a remote-access tunnel via ngrok and shows its link
   /update                                 updates Memo to the latest release

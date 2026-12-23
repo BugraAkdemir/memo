@@ -190,6 +190,9 @@ type session struct {
 	autoPermission bool
 	webTools       bool
 
+	// mailAcctID is the mailbox "/mail use" picked, "" for the first one.
+	mailAcctID string
+
 	// theme selects the welcome-banner/status-bar style (see theme.go,
 	// editor.go's statusBarLine). Loaded once at Run() startup and changed
 	// only via /theme.

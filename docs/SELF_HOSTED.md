@@ -220,10 +220,12 @@ to — see [Memo on your phone](../obsidian-doc-en/Memo/Mobile%20App.md).
   memory/chat history/models are still one shared store — this is
   permission-gating, not per-user data isolation. Real per-user isolation
   is a separate, not-yet-started roadmap item.
-- **Agent permission is a single global flag.** Denying the `agent`
-  permission on a user account turns off Agent mode entirely for that
-  account; it can't yet scope down to individual tools (e.g. allow
-  `web_search` but not `run_command`).
+- **Agent permission is one switch per account.** Without the `agent`
+  permission an account gets no agent tools, cannot start Self-Driving lists
+  and cannot answer approval questions, also inside somebody else's project
+  chat; it can't yet scope down to individual tools (e.g. allow `write_file`
+  but not `run_command`). Settings that count for everybody (system prompt,
+  skills, Orchestra, web search) are changed by an admin only.
 
 ---
 

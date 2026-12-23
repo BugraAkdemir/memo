@@ -340,6 +340,10 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 		// Code Mode is a coding preset — the tool loop is the whole point.
 		agentActive = true
 	}
+	if !tools.AgentAllowed(ctx) {
+		// An account that may only chat, also inside somebody's project chat.
+		agentActive = false
+	}
 
 	// Explicit picture requests keep the image path. Ordinary questions on
 	// a subscription image model use a private chat router from that account.
@@ -618,7 +622,7 @@ func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string,
 	// Code Mode: a coding-tuned preset resolved per chat. Attached to ctx here
 	// so buildMessagesForSession / routeStream / finishStream can all consult
 	// it without a new parameter on each (same idiom as taskMemoryDisabled).
-	codeMode := a.resolveCodeMode(chatID)
+	codeMode := a.resolveCodeMode(chatID) && tools.AgentAllowed(ctx)
 	if codeMode {
 		ctx = withCodeMode(ctx)
 

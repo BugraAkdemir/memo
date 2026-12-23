@@ -143,35 +143,36 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/incognito", s.handleIncognito)
 	route("/api/onboarding", s.handleOnboarding)
 	route("/api/transcribe", s.handleTranscribe)
-	route("/api/whisper/enabled", s.handleWhisperEnabled)
+	route("/api/whisper/enabled", s.adminWrites(s.handleWhisperEnabled))
 	route("/api/send_file", s.handleSendFile)
 	route("/api/send_file/stream", s.handleSendFileStream)
 
 	// Flutter-specific endpoints
 	route("/api/send/stream", s.handleSendStream)
-	route("/api/system-prompt", s.handleSystemPrompt)
-	route("/api/system-prompt/reset", s.handleResetSystemPrompt)
-	route("/api/system-prompt/ui-language", s.handleUILanguage)
-	route("/api/system-prompt/minimal-mode", s.handleMinimalMode)
-	route("/api/system-prompt/minimal-mode/overrides", s.handleMinimalModeOverrides)
-	route("/api/incognito-prompt", s.handleIncognitoPrompt)
-	route("/api/code-mode/prompt", s.handleCodeSubModePrompt)
-	route("/api/code-mode/prompt/reset", s.handleResetCodeSubModePrompt)
+	// How Memo behaves and which language the backend speaks is one setting
+	// for everybody who uses this Memo, so only an admin changes it.
+	route("/api/system-prompt", s.adminWrites(s.handleSystemPrompt))
+	route("/api/system-prompt/reset", s.adminOnly(s.handleResetSystemPrompt))
+	route("/api/system-prompt/ui-language", s.adminWrites(s.handleUILanguage))
+	route("/api/system-prompt/minimal-mode", s.adminWrites(s.handleMinimalMode))
+	route("/api/system-prompt/minimal-mode/overrides", s.adminWrites(s.handleMinimalModeOverrides))
+	route("/api/incognito-prompt", s.adminWrites(s.handleIncognitoPrompt))
+	route("/api/code-mode/prompt", s.adminWrites(s.handleCodeSubModePrompt))
+	route("/api/code-mode/prompt/reset", s.adminOnly(s.handleResetCodeSubModePrompt))
 	// Memory permission (Faz 5.1.1, yapacam.md): strict-gated (reads
 	// included, not just writes — the point of denying it is that a
 	// restricted account can't see memory *content* at all) on every
-	// content-bearing endpoint below. /api/memory/enabled deliberately
-	// stays ungated — it's polled ambiently by EngineStrip on every chat
-	// screen (app_shell.dart), not something specific to the Memory
-	// Settings tab, so gating it would break plain chat for a restricted
-	// account instead of just the tab this permission is meant to hide.
-	// /api/memory/settings and /api/memory/dream/settings are feature
-	// toggles/config, not content, so they only get the lenient
-	// (mutations-only) gate.
+	// content-bearing endpoint below. Reading /api/memory/enabled stays
+	// open: EngineStrip polls it on every chat screen (app_shell.dart), so
+	// refusing it would break plain chat for a restricted account instead of
+	// just the tab this permission is meant to hide. Changing it switches
+	// memory for everybody and needs the permission, like
+	// /api/memory/settings and /api/memory/dream/settings: toggles, not
+	// content, hence the lenient (mutations-only) gate.
 	route("/api/memory/files", s.requirePermissionStrict(s.handleMemoryFiles, hasMemoryPerm))
 	route("/api/memory/clear", s.requirePermissionStrict(s.handleMemoryClear, hasMemoryPerm))
 	route("/api/memory/settings", s.requirePermission(s.handleMemorySettings, hasMemoryPerm))
-	route("/api/memory/enabled", s.handleMemoryEnabled)
+	route("/api/memory/enabled", s.requirePermission(s.handleMemoryEnabled, hasMemoryPerm))
 	route("/api/memory/dream/settings", s.requirePermission(s.handleMemoryDreamSettings, hasMemoryPerm))
 	route("/api/memory/dream/run", s.requirePermissionStrict(s.handleMemoryDreamRun, hasMemoryPerm))
 	route("/api/memory/debug-search", s.requirePermissionStrict(s.handleMemoryDebugSearch, hasMemoryPerm))
@@ -185,18 +186,20 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/tts/synthesize", s.handleTTSSynthesize)
 	route("/api/tts/filler", s.handleTTSFiller)
 	route("/api/memory/insight", s.requirePermissionStrict(s.handleMemoryInsight, hasMemoryPerm))
-	// Swarm (Memo Swarm — multi-machine llama.cpp RPC; Beta-gated in App)
+	// Swarm (Memo Swarm — multi-machine llama.cpp RPC; Beta-gated in App).
+	// workers/add is the one a joining machine calls without an account: the
+	// room id and secret it brings are the check (isSwarmWorkerAddPath).
 	route("/api/swarm/status", s.handleSwarmStatus)
-	route("/api/swarm/host/create", s.handleSwarmHostCreate)
+	route("/api/swarm/host/create", s.adminOnly(s.handleSwarmHostCreate))
 	route("/api/swarm/host/workers/add", s.handleSwarmAddWorker)
-	route("/api/swarm/host/workers/remove", s.handleSwarmRemoveWorker)
-	route("/api/swarm/host/workers/reorder", s.handleSwarmReorderWorkers)
-	route("/api/swarm/host/workers/share", s.handleSwarmSetShare)
-	route("/api/swarm/host/start", s.handleSwarmStart)
-	route("/api/swarm/host/stop", s.handleSwarmStop)
-	route("/api/swarm/host/close", s.handleSwarmClose)
-	route("/api/swarm/join", s.handleSwarmJoin)
-	route("/api/swarm/leave", s.handleSwarmLeave)
+	route("/api/swarm/host/workers/remove", s.adminOnly(s.handleSwarmRemoveWorker))
+	route("/api/swarm/host/workers/reorder", s.adminOnly(s.handleSwarmReorderWorkers))
+	route("/api/swarm/host/workers/share", s.adminOnly(s.handleSwarmSetShare))
+	route("/api/swarm/host/start", s.adminOnly(s.handleSwarmStart))
+	route("/api/swarm/host/stop", s.adminOnly(s.handleSwarmStop))
+	route("/api/swarm/host/close", s.adminOnly(s.handleSwarmClose))
+	route("/api/swarm/join", s.adminOnly(s.handleSwarmJoin))
+	route("/api/swarm/leave", s.adminOnly(s.handleSwarmLeave))
 	route("/api/memory/export", s.requirePermissionStrict(s.handleMemoryExport, hasMemoryPerm))
 	route("/api/memory/import", s.requirePermissionStrict(s.handleMemoryImport, hasMemoryPerm))
 	route("/api/memory/stats", s.requirePermissionStrict(s.handleMemoryStats, hasMemoryPerm))
@@ -223,12 +226,13 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/chat/title", s.handleGenerateTitle)
 	// Models permission (Faz 5.1.1, yapacam.md): lenient-gated (GET/HEAD
 	// always pass — see requirePermission's own doc comment) on every
-	// action that actually changes something. Pure status/browse endpoints
-	// (local/status/embedding-status/gpu/search/files/download-progress)
+	// action that actually changes something, DELETE on /api/models/local
+	// (removes a model file) included. Pure status/browse endpoints
+	// (status/embedding-status/gpu/search/files/download-progress)
 	// are left ungated even for POST-shaped browsing like search, since
 	// they don't change server state and are also the kind of thing an
 	// ambient status strip can poll.
-	route("/api/models/local", s.handleLocalModels)
+	route("/api/models/local", s.requirePermission(s.handleLocalModels, hasModelsPerm))
 	route("/api/models/import", s.requirePermission(s.handleModelImport, hasModelsPerm))
 	route("/api/models/start", s.requirePermission(s.handleModelStart, hasModelsPerm))
 	route("/api/models/stop", s.requirePermission(s.handleModelStop, hasModelsPerm))
@@ -290,13 +294,15 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// implies "may point the backend at an arbitrary local path".
 	route("/api/files/mkdir", s.requirePermissionStrict(s.handleFileMkdir, hasModelsPerm))
 	route("/api/files/outbox/{token}", s.handleOutboxDownload)
-	route("/api/chats/cli-provider", s.handleChatCLIProvider)
-	route("/api/chats/cli-workdir", s.handleChatCLIWorkdir)
-	route("/api/chats/cli-model", s.handleChatCLIModel)
-	route("/api/chats/code-mode", s.handleChatCodeMode)
-	route("/api/chats/code-submode", s.handleChatCodeSubMode)
+	// A chat bound to a command-line agent, and Code Mode, run programs and
+	// edit files on this computer: the same permission as agent chats.
+	route("/api/chats/cli-provider", s.requirePermission(s.handleChatCLIProvider, hasAgentPerm))
+	route("/api/chats/cli-workdir", s.requirePermission(s.handleChatCLIWorkdir, hasAgentPerm))
+	route("/api/chats/cli-model", s.requirePermission(s.handleChatCLIModel, hasAgentPerm))
+	route("/api/chats/code-mode", s.requirePermission(s.handleChatCodeMode, hasAgentPerm))
+	route("/api/chats/code-submode", s.requirePermission(s.handleChatCodeSubMode, hasAgentPerm))
 	route("/api/cli/model-options", s.handleCLIModelOptions)
-	route("/api/send/cli-stream", s.handleSendCLIStream)
+	route("/api/send/cli-stream", s.requirePermission(s.handleSendCLIStream, hasAgentPerm))
 	route("/api/sync/settings", s.adminWrites(s.handleSyncSettings))
 	route("/api/sync/auth", s.adminOnly(s.handleSyncAuth))
 	route("/api/sync/account", s.adminWrites(s.handleSyncAccount))
@@ -326,25 +332,30 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/providers/active", s.requirePermission(s.handleActiveProvider, hasModelsPerm))
 	route("/api/providers/effort-levels", s.requirePermission(s.handleProviderEffortLevels, hasModelsPerm))
 
-	// TTS provider management (Faz 2)
-	route("/api/tts/providers", s.handleTTSProviders)
+	// TTS provider management (Faz 2). Changing a provider, a voice or the Live
+	// Mode engine is like changing the chat model: Models permission. The
+	// lists stay readable (keys masked), and test/models/voices only use the
+	// key the caller sends.
+	route("/api/tts/providers", s.requirePermission(s.handleTTSProviders, hasModelsPerm))
 	route("/api/tts/providers/test", s.handleTTSProviderTest)
 	route("/api/tts/providers/models", s.handleTTSProviderModels)
 	route("/api/tts/providers/voices", s.handleTTSProviderVoices)
 
 	// STT provider management (Live Mode v2, see PLAN_live_mode_v2.md §2)
-	route("/api/stt/providers", s.handleSTTProviders)
+	route("/api/stt/providers", s.requirePermission(s.handleSTTProviders, hasModelsPerm))
 
 	// TTS local voice store (Faz 2.6)
-	route("/api/tts/voices", s.handleTTSVoices)
-	route("/api/tts/voices/download", s.handleTTSVoiceDownload)
-	route("/api/tts/voices/select", s.handleTTSVoiceSelect)
+	route("/api/tts/voices", s.requirePermission(s.handleTTSVoices, hasModelsPerm))
+	route("/api/tts/voices/download", s.requirePermission(s.handleTTSVoiceDownload, hasModelsPerm))
+	route("/api/tts/voices/select", s.requirePermission(s.handleTTSVoiceSelect, hasModelsPerm))
 
-	// Live Mode v2 (see PLAN_live_mode_v2.md)
-	route("/api/livemode/active", s.handleLiveModeActive)
-	route("/api/livemode/engines", s.handleLiveModeEngines)
+	// Live Mode v2 (see PLAN_live_mode_v2.md). A live session hands the
+	// spoken request to the agent with all its tools, so it needs the agent
+	// permission although opening the socket is a GET.
+	route("/api/livemode/active", s.requirePermission(s.handleLiveModeActive, hasModelsPerm))
+	route("/api/livemode/engines", s.requirePermission(s.handleLiveModeEngines, hasModelsPerm))
 	route("/api/livemode/engines/models", s.handleLiveModeEngineModels)
-	route("/api/livemode/session", s.handleLiveModeSession)
+	route("/api/livemode/session", s.requirePermissionStrict(s.handleLiveModeSession, hasAgentPerm))
 
 	// OpenRouter
 	route("/api/openrouter/connect", s.requirePermission(s.handleOpenRouterConnect, hasModelsPerm))
@@ -363,22 +374,23 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/cline/models", s.handleClineModels)
 
 	// Orchestra mode
-	route("/api/orchestra/config", s.handleOrchestraConfig)
+	route("/api/orchestra/config", s.adminWrites(s.handleOrchestraConfig))
 
 	// Proactive learning system
-	route("/api/proactive/settings", s.handleProactiveSettings)
+	route("/api/proactive/settings", s.adminWrites(s.handleProactiveSettings))
 	route("/api/proactive/pending", s.handleProactivePending)
-	route("/api/proactive/respond", s.handleProactiveRespond)
+	route("/api/proactive/respond", s.adminOnly(s.handleProactiveRespond))
 	route("/api/proactive/patterns", s.handleProactivePatterns)
-	route("/api/proactive/patterns/forget", s.handleProactiveForget)
-	route("/api/proactive/clear", s.handleProactiveClear)
+	route("/api/proactive/patterns/forget", s.adminOnly(s.handleProactiveForget))
+	route("/api/proactive/clear", s.adminOnly(s.handleProactiveClear))
 
 	// Agent mode
-	// Agent permission (Faz 5.1.1, yapacam.md), lenient-gated. /api/agent/
-	// permission (singular — answering an in-flight tool-call permission
-	// prompt) is deliberately left ungated: it never grants new capability
-	// by itself, and gating it risks soft-locking a prompt an account was
-	// legitimately already mid-way through answering.
+	// Agent permission (Faz 5.1.1, yapacam.md), lenient-gated. That includes
+	// /api/agent/permission (singular — the answer to a tool call that waits
+	// for a yes): it used to be open, so an account that may only chat could
+	// say yes to a command another person's agent asked about. An account
+	// without the permission never gets such a question of its own, because
+	// its turns run without the agent's tools (tools.AgentAllowed).
 	route("/api/agent/chat", s.requirePermission(s.handleAgentChat, hasAgentPerm))
 	// Empty chat <-> project (agent) chat; same permission as creating an agent chat.
 	route("/api/chats/project", s.requirePermission(s.handleChatProject, hasAgentPerm))
@@ -392,7 +404,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/projects/permissions/trust", s.requirePermission(s.handleProjectPermissionsTrust, hasAgentPerm))
 	route("/api/agent/enabled", s.requirePermission(s.handleAgentEnabled, hasAgentPerm))
 	route("/api/agent/on-demand-tools", s.requirePermission(s.handleAgentOnDemandTools, hasAgentPerm))
-	route("/api/agent/permission", s.handleAgentPermission)
+	route("/api/agent/permission", s.requirePermission(s.handleAgentPermission, hasAgentPerm))
 	route("/api/agent/permissions", s.requirePermission(s.handleAgentPermissions, hasAgentPerm))
 	route("/api/agent/auto-permission", s.requirePermission(s.handleAgentAutoPermission, hasAgentPerm))
 	route("/api/agent/undo", s.requirePermission(s.handleAgentUndo, hasAgentPerm))
@@ -402,33 +414,36 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/subagents/settings", s.requirePermission(s.handleChatSubAgentSettings, hasAgentPerm))
 	route("/api/subagents/", s.requirePermission(s.handleChatSubAgentByID, hasAgentPerm))
 
-	// Task lists
-	route("/api/tasklists", s.handleTaskLists)
-	route("/api/tasklists/", s.handleTaskListByID)
-	route("/api/taskloop/settings", s.handleTaskLoopSettings)
+	// Task lists: Self-Driving runs tools without asking, so starting, changing
+	// or steering a list needs the agent permission. Reading stays open for the
+	// running-task indicators every screen shows.
+	route("/api/tasklists", s.requirePermission(s.handleTaskLists, hasAgentPerm))
+	route("/api/tasklists/", s.requirePermission(s.handleTaskListByID, hasAgentPerm))
+	route("/api/taskloop/settings", s.requirePermission(s.handleTaskLoopSettings, hasAgentPerm))
 	route("/api/tasks/running", s.handleTasksRunning)
 	route("/api/mascot/activity", s.handleMascotActivity)
 	route("/api/tasks/events", s.handleTasksEvents)
-	route("/api/tasks/", s.handleTaskControlByID)
+	route("/api/tasks/", s.requirePermission(s.handleTaskControlByID, hasAgentPerm))
 
 	// WhatsApp
-	// WhatsApp permission (Faz 5.1.1, yapacam.md), lenient-gated.
+	// WhatsApp permission (Faz 5.1.1, yapacam.md), lenient-gated — except the
+	// owner's conversations themselves: reading those needs it too.
 	route("/api/whatsapp/status", s.handleWhatsAppStatus)
 	route("/api/whatsapp/start", s.requirePermission(s.handleWhatsAppStart, hasWhatsAppPerm))
 	route("/api/whatsapp/stop", s.requirePermission(s.handleWhatsAppStop, hasWhatsAppPerm))
 	route("/api/whatsapp/logout", s.requirePermission(s.handleWhatsAppLogout, hasWhatsAppPerm))
 	route("/api/whatsapp/send", s.requirePermission(s.handleWhatsAppSend, hasWhatsAppPerm))
-	route("/api/whatsapp/search", s.handleWhatsAppSearch)
-	route("/api/whatsapp/chats", s.handleWhatsAppChats)
-	route("/api/whatsapp/messages", s.handleWhatsAppMessages)
+	route("/api/whatsapp/search", s.requirePermissionStrict(s.handleWhatsAppSearch, hasWhatsAppPerm))
+	route("/api/whatsapp/chats", s.requirePermissionStrict(s.handleWhatsAppChats, hasWhatsAppPerm))
+	route("/api/whatsapp/messages", s.requirePermissionStrict(s.handleWhatsAppMessages, hasWhatsAppPerm))
 	route("/api/whatsapp/avatar", s.handleWhatsAppAvatar)
-	route("/api/websearch", s.handleWebSearchSettings)
+	route("/api/websearch", s.adminWrites(s.handleWebSearchSettings))
 	// Automatic image routing + the default image model. Changing it decides
 	// which provider a picture request is sent to (and paid by), so it is an
 	// admin write; reading it is ambient.
 	route("/api/image/config", s.adminWrites(s.handleImageConfig))
-	route("/api/browser", s.handleBrowserSettings)
-	route("/api/browser/install", s.handleBrowserInstall)
+	route("/api/browser", s.adminWrites(s.handleBrowserSettings))
+	route("/api/browser/install", s.adminOnly(s.handleBrowserInstall))
 	route("/api/browser/install/progress", s.handleBrowserInstallProgress)
 	// Agent-gated: the interactive browser runs as the server's own OS
 	// user on the server's own network, so an account denied agent (tool
@@ -479,10 +494,11 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 
 	route("/api/export", s.adminOnly(s.handleExport))
 
-	// Skills
+	// Skills: installing or removing one changes it for everybody. Which of the
+	// installed ones a chat uses (skills/active) is part of chatting.
 	route("/api/skills/list", s.handleListSkills)
-	route("/api/skills/install", s.handleInstallSkill)
-	route("/api/skills/remove/{name}", s.handleRemoveSkill)
+	route("/api/skills/install", s.adminOnly(s.handleInstallSkill))
+	route("/api/skills/remove/{name}", s.adminOnly(s.handleRemoveSkill))
 	route("/api/skills/get/{name}", s.handleGetSkill)
 	route("/api/skills/active", s.handleSetActiveSkills)
 	route("/api/skills/active-list", s.handleGetActiveSkills)
@@ -546,9 +562,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 
 	// Mood
 	route("/api/mood/score", s.handleMoodScore)
-	route("/api/mood/settings", s.handleMoodSettings)
-	route("/api/mood/self-interest", s.handleSelfInterestSettings)
-	route("/api/mood/system-management", s.handleSystemManagementSettings)
+	route("/api/mood/settings", s.adminWrites(s.handleMoodSettings))
+	route("/api/mood/self-interest", s.adminWrites(s.handleSelfInterestSettings))
+	route("/api/mood/system-management", s.adminWrites(s.handleSystemManagementSettings))
 
 	// KorteksOS Ring-1 OS Bridge, Doctor & OOBE
 	route("/api/os/doctor/event", s.adminOnly(s.handleOSDoctorEvent))
@@ -1354,7 +1370,8 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized: missing or invalid credential", http.StatusUnauthorized)
 			return
 		}
-		r = r.WithContext(tools.WithCommunicationAccess(r.Context(), s.callerIsAdmin(r)))
+		ctx := tools.WithCommunicationAccess(r.Context(), s.callerIsAdmin(r))
+		r = r.WithContext(tools.WithAgentAccess(ctx, s.callerHasPermission(r, hasAgentPerm)))
 		next.ServeHTTP(w, r)
 	})
 }

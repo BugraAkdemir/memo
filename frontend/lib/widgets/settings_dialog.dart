@@ -191,9 +191,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     final perms = readMyPermissions(ref.read(prefsProvider));
     final hidden = <int>{};
     if (ref.read(prefsProvider).getString('memo_session_role') == 'user') {
-      hidden.add(29);
+      // Settings that count for everybody who uses this Memo: the backend
+      // takes a change only from an admin, so a switch here could only fail.
+      // Mail and autonomy, System Prompt, Incognito Prompt, Code Mode Prompts,
+      // Mood, Learning, Orchestra, Backup, Beta Features.
+      hidden.addAll([29, 1, 2, 26, 10, 9, 7, 14, 16]);
     }
-    if (!perms.models) hidden.add(5); // Providers
+    if (!perms.agent) hidden.addAll([8, 18, 24]); // Agent, Task Loop, Live Mode
+    if (!perms.models) hidden.addAll([5, 12]); // Providers, model engine
     if (!perms.memory) {
       hidden.addAll([3, 4, 21]);
     } // Memory, Memory Import, Dream

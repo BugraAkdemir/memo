@@ -97,7 +97,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET`/`POST` | `/api/accounts` | List accounts / create a new account |
 | `GET`/`PUT`/`DELETE` | `/api/accounts/{id}` | Get/update/delete one account |
 | `POST` | `/api/accounts/{id}/password` | Change an account's password. Your own needs `current_password`; an admin session changes any other account; on the computer Memo runs on no session is needed |
-| `GET`/`PUT` | `/api/accounts/{id}/permissions` | Get/update an account's 7 granular permissions |
+| `GET`/`PUT` | `/api/accounts/{id}/permissions` | Get/update an account's 7 granular permissions. With none of them the account can only chat: its turns get no agent tools, and every route that starts tasks, answers a tool approval or changes a setting for everybody answers 403 |
 
 ### 🤖 Agent Mode
 | Method | Endpoint | Description |

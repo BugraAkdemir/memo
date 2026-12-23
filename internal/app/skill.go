@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"memo/internal/agent/tools"
 	"memo/internal/api"
 	"memo/internal/skill"
 	"memo/internal/truncate"
@@ -148,6 +149,17 @@ func (a *App) handleSkillCommand(ctx context.Context, chatID, userMsg string) <-
 	cmd := parts[0]
 
 	switch {
+	case (cmd == "install" || cmd == "add" || cmd == "remove") && !tools.CommunicationAllowed(ctx):
+		// Same rule as /api/skills/install: false only for a signed-in account
+		// that is not an admin.
+		ch <- api.StreamChunk{Content: a.t(
+			"❌ Yetenekleri yalnızca bir yönetici ekleyip kaldırabilir.",
+			"❌ Only an admin can add or remove skills.",
+		)}
+		ch <- api.StreamChunk{Done: true}
+		close(ch)
+		return ch
+
 	case cmd == "install" && len(parts) >= 2:
 		path := parts[1]
 		def, err := a.skillManager.Install(path)

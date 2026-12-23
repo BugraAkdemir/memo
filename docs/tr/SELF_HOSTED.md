@@ -101,9 +101,10 @@ memo remote add-device "Telefonum"     # token'ı bir kez yazdırır — şimdi 
 memo remote revoke-device <id>
 ```
 
-Burada bilinçli olarak çok-kullanıcılı bir model yok — bu, tek bir kişinin
-**kendi** sunucusuna nasıl kimlik doğrulayacağına dair kendi tercihi, ayrı
-hafızası/verisi olan ayrı hesaplar değil.
+Birden fazla hesap açılabilir, ama sohbetler ve hafıza ortaktır. Hiçbir izni
+olmayan bir hesap yalnızca sohbet edebilir: ajan araçlarını kullanamaz, görev
+başlatamaz, onay sorularını yanıtlayamaz. Herkesi etkileyen ayarları (sistem
+promptu, yetenekler, Orchestra, web araması) yalnızca yönetici değiştirir.
 
 > **İlk token'ı almak (bootstrap sorunu):** `0.0.0.0`'a (`--lan`) bağlandığı
 > an, API **her** istekte kimlik istiyor — SSH ile sunucunun kendisinde

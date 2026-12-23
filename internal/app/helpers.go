@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"memo/internal/agent/tools"
 	"memo/internal/api"
 	"memo/internal/identity"
 	"memo/internal/memory"
@@ -190,7 +191,7 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 	// every message and injecting the results into the system prompt
 	// regardless of whether the message needed one.
 	webSearchEnabled := a.GetWebSearchEnabled()
-	agentEnabled := a.GetAgentEnabled()
+	agentEnabled := a.GetAgentEnabled() && tools.AgentAllowed(ctx)
 	// Memory formatting is independent of mood — the mood engine must have ZERO
 	// influence when disabled.
 	// stripAssistant=true: the memory block carries only the user's own past

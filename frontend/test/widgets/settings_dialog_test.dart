@@ -235,6 +235,24 @@ void main() {
     expect(find.descendant(of: _railList, matching:find.text(L10n.t('mail_autonomy_tab'))), findsNothing);
   });
 
+  testWidgets('settings that count for everybody are hidden from an account that may only chat',
+      (tester) async {
+    await _pumpSettingsDialog(tester, initialPrefs: {
+      'memo_session_role': 'user',
+      'memo_session_permissions': '{}',
+    });
+    for (final key in [
+      'system_prompt', 'incognito_prompt', 'tab_mood', 'tab_learning',
+      'tab_orchestra', 'backup', 'tab_taskloop', 'tab_agent_permissions',
+    ]) {
+      await tester.enterText(find.byType(TextField), L10n.t(key));
+      await tester.pump();
+      expect(find.descendant(of: _railList, matching: find.text(L10n.t(key))),
+          findsNothing, reason: key);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   // Subscriptions replaced the Beta-gated Gemini tab in the same rail slot: it
   // is a stable feature (CLIProxyAPI ships inside the app), so no Beta switch is
   // needed to see it — only the models permission, like Providers.

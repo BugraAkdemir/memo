@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -39,6 +40,7 @@ type Vendor struct {
 type Catalog struct {
 	mu     sync.Mutex
 	data   map[string]Vendor
+	users  int // rounds of questions under way (Use)
 	tried  time.Time
 	path   string
 	client *http.Client
@@ -60,6 +62,26 @@ func Shared() *Catalog {
 		shared = New(path, SourceURL, &http.Client{Timeout: 10 * time.Second})
 	}
 	return shared
+}
+
+// WhenNeeded: the catalogue is in memory only while somebody asks it something (Use).
+var WhenNeeded atomic.Bool
+
+// Use is Ensure for one round of questions; done ends it. With WhenNeeded the last
+// one who is done takes the catalogue out of memory. The snapshot on disk stays, so
+// the next round needs the network only when that is old.
+func (c *Catalog) Use(ctx context.Context) (done func()) {
+	c.mu.Lock()
+	c.users++
+	c.mu.Unlock()
+	c.Ensure(ctx)
+	return sync.OnceFunc(func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.users--; c.users == 0 && WhenNeeded.Load() {
+			c.data = nil
+		}
+	})
 }
 
 // Ensure retains the last good disk snapshot on outages and rate-limits retries.

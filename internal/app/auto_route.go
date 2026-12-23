@@ -84,7 +84,7 @@ func codingRequest(s string) bool {
 // autoRouteCandidates never promotes vendor catalog entries to configured models.
 func (a *App) autoRouteCandidates(ctx context.Context) []routeCandidate {
 	catalog := routecatalog.Shared()
-	catalog.Ensure(ctx)
+	defer catalog.Use(ctx)()
 	var out []routeCandidate
 	if a.providerCfgMgr != nil {
 		for _, cfg := range a.providerCfgMgr.GetEnabled() {

@@ -825,8 +825,14 @@ func (a *App) Startup(ctx context.Context) {
 		logx.Printf("config: llama.max_context_tokens=%d overrides the context window of EVERY model (cloud ones too); set it to 0 for the models' real windows", n)
 	}
 	// MEMO_CATALOG_PRELOAD=off skips it (the e2e harness: its tests write their
-	// own catalogue snapshot and must stay offline).
-	if os.Getenv("MEMO_CATALOG_PRELOAD") != "off" {
+	// own catalogue snapshot and must stay offline); =needed reads it only for a
+	// model whose vendor does not say how large its window is, and lets go of it
+	// again: a service that waits all day should not hold 19 MB for that.
+	switch os.Getenv("MEMO_CATALOG_PRELOAD") {
+	case "off":
+	case "needed":
+		routecatalog.WhenNeeded.Store(true)
+	default:
 		goRecover("loadModelCatalog", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()

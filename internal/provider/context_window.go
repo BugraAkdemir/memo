@@ -217,11 +217,15 @@ func providerContextWindow(ctx context.Context, cfg ProviderConfig, model string
 }
 
 // catalogContextWindow reads the models.dev snapshot the app keeps loaded
-// (routecatalog.Shared().Ensure, run at startup). It does not download
+// (routecatalog.Shared().Ensure, run at startup) or, when it is to be read only
+// for a question like this one, reads it now. Otherwise it does not download
 // anything itself, so a unit test or a provider probe never writes a catalogue
 // file as a side effect.
-func catalogContextWindow(_ context.Context, typ ProviderType, endpoint, model string) int {
+func catalogContextWindow(ctx context.Context, typ ProviderType, endpoint, model string) int {
 	c := routecatalog.Shared()
+	if routecatalog.WhenNeeded.Load() {
+		defer c.Use(ctx)()
+	}
 	if vendor, ok := catalogVendor[typ]; ok {
 		if m, ok := c.LookupVendor(vendor, strings.TrimPrefix(model, "models/")); ok && m.Limit.Context > 0 {
 			return m.Limit.Context

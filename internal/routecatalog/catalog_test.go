@@ -69,3 +69,30 @@ func TestLookupVendorIsNotAmbiguousAcrossResellers(t *testing.T) {
 		t.Fatal("unknown vendor matched")
 	}
 }
+
+// A service that waits all day has the catalogue in memory only while it is asked.
+func TestUseWhenNeededLetsGo(t *testing.T) {
+	WhenNeeded.Store(true)
+	defer WhenNeeded.Store(false)
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		w.Write([]byte(`{"one":{"models":{"m":{"id":"m","limit":{"context":1000}}}}}`))
+	}))
+	defer srv.Close()
+	c := New(filepath.Join(t.TempDir(), "cache.json"), srv.URL, srv.Client())
+	first, second := c.Use(context.Background()), c.Use(context.Background())
+	first()
+	first() // once is enough
+	if _, ok := c.LookupVendor("one", "m"); !ok {
+		t.Error("gone while somebody still asks")
+	}
+	second()
+	if c.data != nil {
+		t.Error("kept in memory after the last question")
+	}
+	defer c.Use(context.Background())()
+	if _, ok := c.LookupVendor("one", "m"); !ok || asked != 1 {
+		t.Errorf("not read again from the disk: found %v, %d downloads", ok, asked)
+	}
+}

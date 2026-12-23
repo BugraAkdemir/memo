@@ -477,7 +477,7 @@ confirm every single time before tagging or pushing a tag.
   The gauge shows unknown for 0; prompt budgeting then uses `unknownContextBudget` (128K) which is a safety margin, not capacity. Only the
   selected provider is ever asked (a test pins that). `llama.max_context_tokens` (global override, not in any UI) beats everything: a
   stale value left in `config/config.yaml` showed 16.4K for every cloud model on 5 Nov — check it first when the gauge looks wrong.
-  `MEMO_CATALOG_PRELOAD=off` skips the startup models.dev load (the e2e harness sets it; its tests write their own snapshot).
+  `MEMO_CATALOG_PRELOAD=off` skips the startup models.dev load (the e2e harness sets it; its tests write their own snapshot). `=needed` reads it only while a window is looked up and does not keep it in memory (a service that waits all day).
 - **Quota (`remaining`, `reset_at`, `quota_window` on each model)** has two sources, both read with the token from the
   credential file (it goes only to the vendor, never to the API, logs or UI): Antigravity's catalogue call
   (`fetchAvailableModels` → `quotaInfo.remainingFraction`, per model) and the account meters of Codex

@@ -202,6 +202,9 @@ func TestRestart_OnlyThePersonsChoiceStaysOpen(t *testing.T) {
 			if got := a.getWebServer().GetListenAddr(); got != c.now {
 				t.Fatalf("before the restart: listening on %s, want %s", got, c.now)
 			}
+			if got := a.cfg.RemoteAccess.KeepOpen; got != (c.after == open) {
+				t.Errorf("noted as the person's choice: %v", got)
+			}
 			next := startAgain(t, a)
 			if got := next.getWebServer().GetListenAddr(); got != c.after {
 				t.Errorf("after the restart: listening on %s, want %s; settings %+v", got, c.after, next.cfg.RemoteAccess)

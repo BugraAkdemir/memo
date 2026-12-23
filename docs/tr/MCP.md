@@ -54,6 +54,7 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 - **Memo projesi** olarak kurulmuş (`.memo/`) bir klasörde ajan **yalnız o projenin hafızasını** görür; genel hafızan orada hiç görünmez. Memo klasörü ajanın MCP roots bildiriminden, roots desteklemeyen ajanlarda (Codex) `memo mcp`'nin başlatıldığı çalışma klasöründen öğrenir.
 - Proje dışında istemcinin **hafıza kapsamı** belirler: `general` (varsayılan; yalnız genel hafıza, başka projelerinki asla; eski `none` artık aynı anlama gelir) veya `all` (aşağıda).
 - **`all`** kapsamı bilerek seçebileceğin istisnadır: ajan her şeyi okur (bu proje, genel hafıza, diğer bütün Memo projeleri) ama sonuçlar bölüm bölüm gelir; önce bu proje, her bölümün başında ait olduğu proje yazar ("Another project: … — NOT the current project"). Böylece birbirine çok benzeyen iki proje karışmaz. Kullanıcının hafıza notlarında bu projeye bağladığı bir proje (merkez notta `ilişkili: [[…]]`, iki yönden biri yeter) "Related project — NOT the current project" diye gelir ve önce aranır. Çağrı başına sınırlar: bu proje limitin tamamı, genel hafıza yarısı, diğer her proje 3 sonuç, en fazla 8 başka proje. Kayıtlar yine yalnız bu projeye (proje dışında genel hafızaya) gider.
+- `memory_search` soruya uyanı döndürür: kayıtlı gerçekler ve geçmiş sohbetler birlikte sıralanır, en uygunu önce gelir; her sonuçta ne olduğu ve neyle eşleştiği (kelime, anlam) yazar. Uymayan gerçekler listeye girmez; onları `memory_known_facts` listeler.
 - Memo'nun genel hafıza anahtarı geçerlidir.
 
 ## Güvenlik

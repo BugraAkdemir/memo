@@ -371,24 +371,27 @@ func toMCPItems(rs []memory.MemoryResult, limit int) []mcpserver.MemoryItem {
 		if len(out) == limit {
 			break
 		}
-		out = append(out, mcpserver.MemoryItem{Content: r.Content, Date: r.Timestamp, Tags: r.Tags})
+		out = append(out, mcpserver.MemoryItem{Content: r.Content, Date: r.Timestamp, Tags: r.Tags, Kind: mcpMemoryKind(r), Match: mcpMemoryMatch(r)})
 	}
 	return out
 }
 
 func (b mcpBackend) SearchMemory(ctx context.Context, acc mcpserver.MemoryAccess, query string, limit int) ([]mcpserver.MemoryItem, error) {
+	search := &mcpSearch{a: b.a, query: query, limit: limit}
 	if acc.All {
 		return b.searchPools(acc, limit, func(sc memory.Scope) ([]memory.MemoryResult, error) {
-			return b.a.retrieveMemory(ctx, sc, query), nil
+			return search.in(ctx, sc)
 		})
 	}
 	sc, err := mcpMemoryScope(acc)
 	if err != nil {
 		return nil, err
 	}
-	// The same retrieval a chat turn uses: semantic search with the FTS5
-	// fallback when no embedding backend is up, pinned facts merged first.
-	return toMCPItems(b.a.retrieveMemory(ctx, sc, query), limit), nil
+	rs, err := search.in(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return toMCPItems(rs, limit), nil
 }
 
 func (b mcpBackend) KnownFacts(ctx context.Context, acc mcpserver.MemoryAccess, limit int) ([]mcpserver.MemoryItem, error) {
@@ -412,7 +415,7 @@ func (b mcpBackend) pinnedFacts(ctx context.Context, sc memory.Scope) ([]memory.
 	b.a.storeMu.RLock()
 	defer b.a.storeMu.RUnlock()
 	if b.a.store == nil {
-		return nil, errors.New("memory store not initialized")
+		return nil, errMCPMemoryNotReady
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -427,7 +430,7 @@ func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, 
 	b.a.storeMu.Lock()
 	defer b.a.storeMu.Unlock()
 	if b.a.store == nil {
-		return errors.New("memory store not initialized")
+		return errMCPMemoryNotReady
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()

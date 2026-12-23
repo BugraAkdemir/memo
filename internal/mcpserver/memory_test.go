@@ -164,6 +164,38 @@ func TestMemory_GroupIncludesSave(t *testing.T) {
 	}
 }
 
+func TestMemory_SearchSaysWhatMatchedAndKeepsTheMatchingPart(t *testing.T) {
+	b := newFakeBackend()
+	b.memories[""] = []MemoryItem{{
+		Content: strings.Repeat("İlk konu. ", 300) + "The mirror is made of Beryllium." + strings.Repeat(" more talk", 300),
+		Date:    "2026-11-01T10:00:00Z",
+		Kind:    MemoryKindConversation,
+		Match:   "words",
+	}}
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-gen")
+	text, isErr := call(t, cs, "memory_search", map[string]any{"query": "Beryllium"})
+	if isErr || !strings.Contains(text, "conversation, matched by words)") {
+		t.Fatalf("search = %q", text)
+	}
+	if !strings.Contains(text, "The mirror is made of Beryllium.") || len([]rune(text)) > maxItemChars+200 {
+		t.Fatalf("the matching part was cut away: %q", text)
+	}
+}
+
+func TestExcerpt(t *testing.T) {
+	if got := excerpt("  short ", "x", 10); got != "short" {
+		t.Fatalf("short = %q", got)
+	}
+	long := strings.Repeat("a", 50)
+	if got := excerpt(long, "nothing here", 20); got != strings.Repeat("a", 18)+"…" {
+		t.Fatalf("no match = %q", got)
+	}
+	if got := excerpt(long+"needle", "Needle", 20); !strings.HasPrefix(got, "…") || !strings.HasSuffix(got, "needle") || len([]rune(got)) != 19 {
+		t.Fatalf("match at the end = %q", got)
+	}
+}
+
 func TestMemory_GlobalSwitchOffRefuses(t *testing.T) {
 	b := newFakeBackend()
 	b.memoryOff = true

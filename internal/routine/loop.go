@@ -275,6 +275,7 @@ func (r *RoutineLoop) attempt(ctx context.Context, rt Routine, at, now time.Time
 		saved, err := r.store.Modify(rt.ID, func(s *Routine) {
 			s.LastGeneratedContent = content
 			s.LastGeneratedAt = now
+			s.SentWhatsApp, s.SentTelegram = false, false
 		})
 		if err != nil {
 			return fmt.Errorf("routine: save the result: %w", err)

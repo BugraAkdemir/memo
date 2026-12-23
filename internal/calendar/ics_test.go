@@ -169,6 +169,9 @@ func TestParseRRule_OnlyWhatMeansTheSame(t *testing.T) {
 		"FREQ=MONTHLY;BYDAY=-1FR":                      nil,
 		"FREQ=HOURLY":                                  nil,
 		"FREQ=WEEKLY;BYHOUR=9,12":                      nil,
+		// Numbers no calendar means: neither may keep Memo busy for minutes.
+		"FREQ=DAILY;COUNT=2000000000":              {Freq: RepeatDaily, Interval: 1},
+		"FREQ=YEARLY;INTERVAL=4611686018427387904": nil,
 	} {
 		got := parseRRule(rule, e)
 		if (got == nil) != (want == nil) {
@@ -177,6 +180,21 @@ func TestParseRRule_OnlyWhatMeansTheSame(t *testing.T) {
 		}
 		if got != nil && (got.Freq != want.Freq || got.Interval != want.Interval || got.Until != want.Until || len(got.Days) != len(want.Days)) {
 			t.Errorf("%s = %+v, want %+v", rule, *got, *want)
+		}
+	}
+}
+
+// Text from a mail can hold bytes that are no characters.
+func TestICSWriter_FoldsBytesThatAreNoCharacters(t *testing.T) {
+	w := &icsWriter{}
+	w.line(strings.Repeat("\x80", 200))
+	got := w.b.String()
+	if n := strings.Count(got, "\x80"); n != 200 {
+		t.Errorf("%d of 200 bytes left", n)
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(got, "\r\n"), "\r\n") {
+		if len(line) > 75 {
+			t.Errorf("line of %d bytes", len(line))
 		}
 	}
 }

@@ -19,6 +19,7 @@ var CalendarClient interface {
 type CalendarEvent struct {
 	Title     string
 	StartTime time.Time
+	AllDay    bool
 	Source    string
 }
 
@@ -71,7 +72,11 @@ func GetCalendarEvents(ctx context.Context, argsJSON json.RawMessage, basePath s
 
 	lines := make([]string, 0, len(events))
 	for _, e := range events {
-		lines = append(lines, fmt.Sprintf("%s — %s ("+T("kaynak: ", "source: ")+"%s)", e.StartTime.Format("2006-01-02 15:04"), e.Title, e.Source))
+		when := e.StartTime.Format("2006-01-02 15:04")
+		if e.AllDay {
+			when = e.StartTime.Format("2006-01-02") + T(" (tüm gün)", " (all day)")
+		}
+		lines = append(lines, fmt.Sprintf("%s — %s ("+T("kaynak: ", "source: ")+"%s)", when, e.Title, e.Source))
 	}
 	return strings.Join(lines, "\n"), nil
 }

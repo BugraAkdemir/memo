@@ -200,13 +200,21 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     await _load(silent: true);
   }
 
-  /// The form for a new event on the chosen day, at the next full hour.
+  /// Where a new event starts: on the chosen day at the next full hour. Late in
+  /// the evening that hour is past midnight, which is right only for today.
+  DateTime _newStart() {
+    final now = DateTime.now();
+    final hour = now.hour == 23 && !sameDay(_selected, now) ? 9 : now.hour + 1;
+    return DateTime(_selected.year, _selected.month, _selected.day, hour);
+  }
+
+  /// The form for a new event on the chosen day.
   Future<void> _add({CalendarEvent? initial, String? note}) => showEventForm(
         context,
         initial: initial ??
             CalendarEvent(
               title: '',
-              start: DateTime(_selected.year, _selected.month, _selected.day, DateTime.now().hour + 1),
+              start: _newStart(),
             ),
         note: note,
         onSave: _saveEvent,
@@ -231,7 +239,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       context,
       initial: CalendarEvent(
         title: draft.title.isEmpty ? text : draft.title,
-        start: start ?? DateTime(_selected.year, _selected.month, _selected.day, DateTime.now().hour + 1),
+        start: start ?? _newStart(),
         repeat: draft.repeat,
       ),
       note: L10n.t(start == null

@@ -221,6 +221,10 @@ type RunState struct {
 
 	LastGeneratedContent string    `json:"last_generated_content,omitempty"`
 	LastGeneratedAt      time.Time `json:"last_generated_at"`
+	// SentWhatsApp and SentTelegram mark a channel that already has the last
+	// result while the other one failed: the next try leaves it out.
+	SentWhatsApp bool `json:"sent_whatsapp,omitempty"`
+	SentTelegram bool `json:"sent_telegram,omitempty"`
 
 	// LastError says in words what went wrong with the last run; empty after a
 	// run that worked.

@@ -29,6 +29,10 @@ const (
 	openEnded              = 400 * 24 * time.Hour
 	occurrencesWhenOpen    = 30
 	occurrencesInOneWindow = 1000
+
+	// maxInterval bounds "every n days". A file can say anything, and with a
+	// number that overflows the search for the next date would never end.
+	maxInterval = 1000
 )
 
 var (
@@ -66,6 +70,9 @@ func mondayOf(day time.Time) time.Time {
 // what is wrong with it.
 func (r *Repeat) check(first time.Time) error {
 	r.Interval = max(r.Interval, 1)
+	if r.Interval > maxInterval {
+		return fmt.Errorf("%w: the interval is too long", ErrInvalid)
+	}
 	switch r.Freq {
 	case RepeatWeekly:
 		r.Days = slices.DeleteFunc(slices.Clone(r.Days), func(d int) bool { return d < 0 || d > 6 })
@@ -179,7 +186,9 @@ func (e *Event) normalize() error {
 		first := civil(e.StartTime.In(loc))
 		length := 1
 		if e.EndTime != nil {
-			length = max(daysBetween(first, civil(e.EndTime.In(loc))), 1)
+			// The hour more: loc can be a bare distance from UTC, and the
+			// midnight after a clock change is then still the day before.
+			length = max(daysBetween(first, civil(e.EndTime.In(loc).Add(time.Hour))), 1)
 		}
 		e.StartTime = midnight(first, loc)
 		end := midnight(first.AddDate(0, 0, length), loc)

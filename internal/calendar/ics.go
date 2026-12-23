@@ -32,6 +32,10 @@ const (
 	// icsOwnZone names this computer's zone when its real name is not known; the
 	// VTIMEZONE written along says what it means.
 	icsOwnZone = "Memo-Local"
+
+	// A series said to happen more often than this just goes on: nobody sees its
+	// end, and looking for the last date must not keep Memo busy.
+	icsCountedUpTo = 5000
 )
 
 var icsDays = [7]string{"SU", "MO", "TU", "WE", "TH", "FR", "SA"}
@@ -45,7 +49,7 @@ func (w *icsWriter) line(s string) {
 	room := 75
 	for len(s) > room {
 		cut := room
-		for !utf8.RuneStart(s[cut]) {
+		for cut > room-utf8.UTFMax && !utf8.RuneStart(s[cut]) {
 			cut--
 		}
 		w.b.WriteString(s[:cut] + "\r\n ")
@@ -627,11 +631,13 @@ func parseRRule(rule string, e Event) *Repeat {
 		if err != nil || n < 1 {
 			return nil
 		}
-		r.eachDay(civil(start), civil(start), func(day time.Time) bool {
-			n--
-			until = day.Format(icsDay)
-			return n > 0
-		})
+		if n <= icsCountedUpTo {
+			r.eachDay(civil(start), civil(start), func(day time.Time) bool {
+				n--
+				until = day.Format(icsDay)
+				return n > 0
+			})
+		}
 	}
 	if until == "" {
 		return r

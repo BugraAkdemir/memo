@@ -127,6 +127,7 @@ func TestAdd_RefusesARepeatThatNeverHappens(t *testing.T) {
 		{Freq: "sometimes"},
 		{Freq: RepeatDaily, Until: "2026-12-22"},
 		{Freq: RepeatDaily, Until: "soon"},
+		{Freq: RepeatYearly, Interval: 1 << 62},
 	} {
 		if _, err := s.Add(context.Background(), Event{Title: "x", StartTime: start, Repeat: &rule}); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%+v: err = %v, want ErrInvalid", rule, err)
@@ -357,6 +358,24 @@ func TestAllDay_IsAWholeDayAndRemindsInTheMorning(t *testing.T) {
 		if len(due) != want {
 			t.Errorf("at %s: %d reminders, want %d", at, len(due), want)
 		}
+	}
+}
+
+// Where nobody knows the person's zone there is only the distance from UTC, and
+// that changes on the night the clocks do.
+func TestAllDay_KeepsItsDaysOverAClockChange(t *testing.T) {
+	s, cleanup := newTestStore(t)
+	defer cleanup()
+	winter, summer := time.FixedZone("", 3600), time.FixedZone("", 2*3600)
+	end := time.Date(2027, 3, 30, 0, 0, 0, 0, summer)
+	e, err := s.Add(context.Background(), Event{
+		Title: "Trip", AllDay: true, StartTime: time.Date(2027, 3, 27, 0, 0, 0, 0, winter), EndTime: &end, TimeZone: "+01:00",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.EndTime.Sub(e.StartTime); got != 3*24*time.Hour {
+		t.Errorf("three days became %v", got)
 	}
 }
 

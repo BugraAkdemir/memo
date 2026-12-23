@@ -42,6 +42,7 @@ func TestGetCalendarEvents_NotInitialized(t *testing.T) {
 func TestGetCalendarEvents_ReturnsRealEvents(t *testing.T) {
 	fake := &fakeCalendarClient{events: []CalendarEvent{
 		{Title: "Dentist appointment", StartTime: time.Date(2026, 7, 18, 15, 0, 0, 0, time.Local), Source: "chat"},
+		{Title: "Birthday", StartTime: time.Date(2026, 7, 19, 0, 0, 0, 0, time.Local), AllDay: true, Source: "import"},
 	}}
 	old := CalendarClient
 	CalendarClient = fake
@@ -53,6 +54,9 @@ func TestGetCalendarEvents_ReturnsRealEvents(t *testing.T) {
 	}
 	if !strings.Contains(got, "Dentist appointment") {
 		t.Errorf("GetCalendarEvents() = %q, want it to contain the real event title", got)
+	}
+	if strings.Contains(got, "00:00") || !strings.Contains(got, "2026-07-19") {
+		t.Errorf("GetCalendarEvents() = %q, a whole day does not begin at midnight for the person", got)
 	}
 }
 

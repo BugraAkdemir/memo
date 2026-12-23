@@ -259,6 +259,31 @@ func TestTick_FailedDeliverySendsTheSameResult(t *testing.T) {
 	}
 }
 
+// Which channel already had a result says nothing about the next one.
+func TestTick_ANewResultGoesToEveryChannelAgain(t *testing.T) {
+	sends := 0
+	loop, st := newTestLoop(t, func(context.Context, Routine) (string, error) { return "today's", nil },
+		func(_ context.Context, r Routine, _ string) error {
+			sends++
+			if r.SentWhatsApp || r.SentTelegram {
+				t.Errorf("left out a channel: %+v", r.RunState)
+			}
+			return nil
+		})
+	state := longAgo
+	state.SentWhatsApp = true
+	if _, err := st.Create(Routine{
+		Schedule: Schedule{TimeOfDay: "08:00"}, DeliveryWhatsApp: true, DeliveryTelegram: true, Enabled: true, RunState: state,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	loop.tick(context.Background(), at(17, 8, 0))
+	loop.waitIdle()
+	if sends != 1 {
+		t.Errorf("sent %d times, want 1", sends)
+	}
+}
+
 // What the person changes while a routine runs must survive the end of the run.
 func TestTick_SwitchingOffDuringARunSticks(t *testing.T) {
 	var st *Store

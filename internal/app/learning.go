@@ -389,6 +389,7 @@ func (a calendarToolAdapter) ListEvents(ctx context.Context, from, to time.Time)
 		out[i] = tools.CalendarEvent{
 			Title:     e.Title,
 			StartTime: e.StartTime,
+			AllDay:    e.AllDay,
 			Source:    string(e.Source),
 		}
 	}

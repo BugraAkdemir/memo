@@ -448,7 +448,7 @@ class PatternCard extends ConsumerWidget {
                     const SizedBox(width: 4),
                     Text(
                       '$confPct%',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: confColor, fontFamily: 'JetBrains Mono'),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: confColor, fontFamily: MemoTheme.monoFont),
                     ),
                   ],
                 ),
@@ -501,7 +501,7 @@ class PatternCard extends ConsumerWidget {
         children: [
           Icon(icon, size: 10, color: theme.textDim),
           const SizedBox(width: 3),
-          Text(text, style: TextStyle(fontSize: 10, color: theme.textDim, fontFamily: 'JetBrains Mono')),
+          Text(text, style: TextStyle(fontSize: 10, color: theme.textDim, fontFamily: MemoTheme.monoFont)),
         ],
       ),
     );

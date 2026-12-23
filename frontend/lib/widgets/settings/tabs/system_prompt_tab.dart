@@ -127,7 +127,7 @@ class SystemPromptTabState extends ConsumerState<SystemPromptTab> {
                 TextField(
                   controller: _controller,
                   maxLines: 12,
-                  style: TextStyle(fontSize: 13, fontFamily: 'JetBrains Mono'),
+                  style: TextStyle(fontSize: 13, fontFamily: MemoTheme.monoFont),
                   decoration: InputDecoration(alignLabelWithHint: true),
                 ),
                 SizedBox(height: 16),

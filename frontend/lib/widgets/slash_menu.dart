@@ -338,7 +338,7 @@ class _SlashRowState extends State<_SlashRow> {
                       style: TextStyle(
                         fontSize: 11,
                         color: c.textDim,
-                        fontFamily: 'JetBrains Mono',
+                        fontFamily: MemoTheme.monoFont,
                       ),
                     ),
                   ],

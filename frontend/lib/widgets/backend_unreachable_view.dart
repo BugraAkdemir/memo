@@ -111,7 +111,7 @@ class BackendUnreachableView extends ConsumerWidget {
               Container(
                 width: 64,
                 height: 64,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: MemoTheme.accentPale,
                   shape: BoxShape.circle,
                 ),
@@ -316,7 +316,7 @@ class ChangeServerDialogState extends ConsumerState<ChangeServerDialog> {
                     : '192.168.1.50:8090',
                 prefixIcon: const Icon(Icons.link, size: 18),
               ),
-              style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 14),
+              style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 14),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -326,7 +326,7 @@ class ChangeServerDialogState extends ConsumerState<ChangeServerDialog> {
                 hintText: 'memo-...',
                 prefixIcon: const Icon(Icons.vpn_key_outlined, size: 18),
               ),
-              style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 14),
+              style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 14),
             ),
             const SizedBox(height: 6),
             Text(

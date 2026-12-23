@@ -67,7 +67,7 @@ class _McpApprovalWatcherState extends ConsumerState<McpApprovalWatcher> {
           content: SizedBox(
             width: 560,
             child: SingleChildScrollView(
-              child: SelectableText(ap.message, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+              child: SelectableText(ap.message, style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12)),
             ),
           ),
           actions: [

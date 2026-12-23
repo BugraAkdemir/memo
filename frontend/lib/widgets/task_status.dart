@@ -54,9 +54,9 @@ class TaskStatusBadge extends StatelessWidget {
 Widget taskItemStatusIcon(BuildContext context, String status) {
   switch (status) {
     case 'done':
-      return const Icon(Icons.check_circle, size: 18, color: MemoTheme.green);
+      return Icon(Icons.check_circle, size: 18, color: MemoTheme.green);
     case 'stuck':
-      return const Icon(Icons.error, size: 18, color: MemoTheme.red);
+      return Icon(Icons.error, size: 18, color: MemoTheme.red);
     case 'running':
       return const SizedBox(
         width: 18,

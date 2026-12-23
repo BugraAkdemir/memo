@@ -47,9 +47,9 @@ class PermissionHistory extends ConsumerWidget {
                   ),
                 );
               },
-              icon: const Icon(Icons.delete_sweep, color: MemoTheme.red),
+              icon: Icon(Icons.delete_sweep, color: MemoTheme.red),
               label: Text(L10n.t('clear_all'),
-                  style: const TextStyle(color: MemoTheme.red)),
+                  style: TextStyle(color: MemoTheme.red)),
             ),
           ],
         ),

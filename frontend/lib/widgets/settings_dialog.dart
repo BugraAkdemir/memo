@@ -8,6 +8,7 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../providers/permissions_provider.dart';
 import '../providers/settings_provider.dart';
+import 'settings/tabs/appearance_tab.dart';
 import 'settings/tabs/general_tab.dart';
 import 'settings/tabs/system_prompt_tab.dart';
 import 'settings/tabs/incognito_prompt_tab.dart';
@@ -68,6 +69,9 @@ class SettingsDialog extends ConsumerStatefulWidget {
   /// "chat with Memo through another app" purpose.
   static const telegramTabIndex = 23;
 
+  /// Index of the Appearance tab.
+  static const appearanceTabIndex = 30;
+
   /// Index of the Live Mode tab — graduated out of Beta Features (16) into
   /// its own standalone tab, see docs/plans/PLAN_live_mode_v2.md.
   static const liveModeTabIndex = 24;
@@ -112,13 +116,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     'lib/icon/slash/globe.svg', // Web chat (Beta)
     'lib/icon/slash/shield-check.svg', // Privacy
     'lib/icon/slash/chat-text.svg', // Mail and autonomy
+    'lib/icon/slash/palette.svg', // Appearance
   ];
 
   /// Tab indices grouped under an eyebrow header, in sidebar display order.
-  /// Every index 0..29 must appear exactly once — covered by
+  /// Every index 0..30 must appear exactly once — covered by
   /// settings_dialog_test.dart's group-coverage test.
   static const _groups = [
-    ('settings_group_general', [0, 24, 28]),
+    ('settings_group_general', [0, 30, 24, 28]),
     ('settings_group_providers', [5, 25, 6, 27]),
     ('settings_group_prompts', [1, 2, 26, 10]),
     ('settings_group_memory', [3, 21, 9, 4]),
@@ -159,6 +164,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     L10n.t('tab_web_chat'),
     L10n.t('tab_privacy'),
     L10n.t('mail_autonomy_tab'),
+    L10n.t('tab_appearance'),
   ];
 
   /// Tab indices hidden for the current session's account permissions
@@ -406,6 +412,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       case 27: return const WebChatTab();
       case 28: return const PrivacyTab();
       case 29: return const MailAutonomyTab();
+      case 30: return const AppearanceTab();
       default: return const SizedBox.shrink();
     }
   }
@@ -448,7 +455,7 @@ class _SettingsSearchField extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-            borderSide: const BorderSide(color: MemoTheme.accent, width: 1.5),
+            borderSide: BorderSide(color: MemoTheme.accent, width: 1.5),
           ),
         ),
       ),

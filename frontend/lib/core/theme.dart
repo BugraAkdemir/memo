@@ -1,11 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Token bundle for one theme. Carried on [ThemeData] as a [ThemeExtension] so
-/// `MemoTheme.of(context)` resolves correctly even though both Memo themes use
-/// `Brightness.dark` (the mid-tone "Pewter" and the deeper "Night" share the
-/// same brightness, so we can't tell them apart by brightness alone).
+import 'appearance.dart';
+
+export 'appearance.dart';
+
+part 'palettes.dart';
+
+/// Token bundle for one theme: one palette in one brightness, adjusted to the
+/// active design. Carried on [ThemeData] as a [ThemeExtension] and read with
+/// `MemoTheme.of(context)`.
 class ThemeColors extends ThemeExtension<ThemeColors> {
+  final Brightness brightness;
   final Color bgApp; // surface-0 (deepest)
   final Color bgPanel; // surface-1
   final Color bgElement; // surface-2
@@ -18,14 +24,28 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
   final Color borderSoft;
   final Color borderHover;
 
-  // Glass (Apple-style frosted) extras. Dark themes leave these at their
-  // defaults (isGlass=false) so they render exactly as before; only the Glass
-  // Light theme opts in.
+  // Accent and functional colours. They differ between light and dark (a
+  // bronze that reads well on graphite is far too pale on white), which is
+  // why they live here; `MemoTheme.accent` & co. return the active ones.
+  final Color accent;
+  final Color accentLight;
+  final Color green;
+  final Color red;
+  final Color orange;
+  final Color brown;
+
+  // Navigation and chat list float as rounded cards instead of sitting flush
+  // against the window edge (see Appearance.floatsIn).
+  final bool floating;
+
+  // Glass (frosted) extras: translucent panels over a gradient. Only the
+  // classic design's light mode uses them.
   final bool isGlass;
   final Gradient? backgroundGradient; // painted behind everything so blur reads
   final double glassBlur; // BackdropFilter sigma for glass surfaces
 
   const ThemeColors({
+    required this.brightness,
     required this.bgApp,
     required this.bgPanel,
     required this.bgElement,
@@ -37,6 +57,13 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
     required this.textInverse,
     required this.borderSoft,
     required this.borderHover,
+    required this.accent,
+    required this.accentLight,
+    required this.green,
+    required this.red,
+    required this.orange,
+    required this.brown,
+    this.floating = false,
     this.isGlass = false,
     this.backgroundGradient,
     this.glassBlur = 0,
@@ -44,6 +71,7 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
 
   @override
   ThemeColors copyWith({
+    Brightness? brightness,
     Color? bgApp,
     Color? bgPanel,
     Color? bgElement,
@@ -55,11 +83,19 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
     Color? textInverse,
     Color? borderSoft,
     Color? borderHover,
+    Color? accent,
+    Color? accentLight,
+    Color? green,
+    Color? red,
+    Color? orange,
+    Color? brown,
+    bool? floating,
     bool? isGlass,
     Gradient? backgroundGradient,
     double? glassBlur,
   }) {
     return ThemeColors(
+      brightness: brightness ?? this.brightness,
       bgApp: bgApp ?? this.bgApp,
       bgPanel: bgPanel ?? this.bgPanel,
       bgElement: bgElement ?? this.bgElement,
@@ -71,6 +107,13 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
       textInverse: textInverse ?? this.textInverse,
       borderSoft: borderSoft ?? this.borderSoft,
       borderHover: borderHover ?? this.borderHover,
+      accent: accent ?? this.accent,
+      accentLight: accentLight ?? this.accentLight,
+      green: green ?? this.green,
+      red: red ?? this.red,
+      orange: orange ?? this.orange,
+      brown: brown ?? this.brown,
+      floating: floating ?? this.floating,
       isGlass: isGlass ?? this.isGlass,
       backgroundGradient: backgroundGradient ?? this.backgroundGradient,
       glassBlur: glassBlur ?? this.glassBlur,
@@ -81,6 +124,7 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
   ThemeColors lerp(ThemeColors? other, double t) {
     if (other == null) return this;
     return ThemeColors(
+      brightness: t < 0.5 ? brightness : other.brightness,
       bgApp: Color.lerp(bgApp, other.bgApp, t)!,
       bgPanel: Color.lerp(bgPanel, other.bgPanel, t)!,
       bgElement: Color.lerp(bgElement, other.bgElement, t)!,
@@ -92,6 +136,13 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
       textInverse: Color.lerp(textInverse, other.textInverse, t)!,
       borderSoft: Color.lerp(borderSoft, other.borderSoft, t)!,
       borderHover: Color.lerp(borderHover, other.borderHover, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+      accentLight: Color.lerp(accentLight, other.accentLight, t)!,
+      green: Color.lerp(green, other.green, t)!,
+      red: Color.lerp(red, other.red, t)!,
+      orange: Color.lerp(orange, other.orange, t)!,
+      brown: Color.lerp(brown, other.brown, t)!,
+      floating: t < 0.5 ? floating : other.floating,
       isGlass: t < 0.5 ? isGlass : other.isGlass,
       backgroundGradient: t < 0.5 ? backgroundGradient : other.backgroundGradient,
       glassBlur: glassBlur + (other.glassBlur - glassBlur) * t,
@@ -99,91 +150,112 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
   }
 }
 
-/// Memo themes — a warm, premium "second brain" identity with a single muted
-/// bronze accent. Two variants share these tokens: the deep graphite "Night"
-/// dark theme and the Apple-style frosted "Glass Light" theme.
+/// The active look: a design (shapes and layout), a palette (colours) and a
+/// brightness.
+///
+/// The tokens are static getters on purpose: hundreds of widgets read
+/// `MemoTheme.accent` or `MemoTheme.radiusMd` without a BuildContext. MemoApp
+/// calls [activate] before it builds the tree and marks every widget for
+/// rebuild when something changed (main.dart), so they always agree with [of].
+/// They can change at run time, so they are not `const`: an expression that
+/// uses one cannot be `const` either.
 class MemoTheme {
   MemoTheme._();
 
-  static const Color _inkMain = Color(0xFFECE9E3);
-  static const Color _inkSecondary = Color(0xFFCFCBC3);
-  static const Color _inkInverse = Color(0xFF241F18); // text on bronze
+  static Appearance _appearance = const Appearance();
+  static Brightness _brightness = Brightness.light;
+  static ThemeColors _colors = resolve(_appearance, _brightness);
+  static final Map<Brightness, ThemeData> _themes = {};
+  static int _revision = 0;
 
-  static const Color _lineSoft = Color(0x14FFFFFF); // ~8% white
-  static const Color _lineStrong = Color(0x29FFFFFF); // ~16% white
+  static Appearance get appearance => _appearance;
 
-  // ─── Night (deeper variant) ───────────────────────────────────
-  static const ThemeColors _night = ThemeColors(
-    bgApp: Color(0xFF1E2024),
-    bgPanel: Color(0xFF25282D),
-    bgElement: Color(0xFF2D3036),
-    bgHover: Color(0xFF383C43),
-    textMain: _inkMain,
-    textSecondary: _inkSecondary,
-    textMuted: Color(0xFFABA79F),
-    textDim: Color(0xFF7C7A73),
-    textInverse: _inkInverse,
-    borderSoft: _lineSoft,
-    borderHover: _lineStrong,
-  );
+  /// Measurements of the active design.
+  static DesignSpec get design => _appearance.design.spec;
 
-  // ─── Glass Light (Apple-style frosted) ───────────────────────
-  // A true light theme built from translucent white surfaces over a soft warm
-  // gradient. Surfaces read as frosted glass once BackdropFilter is applied by
-  // GlassSurface; the gradient below gives the blur something to diffuse.
-  static const Gradient _glassBg = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [Color(0xFFF5F0E9), Color(0xFFF1ECEF), Color(0xFFEDE8F0)],
-    stops: [0.0, 0.55, 1.0],
-  );
+  /// Colours of the active palette in the active brightness.
+  static ThemeColors get colors => _colors;
 
-  static const ThemeColors _glassLight = ThemeColors(
-    bgApp: Color(0xFFF2EDE6), // fallback base; the gradient paints over it
-    bgPanel: Color(0xD9FFFFFF), // ~85% white frosted surface
-    bgElement: Color(0xB3FFFFFF), // ~70%
-    bgHover: Color(0x99FFFFFF), // ~60%
-    textMain: Color(0xFF2A2723),
-    textSecondary: Color(0xFF5C5750),
-    textMuted: Color(0xFF6E685F),
-    textDim: Color(0xFF8A847B),
-    textInverse: Color(0xFFFFFFFF), // text on bronze
-    borderSoft: Color(0xB3FFFFFF), // ~70% white rim
-    borderHover: Color(0xE6FFFFFF),
-    isGlass: true,
-    backgroundGradient: _glassBg,
-    glassBlur: 24,
-  );
+  /// Goes up with every change — a cheap key for caches built from tokens.
+  static int get revision => _revision;
 
-  /// Active token set for the current theme, read from the ThemeExtension.
-  static ThemeColors of(BuildContext context) {
-    return Theme.of(context).extension<ThemeColors>() ?? _glassLight;
+  /// Makes [appearance] in [brightness] the active look. Returns whether
+  /// anything changed; the caller then has to rebuild the widget tree.
+  static bool activate(Appearance appearance, Brightness brightness) {
+    if (appearance == _appearance && brightness == _brightness) return false;
+    if (appearance != _appearance) _themes.clear();
+    _appearance = appearance;
+    _brightness = brightness;
+    _colors = resolve(appearance, brightness);
+    _revision++;
+    return true;
   }
 
-  /// Token sets for preview outside a build context (e.g. setup wizard).
-  static const ThemeColors dark = _night;
-  static const ThemeColors light = _glassLight;
+  /// The colours [appearance] has in [brightness], without activating it —
+  /// previews in Settings and the setup wizard draw themselves with this.
+  static ThemeColors resolve(Appearance appearance, Brightness brightness) {
+    final set = _palettes[appearance.effectivePalette]!;
+    final base = brightness == Brightness.dark ? set.dark : set.light;
+    if (appearance.design != MemoDesign.classic || brightness == Brightness.dark) {
+      return base.copyWith(floating: appearance.floatsIn(brightness));
+    }
+    // Classic light: frosted panels over a soft gradient, which gives the
+    // blur (GlassSurface) something to diffuse.
+    return base.copyWith(
+      floating: true,
+      isGlass: true,
+      bgPanel: base.bgPanel.withValues(alpha: 0.85),
+      bgElement: base.bgElement.withValues(alpha: 0.80),
+      bgHover: base.bgHover.withValues(alpha: 0.80),
+      glassBlur: 24,
+      backgroundGradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          base.bgApp,
+          Color.alphaBlend(base.accent.withValues(alpha: 0.05), base.bgApp),
+          base.bgElement,
+        ],
+        stops: const [0.0, 0.55, 1.0],
+      ),
+    );
+  }
 
-  // ─── Theme-independent constants ──────────────────────────────
+  /// Colours for the theme around [context].
+  static ThemeColors of(BuildContext context) {
+    return Theme.of(context).extension<ThemeColors>() ?? _colors;
+  }
 
-  // Bronze accent — muted, premium, NOT neon and NOT the old bright gold.
-  static const Color accent = Color(0xFFB08D57);
-  static const Color accentLight = Color(0xFFC6A06A);
-  static const Color accentPale = Color(0xFFC6A06A); // applied with alpha
-  static const Color accentMuted = Color(0x24B08D57); // ~14% bronze
-  static const Color accentHover = Color(0xFFC6A06A);
+  /// The active look in one fixed brightness, for places outside a themed
+  /// context (setup wizard previews, the Android system bars).
+  static ThemeColors get dark => resolve(_appearance, Brightness.dark);
+  static ThemeColors get light => resolve(_appearance, Brightness.light);
 
-  // Functional — softened, no neon.
-  static const Color green = Color(0xFF6FA07B);
-  static const Color red = Color(0xFFC4736B);
-  static const Color successGreen = Color(0xFF6FA07B);
-  static const Color warningOrange = Color(0xFFC99A5B);
-  static const Color warmBrown = Color(0xFF8A7B63);
+  // ─── Active tokens ────────────────────────────────────────────
 
-  // Radius
-  static const double radiusSm = 8;
-  static const double radiusMd = 14;
-  static const double radiusLg = 20;
+  static Color get accent => _colors.accent;
+  static Color get accentLight => _colors.accentLight;
+  static Color get accentHover => _colors.accentLight;
+
+  /// Accent tints: selected rows and soft fills, and the slightly stronger
+  /// one behind an accent-coloured mark.
+  static Color get accentMuted => _colors.accent.withValues(alpha: 0.14);
+  static Color get accentPale => _colors.accent.withValues(alpha: 0.20);
+
+  static Color get green => _colors.green;
+  static Color get successGreen => _colors.green;
+  static Color get red => _colors.red;
+  static Color get warningOrange => _colors.orange;
+  static Color get warmBrown => _colors.brown;
+
+  static double get radiusSm => design.radiusSm;
+  static double get radiusMd => design.radiusMd;
+  static double get radiusLg => design.radiusLg;
+  static double get radiusButton => design.radiusButton ?? design.radiusSm;
+
+  /// Bundled monospace font: code, file names, technical values — and the
+  /// whole interface in the console design.
+  static const String monoFont = 'JetBrains Mono';
 
   // Below this width, screens with a fixed-width sidebar (ChatSidebar,
   // _AgentSidebar) move it into a Drawer instead of showing it inline, and
@@ -191,41 +263,41 @@ class MemoTheme {
   // drawer — see app_shell.dart/chat_screen.dart/agent_screen.dart.
   static const double mobileNavBreakpoint = 600;
 
-  // ─── Shadows (deep, for a dark mid-tone surface) ──────────────
-  static List<BoxShadow> get shadowSm => [
-        const BoxShadow(
-          color: Color(0x33000000),
-          blurRadius: 8,
-          offset: Offset(0, 2),
-        ),
-      ];
+  // ─── Shadows ──────────────────────────────────────────────────
+  // Black on dark surfaces; a much lighter tint of the text colour on light
+  // ones, where black at the same strength looks dirty. None in flat designs.
+  static List<BoxShadow> _shadow(double blur, double dy, double onDark, double onLight) {
+    if (!design.shadows) return const [];
+    final dark = _brightness == Brightness.dark;
+    return [
+      BoxShadow(
+        color: (dark ? Colors.black : _colors.textMain)
+            .withValues(alpha: dark ? onDark : onLight),
+        blurRadius: blur,
+        offset: Offset(0, dy),
+      ),
+    ];
+  }
 
-  static List<BoxShadow> get shadowMd => [
-        const BoxShadow(
-          color: Color(0x40000000),
-          blurRadius: 16,
-          offset: Offset(0, 4),
-        ),
-      ];
-
-  static List<BoxShadow> get shadowLg => [
-        const BoxShadow(
-          color: Color(0x4D000000),
-          blurRadius: 32,
-          offset: Offset(0, 8),
-        ),
-      ];
+  static List<BoxShadow> get shadowSm => _shadow(8, 2, 0.20, 0.06);
+  static List<BoxShadow> get shadowMd => _shadow(16, 4, 0.25, 0.08);
+  static List<BoxShadow> get shadowLg => _shadow(32, 8, 0.30, 0.10);
 
   // ─── Typography ───────────────────────────────────────────────
   // Schibsted Grotesk for display/headline/title (characterful, premium,
   // strong numerals for the download %); Inter for body/label legibility.
-  static TextTheme _buildTextTheme(ThemeColors c) {
+  static TextTheme _buildTextTheme(ThemeColors c, DesignSpec design) {
     // Fonts are bundled in assets/fonts/ so desktop and offline launches never
     // stall on or require HTTP fetches to fonts.gstatic.com.
     GoogleFonts.config.allowRuntimeFetching = false;
-    final base = ThemeData(
-      brightness: c.isGlass ? Brightness.light : Brightness.dark,
-    ).textTheme;
+    final base = ThemeData(brightness: c.brightness).textTheme;
+    if (design.monospace) {
+      return base.apply(
+        fontFamily: monoFont,
+        bodyColor: c.textMain,
+        displayColor: c.textMain,
+      );
+    }
     final body = GoogleFonts.interTextTheme(base);
     final display = GoogleFonts.schibstedGroteskTextTheme(base);
 
@@ -242,39 +314,47 @@ class MemoTheme {
         .apply(bodyColor: c.textMain, displayColor: c.textMain);
   }
 
-  // ─── ThemeData builder (shared by Pewter & Night) ─────────────
-  static ThemeData _build(ThemeColors c) {
-    final textTheme = _buildTextTheme(c);
+  // ─── ThemeData builder ────────────────────────────────────────
+  static ThemeData _build(ThemeColors c, DesignSpec design) {
+    final textTheme = _buildTextTheme(c, design);
+    final button = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(design.radiusButton ?? design.radiusSm),
+    );
+    final small = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(design.radiusSm),
+    );
 
-    final scheme = c.isGlass
+    final scheme = c.brightness == Brightness.light
         ? ColorScheme.light(
             surface: c.bgApp,
             onSurface: c.textMain,
-            primary: accent,
+            primary: c.accent,
             onPrimary: c.textInverse,
-            secondary: accentLight,
+            secondary: c.accentLight,
             onSecondary: c.textInverse,
-            tertiary: warmBrown,
-            error: red,
+            tertiary: c.brown,
+            error: c.red,
             outline: c.borderSoft,
             surfaceContainerHighest: c.bgPanel,
           )
         : ColorScheme.dark(
             surface: c.bgApp,
             onSurface: c.textMain,
-            primary: accent,
+            primary: c.accent,
             onPrimary: c.textInverse,
-            secondary: accentLight,
+            secondary: c.accentLight,
             onSecondary: c.textInverse,
-            tertiary: warmBrown,
-            error: red,
+            tertiary: c.brown,
+            error: c.red,
             outline: c.borderSoft,
             surfaceContainerHighest: c.bgPanel,
           );
 
     return ThemeData(
       useMaterial3: true,
-      brightness: c.isGlass ? Brightness.light : Brightness.dark,
+      brightness: c.brightness,
+      fontFamily: design.monospace ? monoFont : null,
+      visualDensity: design.density,
       scaffoldBackgroundColor: c.bgApp,
       extensions: [c],
       colorScheme: scheme,
@@ -293,7 +373,7 @@ class MemoTheme {
         color: c.bgPanel,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
+          borderRadius: BorderRadius.circular(design.radiusMd),
           side: BorderSide(color: c.borderSoft),
         ),
       ),
@@ -302,44 +382,49 @@ class MemoTheme {
         fillColor: c.bgElement,
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
+          borderRadius: BorderRadius.circular(design.radiusMd),
           borderSide: BorderSide(color: c.borderSoft),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
+          borderRadius: BorderRadius.circular(design.radiusMd),
           borderSide: BorderSide(color: c.borderSoft),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusMd),
-          borderSide: const BorderSide(color: accent, width: 1.5),
+          borderRadius: BorderRadius.circular(design.radiusMd),
+          borderSide: BorderSide(color: c.accent, width: 1.5),
         ),
         hintStyle: textTheme.bodyMedium?.copyWith(color: c.textDim),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: accent,
+          backgroundColor: c.accent,
           foregroundColor: c.textInverse,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusSm),
-          ),
+          shape: button,
           textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: c.textMain,
-          side: BorderSide(color: c.borderSoft),
+          side: BorderSide(color: c.borderHover),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusSm),
-          ),
+          shape: button,
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(shape: button),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(shape: button),
+      ),
+      chipTheme: ChipThemeData(shape: small),
+      popupMenuTheme: PopupMenuThemeData(shape: small),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: accent,
+          shape: button,
+          foregroundColor: c.accent,
           textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
         ),
       ),
@@ -354,11 +439,10 @@ class MemoTheme {
         space: 0,
       ),
       dialogTheme: DialogThemeData(
-        // Dialogs need to stay readable, so glass uses a near-opaque frosted
-        // white instead of the translucent panel token.
-        backgroundColor: c.isGlass ? const Color(0xF2FFFFFF) : c.bgPanel,
+        // Dialogs stay opaque: glass panels are translucent.
+        backgroundColor: c.bgPanel.withValues(alpha: 1),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusLg),
+          borderRadius: BorderRadius.circular(design.radiusLg),
         ),
         titleTextStyle: textTheme.titleLarge?.copyWith(
           fontWeight: FontWeight.w600,
@@ -368,7 +452,7 @@ class MemoTheme {
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
           color: c.bgHover,
-          borderRadius: BorderRadius.circular(radiusSm),
+          borderRadius: BorderRadius.circular(design.radiusSm),
           border: Border.all(color: c.borderSoft),
         ),
         textStyle: textTheme.bodySmall?.copyWith(color: c.textMain),
@@ -382,16 +466,18 @@ class MemoTheme {
         backgroundColor: c.bgHover,
         contentTextStyle: textTheme.bodyMedium?.copyWith(color: c.textMain),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusSm),
+          borderRadius: BorderRadius.circular(design.radiusSm),
         ),
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  /// Light theme — Glass Light (Apple-style frosted). Shown for light/system-light.
-  static ThemeData get themeData => _build(_glassLight);
+  static ThemeData _themeFor(Brightness brightness) => _themes.putIfAbsent(
+      brightness, () => _build(resolve(_appearance, brightness), design));
 
-  /// Deeper variant — Night. Shown for dark/system-dark modes.
-  static ThemeData get darkThemeData => _build(_night);
+  /// ThemeData of the active look. Cached until the look changes: MaterialApp
+  /// animates every time it is handed a different object.
+  static ThemeData get themeData => _themeFor(Brightness.light);
+  static ThemeData get darkThemeData => _themeFor(Brightness.dark);
 }

@@ -79,20 +79,23 @@ class EngineStrip extends ConsumerWidget {
     final secondSlotHasContent = embRunning || memoryEnabled;
 
     return Container(
-      height: 40,
-      // Floating rounded glass pill in Glass Light; flush top-bordered bar in dark.
-      margin: c.isGlass
+      height: MemoTheme.design.shadows ? 40 : 30,
+      // A floating rounded pill in floating designs; a flush, top-bordered bar
+      // in the others (without a line in the page design, which has no panels).
+      margin: c.floating
           ? const EdgeInsets.fromLTRB(12, 0, 12, 8)
           : EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      clipBehavior: c.isGlass ? Clip.antiAlias : Clip.none,
-      decoration: c.isGlass
+      clipBehavior: c.floating ? Clip.antiAlias : Clip.none,
+      decoration: c.floating
           ? BoxDecoration(
               color: c.bgPanel,
               borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
               border: Border.all(color: c.borderSoft),
               boxShadow: MemoTheme.shadowLg,
             )
+          : MemoTheme.design.messages == MessageLayout.page
+          ? BoxDecoration(color: c.bgApp)
           : BoxDecoration(
               color: c.bgPanel,
               border: Border(top: BorderSide(color: c.borderSoft)),
@@ -176,10 +179,10 @@ class EngineStrip extends ConsumerWidget {
                         children: [
                           Container(
                             width: 7, height: 7,
-                            decoration: const BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
                           ),
                           const SizedBox(width: 6),
-                          const Icon(Icons.auto_awesome, size: 13, color: MemoTheme.green),
+                          Icon(Icons.auto_awesome, size: 13, color: MemoTheme.green),
                           const SizedBox(width: 4),
                           Text(
                             L10n.t('auto_permission_short'),
@@ -197,10 +200,10 @@ class EngineStrip extends ConsumerWidget {
                       children: [
                         Container(
                           width: 7, height: 7,
-                          decoration: const BoxDecoration(color: MemoTheme.accent, shape: BoxShape.circle),
+                          decoration: BoxDecoration(color: MemoTheme.accent, shape: BoxShape.circle),
                         ),
                         const SizedBox(width: 8),
-                        const SvgIcon('music-notes',
+                        SvgIcon('music-notes',
                             size: 13, color: MemoTheme.accent),
                         const SizedBox(width: 4),
                         Text(
@@ -279,7 +282,7 @@ class _LiveIndicator extends StatelessWidget {
         Container(
           width: 7,
           height: 7,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
               color: MemoTheme.green, shape: BoxShape.circle),
         ),
         const SizedBox(width: 8),
@@ -327,7 +330,7 @@ class _CLIModeIndicator extends StatelessWidget {
         Container(
           width: 7,
           height: 7,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
               color: MemoTheme.accent, shape: BoxShape.circle),
         ),
         const SizedBox(width: 8),
@@ -365,11 +368,11 @@ class _ApiProviderIndicator extends StatelessWidget {
             Container(
               width: 7,
               height: 7,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                   color: MemoTheme.green, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
-            const Icon(Icons.auto_awesome_outlined,
+            Icon(Icons.auto_awesome_outlined,
                 size: 15, color: MemoTheme.accent),
             const SizedBox(width: 6),
             ConstrainedBox(
@@ -426,7 +429,7 @@ class _ApiProviderIndicator extends StatelessWidget {
           Container(
             width: 7,
             height: 7,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
                 color: MemoTheme.green, shape: BoxShape.circle),
           ),
           const SizedBox(width: 8),
@@ -480,7 +483,7 @@ class _OfflineHint extends StatelessWidget {
             const SizedBox(width: 10),
             Text(
               '· ${L10n.t('engine_start_model')}',
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: MemoTheme.accent),
@@ -571,7 +574,7 @@ class _MemoryWarningIndicator extends StatelessWidget {
             Container(
               width: 7,
               height: 7,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                   color: MemoTheme.warningOrange, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
@@ -579,12 +582,12 @@ class _MemoryWarningIndicator extends StatelessWidget {
               hasModel
                   ? L10n.t('engine_memory_stopped')
                   : L10n.t('engine_memory_missing'),
-              style: const TextStyle(fontSize: 12, color: MemoTheme.warningOrange),
+              style: TextStyle(fontSize: 12, color: MemoTheme.warningOrange),
             ),
             const SizedBox(width: 10),
             Text(
               '· ${hasModel ? L10n.t('engine_memory_stopped_action') : L10n.t('engine_memory_missing_action')}',
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: MemoTheme.accent),
@@ -647,7 +650,7 @@ class _DownloadIndicator extends StatelessWidget {
             const SizedBox(width: 6),
             Text(
               '${avgPercent.toStringAsFixed(0)}%',
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w600, color: MemoTheme.accent),
             ),
           ],

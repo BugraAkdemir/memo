@@ -91,7 +91,7 @@ class _PrivacyTabState extends ConsumerState<PrivacyTab> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 12),
-          Text(_error!, style: const TextStyle(color: MemoTheme.red)),
+          Text(_error!, style: TextStyle(color: MemoTheme.red)),
         ],
       ],
     );

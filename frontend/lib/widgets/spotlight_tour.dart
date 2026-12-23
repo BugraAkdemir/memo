@@ -188,7 +188,7 @@ class _SpotlightTourState extends State<SpotlightTour>
                           Container(
                             width: 8,
                             height: 8,
-                            decoration: const BoxDecoration(
+                            decoration: BoxDecoration(
                               color: MemoTheme.accent,
                               shape: BoxShape.circle,
                             ),

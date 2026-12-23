@@ -165,52 +165,6 @@ class _GeneralTabState extends ConsumerState<GeneralTab> {
 
         SizedBox(height: 32),
 
-        // Theme Selection
-        Text(
-          L10n.t('theme'),
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: MemoTheme.of(context).textMain,
-          ),
-        ),
-        SizedBox(height: 12),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: MemoTheme.of(context).bgPanel,
-            borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-            border: Border.all(color: MemoTheme.of(context).borderSoft),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: ref.watch(themeModeProvider),
-              isExpanded: true,
-              dropdownColor: MemoTheme.of(context).bgPanel.withValues(alpha: 1.0),
-              elevation: 8,
-              icon: Icon(
-                Icons.arrow_drop_down,
-                color: MemoTheme.of(context).textDim,
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: 'system',
-                  child: Text(L10n.t('theme_system')),
-                ),
-                DropdownMenuItem(value: 'light', child: Text(L10n.t('theme_light'))),
-                DropdownMenuItem(value: 'dark', child: Text(L10n.t('theme_dark'))),
-              ],
-              onChanged: (val) {
-                if (val != null) {
-                  ref.read(themeModeProvider.notifier).setMode(val);
-                }
-              },
-            ),
-          ),
-        ),
-
-        SizedBox(height: 32),
-
         // Streaming Toggle
         Text(
           L10n.t('streaming'),

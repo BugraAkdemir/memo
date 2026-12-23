@@ -167,7 +167,7 @@ class _SetupBriefingStepState extends ConsumerState<SetupBriefingStep> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(_error!, style: const TextStyle(color: MemoTheme.red)),
+            child: Text(_error!, style: TextStyle(color: MemoTheme.red)),
           ),
       ],
     );

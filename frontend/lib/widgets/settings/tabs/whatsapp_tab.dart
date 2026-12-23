@@ -70,7 +70,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
         ),
         const SizedBox(height: 24),
         statusAsync.when(
-          loading: () => const Center(
+          loading: () => Center(
             child: Padding(
               padding: EdgeInsets.all(24),
               child: CircularProgressIndicator(strokeWidth: 2, color: MemoTheme.accent),
@@ -114,7 +114,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
               color: MemoTheme.accent.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.message_rounded, size: 22, color: MemoTheme.accent),
+            child: Icon(Icons.message_rounded, size: 22, color: MemoTheme.accent),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -154,7 +154,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
 
   Widget _buildConnecting(ThemeColors theme, WhatsAppStatus status) {
     return _buildCard(theme, children: [
-      const Center(child: CircularProgressIndicator(strokeWidth: 2, color: MemoTheme.accent)),
+      Center(child: CircularProgressIndicator(strokeWidth: 2, color: MemoTheme.accent)),
       const SizedBox(height: 14),
       Center(
         child: Text(L10n.t('preparing_qr_code'), style: TextStyle(color: theme.textDim, fontSize: 13)),
@@ -194,7 +194,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
       Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 14,
             height: 14,
             child: CircularProgressIndicator(strokeWidth: 2, color: MemoTheme.accent),
@@ -242,8 +242,8 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
                 ),
               TextButton.icon(
                 onPressed: _confirmLogout,
-                icon: const Icon(Icons.logout, size: 16, color: MemoTheme.red),
-                label: Text(L10n.t('logout'), style: const TextStyle(color: MemoTheme.red)),
+                icon: Icon(Icons.logout, size: 16, color: MemoTheme.red),
+                label: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
               ),
             ],
           ),
@@ -323,7 +323,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
               Navigator.pop(ctx);
               ref.read(whatsAppStatusProvider.notifier).logout();
             },
-            child: Text(L10n.t('logout'), style: const TextStyle(color: MemoTheme.red)),
+            child: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
           ),
         ],
       ),

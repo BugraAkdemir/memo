@@ -100,7 +100,7 @@ class ChatScreen extends ConsumerWidget {
           children: [
             // ─── Sidebar ──────────────────────────────
             Padding(
-              padding: MemoTheme.of(context).isGlass
+              padding: MemoTheme.of(context).floating
                   ? const EdgeInsets.fromLTRB(8, 12, 8, 12)
                   : EdgeInsets.zero,
               child: ChatSidebar(),
@@ -420,7 +420,7 @@ class _ChatConfigNoticeBanner extends ConsumerWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline, size: 15, color: MemoTheme.warningOrange),
+          Icon(Icons.info_outline, size: 15, color: MemoTheme.warningOrange),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1084,7 +1084,7 @@ class _EffortSheetRow extends ConsumerWidget {
           context: navigator.context,
           backgroundColor: c.bgPanel,
           isScrollControlled: true,
-          shape: const RoundedRectangleBorder(
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.vertical(top: Radius.circular(MemoTheme.radiusLg)),
           ),
           builder: (sheetContext) => SafeArea(
@@ -1215,7 +1215,6 @@ class ChatTopBar extends ConsumerWidget {
     final activeChatId = activeChatAsync.valueOrNull ?? '';
 
     final c = MemoTheme.of(context);
-    final glass = c.isGlass;
 
     // Built as a list (rather than inline in the Row below) so the narrow
     // layout can wrap it in a horizontally-scrollable Flexible instead of
@@ -1410,7 +1409,7 @@ class ChatTopBar extends ConsumerWidget {
       showModalBottomSheet(
         context: context,
         backgroundColor: c.bgPanel,
-        shape: const RoundedRectangleBorder(
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(MemoTheme.radiusLg)),
         ),
         builder: (sheetContext) {
@@ -1551,22 +1550,26 @@ class ChatTopBar extends ConsumerWidget {
       return flexible && !compactBadges ? Flexible(child: chip) : chip;
     }
 
+    final design = MemoTheme.design;
     return Container(
-      height: 56,
-      margin: glass
+      // Flat designs are the dense ones: a lower bar leaves more room to read.
+      height: design.shadows ? 56 : 44,
+      margin: c.floating
           ? const EdgeInsets.fromLTRB(12, 12, 12, 8)
           : EdgeInsets.zero,
       padding: EdgeInsets.symmetric(horizontal: showMenuButton ? 12 : 20),
-      decoration: glass
+      decoration: c.floating
           ? BoxDecoration(
               color: c.bgPanel,
               borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
-                  border: Border.all(color: c.borderSoft),
-                  boxShadow: MemoTheme.shadowLg,
-                )
+              border: Border.all(color: c.borderSoft),
+              boxShadow: MemoTheme.shadowLg,
+            )
           : BoxDecoration(
               color: c.bgApp,
-              border: Border(bottom: BorderSide(color: c.borderSoft)),
+              border: design.topBarBorder
+                  ? Border(bottom: BorderSide(color: c.borderSoft))
+                  : null,
             ),
       child: Row(
         children: [

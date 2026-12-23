@@ -36,7 +36,7 @@ class SetupEmbeddingStep extends StatelessWidget {
             Row(
               key: const Key('setup_embedding_ready'),
               children: [
-                const Icon(
+                Icon(
                   Icons.check_circle_outline,
                   size: 18,
                   color: MemoTheme.green,
@@ -45,7 +45,7 @@ class SetupEmbeddingStep extends StatelessWidget {
                 Expanded(
                   child: Text(
                     L10n.t('setup_embedding_ready'),
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: MemoTheme.green,
                       fontSize: 13,
                     ),
@@ -68,7 +68,7 @@ class SetupEmbeddingStep extends StatelessWidget {
               ),
               child: Text(
                 L10n.t('setup_embedding_skip_note'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   color: MemoTheme.warningOrange,
                   height: 1.3,
@@ -77,7 +77,7 @@ class SetupEmbeddingStep extends StatelessWidget {
             ),
             if (error != null) ...[
               const SizedBox(height: 10),
-              Text(error!, style: const TextStyle(color: MemoTheme.red)),
+              Text(error!, style: TextStyle(color: MemoTheme.red)),
             ],
             const SizedBox(height: 14),
             Wrap(

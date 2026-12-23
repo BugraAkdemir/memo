@@ -363,7 +363,7 @@ class _AddProviderFormState extends ConsumerState<_AddProviderForm> {
           if (_status != null) ...[
             const SizedBox(height: 8),
             Text(_status!,
-                style: const TextStyle(fontSize: 12, color: MemoTheme.red)),
+                style: TextStyle(fontSize: 12, color: MemoTheme.red)),
           ],
         ],
       ),

@@ -81,7 +81,7 @@ class _GateScaffold extends ConsumerWidget {
                     style: TextStyle(
                       color: theme.textDim,
                       fontSize: 12,
-                      fontFamily: 'JetBrainsMono',
+                      fontFamily: MemoTheme.monoFont,
                     ),
                   ),
                 ),
@@ -491,7 +491,7 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
                 ),
                 child: SelectableText(
                   _generatedToken ?? '',
-                  style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12),
+                  style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12),
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -891,7 +891,7 @@ class _Field extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-          borderSide: const BorderSide(color: MemoTheme.accent),
+          borderSide: BorderSide(color: MemoTheme.accent),
         ),
       ),
     );

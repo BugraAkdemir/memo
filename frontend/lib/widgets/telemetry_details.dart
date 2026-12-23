@@ -103,7 +103,7 @@ class _PreviewBox extends ConsumerWidget {
               child: SingleChildScrollView(
                 child: SelectableText(
                   _pretty(p.json),
-                  style: TextStyle(fontFamily: 'JetBrains Mono', fontSize: 11.5, height: 1.45, color: theme.textMain),
+                  style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 11.5, height: 1.45, color: theme.textMain),
                 ),
               ),
             ),

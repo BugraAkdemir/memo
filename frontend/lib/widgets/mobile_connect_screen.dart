@@ -152,7 +152,7 @@ class _MobileConnectScreenState extends ConsumerState<MobileConnectScreen> {
                     textInputAction: TextInputAction.go,
                     onChanged: (_) => setState(() => _failure = null),
                     onSubmitted: (_) => _next(),
-                    style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 14),
+                    style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 14),
                     decoration: InputDecoration(
                       labelText: L10n.t('connect_address_label'),
                       // An example address, not translatable prose.
@@ -167,7 +167,7 @@ class _MobileConnectScreenState extends ConsumerState<MobileConnectScreen> {
                       style: TextStyle(
                         color: theme.textDim,
                         fontSize: 12,
-                        fontFamily: 'JetBrainsMono',
+                        fontFamily: MemoTheme.monoFont,
                       ),
                     ),
                   ],
@@ -209,7 +209,7 @@ class _MobileConnectScreenState extends ConsumerState<MobileConnectScreen> {
                               style: TextStyle(
                                 color: theme.textDim,
                                 fontSize: 11,
-                                fontFamily: 'JetBrainsMono',
+                                fontFamily: MemoTheme.monoFont,
                               ),
                             ),
                           ],

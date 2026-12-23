@@ -1184,7 +1184,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
             padding: const EdgeInsets.only(top: 12),
             child: Text(
               L10n.t('setup_subs_ready'),
-              style: const TextStyle(color: MemoTheme.green, fontSize: 13),
+              style: TextStyle(color: MemoTheme.green, fontSize: 13),
             ),
           ),
         if (_connection == 'subscriptions' && _subscriptionError != null)
@@ -1192,7 +1192,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
             padding: const EdgeInsets.only(top: 12),
             child: Text(
               _subscriptionError!,
-              style: const TextStyle(color: MemoTheme.red, fontSize: 13),
+              style: TextStyle(color: MemoTheme.red, fontSize: 13),
             ),
           ),
       ],

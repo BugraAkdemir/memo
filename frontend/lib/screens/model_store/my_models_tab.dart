@@ -102,12 +102,12 @@ class _EmptyModels extends StatelessWidget {
                 width: 24,
                 height: 24,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: MemoTheme.accentMuted,
                   shape: BoxShape.circle,
                 ),
                 child: Text('$n',
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: MemoTheme.accent)),
@@ -251,7 +251,7 @@ class _LocalModelCard extends ConsumerWidget {
                       },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: MemoTheme.red,
-                        side: const BorderSide(color: MemoTheme.red),
+                        side: BorderSide(color: MemoTheme.red),
                         minimumSize: const Size(0, 34),
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                       ),
@@ -324,12 +324,12 @@ class _RunningDot extends StatelessWidget {
           Container(
             width: 6,
             height: 6,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
                 color: MemoTheme.green, shape: BoxShape.circle),
           ),
           const SizedBox(width: 5),
           Text(L10n.t('running_now'),
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
                   color: MemoTheme.green)),
@@ -456,7 +456,7 @@ class _DownloadBannerRow extends ConsumerWidget {
                         minHeight: 4,
                         backgroundColor: c.bgElement,
                         valueColor:
-                            const AlwaysStoppedAnimation(MemoTheme.accent),
+                            AlwaysStoppedAnimation(MemoTheme.accent),
                       ),
                     ),
                   ],

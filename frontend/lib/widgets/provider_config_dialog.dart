@@ -798,7 +798,7 @@ class _ProviderConfigDialogState
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.computer, size: 18, color: MemoTheme.green),
+                        Icon(Icons.computer, size: 18, color: MemoTheme.green),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -946,10 +946,10 @@ class _ProviderConfigDialogState
                               height: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Icons.card_giftcard, size: 16, color: MemoTheme.green),
+                          : Icon(Icons.card_giftcard, size: 16, color: MemoTheme.green),
                       label: Text(
                         L10n.t('pick_free_model'),
-                        style: const TextStyle(color: MemoTheme.green, fontSize: 12, fontWeight: FontWeight.w600),
+                        style: TextStyle(color: MemoTheme.green, fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1130,12 +1130,12 @@ class _ProviderConfigDialogState
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.error_outline, size: 16, color: MemoTheme.red),
+                        Icon(Icons.error_outline, size: 16, color: MemoTheme.red),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             _saveError!,
-                            style: const TextStyle(fontSize: 12, color: MemoTheme.red),
+                            style: TextStyle(fontSize: 12, color: MemoTheme.red),
                           ),
                         ),
                       ],
@@ -1324,7 +1324,7 @@ class _ModelBrowserDialogState extends State<_ModelBrowserDialog> {
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
-                        fontFamily: 'monospace',
+                        fontFamily: MemoTheme.monoFont,
                       ),
                     ),
                     subtitle: Text(
@@ -1467,7 +1467,7 @@ class _SimpleModelBrowserDialogState extends State<_SimpleModelBrowserDialog> {
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
-                              fontFamily: 'monospace',
+                              fontFamily: MemoTheme.monoFont,
                             ),
                           ),
                           trailing: const Icon(Icons.arrow_forward_ios, size: 14),

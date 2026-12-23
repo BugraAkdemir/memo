@@ -266,7 +266,7 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
         ),
         error: (e, _) => Text(
           L10n.t('subs_error', {'e': FriendlyError.describeGeneric(e)}),
-          style: const TextStyle(color: MemoTheme.red, fontSize: 12),
+          style: TextStyle(color: MemoTheme.red, fontSize: 12),
         ),
         data: (st) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -294,7 +294,7 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(
+            Icon(
               Icons.info_outline_rounded,
               size: 18,
               color: MemoTheme.warningOrange,
@@ -558,7 +558,7 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
                           child: Text(
                             m.id,
                             style: TextStyle(
-                              fontFamily: 'JetBrainsMono',
+                              fontFamily: MemoTheme.monoFont,
                               fontSize: 11,
                               color: theme.textMain,
                             ),
@@ -637,7 +637,7 @@ class _CopyableLink extends StatelessWidget {
               url,
               maxLines: 2,
               style: TextStyle(
-                fontFamily: 'JetBrainsMono',
+                fontFamily: MemoTheme.monoFont,
                 fontSize: 11,
                 color: theme.textDim,
               ),
@@ -733,7 +733,7 @@ class _PasteCallbackBoxState extends State<_PasteCallbackBox> {
             enabled: !_busy,
             minLines: 1,
             maxLines: 3,
-            style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 11),
+            style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 11),
             decoration: InputDecoration(
               isDense: true,
               hintText: L10n.t('subs_paste_field'),

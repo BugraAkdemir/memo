@@ -149,7 +149,7 @@ class _MemoryNotesCardState extends ConsumerState<MemoryNotesCard> {
                       '${p['dir'] ?? ''}',
                       style: TextStyle(
                         fontSize: 12,
-                        fontFamily: 'monospace',
+                        fontFamily: MemoTheme.monoFont,
                         color: theme.textDim,
                       ),
                     ),

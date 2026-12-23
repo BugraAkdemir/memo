@@ -253,7 +253,7 @@ class ProviderCard extends ConsumerWidget {
                       child: Container(
                         width: 14,
                         height: 14,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: MemoTheme.green,
                           shape: BoxShape.circle,
                         ),
@@ -299,7 +299,7 @@ class ProviderCard extends ConsumerWidget {
                           ),
                           child: Text(
                             L10n.t('provider_active_badge'),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 9,
                               fontWeight: FontWeight.bold,
                               color: MemoTheme.accent,
@@ -354,7 +354,7 @@ class ProviderCard extends ConsumerWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.check_circle,
                               size: 14,
                               color: MemoTheme.green,
@@ -362,7 +362,7 @@ class ProviderCard extends ConsumerWidget {
                             const SizedBox(width: 4),
                             Text(
                               L10n.t('connected'),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11,
                                 color: MemoTheme.green,
                               ),
@@ -465,11 +465,11 @@ class ProviderCard extends ConsumerWidget {
                   value: 'delete',
                   child: Row(
                     children: [
-                      const Icon(Icons.delete, size: 18, color: MemoTheme.red),
+                      Icon(Icons.delete, size: 18, color: MemoTheme.red),
                       const SizedBox(width: 8),
                       Text(
                         L10n.t('delete'),
-                        style: const TextStyle(color: MemoTheme.red),
+                        style: TextStyle(color: MemoTheme.red),
                       ),
                     ],
                   ),

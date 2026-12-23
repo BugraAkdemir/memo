@@ -98,7 +98,7 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
               border: Border.all(color: MemoTheme.accent.withValues(alpha: 0.3)),
             ),
             alignment: Alignment.center,
-            child: const Icon(Icons.hub_outlined, size: 20, color: MemoTheme.accent),
+            child: Icon(Icons.hub_outlined, size: 20, color: MemoTheme.accent),
           ),
           const SizedBox(width: 14),
           Column(
@@ -225,7 +225,7 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
         children: [
           Row(
             children: [
-              const Icon(Icons.bolt, size: 18, color: MemoTheme.accent),
+              Icon(Icons.bolt, size: 18, color: MemoTheme.accent),
               const SizedBox(width: 6),
               Text(L10n.t('quick_setup'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textMain)),
             ],

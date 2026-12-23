@@ -15,6 +15,7 @@ import 'core/tray_controller.dart';
 import 'providers/settings_provider.dart';
 import 'screens/app_shell.dart';
 import 'widgets/mascot_window.dart';
+import 'widgets/memo_look.dart';
 
 void main(List<String> args) async {
   // The tray's "Desktop mascot" item spawns this as a second, same-process
@@ -95,50 +96,51 @@ class MemoApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final locale = ref.watch(localeProvider);
-    final themeModeStr = ref.watch(themeModeProvider);
-    L10n.setLocale(locale);
+    L10n.setLocale(ref.watch(localeProvider));
 
-    final themeMode = switch (themeModeStr) {
-      'light' => ThemeMode.light,
-      'dark' => ThemeMode.dark,
-      _ => ThemeMode.system,
-    };
-
-    // Status bar / navigation bar styling on Android. Ported from the retired
-    // mobile client, but theme-aware rather than a fixed dark style set once
-    // in main(): this app has light and dark themes, and mobile/ only ever had
-    // one. AnnotatedRegion re-applies it whenever the resolved brightness
-    // changes, including a live system-theme switch under ThemeMode.system.
-    // A harmless no-op off Android.
-    final brightness = switch (themeMode) {
-      ThemeMode.light => Brightness.light,
-      ThemeMode.dark => Brightness.dark,
-      ThemeMode.system => MediaQuery.platformBrightnessOf(context),
-    };
-    final darkUi = brightness == Brightness.dark;
-
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: darkUi ? Brightness.light : Brightness.dark,
-        statusBarBrightness: brightness,
-        systemNavigationBarColor:
-            darkUi ? MemoTheme.dark.bgApp : MemoTheme.light.bgApp,
-        systemNavigationBarIconBrightness:
-            darkUi ? Brightness.light : Brightness.dark,
-      ),
-      child: TrayController(
-        child: MaterialApp(
-          navigatorKey: trayNavigatorKey,
-          title: 'Memo',
-          debugShowCheckedModeBanner: false,
-          theme: MemoTheme.themeData,
-          darkTheme: MemoTheme.darkThemeData,
-          themeMode: themeMode,
-          home: AppShell(),
-        ),
-      ),
+    return MemoLook(
+      builder: (context, look) {
+        final iconBrightness = look.brightness == Brightness.dark
+            ? Brightness.light
+            : Brightness.dark;
+        // Status bar / navigation bar styling on Android. Ported from the
+        // retired mobile client, but theme-aware rather than a fixed dark
+        // style set once in main(). AnnotatedRegion re-applies it whenever the
+        // resolved brightness or the colours change, including a live
+        // system-theme switch. A harmless no-op off Android.
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: iconBrightness,
+            statusBarBrightness: look.brightness,
+            systemNavigationBarColor: MemoTheme.colors.bgApp,
+            systemNavigationBarIconBrightness: iconBrightness,
+          ),
+          child: TrayController(
+            child: MaterialApp(
+              navigatorKey: trayNavigatorKey,
+              title: 'Memo',
+              debugShowCheckedModeBanner: false,
+              theme: look.light,
+              darkTheme: look.dark,
+              themeMode: look.mode,
+              builder: (context, child) {
+                final media = MediaQuery.of(context);
+                return MediaQuery(
+                  // On top of the size set in the system, not instead of it.
+                  data: media.copyWith(
+                    textScaler: TextScaler.linear(
+                      media.textScaler.scale(100) / 100 * look.textScale,
+                    ),
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                );
+              },
+              home: AppShell(),
+            ),
+          ),
+        );
+      },
     );
   }
 }

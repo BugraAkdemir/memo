@@ -334,7 +334,7 @@ class _ServerFileBrowserDialogState extends ConsumerState<ServerFileBrowserDialo
                     child: TextField(
                       controller: _pathCtrl,
                       focusNode: _pathFocus,
-                      style: TextStyle(fontSize: 12.5, color: c.textMain, fontFamily: 'JetBrains Mono'),
+                      style: TextStyle(fontSize: 12.5, color: c.textMain, fontFamily: MemoTheme.monoFont),
                       textInputAction: TextInputAction.go,
                       onSubmitted: (_) => _submitPath(),
                       decoration: InputDecoration(

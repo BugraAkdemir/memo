@@ -67,7 +67,7 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
         ),
         const SizedBox(height: 24),
         statusAsync.when(
-          loading: () => const Center(
+          loading: () => Center(
             child: Padding(
               padding: EdgeInsets.all(24),
               child: CircularProgressIndicator(strokeWidth: 2, color: MemoTheme.accent),
@@ -109,7 +109,7 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
           ),
           child: Text(
             '$number',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: MemoTheme.accent),
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: MemoTheme.accent),
           ),
         ),
         const SizedBox(width: 10),
@@ -131,7 +131,7 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
               color: MemoTheme.accent.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.send_rounded, size: 20, color: MemoTheme.accent),
+            child: Icon(Icons.send_rounded, size: 20, color: MemoTheme.accent),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -243,8 +243,8 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
               ),
               TextButton.icon(
                 onPressed: _confirmDisconnect,
-                icon: const Icon(Icons.logout, size: 16, color: MemoTheme.red),
-                label: Text(L10n.t('logout'), style: const TextStyle(color: MemoTheme.red)),
+                icon: Icon(Icons.logout, size: 16, color: MemoTheme.red),
+                label: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
               ),
             ],
           ),
@@ -339,7 +339,7 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
               Navigator.pop(ctx);
               ref.read(telegramStatusProvider.notifier).disconnect();
             },
-            child: Text(L10n.t('logout'), style: const TextStyle(color: MemoTheme.red)),
+            child: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
           ),
         ],
       ),

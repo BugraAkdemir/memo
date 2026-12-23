@@ -185,8 +185,8 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                   Expanded(
                     child: Text(
                       token,
-                      style: const TextStyle(
-                        fontFamily: 'JetBrainsMono',
+                      style: TextStyle(
+                        fontFamily: MemoTheme.monoFont,
                         fontSize: 13,
                         color: MemoTheme.accent,
                       ),
@@ -240,7 +240,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(
               L10n.t('remote_device_revoke'),
-              style: const TextStyle(color: MemoTheme.red),
+              style: TextStyle(color: MemoTheme.red),
             ),
           ),
         ],
@@ -478,7 +478,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                   child: Text(
                     token,
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
+                      fontFamily: MemoTheme.monoFont,
                       fontSize: 13,
                       color: MemoTheme.accent,
                     ),
@@ -721,7 +721,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
             onPressed: () => _revokeDevice(id, name),
             child: Text(
               L10n.t('remote_device_revoke'),
-              style: const TextStyle(color: MemoTheme.red),
+              style: TextStyle(color: MemoTheme.red),
             ),
           ),
         ],
@@ -764,7 +764,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                     prefixIcon: const Icon(Icons.link, size: 18),
                   ),
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
+                    fontFamily: MemoTheme.monoFont,
                     fontSize: 14,
                     color: theme.textMain,
                   ),
@@ -793,7 +793,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                     prefixIcon: const Icon(Icons.vpn_key_outlined, size: 18),
                   ),
                   style: TextStyle(
-                    fontFamily: 'JetBrainsMono',
+                    fontFamily: MemoTheme.monoFont,
                     fontSize: 14,
                     color: theme.textMain,
                   ),
@@ -853,7 +853,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             Icons.warning_amber_rounded,
             color: MemoTheme.warningOrange,
             size: 20,
@@ -862,7 +862,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
+              style: TextStyle(
                 color: MemoTheme.warningOrange,
                 fontWeight: FontWeight.w600,
               ),
@@ -944,7 +944,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                   Container(
                     width: 10,
                     height: 10,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: MemoTheme.green,
                     ),
@@ -985,7 +985,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                       child: Text(
                         ngrokUrl,
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
+                          fontFamily: MemoTheme.monoFont,
                           fontSize: 13,
                           color: MemoTheme.accentLight,
                         ),
@@ -1026,7 +1026,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                       child: Text(
                         savedNgrokToken,
                         style: TextStyle(
-                          fontFamily: 'JetBrainsMono',
+                          fontFamily: MemoTheme.monoFont,
                           fontSize: 13,
                           color: theme.textMain,
                         ),
@@ -1077,7 +1077,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                   child: Text(
                     addr,
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
+                      fontFamily: MemoTheme.monoFont,
                       fontSize: 12,
                       color: theme.textDim,
                     ),
@@ -1120,7 +1120,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                       isDense: true,
                     ),
                     style: TextStyle(
-                      fontFamily: 'JetBrainsMono',
+                      fontFamily: MemoTheme.monoFont,
                       fontSize: 14,
                       color: theme.textMain,
                     ),
@@ -1237,7 +1237,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                 Container(
                   width: 10,
                   height: 10,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: MemoTheme.green,
                   ),
@@ -1262,7 +1262,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                     child: Text(
                       tsUrl,
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
+                        fontFamily: MemoTheme.monoFont,
                         fontSize: 13,
                         color: MemoTheme.accent,
                       ),
@@ -1298,7 +1298,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                     child: Text(
                       '$tsIp  ${L10n.t('remote_ts_ip_note')}',
                       style: TextStyle(
-                        fontFamily: 'JetBrainsMono',
+                        fontFamily: MemoTheme.monoFont,
                         fontSize: 12.5,
                         color: theme.textMain,
                       ),
@@ -1388,7 +1388,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                   isDense: true,
                 ),
                 style: TextStyle(
-                  fontFamily: 'JetBrainsMono',
+                  fontFamily: MemoTheme.monoFont,
                   fontSize: 13,
                   color: theme.textMain,
                 ),

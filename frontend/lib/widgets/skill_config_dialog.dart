@@ -123,7 +123,7 @@ class _SkillConfigDialogState extends ConsumerState<SkillConfigDialog> {
                           style: TextStyle(
                             fontWeight: FontWeight.w500,
                             color: theme.textMain,
-                            fontFamily: 'JetBrains Mono',
+                            fontFamily: MemoTheme.monoFont,
                             fontSize: 13,
                           ),
                         ),
@@ -223,7 +223,7 @@ class _SkillConfigDialogState extends ConsumerState<SkillConfigDialog> {
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
-              style: const TextStyle(fontFamily: 'JetBrains Mono', fontSize: 13),
+              style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 13),
             ),
           ],
         ),

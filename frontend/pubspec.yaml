@@ -37,6 +37,9 @@ dependencies:
   # Markdown rendering (community-maintained continuation of the
   # Google-discontinued flutter_markdown, API-compatible drop-in)
   flutter_markdown_plus: ^1.0.12
+  # Element types for the custom code-block builder (widgets/code_block.dart);
+  # flutter_markdown_plus brings it in anyway.
+  markdown: ^7.3.0
   
   # URL launcher (for sync auth)
   url_launcher: ^6.2.4
@@ -146,3 +149,16 @@ flutter:
     - lib/icon/slash/
     - assets/vad/silero_vad_legacy.onnx
     - assets/fonts/
+  # Inter and Schibsted Grotesk are found by google_fonts in assets/fonts/.
+  # JetBrains Mono is used by family name (code blocks, file names, the console
+  # design), which only works when it is declared: without this every "monospace"
+  # text fell back to the proportional default font unless the person happened
+  # to have the font installed.
+  fonts:
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+        - asset: assets/fonts/JetBrainsMono-Italic.ttf
+          style: italic
+        - asset: assets/fonts/JetBrainsMono-SemiBold.ttf
+          weight: 600

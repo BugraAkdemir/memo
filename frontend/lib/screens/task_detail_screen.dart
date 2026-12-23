@@ -314,7 +314,7 @@ class _PlanApprovalSectionState extends ConsumerState<_PlanApprovalSection> {
             borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
           ),
           child: Text(L10n.t('taskdetail_waiting_escalation'),
-              style: const TextStyle(fontSize: 12, color: MemoTheme.red)),
+              style: TextStyle(fontSize: 12, color: MemoTheme.red)),
         ),
       );
     }
@@ -337,7 +337,7 @@ class _PlanApprovalSectionState extends ConsumerState<_PlanApprovalSection> {
             controller: _planCtrl,
             minLines: 8,
             maxLines: 20,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12),
             decoration: const InputDecoration(border: OutlineInputBorder()),
           ),
           const SizedBox(height: 8),

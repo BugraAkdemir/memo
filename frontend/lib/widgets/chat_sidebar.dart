@@ -27,11 +27,13 @@ class ChatSidebar extends ConsumerWidget {
     final finishedStreamingChats = ref.watch(streamingJustFinishedChatsProvider);
 
     final c = MemoTheme.of(context);
-    final glass = c.isGlass;
+    final design = MemoTheme.design;
+    // The page design has no panels: the list sits on the same sheet.
+    final onSheet = design.messages == MessageLayout.page;
     return Container(
-      width: 260,
-      clipBehavior: glass ? Clip.antiAlias : Clip.none,
-      decoration: glass
+      width: design.sidebarWidth,
+      clipBehavior: c.floating ? Clip.antiAlias : Clip.none,
+      decoration: c.floating
           ? BoxDecoration(
               color: c.bgPanel,
               borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
@@ -39,8 +41,10 @@ class ChatSidebar extends ConsumerWidget {
               boxShadow: MemoTheme.shadowLg,
             )
           : BoxDecoration(
-              color: c.bgPanel,
-              border: Border(right: BorderSide(color: c.borderSoft)),
+              color: onSheet ? c.bgApp : c.bgPanel,
+              border: onSheet
+                  ? null
+                  : Border(right: BorderSide(color: c.borderSoft)),
             ),
       child: Column(
         children: [
@@ -79,7 +83,7 @@ class ChatSidebar extends ConsumerWidget {
             ),
           ),
 
-           Divider(height: 1),
+          if (!onSheet) const Divider(height: 1),
 
           // ─── Chat List ─────────────────────────────
           Expanded(
@@ -258,6 +262,17 @@ class _ChatListItemState extends State<_ChatListItem> {
 
   @override
   Widget build(BuildContext context) {
+    final c = MemoTheme.of(context);
+    final design = MemoTheme.design;
+    // Flat designs: full-width rows. The console inverts the open chat, like a
+    // selected line in a terminal menu.
+    final flat = !design.shadows;
+    final inverted = widget.isActive && design.messages == MessageLayout.console;
+    final titleColor = inverted
+        ? c.textInverse
+        : widget.isActive
+            ? c.textMain
+            : c.textSecondary;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
@@ -280,14 +295,21 @@ class _ChatListItemState extends State<_ChatListItem> {
               },
         child: AnimatedContainer(
           duration:  Duration(milliseconds: 120),
-          margin:  EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          padding:  EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          margin: flat
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: flat ? 6 : (design.sidebarDetails ? 10 : 8),
+          ),
           decoration: BoxDecoration(
-            color: widget.isActive
-                ? MemoTheme.accentMuted
-                : (_hovering ? MemoTheme.of(context).bgElement : Colors.transparent),
-            borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-            border: widget.isActive
+            color: inverted
+                ? MemoTheme.accent
+                : widget.isActive
+                    ? MemoTheme.accentMuted
+                    : (_hovering ? c.bgElement : Colors.transparent),
+            borderRadius: flat ? null : BorderRadius.circular(MemoTheme.radiusSm),
+            border: widget.isActive && design.messages == MessageLayout.bubbles
                 ? Border.all(color: MemoTheme.accent.withValues(alpha: 0.3))
                 : null,
           ),
@@ -350,9 +372,7 @@ class _ChatListItemState extends State<_ChatListItem> {
                                     fontWeight: widget.isActive
                                         ? FontWeight.w600
                                         : FontWeight.w400,
-                                    color: widget.isActive
-                                        ? MemoTheme.of(context).textMain
-                                        : MemoTheme.of(context).textSecondary,
+                                    color: titleColor,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -373,7 +393,7 @@ class _ChatListItemState extends State<_ChatListItem> {
                                 Container(
                                   width: 7,
                                   height: 7,
-                                  decoration: const BoxDecoration(
+                                  decoration: BoxDecoration(
                                     shape: BoxShape.circle,
                                     color: MemoTheme.green,
                                   ),
@@ -381,23 +401,22 @@ class _ChatListItemState extends State<_ChatListItem> {
                               ],
                             ],
                           ),
-                           SizedBox(height: 2),
-                          Text(
-                            L10n.t('message_count_short', {'count': '${widget.chat.msgCount}', 'date': widget.chat.updatedAt}),
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: MemoTheme.of(context).textDim,
+                          if (design.sidebarDetails) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              L10n.t('message_count_short', {'count': '${widget.chat.msgCount}', 'date': widget.chat.updatedAt}),
+                              style: TextStyle(fontSize: 11, color: c.textDim),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          ],
                         ],
                       ),
               ),
               if ((_hovering || widget.isActive) && !_isEditing)
                 _RowIconButton(
                   icon: Icons.close,
-                  color: MemoTheme.of(context).textDim,
+                  color: inverted ? c.textInverse : c.textDim,
                   tooltip: L10n.t('delete'),
                   onTap: () => widget.onDelete(widget.chat.id),
                 ),
@@ -615,12 +634,11 @@ class _SidebarStatusBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final connAsync = ref.watch(connectionStatusProvider);
     final c = MemoTheme.of(context);
-    final glass = c.isGlass;
 
     return Container(
-      margin: glass ? const EdgeInsets.fromLTRB(8, 8, 8, 8) : EdgeInsets.zero,
+      margin: c.floating ? const EdgeInsets.all(8) : EdgeInsets.zero,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: glass
+      decoration: c.floating
           ? BoxDecoration(
               color: c.bgElement,
               borderRadius: BorderRadius.circular(MemoTheme.radiusMd),

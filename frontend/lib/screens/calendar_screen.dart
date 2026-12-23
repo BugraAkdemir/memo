@@ -200,7 +200,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
               child: Text(L10n.t('delete'),
-                  style: const TextStyle(color: MemoTheme.red))),
+                  style: TextStyle(color: MemoTheme.red))),
         ],
       ),
     );
@@ -370,7 +370,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 color: MemoTheme.accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(Icons.calendar_month, size: 32, color: MemoTheme.accent),
+              child: Icon(Icons.calendar_month, size: 32, color: MemoTheme.accent),
             ),
             const SizedBox(height: 20),
             Text(

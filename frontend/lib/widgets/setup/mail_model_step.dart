@@ -142,7 +142,7 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
                 Row(
                   key: const Key('setup_mail_model_ready'),
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.check_circle_outline,
                       size: 18,
                       color: MemoTheme.green,
@@ -151,7 +151,7 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
                     Expanded(
                       child: Text(
                         L10n.t('setup_mail_model_ready'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: MemoTheme.green,
                           fontSize: 13,
                         ),
@@ -163,7 +163,7 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
                 Text(
                   L10n.t('setup_mail_model_required'),
                   key: const Key('setup_mail_model_required'),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: MemoTheme.warningOrange,
                     height: 1.3,
@@ -198,7 +198,7 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(_error!, style: const TextStyle(color: MemoTheme.red)),
+            child: Text(_error!, style: TextStyle(color: MemoTheme.red)),
           ),
       ],
     );

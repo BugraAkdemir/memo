@@ -145,7 +145,7 @@ Widget copyableValueBox(BuildContext context, String value, {bool monospace = fa
           child: Text(
             value,
             style: TextStyle(
-              fontFamily: monospace ? 'JetBrainsMono' : null,
+              fontFamily: monospace ? MemoTheme.monoFont : null,
               fontSize: 13,
               color: MemoTheme.accent,
             ),
@@ -202,7 +202,7 @@ class _TopBar extends StatelessWidget {
                       Container(
                         width: 8,
                         height: 8,
-                        decoration: const BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
+                        decoration: BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 8),
                       Text(
@@ -264,7 +264,7 @@ class _TopBar extends StatelessWidget {
                       children: [
                         Text(
                           baseUrl,
-                          style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: MemoTheme.accent),
+                          style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12, color: MemoTheme.accent),
                         ),
                         const SizedBox(width: 6),
                         Icon(Icons.copy_rounded, size: 14, color: theme.textDim),
@@ -356,7 +356,7 @@ class _NavSidebar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: active ? MemoTheme.accentMuted : null,
-        border: active ? const Border(left: BorderSide(color: MemoTheme.accent, width: 2)) : null,
+        border: active ? Border(left: BorderSide(color: MemoTheme.accent, width: 2)) : null,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
@@ -477,7 +477,7 @@ class _ReferenceSection extends ConsumerWidget {
       decoration: BoxDecoration(color: MemoTheme.accentMuted, borderRadius: BorderRadius.circular(10)),
       child: Text(
         label,
-        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: MemoTheme.accent),
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: MemoTheme.accent),
       ),
     );
   }
@@ -496,7 +496,7 @@ class _ReferenceSection extends ConsumerWidget {
               Expanded(
                 child: Text(
                   path,
-                  style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, color: MemoTheme.accent),
+                  style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 13, color: MemoTheme.accent),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -627,7 +627,7 @@ class _ClaudeCodeCLIConnectRow extends ConsumerWidget {
               key: ValueKey('${st.connected}_${st.model}'),
               initialValue: models.any((m) => m.id == st.model) ? st.model : null,
               isDense: true,
-              style: TextStyle(fontFamily: 'JetBrainsMono', fontSize: 13, color: theme.textMain),
+              style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 13, color: theme.textMain),
               decoration: InputDecoration(
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -729,7 +729,7 @@ class _ModelsPanel extends ConsumerWidget {
                         children: [
                           Text(
                             m.id,
-                            style: const TextStyle(fontFamily: 'JetBrainsMono', fontSize: 12, color: MemoTheme.accent),
+                            style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12, color: MemoTheme.accent),
                           ),
                           const SizedBox(width: 6),
                           Icon(Icons.copy_rounded, size: 13, color: theme.textDim),
@@ -827,7 +827,7 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
               _rotateToken();
             },
             child: Text(L10n.t('dev_gateway_rotate_token_button'),
-                style: const TextStyle(color: MemoTheme.red)),
+                style: TextStyle(color: MemoTheme.red)),
           ),
         ],
       ),
@@ -1105,14 +1105,14 @@ class _LogEntryTile extends StatelessWidget {
             children: [
               Text(
                 _formatTime(entry.timestamp),
-                style: TextStyle(fontSize: 11, fontFamily: 'JetBrainsMono', color: theme.textDim),
+                style: TextStyle(fontSize: 11, fontFamily: MemoTheme.monoFont, color: theme.textDim),
               ),
               SizedBox(width: 8),
               Flexible(
                 child: Text(
                   entry.model,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, fontFamily: 'JetBrainsMono', fontWeight: FontWeight.w600, color: MemoTheme.accent),
+                  style: TextStyle(fontSize: 12, fontFamily: MemoTheme.monoFont, fontWeight: FontWeight.w600, color: MemoTheme.accent),
                 ),
               ),
               if (entry.stream) ...[

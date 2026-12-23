@@ -83,7 +83,7 @@ class _AccountsTabState extends ConsumerState<AccountsTab> {
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(
               L10n.t('accounts_delete'),
-              style: const TextStyle(color: MemoTheme.red),
+              style: TextStyle(color: MemoTheme.red),
             ),
           ),
         ],

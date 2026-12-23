@@ -203,7 +203,7 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog> {
                   Expanded(
                     child: Text(
                       L10n.t('permission_warning'),
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: MemoTheme.red,
                           fontWeight: FontWeight.bold,
                           fontSize: 12),
@@ -230,7 +230,7 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog> {
                 child: Text(
                   shortArg,
                   style: TextStyle(
-                    fontFamily: 'monospace',
+                    fontFamily: MemoTheme.monoFont,
                     fontSize: 12,
                     color: MemoTheme.of(context).textDim,
                   ),

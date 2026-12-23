@@ -214,7 +214,7 @@ class _DecisionModelSectionState extends ConsumerState<DecisionModelSection> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.lightbulb_outline,
                     size: 18,
                     color: MemoTheme.accent,

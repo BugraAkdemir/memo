@@ -88,7 +88,7 @@ class SkillsTab extends ConsumerWidget {
                         style: TextStyle(
                           fontWeight: FontWeight.w500,
                           color: theme.textMain,
-                          fontFamily: 'JetBrains Mono',
+                          fontFamily: MemoTheme.monoFont,
                           fontSize: 13,
                         ),
                       ),

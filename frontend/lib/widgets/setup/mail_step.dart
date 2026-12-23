@@ -46,7 +46,7 @@ class SetupMailStep extends ConsumerWidget {
                     child: Row(
                       key: Key('setup_mail_account_${a.id}'),
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.check_circle_outline,
                           size: 18,
                           color: MemoTheme.green,
@@ -64,7 +64,7 @@ class SetupMailStep extends ConsumerWidget {
                 const SizedBox(height: 8),
                 Text(
                   L10n.t('setup_mail_needs_model'),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: MemoTheme.warningOrange,
                     height: 1.3,

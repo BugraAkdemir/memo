@@ -1144,7 +1144,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                       borderRadius: BorderRadius.circular(
                         MemoTheme.radiusSm,
                       ),
-                      borderSide: const BorderSide(color: MemoTheme.accent),
+                      borderSide: BorderSide(color: MemoTheme.accent),
                     ),
                   ),
                 ),
@@ -1241,7 +1241,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                               ),
                               child: Text(
                                 matchLabel,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: MemoTheme.accent,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,

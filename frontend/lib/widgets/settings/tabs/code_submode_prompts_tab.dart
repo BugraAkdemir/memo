@@ -143,7 +143,7 @@ class _CodeSubModePromptSectionState extends State<_CodeSubModePromptSection> {
                 TextField(
                   controller: _controller,
                   maxLines: 8,
-                  style: const TextStyle(fontSize: 13, fontFamily: 'JetBrains Mono'),
+                  style: const TextStyle(fontSize: 13, fontFamily: MemoTheme.monoFont),
                   decoration: InputDecoration(
                     alignLabelWithHint: true,
                     hintText: prompt.isEmpty ? L10n.t('code_submode_prompt_default_hint') : null,

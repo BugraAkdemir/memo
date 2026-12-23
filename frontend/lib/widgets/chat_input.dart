@@ -1224,6 +1224,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     final isSending = ref.watch(isSendingProvider);
     final orchestraAsync = ref.watch(orchestraConfigProvider);
     final orchestraEnabled = orchestraAsync.valueOrNull?.enabled ?? false;
+    // The bar is a card of its own: in designs with floating panels, and in the
+    // page design, where it closes the reading column.
+    final floatingBar = MemoTheme.of(context).floating ||
+        MemoTheme.design.messages == MessageLayout.page;
 
     // v4.6.0 Faz F: a Self-Driving task running in the active chat owns the
     // composer. The user stops it (red button -> pause) to ask a question,
@@ -1379,36 +1383,36 @@ class _ChatInputState extends ConsumerState<ChatInput> {
               ],
             ),
           ),
-        // Input area — a floating frosted-glass bar in Glass Light; a flush
-        // top-bordered bar in dark.
-        Padding(
+        // Input area — a floating card in floating designs and in the page
+        // design's reading column; a flush, top-bordered bar in the others.
+        Center(
           // Keyed so that no sibling appearing or disappearing above it (a
           // popup, an attachment preview) can make Flutter re-create the input
           // bar and drop the text field's focus.
           key: const ValueKey('chat-input-area'),
-          padding: widget.landing
-              ? EdgeInsets.zero
-              : MemoTheme.of(context).isGlass
-                  ? const EdgeInsets.fromLTRB(12, 8, 12, 12)
-                  : EdgeInsets.zero,
+          heightFactor: 1,
+          child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: widget.landing
+                ? double.infinity
+                : MemoTheme.design.columnMaxWidth ?? double.infinity,
+          ),
+          child: Padding(
+          padding: !widget.landing && floatingBar
+              ? const EdgeInsets.fromLTRB(12, 8, 12, 12)
+              : EdgeInsets.zero,
           child: GlassBlur(
-          borderRadius: widget.landing
-              ? BorderRadius.circular(22)
-              : MemoTheme.of(context).isGlass
-                  ? BorderRadius.circular(MemoTheme.radiusLg)
-                  : BorderRadius.zero,
+          borderRadius: widget.landing || floatingBar
+              ? BorderRadius.circular(MemoTheme.radiusLg)
+              : BorderRadius.zero,
           child: Container(
           padding: widget.landing
               ? const EdgeInsets.fromLTRB(18, 14, 14, 12)
-              : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: widget.landing
-              ? BoxDecoration(
-                  color: MemoTheme.of(context).bgPanel,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: MemoTheme.of(context).borderSoft),
-                  boxShadow: MemoTheme.shadowLg,
-                )
-              : MemoTheme.of(context).isGlass
+              : EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: MemoTheme.design.shadows ? 12 : 8,
+                ),
+          decoration: widget.landing || floatingBar
               ? BoxDecoration(
                   color: MemoTheme.of(context).bgPanel,
                   borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
@@ -1649,13 +1653,20 @@ class _ChatInputState extends ConsumerState<ChatInput> {
             // connection) when the layout around it changes shape: new-chat screen
             // <-> bottom bar, and a window resized across the narrow breakpoint
             // (Column <-> Row put it at a different place in the tree).
+            // Its own frame only where the bar around it is not a card already:
+            // two frames inside each other read as two text boxes.
+            final framed = !widget.landing &&
+                !floatingBar &&
+                MemoTheme.design.messages != MessageLayout.console;
             final field = KeyedSubtree(key: _fieldKey, child: Container(
                   constraints: const BoxConstraints(maxHeight: 160),
-                  decoration: BoxDecoration(
-                    color: MemoTheme.of(context).bgPanel,
-                    borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-                    border: Border.all(color: MemoTheme.of(context).borderSoft),
-                  ),
+                  decoration: framed
+                      ? BoxDecoration(
+                          color: MemoTheme.of(context).bgPanel,
+                          borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
+                          border: Border.all(color: MemoTheme.of(context).borderSoft),
+                        )
+                      : null,
                   child: Shortcuts(
                     shortcuts: const {
                       SingleActivator(LogicalKeyboardKey.arrowDown): _PopupArrowDownIntent(),
@@ -1763,11 +1774,18 @@ class _ChatInputState extends ConsumerState<ChatInput> {
 
             // ─── Send / Stop / Pause-task Button ──────
             final showStop = isSending || taskLocksInput;
+            // Round in the designs whose bar is a rounded card.
+            final sendRadius = BorderRadius.circular(
+              switch (MemoTheme.design.messages) {
+                MessageLayout.page || MessageLayout.messenger => 21,
+                _ => MemoTheme.radiusSm,
+              },
+            );
             final send = AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 child: Material(
                   color: showStop ? MemoTheme.red : MemoTheme.accent,
-                  borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+                  borderRadius: sendRadius,
                   child: InkWell(
                     onTap: isSending
                         ? () {
@@ -1784,10 +1802,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                                     .pause(sdTask.listId);
                               }
                             : _send,
-                    borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+                    borderRadius: sendRadius,
                     child: SizedBox(
-                      width: 42,
-                      height: 42,
+                      width: MemoTheme.design.shadows ? 42 : 36,
+                      height: MemoTheme.design.shadows ? 42 : 36,
                       child: showStop
                           ? Icon(
                               taskLocksInput && !isSending
@@ -1887,6 +1905,8 @@ class _ChatInputState extends ConsumerState<ChatInput> {
           ),
           ),
         ),
+        ),
+          ),
         ),
       ],
     );
@@ -2043,7 +2063,7 @@ class _RecordingDotState extends State<_RecordingDot>
       child: Container(
         width: 8,
         height: 8,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: MemoTheme.red,
         ),
@@ -2198,7 +2218,7 @@ class _OpenRouterModelDialogState extends State<_OpenRouterModelDialog> {
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
-                        fontFamily: 'monospace',
+                        fontFamily: MemoTheme.monoFont,
                       ),
                     ),
                     subtitle: Text(

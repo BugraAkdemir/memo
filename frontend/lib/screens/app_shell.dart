@@ -530,7 +530,8 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   Widget _buildNavRail() {
     final c = MemoTheme.of(context);
-    final glass = c.isGlass;
+    final design = MemoTheme.design;
+    final floating = c.floating;
     // Incognito is a single global backend flag (internal/app/chat.go),
     // not scoped to the chat screen — but its only visible cue used to be
     // the chat screen's own red background/pill, invisible from every
@@ -540,21 +541,25 @@ class _AppShellState extends ConsumerState<AppShell> {
     // the app-wide equivalent.
     final isIncognito = ref.watch(incognitoProvider);
     return Padding(
-      // In Glass Light the rail floats off the window edge as a rounded card;
-      // dark keeps it flush against the edge.
-      padding: glass
+      // Floating designs lift the rail off the window edge as a rounded card;
+      // the others keep it flush against the edge.
+      padding: floating
           ? const EdgeInsets.fromLTRB(12, 12, 8, 12)
           : EdgeInsets.zero,
       child: SizedBox(
-        width: glass ? 64 : 72,
+        width: c.isGlass ? 64 : design.railWidth,
           child: GlassSurface(
-            borderRadius: glass
+            // The page design has no panels: everything sits on one sheet.
+            color: design.messages == MessageLayout.page ? c.bgApp : null,
+            borderRadius: floating
                 ? BorderRadius.circular(MemoTheme.radiusLg)
                 : BorderRadius.zero,
-            border: glass
+            border: design.messages == MessageLayout.page
+              ? null
+              : floating
               ? Border.all(color: c.borderSoft)
               : Border(right: BorderSide(color: c.borderSoft)),
-          shadow: glass ? MemoTheme.shadowLg : null,
+          shadow: floating ? MemoTheme.shadowLg : null,
           child: Column(
         children: [
           const SizedBox(height: 14),
@@ -1030,29 +1035,52 @@ class _NavRailButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = MemoTheme.of(context);
-    final hue = isActive ? MemoTheme.accent : c.textDim;
+    final design = MemoTheme.design;
+    // Messenger-style designs fill the active entry; flat ones mark it with a
+    // bar on the edge; the rest tint it.
+    final filled = design.messages == MessageLayout.messenger;
+    final barred = !design.shadows;
+    final hue = !isActive
+        ? c.textDim
+        : filled
+            ? c.textInverse
+            : MemoTheme.accent;
+    final radius = BorderRadius.circular(
+      filled ? 999 : (barred ? 0 : MemoTheme.radiusSm),
+    );
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          width: 52,
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(
-            color: isActive ? MemoTheme.accentMuted : Colors.transparent,
-            borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                isActive ? activeIcon : icon,
-                size: 20,
-                color: hue,
-              ),
+    final button = InkWell(
+      onTap: onTap,
+      borderRadius: radius,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: barred ? double.infinity : (design.railLabels ? 52 : 44),
+        height: design.railLabels ? null : (barred ? 40 : 44),
+        padding: design.railLabels
+            ? const EdgeInsets.symmetric(vertical: 6)
+            : EdgeInsets.zero,
+        decoration: BoxDecoration(
+          color: !isActive || barred
+              ? Colors.transparent
+              : filled
+                  ? MemoTheme.accent
+                  : MemoTheme.accentMuted,
+          border: barred
+              ? Border(
+                  left: BorderSide(
+                    width: 2,
+                    color: isActive ? MemoTheme.accent : Colors.transparent,
+                  ),
+                )
+              : null,
+          borderRadius: barred ? null : radius,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(isActive ? activeIcon : icon, size: 20, color: hue),
+            if (design.railLabels) ...[
               const SizedBox(height: 2),
               Text(
                 label,
@@ -1065,8 +1093,19 @@ class _NavRailButton extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ],
-          ),
+          ],
         ),
+      ),
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: barred ? 0 : 4),
+      child: Semantics(
+        button: true,
+        selected: isActive,
+        // Without the text under the icon the name moves into a tooltip. With
+        // it, the tooltip still helps: long names are cut off at this width.
+        child: Tooltip(message: label, child: button),
       ),
     );
   }

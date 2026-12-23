@@ -206,7 +206,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
               L10n.t(
                 contactBlocked ? 'mail_contact_never' : 'mail_contact_manual',
               ),
-              style: const TextStyle(fontSize: 12, color: MemoTheme.red),
+              style: TextStyle(fontSize: 12, color: MemoTheme.red),
             ),
             TextButton.icon(
               style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
@@ -579,7 +579,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
                   L10n.t('mail_error_prefix', {
                     'err': FriendlyError.describeGeneric(err),
                   }),
-                  style: const TextStyle(color: MemoTheme.red),
+                  style: TextStyle(color: MemoTheme.red),
                 ),
               ),
               data: (acctList) {
@@ -948,7 +948,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
           value: '__remove',
           child: ListTile(
             dense: true,
-            leading: const Icon(
+            leading: Icon(
               Icons.person_remove_outlined,
               size: 18,
               color: MemoTheme.red,
@@ -970,7 +970,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
             Container(
               width: 7,
               height: 7,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: MemoTheme.green,
                 shape: BoxShape.circle,
               ),

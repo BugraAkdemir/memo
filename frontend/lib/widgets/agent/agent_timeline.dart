@@ -318,7 +318,7 @@ class _ToolCallRowState extends State<_ToolCallRow> {
                               text: '  $summary',
                               style: TextStyle(
                                 fontSize: 12,
-                                fontFamily: 'JetBrains Mono',
+                                fontFamily: MemoTheme.monoFont,
                                 color: c.textMuted,
                               ),
                             ),
@@ -364,7 +364,7 @@ class _ToolCallRowState extends State<_ToolCallRow> {
                   style: TextStyle(
                     fontSize: 11.5,
                     height: 1.4,
-                    fontFamily: 'JetBrains Mono',
+                    fontFamily: MemoTheme.monoFont,
                     color: call.status == ToolCallStatus.error ? MemoTheme.red : c.textMuted,
                   ),
                 ),

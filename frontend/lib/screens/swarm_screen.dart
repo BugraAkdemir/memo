@@ -476,7 +476,7 @@ class _HostSwarmViewState extends ConsumerState<_HostSwarmView> {
                     child: SelectableText(
                       status.roomCode,
                       style: TextStyle(
-                        fontFamily: 'monospace',
+                        fontFamily: MemoTheme.monoFont,
                         fontSize: 12,
                         color: c.textMain,
                       ),
@@ -822,7 +822,7 @@ class _JoinSwarmViewState extends ConsumerState<_JoinSwarmView> {
               controller: _codeCtrl,
               onChanged: (_) => setState(() {}),
               style: TextStyle(
-                fontFamily: 'monospace',
+                fontFamily: MemoTheme.monoFont,
                 fontSize: 12,
                 color: c.textMain,
               ),
@@ -911,7 +911,7 @@ class _JoinSwarmViewState extends ConsumerState<_JoinSwarmView> {
                     Text(
                       status.roomCode,
                       style: TextStyle(
-                        fontFamily: 'monospace',
+                        fontFamily: MemoTheme.monoFont,
                         fontSize: 11,
                         color: c.textDim,
                       ),

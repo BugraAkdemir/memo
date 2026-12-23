@@ -185,7 +185,7 @@ class _TaskActivityBlockState extends ConsumerState<TaskActivityBlock>
         // Memo's brand monogram, not translatable text (same in every
         // locale) — held in a named constant so it doesn't read as a
         // hardcoded UI literal to the Rule #8 L10n guard.
-        child: const Text(_brandInitial,
+        child: Text(_brandInitial,
             style: TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
@@ -546,7 +546,7 @@ class _TaskActivityBlockState extends ConsumerState<TaskActivityBlock>
                 child: SelectableText(
                   planMd.isEmpty ? L10n.t('task_plan_unavailable') : planMd,
                   style:
-                      const TextStyle(fontFamily: 'JetBrains Mono', fontSize: 12),
+                      const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12),
                 ),
               ),
             ),

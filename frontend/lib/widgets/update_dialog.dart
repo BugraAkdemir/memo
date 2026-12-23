@@ -79,13 +79,13 @@ class AppUpdateDialog extends ConsumerWidget {
                     const SizedBox(height: 12),
                     Text(L10n.t('update_last_failed', {'err': info.lastFailure}),
                         key: const Key('update_last_failure'),
-                        style: const TextStyle(color: MemoTheme.warningOrange, fontSize: 12.5, height: 1.4)),
+                        style: TextStyle(color: MemoTheme.warningOrange, fontSize: 12.5, height: 1.4)),
                   ],
                   if (info.required && !running) ...[
                     const SizedBox(height: 12),
                     Text(L10n.t('update_required_hint'),
                         key: const Key('update_required_hint'),
-                        style: const TextStyle(color: MemoTheme.warningOrange, fontSize: 12.5)),
+                        style: TextStyle(color: MemoTheme.warningOrange, fontSize: 12.5)),
                   ],
                   if (!info.canUpdateInPlace) ...[
                     const SizedBox(height: 12),
@@ -100,7 +100,7 @@ class AppUpdateDialog extends ConsumerWidget {
                   if (flow.error.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Text(L10n.t('update_failed', {'err': flow.error}),
-                        key: const Key('update_error'), style: const TextStyle(color: MemoTheme.red, fontSize: 12.5)),
+                        key: const Key('update_error'), style: TextStyle(color: MemoTheme.red, fontSize: 12.5)),
                   ],
                   const SizedBox(height: 18),
                   _Actions(info: info, flow: flow),
@@ -314,7 +314,7 @@ class _ComponentUpdateDialogState extends ConsumerState<ComponentUpdateDialog> {
                           const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                         else if (_updated.contains(c.name))
                           Row(key: Key('update_component_${c.name}_updated'), mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(Icons.check_circle_rounded, color: MemoTheme.green, size: 16),
+                            Icon(Icons.check_circle_rounded, color: MemoTheme.green, size: 16),
                             const SizedBox(width: 6),
                             Text(L10n.t('update_done'), style: TextStyle(color: theme.textSecondary, fontSize: 12.5)),
                           ])
@@ -333,7 +333,7 @@ class _ComponentUpdateDialogState extends ConsumerState<ComponentUpdateDialog> {
                   if (flow.error.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Text(L10n.t('update_failed', {'err': flow.error}),
-                        key: const Key('update_error'), style: const TextStyle(color: MemoTheme.red, fontSize: 12.5)),
+                        key: const Key('update_error'), style: TextStyle(color: MemoTheme.red, fontSize: 12.5)),
                   ],
                   const SizedBox(height: 14),
                   Align(

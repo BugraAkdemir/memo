@@ -183,7 +183,7 @@ class _MailListRow extends StatelessWidget {
                               width: 6,
                               height: 6,
                               margin: const EdgeInsets.only(right: 6),
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 color: MemoTheme.accent,
                                 shape: BoxShape.circle,
                               ),

@@ -379,7 +379,7 @@ class _TokenDialog extends StatelessWidget {
                     ),
                   ],
                 ),
-                SelectableText(e.value, style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                SelectableText(e.value, style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12)),
               ],
             ],
           ),

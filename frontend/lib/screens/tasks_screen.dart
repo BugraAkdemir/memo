@@ -564,7 +564,7 @@ class _TaskListCard extends StatelessWidget {
                   tooltip: L10n.t('task_detail_title'),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.stop, size: 20, color: MemoTheme.red),
+                  icon: Icon(Icons.stop, size: 20, color: MemoTheme.red),
                   onPressed: onStop,
                   tooltip: L10n.t('stop'),
                 ),

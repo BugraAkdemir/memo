@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api_client.dart';
+import '../core/appearance.dart';
 import '../core/backend_url.dart';
 import '../core/l10n.dart';
 import '../core/platform_capabilities.dart';
@@ -1131,6 +1132,58 @@ class ThemeModeNotifier extends StateNotifier<String> {
   Future<void> setMode(String mode) async {
     await _prefs.setString('memo_theme_mode', mode);
     state = mode;
+  }
+}
+
+// ─── Appearance (design, colours, text size) ────────────────────
+
+/// Which design, palette and text size this device uses. Device preferences,
+/// like the theme mode: they stay when the backend is replaced (so they are
+/// not in `serverCoupledPrefsKeys`).
+final appearanceProvider =
+    StateNotifierProvider<AppearanceNotifier, Appearance>(
+  (ref) => AppearanceNotifier(ref.read(prefsProvider)),
+);
+
+class AppearanceNotifier extends StateNotifier<Appearance> {
+  AppearanceNotifier(this._prefs)
+      : super(Appearance.fromPrefs(
+          design: _prefs.getString(_designKey),
+          palette: _prefs.getString(_paletteKey),
+          textScale: _prefs.getDouble(_textScaleKey),
+        ));
+
+  static const _designKey = 'memo_design';
+  static const _paletteKey = 'memo_palette';
+  static const _textScaleKey = 'memo_text_scale';
+
+  final SharedPreferences _prefs;
+
+  Future<void> setDesign(MemoDesign design) async {
+    state = state.withDesign(design);
+    await _prefs.setString(_designKey, design.name);
+  }
+
+  /// Null goes back to the design's own colours.
+  Future<void> setPalette(MemoPalette? palette) async {
+    state = state.withPalette(palette);
+    if (palette == null) {
+      await _prefs.remove(_paletteKey);
+    } else {
+      await _prefs.setString(_paletteKey, palette.name);
+    }
+  }
+
+  Future<void> setTextScale(double scale) async {
+    state = state.withTextScale(scale);
+    await _prefs.setDouble(_textScaleKey, scale);
+  }
+
+  Future<void> reset() async {
+    state = const Appearance();
+    await _prefs.remove(_designKey);
+    await _prefs.remove(_paletteKey);
+    await _prefs.remove(_textScaleKey);
   }
 }
 

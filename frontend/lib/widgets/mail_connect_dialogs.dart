@@ -133,7 +133,7 @@ class _MailOAuthDialogState extends ConsumerState<MailOAuthDialog> {
                   if (_error != null) ...[
                     Text(
                       L10n.t('mail_error_prefix', {'err': _error!}),
-                      style: const TextStyle(
+                      style: TextStyle(
                         color: MemoTheme.red,
                         fontSize: 12,
                       ),
@@ -359,7 +359,7 @@ class _MailCustomConnectDialogState
               if (_error != null) ...[
                 Text(
                   L10n.t('mail_error_prefix', {'err': _error!}),
-                  style: const TextStyle(color: MemoTheme.red, fontSize: 12),
+                  style: TextStyle(color: MemoTheme.red, fontSize: 12),
                 ),
                 const SizedBox(height: 12),
               ],

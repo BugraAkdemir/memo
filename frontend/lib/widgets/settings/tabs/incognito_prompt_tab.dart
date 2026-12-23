@@ -62,7 +62,7 @@ class IncognitoPromptTabState extends ConsumerState<IncognitoPromptTab> {
                 TextField(
                   controller: _controller,
                   maxLines: 12,
-                  style: TextStyle(fontSize: 13, fontFamily: 'JetBrains Mono'),
+                  style: TextStyle(fontSize: 13, fontFamily: MemoTheme.monoFont),
                 ),
                 SizedBox(height: 16),
                 Row(

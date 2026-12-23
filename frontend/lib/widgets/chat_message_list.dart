@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -16,20 +14,10 @@ import '../core/mention_style.dart';
 import 'agent/agent_timeline.dart';
 import 'agent/task_activity_block.dart';
 import 'chat_image.dart';
+import 'code_block.dart';
+import 'message_frame.dart';
 import 'stream_progress.dart';
 import '../models/stream_timing.dart';
-
-/// Max width for a message bubble's content, given the ACTUAL width this
-/// Row was laid out at (from a LayoutBuilder — see both call sites' doc
-/// comments for why that matters and not MediaQuery.of(context).size.width,
-/// which reports the whole app window regardless of how much a sidebar or
-/// BrowserPane sibling has already taken from it). Leaves room for the
-/// avatar+margin (~42px, only present on assistant messages, but reserving
-/// it unconditionally is harmless) and caps at 640 so a bubble doesn't look
-/// absurdly wide with no sidebar/pane open on an ultra-wide monitor.
-double _chatBubbleMaxWidth(double availableWidth) {
-  return math.min((availableWidth - 42).clamp(80.0, double.infinity), 640.0);
-}
 
 // Opens a markdown link tapped in a chat message. A share_file download
 // link (internal/app/sendfile.go's App.DeliverFile) comes back as a
@@ -45,58 +33,116 @@ Future<void> _openChatLink(String apiBaseUrl, String href) async {
   await launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
-final Map<int, MarkdownStyleSheet> _styleCache = {};
+/// Style sheets of the active look, by text colour. Building one for every
+/// message on every streamed chunk is measurable, and they only change with
+/// the look itself.
+final Map<Color?, MarkdownStyleSheet> _styleCache = {};
+int _styleCacheRevision = -1;
 
-MarkdownStyleSheet _buildMarkdownStyleSheet(BuildContext context) {
-  final theme = Theme.of(context);
-  final key = Object.hash(theme.brightness, MemoTheme.accent.hashCode);
-  return _styleCache.putIfAbsent(key, () {
-    final c = MemoTheme.of(context);
+/// [ink] replaces the normal text colour (the person's own messages in some
+/// designs, see [MessageFrame.userInk]).
+MarkdownStyleSheet _buildMarkdownStyleSheet(BuildContext context, {Color? ink}) {
+  if (_styleCacheRevision != MemoTheme.revision) {
+    _styleCache.clear();
+    _styleCacheRevision = MemoTheme.revision;
+  }
+  final display = Theme.of(context).textTheme.titleLarge ?? const TextStyle();
+  return _styleCache.putIfAbsent(ink, () {
+    // Not MemoTheme.of(context): while MaterialApp animates to a new theme
+    // that returns in-between colours, and they would stay in the cache.
+    final c = MemoTheme.colors;
+    final size = MemoTheme.design.messageFontSize;
+    final text = ink ?? c.textMain;
+    final quiet = ink ?? c.textMuted;
+    final link = ink ?? MemoTheme.accent;
+    TextStyle heading(double extra) => display.copyWith(
+      fontSize: size + extra,
+      height: 1.35,
+      fontWeight: FontWeight.w600,
+      color: text,
+    );
     return MarkdownStyleSheet(
-      p: TextStyle(fontSize: 14, height: 1.7, color: c.textMain),
-      strong: TextStyle(fontWeight: FontWeight.w600, color: c.textMain),
-      em: TextStyle(fontStyle: FontStyle.italic, color: c.textMuted),
-      code: TextStyle(
-        fontSize: 13,
-        color: MemoTheme.accent,
-        backgroundColor: c.bgElement,
-        fontFamily: 'JetBrains Mono',
+      p: TextStyle(
+        fontSize: size,
+        height: MemoTheme.design.messageLineHeight,
+        color: text,
       ),
+      listBullet: TextStyle(fontSize: size, color: text),
+      strong: TextStyle(fontWeight: FontWeight.w600, color: text),
+      em: TextStyle(fontStyle: FontStyle.italic, color: quiet),
+      code: TextStyle(
+        fontSize: size - 1,
+        color: link,
+        backgroundColor: ink?.withValues(alpha: 0.16) ?? c.bgElement,
+        fontFamily: MemoTheme.monoFont,
+      ),
+      // Opaque: in the frosted light theme the panel colour is translucent.
       codeblockDecoration: BoxDecoration(
-        color: c.bgPanel,
+        color: c.bgElement.withValues(alpha: 1),
         borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
         border: Border.all(color: c.borderSoft),
       ),
-      codeblockPadding: EdgeInsets.all(14),
       blockquoteDecoration: BoxDecoration(
         border: Border(left: BorderSide(color: c.borderHover, width: 3)),
       ),
-      blockquotePadding: EdgeInsets.only(left: 12),
-      h1: TextStyle(
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-        color: c.textMain,
-      ),
-      h2: TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
-        color: c.textMain,
-      ),
-      h3: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        color: c.textMain,
-      ),
+      blockquotePadding: const EdgeInsets.only(left: 12),
+      h1: heading(6),
+      h2: heading(4),
+      h3: heading(2),
       tableHead: TextStyle(
         fontWeight: FontWeight.w600,
-        color: c.textMuted,
-        fontSize: 13,
+        color: quiet,
+        fontSize: size - 1,
       ),
-      tableBody: TextStyle(color: c.textMain, fontSize: 13),
+      tableBody: TextStyle(color: text, fontSize: size - 1),
       tableBorder: TableBorder.all(color: c.borderSoft),
-      a: TextStyle(color: MemoTheme.accent, decoration: TextDecoration.none),
+      a: TextStyle(
+        color: link,
+        decoration: ink == null ? TextDecoration.none : TextDecoration.underline,
+      ),
     );
   });
+}
+
+/// One markdown text of a message, with this app's styles, code blocks and
+/// link handling.
+class _MessageMarkdown extends StatelessWidget {
+  const _MessageMarkdown({
+    required this.data,
+    required this.apiBaseUrl,
+    this.isUser = false,
+  });
+
+  final String data;
+  final String apiBaseUrl;
+  final bool isUser;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = isUser ? MessageFrame.userInk(context) : null;
+    var style = _buildMarkdownStyleSheet(context, ink: ink);
+    if (isUser && ink == null) {
+      // A mentioned file ("@src/main.go") reads like a link — blue — in what
+      // the person sent.
+      style = style.copyWith(
+        a: TextStyle(
+          color: mentionColor(context),
+          decoration: TextDecoration.none,
+        ),
+      );
+    }
+    return MarkdownBody(
+      data: isUser ? linkifyMentions(data) : data,
+      selectable: true,
+      styleSheet: style,
+      builders: {'pre': CodeBlockBuilder()},
+      onTapLink: (text, href, title) {
+        if (href != null && !(isUser && isMentionLink(href))) {
+          _openChatLink(apiBaseUrl, href);
+        }
+      },
+    );
+  }
 }
 
 /// Scrollable list of chat messages with markdown rendering.
@@ -255,7 +301,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
     final messageList = ListView.builder(
       controller: _scrollController,
-      padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: MessageFrame.listPadding,
       itemCount: itemCount,
       itemBuilder: (context, index) {
         if (index < widget.messages.length) {
@@ -473,232 +519,130 @@ class _MessageBubbleState extends State<_MessageBubble> {
   @override
   Widget build(BuildContext context) {
     final isUser = widget.message.isUser;
+    final ink = isUser ? MessageFrame.userInk(context) : null;
+    final dim = ink?.withValues(alpha: 0.85) ?? MemoTheme.of(context).textDim;
+    // The row layout already shows the time in its name line.
+    final showTime = MemoTheme.design.messages != MessageLayout.rows;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: 12),
-      // LayoutBuilder — not MediaQuery.of(context).size.width — matters
-      // here: this Row's own available width can be much narrower than the
-      // full app window (the sidebar, and now BrowserPane, both take a
-      // share of it), and the old MediaQuery-based calc had no way to know
-      // that. It happened to fit anyway as long as only the ~260px sidebar
-      // was subtracted, but BrowserPane's up-to-820px reliably overflowed
-      // it (a real, live RenderFlex overflow this fix was written to close
-      // — see AGENTS.md's Flutter gotchas for the project's general stance
-      // on this exact class of bug).
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final maxWidth = _chatBubbleMaxWidth(constraints.maxWidth);
-          return Row(
-            mainAxisAlignment: isUser
-                ? MainAxisAlignment.end
-                : MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!isUser) ...[
-                Container(
-                  width: 32,
-                  height: 32,
-                  margin: EdgeInsets.only(right: 10, top: 2),
-                  decoration: BoxDecoration(
-                    color: MemoTheme.accentPale,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: MemoTheme.accent.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Center(
-                    child: Text(
-                      L10n.t('memo_monogram'),
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: MemoTheme.accent,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              MouseRegion(
-                onEnter: (_) => setState(() => _hovering = true),
-                onExit: (_) => setState(() => _hovering = false),
-                child: GestureDetector(
-                  onSecondaryTapDown: (details) {
-                    setState(() => _tapPosition = details.localPosition);
-                  },
-                  onSecondaryTap: _showContextMenu,
-                  onLongPress: () {
-                    setState(() => _tapPosition = Offset.zero);
-                    _showContextMenu();
-                  },
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxWidth),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isUser
-                            ? MemoTheme.accentMuted
-                            : MemoTheme.of(context).bgPanel,
-                        borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-                        border: Border.all(
-                          color: isUser
-                              ? MemoTheme.accent.withValues(alpha: 0.2)
-                              : MemoTheme.of(context).borderSoft,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (!isUser && widget.message.routeModel.isNotEmpty)
-                            _ModelRouteLabel(
-                              route: ModelRoute(widget.message.routeProvider, widget.message.routeModel),
-                            ),
-                          if (!isUser && widget.message.hasThinking)
-                            _ThinkingToggle(
-                              thinking: widget.message.thinking!,
-                              expanded: _thinkingExpanded,
-                              onToggle: () => setState(
-                                () => _thinkingExpanded = !_thinkingExpanded,
-                              ),
-                            ),
-                          if (!isUser &&
-                              widget.message.agentEvents != null &&
-                              widget.message.agentEvents!.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: AgentTimeline(
-                                events: widget.message.agentEvents!,
-                                live: false,
-                                buildText: (ctx, text) => MarkdownBody(
-                                  data: text,
-                                  selectable: true,
-                                  styleSheet: _buildMarkdownStyleSheet(ctx),
-                                  onTapLink: (t, href, title) {
-                                    if (href != null) {
-                                      _openChatLink(widget.apiBaseUrl, href);
-                                    }
-                                  },
-                                ),
-                              ),
-                            ),
-                          if (widget.message.hasImage)
-                            Padding(
-                              padding: EdgeInsets.only(bottom: 8),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: ChatImage(
-                                  path: widget.message.imagePath!,
-                                ),
-                              ),
-                            ),
-                          if (widget.message.content.isNotEmpty)
-                            MarkdownBody(
-                              // A mentioned file ("@src/main.go") reads like a
-                              // link — blue — in what the person sent.
-                              data: isUser
-                                  ? linkifyMentions(widget.message.content)
-                                  : widget.message.content,
-                              selectable: true,
-                              styleSheet: isUser
-                                  ? _buildMarkdownStyleSheet(context).copyWith(
-                                      a: TextStyle(
-                                        color: mentionColor(context),
-                                        decoration: TextDecoration.none,
-                                      ),
-                                    )
-                                  : _buildMarkdownStyleSheet(context),
-                              onTapLink: (text, href, title) {
-                                if (href != null && !isMentionLink(href)) {
-                                  _openChatLink(widget.apiBaseUrl, href);
-                                }
-                              },
-                            ),
-                          if (_hovering || isUser) ...[
-                            SizedBox(height: 6),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Tooltip(
-                                  message: DateTime.tryParse(widget.message.sentAt) == null
-                                      ? ''
-                                      : L10n.t('message_sent_at', {'time': widget.message.sentAt}),
-                                  child: Text(
-                                    widget.message.timestamp,
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: MemoTheme.of(context).textDim,
-                                    ),
-                                  ),
-                                ),
-                                if (!isUser &&
-                                    widget.message.memoryUsed > 0)
-                                  _MemoryUsedIndicator(
-                                    count: widget.message.memoryUsed,
-                                  ),
-                                if (!isUser && widget.message.tokens > 0)
-                                  _MessageStatChip(
-                                    icon: Icons.abc_outlined,
-                                    label: L10n.t('msg_stats_tokens', {
-                                      'n': '${widget.message.tokens}',
-                                    }),
-                                  ),
-                                if (!isUser && widget.message.durationSecs > 0)
-                                  _MessageStatChip(
-                                    icon: Icons.schedule,
-                                    label: L10n.t('msg_stats_duration', {
-                                      's': widget.message.durationSecs
-                                          .toStringAsFixed(1),
-                                    }),
-                                  ),
-                                if (!isUser &&
-                                    widget.message.tokensPerSecond > 0)
-                                  _MessageStatChip(
-                                    icon: Icons.speed,
-                                    label: L10n.t('msg_stats_tps', {
-                                      'tps': widget.message.tokensPerSecond
-                                          .toStringAsFixed(2),
-                                    }),
-                                  ),
-                                if (_hovering && !isUser)
-                                  GestureDetector(
-                                    onTap: () async {
-                                      final ok = await copyToClipboard(
-                                        widget.message.content,
-                                      );
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            L10n.t(ok ? 'copied' : 'copy_failed'),
-                                          ),
-                                          duration: const Duration(seconds: 1),
-                                        ),
-                                      );
-                                    },
-                                    child: Icon(
-                                      Icons.copy,
-                                      size: 12,
-                                      color: MemoTheme.of(context).textDim,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+    return MessageFrame(
+      isUser: isUser,
+      time: widget.message.timestamp,
+      wrap: (message) => MouseRegion(
+        onEnter: (_) => setState(() => _hovering = true),
+        onExit: (_) => setState(() => _hovering = false),
+        child: GestureDetector(
+          onSecondaryTapDown: (details) {
+            setState(() => _tapPosition = details.localPosition);
+          },
+          onSecondaryTap: _showContextMenu,
+          onLongPress: () {
+            setState(() => _tapPosition = Offset.zero);
+            _showContextMenu();
+          },
+          child: message,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!isUser && widget.message.routeModel.isNotEmpty)
+            _ModelRouteLabel(
+              route: ModelRoute(widget.message.routeProvider, widget.message.routeModel),
+            ),
+          if (!isUser && widget.message.hasThinking)
+            _ThinkingToggle(
+              thinking: widget.message.thinking!,
+              expanded: _thinkingExpanded,
+              onToggle: () => setState(
+                () => _thinkingExpanded = !_thinkingExpanded,
+              ),
+            ),
+          if (!isUser &&
+              widget.message.agentEvents != null &&
+              widget.message.agentEvents!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: AgentTimeline(
+                events: widget.message.agentEvents!,
+                live: false,
+                buildText: (ctx, text) => _MessageMarkdown(
+                  data: text,
+                  apiBaseUrl: widget.apiBaseUrl,
                 ),
               ),
-            ],
-          );
-        },
+            ),
+          if (widget.message.hasImage)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+                child: ChatImage(path: widget.message.imagePath!),
+              ),
+            ),
+          if (widget.message.content.isNotEmpty)
+            _MessageMarkdown(
+              data: widget.message.content,
+              apiBaseUrl: widget.apiBaseUrl,
+              isUser: isUser,
+            ),
+          if (_hovering || (isUser && showTime)) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (showTime)
+                  Tooltip(
+                    message: DateTime.tryParse(widget.message.sentAt) == null
+                        ? ''
+                        : L10n.t('message_sent_at', {'time': widget.message.sentAt}),
+                    child: Text(
+                      widget.message.timestamp,
+                      style: TextStyle(fontSize: 10, color: dim),
+                    ),
+                  ),
+                if (!isUser && widget.message.memoryUsed > 0)
+                  _MemoryUsedIndicator(count: widget.message.memoryUsed),
+                if (!isUser && widget.message.tokens > 0)
+                  _MessageStatChip(
+                    icon: Icons.abc_outlined,
+                    label: L10n.t('msg_stats_tokens', {
+                      'n': '${widget.message.tokens}',
+                    }),
+                  ),
+                if (!isUser && widget.message.durationSecs > 0)
+                  _MessageStatChip(
+                    icon: Icons.schedule,
+                    label: L10n.t('msg_stats_duration', {
+                      's': widget.message.durationSecs.toStringAsFixed(1),
+                    }),
+                  ),
+                if (!isUser && widget.message.tokensPerSecond > 0)
+                  _MessageStatChip(
+                    icon: Icons.speed,
+                    label: L10n.t('msg_stats_tps', {
+                      'tps': widget.message.tokensPerSecond.toStringAsFixed(2),
+                    }),
+                  ),
+                if (_hovering && !isUser)
+                  GestureDetector(
+                    onTap: () async {
+                      final ok = await copyToClipboard(widget.message.content);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(L10n.t(ok ? 'copied' : 'copy_failed')),
+                          duration: const Duration(seconds: 1),
+                        ),
+                      );
+                    },
+                    child: Icon(Icons.copy, size: 12, color: dim),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -748,125 +692,63 @@ class _StreamingBubbleState extends State<_StreamingBubble> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: 12),
-      // See _MessageBubble.build's matching comment — same fix, same bug.
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final maxWidth = _chatBubbleMaxWidth(constraints.maxWidth);
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.start,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                margin: EdgeInsets.only(right: 10, top: 2),
-                decoration: BoxDecoration(
-                  color: MemoTheme.accentPale,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: MemoTheme.accent.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    L10n.t('memo_monogram'),
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: MemoTheme.accent,
-                    ),
-                  ),
-                ),
+    return MessageFrame(
+      isUser: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.modelRoute != null) _ModelRouteLabel(route: widget.modelRoute!),
+          if (widget.thinking.isNotEmpty)
+            _ThinkingToggle(
+              thinking: widget.thinking,
+              expanded: _thinkingExpanded,
+              onToggle: () => setState(
+                () => _thinkingExpanded = !_thinkingExpanded,
               ),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxWidth),
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: MemoTheme.of(context).bgPanel,
-                    borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-                    border: Border.all(color: MemoTheme.of(context).borderSoft),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (widget.modelRoute != null) _ModelRouteLabel(route: widget.modelRoute!),
-                      if (widget.thinking.isNotEmpty)
-                        _ThinkingToggle(
-                          thinking: widget.thinking,
-                          expanded: _thinkingExpanded,
-                          onToggle: () => setState(
-                            () => _thinkingExpanded = !_thinkingExpanded,
-                          ),
-                        ),
-                      // What the turn has done so far, in order: the model's
-                      // words between steps and the tools it ran, then the text
-                      // it is writing right now.
-                      AgentTimeline(
-                        events: widget.agentEvents ?? const [],
-                        liveNarration: widget.narration,
-                        live: true,
-                        buildText: (ctx, text) => MarkdownBody(
-                          data: text,
-                          selectable: true,
-                          styleSheet: _buildMarkdownStyleSheet(ctx),
-                          onTapLink: (t, href, title) {
-                            if (href != null) {
-                              _openChatLink(widget.apiBaseUrl, href);
-                            }
-                          },
-                        ),
-                      ),
-                      if (widget.content.isNotEmpty)
-                        MarkdownBody(
-                          data: widget.content,
-                          selectable: true,
-                          styleSheet: _buildMarkdownStyleSheet(context),
-                          onTapLink: (text, href, title) {
-                            if (href != null) {
-                              _openChatLink(widget.apiBaseUrl, href);
-                            }
-                          },
-                        ),
-                      // The live progress line replaces the plain working
-                      // cue whenever timing is known: it keeps moving (phase
-                      // + elapsed) for the whole turn, including the long
-                      // gap after a tool finished while the model works out
-                      // its next step.
-                      if (widget.timing != null)
-                        StreamProgressLine(
-                          timing: widget.timing!,
-                          generatedChars:
-                              widget.content.length + widget.thinking.length,
-                          phase: streamPhaseLabel(
-                            events: widget.agentEvents,
-                            statusText: widget.statusText,
-                            // The model's current step counts as "writing"
-                            // even while it is still narration, not the answer.
-                            content: widget.content.isNotEmpty
-                                ? widget.content
-                                : widget.narration,
-                          ),
-                        )
-                      else if ((widget.agentEvents == null ||
-                              widget.agentEvents!.isEmpty) &&
-                          (widget.content.isEmpty || widget.keepWorkingCue))
-                        // No live tool activity and no content yet — show an
-                        // animated cue so the wait feels alive. Normally skipped
-                        // once content is streaming (dots next to growing text
-                        // would be redundant) — except for CLI turns, which can
-                        // go quiet mid-reply with no other signal that it's
-                        // still working (see keepWorkingCue's doc comment).
-                        const _AgentWorkingIndicator(),
-                    ],
-                  ),
-                ),
+            ),
+          // What the turn has done so far, in order: the model's words between
+          // steps and the tools it ran, then the text it is writing right now.
+          AgentTimeline(
+            events: widget.agentEvents ?? const [],
+            liveNarration: widget.narration,
+            live: true,
+            buildText: (ctx, text) => _MessageMarkdown(
+              data: text,
+              apiBaseUrl: widget.apiBaseUrl,
+            ),
+          ),
+          if (widget.content.isNotEmpty)
+            _MessageMarkdown(
+              data: widget.content,
+              apiBaseUrl: widget.apiBaseUrl,
+            ),
+          // The live progress line replaces the plain working cue whenever
+          // timing is known: it keeps moving (phase + elapsed) for the whole
+          // turn, including the long gap after a tool finished while the model
+          // works out its next step.
+          if (widget.timing != null)
+            StreamProgressLine(
+              timing: widget.timing!,
+              generatedChars: widget.content.length + widget.thinking.length,
+              phase: streamPhaseLabel(
+                events: widget.agentEvents,
+                statusText: widget.statusText,
+                // The model's current step counts as "writing" even while it
+                // is still narration, not the answer.
+                content: widget.content.isNotEmpty
+                    ? widget.content
+                    : widget.narration,
               ),
-            ],
-          );
-        },
+            )
+          else if ((widget.agentEvents == null || widget.agentEvents!.isEmpty) &&
+              (widget.content.isEmpty || widget.keepWorkingCue))
+            // No live tool activity and no content yet — show an animated cue
+            // so the wait feels alive. Normally skipped once content is
+            // streaming (dots next to growing text would be redundant) —
+            // except for CLI turns, which can go quiet mid-reply with no other
+            // signal that it's still working (see keepWorkingCue's doc comment).
+            const _AgentWorkingIndicator(),
+        ],
       ),
     );
   }
@@ -1040,77 +922,41 @@ class _TypingIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Avatar
-          Container(
-            width: 32,
-            height: 32,
-            margin: EdgeInsets.only(right: 10, top: 2),
-            decoration: BoxDecoration(
-              color: MemoTheme.accentPale,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: MemoTheme.accent.withValues(alpha: 0.3),
-              ),
-            ),
-            child: Center(
-              child: Text(
-                L10n.t('memo_monogram'),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: MemoTheme.accent,
-                ),
-              ),
-            ),
-          ),
-          // Bubble
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: MemoTheme.of(context).bgPanel,
-              borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-              border: Border.all(color: MemoTheme.of(context).borderSoft),
-            ),
-            child: timing != null
-                ? StreamProgressLine(
-                    timing: timing!,
-                    phase: streamPhaseLabel(statusText: statusText),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: MemoTheme.accent,
-                        ),
-                      ),
-                      SizedBox(width: 10),
-                      Text(
-                        statusText == 'web_search'
-                            ? L10n.t('searching_web')
-                            : (statusText == 'fetch_page'
-                                  ? L10n.t('reading_page')
-                                  : L10n.t('thinking')),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontStyle: FontStyle.italic,
-                          color: MemoTheme.of(context).textMuted,
-                        ),
-                      ),
-                    ],
+    return MessageFrame(
+      isUser: false,
+      child: timing != null
+          ? StreamProgressLine(
+              timing: timing!,
+              phase: streamPhaseLabel(statusText: statusText),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: MemoTheme.accent,
                   ),
-          ),
-        ],
-      ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    statusText == 'web_search'
+                        ? L10n.t('searching_web')
+                        : (statusText == 'fetch_page'
+                              ? L10n.t('reading_page')
+                              : L10n.t('thinking')),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontStyle: FontStyle.italic,
+                      color: MemoTheme.of(context).textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }

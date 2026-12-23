@@ -467,7 +467,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
           // ── Download Options body ──
           if (_filesError != null)
             Text('${L10n.t('error')}: $_filesError',
-                style: const TextStyle(color: MemoTheme.red, fontSize: 13))
+                style: TextStyle(color: MemoTheme.red, fontSize: 13))
           else if (_files == null)
             const Center(
               child: Padding(
@@ -513,7 +513,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
             if (_readmeError != null) ...[
               const SizedBox(height: 8),
               Text('${L10n.t('error')}: $_readmeError',
-                  style: const TextStyle(color: MemoTheme.red, fontSize: 13)),
+                  style: TextStyle(color: MemoTheme.red, fontSize: 13)),
             ],
             if (!_readmeLoading && _readme != null && _readme!.isNotEmpty) ...[
               const SizedBox(height: 10),
@@ -680,7 +680,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: c.textDim,
-                    fontFamily: 'monospace')),
+                    fontFamily: MemoTheme.monoFont)),
           ),
           const SizedBox(width: 10),
           fitBadge(file),
@@ -801,7 +801,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
                                     style: TextStyle(
                                         fontSize: 10,
                                         color: c.textDim,
-                                        fontFamily: 'monospace'),
+                                        fontFamily: MemoTheme.monoFont),
                                   ),
                                 ),
                               ],

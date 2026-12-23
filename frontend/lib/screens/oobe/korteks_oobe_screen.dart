@@ -151,7 +151,7 @@ class _KorteksOobeScreenState extends State<KorteksOobeScreen> {
                         const SizedBox(height: 12),
                         Text(
                           _error!,
-                          style: const TextStyle(color: MemoTheme.red, fontSize: 13),
+                          style: TextStyle(color: MemoTheme.red, fontSize: 13),
                         ),
                       ],
                       const SizedBox(height: 16),
@@ -178,7 +178,7 @@ class _KorteksOobeScreenState extends State<KorteksOobeScreen> {
             borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
             border: Border.all(color: MemoTheme.accent),
           ),
-          child: const Icon(Icons.memory, color: MemoTheme.accentLight),
+          child: Icon(Icons.memory, color: MemoTheme.accentLight),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -205,7 +205,7 @@ class _KorteksOobeScreenState extends State<KorteksOobeScreen> {
             'current': '${_step + 1}',
             'total': '${_stepTitleKeys.length}',
           }),
-          style: const TextStyle(
+          style: TextStyle(
             color: MemoTheme.accentLight,
             fontWeight: FontWeight.w600,
           ),

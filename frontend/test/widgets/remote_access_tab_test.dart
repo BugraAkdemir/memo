@@ -109,6 +109,21 @@ void main() {
     expect(sent['ngrok_mode'], isFalse, reason: 'turns everything off, not only ngrok');
   });
 
+  testWidgets('the setup code is shown while there is no account and Memo is open',
+      (tester) async {
+    await pump(tester, {
+      'enabled': true,
+      'reach': 'network',
+      'network_open': true,
+      'can_sign_in': true,
+      'auth_mode': 'token',
+      'setup_code': 'ABCD-2345',
+      'addresses': ['http://192.168.1.5:8090'],
+    });
+    expect(find.text('ABCD-2345'), findsOneWidget);
+    expect(find.text(L10n.t('remote_setup_code_body')), findsOneWidget);
+  });
+
   testWidgets('the ngrok box stops ngrok only', (tester) async {
     final backend = await pump(tester, {
       'enabled': true,

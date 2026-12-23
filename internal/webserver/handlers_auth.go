@@ -393,6 +393,7 @@ var secretJSONKeys = map[string]bool{
 	"token":              true,
 	"ngrok_token":        true,
 	"tailscale_auth_url": true,
+	"setup_code":         true,
 }
 
 // maskSecret keeps a secret's presence (and last four characters, for
@@ -497,7 +498,37 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		// secret material (see internal/app/install_id.go). Empty when the
 		// backend could not persist one; clients must tolerate that.
 		"install_id": s.fullBridge.InstallID(),
+		// Only this computer sets Memo up without the code (refuseSetupWithoutCode).
+		"setup_code_required": !fromThisComputer(r),
 	})
+}
+
+// fromThisComputer reports whether r was sent by software on the computer Memo
+// runs on. "Loopback" alone does not say that: a tunnel or proxy connects from
+// there too.
+func fromThisComputer(r *http.Request) bool {
+	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r)
+}
+
+// refuseSetupWithoutCode answers a first-run setup request from another device
+// that does not bring the setup code, and reports whether it did. Setup needs
+// no credential, so without this whoever opened the page first, a guest on the
+// Wi-Fi for example, became the owner of the server.
+func (s *Server) refuseSetupWithoutCode(w http.ResponseWriter, r *http.Request, code string) bool {
+	if fromThisComputer(r) {
+		return false
+	}
+	err := s.fullBridge.CheckSetupCode(requestIP(r), code)
+	if err == nil {
+		return false
+	}
+	if seconds, locked := asLockedError(err); locked {
+		w.Header().Set("Retry-After", strconv.Itoa(int(seconds)+1))
+		http.Error(w, "too many failed attempts", http.StatusTooManyRequests)
+		return true
+	}
+	writeAPIError(w, http.StatusForbidden, err)
+	return true
 }
 
 // refuseSetupViaTunnel answers a first-run setup request that came through
@@ -533,11 +564,15 @@ func (s *Server) handleSetupCreateAdmin(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Username  string `json:"username"`
+		Password  string `json:"password"`
+		SetupCode string `json:"setup_code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	if s.refuseSetupWithoutCode(w, r, req.SetupCode) {
 		return
 	}
 	token, err := s.fullBridge.CreateAdminAccount(req.Username, req.Password)
@@ -571,10 +606,14 @@ func (s *Server) handleSetupCreateDevice(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		SetupCode string `json:"setup_code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	if s.refuseSetupWithoutCode(w, r, req.SetupCode) {
 		return
 	}
 	token, err := s.fullBridge.BootstrapTokenAuth(req.Name)

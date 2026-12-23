@@ -58,11 +58,16 @@ class SetupStatus {
   /// as "unknown", never as a mismatch.
   final String installId;
 
+  /// True when this client has to send the setup code the server's computer
+  /// shows before it may create the first account. False on older backends.
+  final bool setupCodeRequired;
+
   SetupStatus({
     required this.needsSetup,
     required this.authMode,
     required this.loopback,
     this.installId = '',
+    this.setupCodeRequired = false,
   });
 
   factory SetupStatus.fromJson(Map<String, dynamic> json) => SetupStatus(
@@ -70,8 +75,13 @@ class SetupStatus {
         authMode: json['auth_mode'] as String? ?? 'token',
         loopback: json['loopback'] as bool? ?? false,
         installId: json['install_id'] as String? ?? '',
+        setupCodeRequired: json['setup_code_required'] as bool? ?? false,
       );
 }
+
+/// What the backend asks of a new password (internal/app/remote_auth.go).
+/// Never checked when signing in: older, shorter passwords keep working.
+const minPasswordLength = 10;
 
 /// Does the backend require auth for this client right now?
 enum ApiAuthStatus { ok, unauthorized, down }
@@ -2049,10 +2059,21 @@ class MemoApiClient {
 
   /// Creates the very first admin account (only valid while the backend
   /// reports needs_setup) and returns the issued session token.
-  Future<String> setupCreateAdmin(String username, String password) async {
+  ///
+  /// [setupCode] proves access to the server's screen or log; a client on
+  /// another device needs it (see [SetupStatus.setupCodeRequired]).
+  Future<String> setupCreateAdmin(
+    String username,
+    String password, {
+    String setupCode = '',
+  }) async {
     final res = await _dio.post(
       '/api/setup/create-admin',
-      data: {'username': username, 'password': password},
+      data: {
+        'username': username,
+        'password': password,
+        if (setupCode.isNotEmpty) 'setup_code': setupCode,
+      },
     );
     return _guard<Map<String, dynamic>>(res.data)['session_token'] as String? ?? '';
   }
@@ -2062,10 +2083,13 @@ class MemoApiClient {
   /// unauthenticated counterpart to [createRemoteDevice], which requires a
   /// credential this client doesn't have yet at this point in setup. Sets
   /// the backend's auth mode to "token" as part of the same call.
-  Future<String> setupCreateDevice(String name) async {
+  Future<String> setupCreateDevice(String name, {String setupCode = ''}) async {
     final res = await _dio.post(
       '/api/setup/create-device',
-      data: {'name': name},
+      data: {
+        'name': name,
+        if (setupCode.isNotEmpty) 'setup_code': setupCode,
+      },
     );
     return _guard<Map<String, dynamic>>(res.data)['token'] as String? ?? '';
   }

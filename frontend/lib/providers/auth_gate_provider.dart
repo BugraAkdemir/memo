@@ -19,7 +19,14 @@ enum AuthGateState { ok, setupNeeded, loginNeeded }
 class AuthGateInfo {
   final AuthGateState state;
   final String authMode;
-  const AuthGateInfo(this.state, {this.authMode = 'token'});
+
+  /// Setup from this device needs the code the server's computer shows.
+  final bool setupCodeRequired;
+  const AuthGateInfo(
+    this.state, {
+    this.authMode = 'token',
+    this.setupCodeRequired = false,
+  });
 }
 
 /// Drives the AuthGateOverlay. Polls the unauthenticated setup/status
@@ -74,7 +81,11 @@ final authGateProvider = StreamProvider.autoDispose<AuthGateInfo>((ref) async* {
         }
       }
       if (ss.needsSetup && !declined) {
-        yield AuthGateInfo(AuthGateState.setupNeeded, authMode: ss.authMode);
+        yield AuthGateInfo(
+          AuthGateState.setupNeeded,
+          authMode: ss.authMode,
+          setupCodeRequired: ss.setupCodeRequired,
+        );
       } else if (!ss.needsSetup) {
         if (ss.loopback || ss.authMode == 'none') {
           // "none" is the deliberate no-credential mode (remoteAuthOK lets

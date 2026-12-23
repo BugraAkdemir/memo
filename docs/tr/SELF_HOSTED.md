@@ -106,24 +106,16 @@ olmayan bir hesap yalnızca sohbet edebilir: ajan araçlarını kullanamaz, gör
 başlatamaz, onay sorularını yanıtlayamaz. Herkesi etkileyen ayarları (sistem
 promptu, yetenekler, Orchestra, web araması) yalnızca yönetici değiştirir.
 
-> **İlk token'ı almak (bootstrap sorunu):** `0.0.0.0`'a (`--lan`) bağlandığı
-> an, API **her** istekte kimlik istiyor — SSH ile sunucunun kendisinde
-> çalıştırdığın `memo remote` komutları dahil. Auth kapısı sadece
-> dinleyicinin bağlandığı adrese bakıyor, isteğin nereden geldiğine değil.
-> Yani ilk `--lan` açılışında otomatik üretilen cihaz token'ı `memo remote
-> status` ile geri okunamaz (o çağrının kendisi de kimliksiz olduğu için
-> 401 alır). Bu token sadece backend'in kendi process log'una yazılıyor —
-> `memo service install` ile kurulduysa bu, senin terminalin değil,
-> systemd journal'ı demek:
-> ```bash
-> journalctl --user -u memo.service --no-pager | grep -i token
-> ```
-> `memo remote status`/`list-devices` gibi komutlar 401 aldıklarında bu
-> ipucunu zaten otomatik gösteriyor — yani ezberlemen gerekmiyor, sadece
-> önceden bilmek işini kolaylaştırır. Bunun yerine şifre belirlemek
-> (`memo remote set-mode password ...`) bu bootstrap sorununu tamamen
-> ortadan kaldırıyor, çünkü kimlik bilgisini geri okumak yerine kendin
-> belirliyorsun.
+> **İlk hesap:** tarayıcıda `http://<sunucu>:8090` adresini aç ya da adresi
+> telefon uygulamasına yaz ve hesabını orada oluştur. Memo bir **kurulum kodu**
+> sorar; böylece ağındaki başka biri senden önce davranamaz. Kodu kurulum
+> betiği yazar, SSH üzerinden `memo remote status` gösterir; servis günlüğünde
+> (`journalctl --user -u memo.service | grep "setup code"`) veya konteyner
+> günlüğünde (`docker logs memo`) de vardır. Her yeniden başlatmada değişir,
+> hesap oluşunca kaybolur. Memo'nun çalıştığı bilgisayarda kod gerekmez.
+
+Yeni bir şifre en az 10 karakter olmalı; 5.3.0'dan önceki şifreler çalışmaya
+devam eder.
 
 ---
 

@@ -551,6 +551,10 @@ class L10n {
     'friendly_error_username_required': 'Kullanıcı adını yaz.',
     'friendly_error_password_required': 'Bir şifre yaz.',
     'friendly_error_password_wrong': 'Mevcut şifre yanlış.',
+    'friendly_error_password_too_short': 'Şifre en az 10 karakter olmalı.',
+    'friendly_error_setup_code_required': 'Kurulum kodunu yaz. Memo\'nun çalıştığı bilgisayarda görünür.',
+    'friendly_error_setup_code_wrong': 'Kurulum kodu yanlış. Memo yeniden başladıysa kod değişmiştir.',
+    'password_rule_hint': 'En az 10 karakter. Uzun bir cümle, zor bir kelimeden iyidir.',
     'friendly_error_account_exists':
         'Bu adda bir hesap zaten var. Başka bir ad seç.',
     'friendly_error_account_not_found': 'Bu hesap artık yok. Listeyi yenile.',
@@ -1831,6 +1835,8 @@ class L10n {
     'remote_reach_also_network': 'Bu ağdaki cihazlar da ulaşabilir.',
     'remote_reach_on_but_closed':
         'Uzaktan erişim ayarı açık duruyor ama şu an hiçbir kapı açık değil.',
+    'remote_setup_code_title': 'Kurulum kodu',
+    'remote_setup_code_body': 'Henüz hesap yok. Hesabını başka bir cihazdan oluşturursan bu kodu sorar.',
     'remote_signin_none':
         'Giriş istenmiyor: ulaşan herkes sohbetlerini görür ve Memo\'yu kullanır.',
     'remote_signin_nobody':
@@ -3239,6 +3245,8 @@ class L10n {
     'auth_gate_username': 'Kullanıcı adı',
     'auth_gate_password': 'Şifre',
     'auth_gate_confirm_password': 'Şifre (tekrar)',
+    'auth_gate_setup_code': 'Kurulum kodu',
+    'auth_gate_setup_code_hint': 'Kod, Memo\'nun çalıştığı bilgisayarda yazar: Ayarlar > Uzaktan Erişim. Sunucuda: memo remote status',
     'auth_gate_password_mismatch': 'Şifreler eşleşmiyor',
     'auth_gate_create': 'Oluştur ve başla',
     'auth_gate_generate_token': 'Token oluştur',
@@ -3958,6 +3966,10 @@ class L10n {
     'friendly_error_username_required': 'Enter a user name.',
     'friendly_error_password_required': 'Enter a password.',
     'friendly_error_password_wrong': 'The current password is wrong.',
+    'friendly_error_password_too_short': 'The password needs at least 10 characters.',
+    'friendly_error_setup_code_required': 'Enter the setup code. The computer that runs Memo shows it.',
+    'friendly_error_setup_code_wrong': 'The setup code is wrong. If Memo was restarted, the code has changed.',
+    'password_rule_hint': 'At least 10 characters. A long sentence beats a hard word.',
     'friendly_error_account_exists':
         'An account with this name already exists. Choose another name.',
     'friendly_error_account_not_found':
@@ -5224,6 +5236,8 @@ class L10n {
     'remote_reach_also_network': 'Devices on this network can reach it too.',
     'remote_reach_on_but_closed':
         'The remote access setting is on, but nothing is open right now.',
+    'remote_setup_code_title': 'Setup code',
+    'remote_setup_code_body': 'There is no account yet. If you create yours from another device, it asks for this code.',
     'remote_signin_none':
         'No sign-in is asked for: whoever reaches it sees your chats and can use Memo.',
     'remote_signin_nobody':
@@ -6607,6 +6621,8 @@ class L10n {
     'auth_gate_username': 'Username',
     'auth_gate_password': 'Password',
     'auth_gate_confirm_password': 'Password (again)',
+    'auth_gate_setup_code': 'Setup code',
+    'auth_gate_setup_code_hint': 'The computer that runs Memo shows it: Settings > Remote Access. On a server: memo remote status',
     'auth_gate_password_mismatch': 'Passwords do not match',
     'auth_gate_create': 'Create and start',
     'auth_gate_generate_token': 'Generate token',

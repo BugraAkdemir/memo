@@ -118,24 +118,17 @@ permissions granted; pass `--perm` to turn specific ones on. Omit
 `--password` to be prompted for it interactively (hidden input) instead of
 putting it in shell history.
 
-> **Bootstrapping the very first token:** once bound to `0.0.0.0`
-> (`--lan`), the API requires a credential on *every* request — including
-> `memo remote` calls run locally, over SSH, on the server itself. The
-> auth gate only checks the listener's bind address, not where the caller
-> is. So the device token auto-generated on first `--lan` enable can't be
-> read back with `memo remote status` (that call itself would 401,
-> credential-less). It's only ever printed to the backend's own process
-> log — under `memo service install`, that means the systemd journal, not
-> your terminal:
-> ```bash
-> journalctl --user -u memo.service --no-pager | grep -i token
-> ```
-> `memo remote status`/`list-devices`/etc. also print this same hint
-> automatically when they hit a 401, so this isn't something you have to
-> remember — just easier to know up front. Setting a password instead
-> (`memo remote set-mode password ...`) sidesteps the whole bootstrap
-> problem, since you choose the credential yourself rather than reading
-> one back.
+> **The first account:** open `http://<server>:8090` in a browser or enter
+> the address in the phone app, and create your account there. Memo asks for a
+> **setup code**, so that nobody else on your network can be first. The
+> installer prints it, `memo remote status` shows it over SSH, and it is in the
+> log of the service (`journalctl --user -u memo.service | grep "setup code"`)
+> or of the container (`docker logs memo`). It changes with every restart and
+> is gone once the account exists. On the computer Memo runs on no code is
+> needed.
+
+A new password needs at least 10 characters; passwords from before 5.3.0 keep
+working.
 
 ---
 

@@ -91,9 +91,9 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### 👤 Accounts & Permissions (self-hosted)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/setup/status` | Whether a self-hosted server has an admin account yet |
-| `POST` | `/api/setup/create-admin` | First-run: create the admin account |
-| `POST` | `/api/setup/create-device` | Pair a new device/token under an account |
+| `GET` | `/api/setup/status` | Whether a self-hosted server has an admin account yet; `setup_code_required` says that this caller has to send the setup code |
+| `POST` | `/api/setup/create-admin` | First-run: create the admin account. From another device the body needs `setup_code` (403 `setup_code_required` / `setup_code_wrong`); the code is in the backend's log, in `memo remote status` and in `setup_code` of `GET /api/remote-access`. Passwords: at least 10 characters (`password_too_short`) |
+| `POST` | `/api/setup/create-device` | First-run without an account: switch to device tokens and get the first one. Same `setup_code` rule |
 | `GET`/`POST` | `/api/accounts` | List accounts / create a new account |
 | `GET`/`PUT`/`DELETE` | `/api/accounts/{id}` | Get/update/delete one account |
 | `POST` | `/api/accounts/{id}/password` | Change an account's password. Your own needs `current_password`; an admin session changes any other account; on the computer Memo runs on no session is needed |

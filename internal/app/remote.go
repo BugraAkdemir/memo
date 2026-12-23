@@ -69,6 +69,10 @@ type RemoteAccessStatus struct {
 	// CanSignIn is false while nobody outside could get in: sign-in is asked
 	// for, but there is no device token or password yet that would pass.
 	CanSignIn bool `json:"can_sign_in"`
+	// SetupCode is the code another device has to type to create the first
+	// account (App.SetupCode); empty once there is one. Masked for a caller
+	// that is not an admin (redactSecrets).
+	SetupCode string `json:"setup_code,omitempty"`
 }
 
 // The values of RemoteAccessStatus.Reach.
@@ -157,6 +161,7 @@ func (a *App) remoteAccessStatus(takePending bool) RemoteAccessStatus {
 		status.Reach = reachLocal
 	}
 	status.CanSignIn = a.canSignInRemotely()
+	status.SetupCode = a.SetupCode()
 	if status.Enabled && status.AuthMode == "none" {
 		// Surfaced here (not just the --lan CLI startup log) so any
 		// client polling this status — Settings' Remote Access tab in
@@ -217,7 +222,13 @@ func (a *App) SetRemoteAccess(enabled bool, port int) error {
 	if err := a.saveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
-	return rebindWebServer(ws, port, "0.0.0.0")
+	if err := rebindWebServer(ws, port, "0.0.0.0"); err != nil {
+		return err
+	}
+	if code := a.SetupCode(); code != "" {
+		logx.Printf("remote_auth: no account yet. To create it from another device, open Memo there and type this setup code: %s", code)
+	}
+	return nil
 }
 
 // closeRemoteAccess is SetRemoteAccess(false). A failed config save is

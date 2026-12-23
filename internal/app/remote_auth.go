@@ -1,13 +1,33 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"memo/internal/apierr"
 	"memo/internal/config"
 	"memo/internal/logx"
 	"memo/internal/remoteauth"
 	"time"
+	"unicode/utf8"
 )
+
+// minPasswordLength is what a new password needs. Passwords from before this
+// rule keep working: signing in does not look at the length.
+const minPasswordLength = 10
+
+// checkNewPassword is the one rule for every place a password is set.
+func (a *App) checkNewPassword(password string) error {
+	if password == "" {
+		return apierr.Newf(apierr.PasswordRequired, "password is required")
+	}
+	if utf8.RuneCountInString(password) < minPasswordLength {
+		return apierr.New(apierr.PasswordTooShort, errors.New(a.t(
+			fmt.Sprintf("Şifre en az %d karakter olmalı.", minPasswordLength),
+			fmt.Sprintf("The password needs at least %d characters.", minPasswordLength),
+		)))
+	}
+	return nil
+}
 
 // RemoteDeviceInfo is the device list DTO exposed to clients — deliberately
 // excludes TokenHash (the whole point of hashing at rest is that the secret
@@ -143,6 +163,9 @@ func (a *App) SetRemoteAuthConfig(mode, username, password string) error {
 	}
 	var hash string
 	if password != "" {
+		if err := a.checkNewPassword(password); err != nil {
+			return err
+		}
 		var err error
 		hash, err = remoteauth.HashPassword(password)
 		if err != nil {
@@ -492,6 +515,58 @@ func (a *App) NeedsSetup() bool {
 		!a.cfg.RemoteAccess.SetupBootstrapped
 }
 
+// SetupCode returns the code that whoever sets Memo up from another device has
+// to type, or "" once there is an account. Without it the first visitor of the
+// page owned the server. It is only kept in memory (a restart makes a new one)
+// and shown where only the owner of the computer looks: the log or terminal of
+// the backend and Settings > Remote Access.
+func (a *App) SetupCode() string {
+	if !a.NeedsSetup() {
+		return ""
+	}
+	a.remoteAuthMu.Lock()
+	defer a.remoteAuthMu.Unlock()
+	if a.setupCode == "" {
+		code, err := remoteauth.GenerateSetupCode()
+		if err != nil {
+			logx.Printf("remote_auth: no setup code: %v", err)
+			return ""
+		}
+		a.setupCode = code
+	}
+	return a.setupCode
+}
+
+// CheckSetupCode checks the code a device sends along with a first-run setup
+// request. Wrong tries are slowed down like wrong passwords.
+func (a *App) CheckSetupCode(remoteAddr, code string) error {
+	want := a.SetupCode()
+	if want == "" && !a.NeedsSetup() {
+		return apierr.Newf(apierr.SetupDone, "setup already completed")
+	}
+	if code == "" {
+		return apierr.New(apierr.SetupCodeRequired, errors.New(a.t(
+			"Kurulum kodu gerekli. Kod, Memo'nun çalıştığı bilgisayarda yazar: Ayarlar > Uzaktan Erişim, ya da sunucuda `memo remote status`.",
+			"A setup code is needed. The computer that runs Memo shows it: Settings > Remote Access, or `memo remote status` on the server.",
+		)))
+	}
+	limiter := a.authLimiter()
+	key := "setup|" + remoteAddr
+	if allowed, retryAfter := limiter.Allowed(key); !allowed {
+		return &remoteLoginError{lockedFor: retryAfter}
+	}
+	if !remoteauth.VerifySetupCode(want, code) {
+		if lockout := limiter.RecordFailure(key); lockout > 0 {
+			return &remoteLoginError{lockedFor: lockout}
+		}
+		return apierr.New(apierr.SetupCodeWrong, errors.New(a.t(
+			"Kurulum kodu yanlış.", "The setup code is wrong.",
+		)))
+	}
+	limiter.RecordSuccess(key)
+	return nil
+}
+
 // CreateAdminAccount creates the very first Accounts entry (always Role
 // "admin") and immediately logs it in, returning a session token — the
 // bootstrap flow the minimal web UI's first-run screen drives. Only
@@ -515,8 +590,8 @@ func (a *App) CreateAdminAccount(username, password string) (string, error) {
 	if username == "" {
 		return "", apierr.Newf(apierr.UsernameRequired, "username is required")
 	}
-	if password == "" {
-		return "", apierr.Newf(apierr.PasswordRequired, "password is required")
+	if err := a.checkNewPassword(password); err != nil {
+		return "", err
 	}
 	hash, err := remoteauth.HashPassword(password)
 	if err != nil {
@@ -640,8 +715,8 @@ func (a *App) CreateAccount(username, password, role string, perms config.Accoun
 	if username == "" {
 		return apierr.Newf(apierr.UsernameRequired, "username is required")
 	}
-	if password == "" {
-		return apierr.Newf(apierr.PasswordRequired, "password is required")
+	if err := a.checkNewPassword(password); err != nil {
+		return err
 	}
 	if !validAccountRoles[role] {
 		return fmt.Errorf("invalid role: %q", role)
@@ -834,8 +909,11 @@ func (a *App) SetAccountPassword(id, newPassword string) error {
 	return apierr.Newf(apierr.AccountNotFound, "account not found: %s", id)
 }
 
-// storeAccountPassword hashes and saves; callers hold remoteAccountsMu.
+// storeAccountPassword checks, hashes and saves; callers hold remoteAccountsMu.
 func (a *App) storeAccountPassword(acc *config.Account, newPassword string) error {
+	if err := a.checkNewPassword(newPassword); err != nil {
+		return err
+	}
 	hash, err := remoteauth.HashPassword(newPassword)
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)

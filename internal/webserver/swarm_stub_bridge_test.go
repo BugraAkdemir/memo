@@ -84,6 +84,7 @@ type swarmStubBridge struct {
 	needsSetup               bool
 	installID                string
 	createAdminAccount       func(username, password string) (string, error)
+	checkSetupCode           func(remoteAddr, code string) error
 	bootstrapTokenAuth       func(deviceName string) (string, error)
 	sessionRole              func(token string) (string, bool)
 	sessionPermissions       func(token string) (config.AccountPermissions, bool)
@@ -427,6 +428,12 @@ func (b *swarmStubBridge) SetOnboardingState(completed, tourSeen, launchpadSeen 
 func (b *swarmStubBridge) NeedsSetup() bool                               { return b.needsSetup }
 func (b *swarmStubBridge) DeclineSetup() error                            { b.needsSetup = false; return nil }
 func (b *swarmStubBridge) InstallID() string                              { return b.installID }
+func (b *swarmStubBridge) CheckSetupCode(remoteAddr, code string) error {
+	if b.checkSetupCode != nil {
+		return b.checkSetupCode(remoteAddr, code)
+	}
+	return nil
+}
 func (b *swarmStubBridge) CreateAdminAccount(username, password string) (string, error) {
 	if b.createAdminAccount != nil {
 		return b.createAdminAccount(username, password)

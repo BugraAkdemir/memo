@@ -353,7 +353,9 @@ class _AddAccountDialogState extends ConsumerState<_AddAccountDialog> {
                 controller: _password,
                 obscureText: true,
                 decoration: InputDecoration(
-                    labelText: L10n.t('accounts_add_password')),
+                    labelText: L10n.t('accounts_add_password'),
+                    helperText: L10n.t('password_rule_hint'),
+                    helperMaxLines: 2),
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
@@ -659,7 +661,10 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
             obscureText: true,
             autofocus: !widget.isSelf,
             decoration:
-                InputDecoration(labelText: L10n.t('accounts_new_password')),
+                InputDecoration(
+                    labelText: L10n.t('accounts_new_password'),
+                    helperText: L10n.t('password_rule_hint'),
+                    helperMaxLines: 2),
           ),
         ],
       ),

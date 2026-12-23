@@ -555,6 +555,9 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
         ? (data['addresses'] as List?)?.whereType<String>().toList() ??
               const <String>[]
         : const <String>[];
+    final setupCode = data['setup_code'] is String
+        ? data['setup_code'] as String
+        : '';
     final notes = [
       if (open) _signInNote(data),
       if (open && reach != 'network' && data['network_open'] == true)
@@ -612,6 +615,25 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                   color: theme.textMain,
                 ),
               ),
+          ],
+          if (open && setupCode.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _label(L10n.t('remote_setup_code_title')),
+            const SizedBox(height: 4),
+            SelectableText(
+              setupCode,
+              style: TextStyle(
+                fontFamily: MemoTheme.monoFont,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: theme.textMain,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              L10n.t('remote_setup_code_body'),
+              style: TextStyle(fontSize: 12, color: theme.textDim),
+            ),
           ],
           if (open || enabled) ...[
             const SizedBox(height: 14),
@@ -701,6 +723,8 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
               decoration: InputDecoration(
                 isDense: true,
                 hintText: L10n.t('remote_auth_password_hint'),
+                helperText: L10n.t('password_rule_hint'),
+                helperMaxLines: 2,
               ),
             ),
           ],

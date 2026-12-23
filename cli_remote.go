@@ -207,6 +207,10 @@ func remoteStatusCmd(ctx context.Context, c *replcli.Client) int {
 	for _, addr := range status.Addresses {
 		fmt.Printf("Adres / Address: %s\n", addr)
 	}
+	if status.SetupCode != "" {
+		fmt.Println("Henüz hesap yok. Başka bir cihazda Memo'yu aç ve hesabını bu kodla oluştur. / No account yet. Open Memo on another device and create your account with this code.")
+		fmt.Printf("Kurulum kodu / Setup code: %s\n", status.SetupCode)
+	}
 	if status.AuthWarning != "" {
 		fmt.Printf("⚠️  %s\n", status.AuthWarning)
 	}

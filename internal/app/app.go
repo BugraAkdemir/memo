@@ -468,6 +468,7 @@ type App struct {
 	remoteAuthMu      sync.Mutex
 	remoteAuthLimiter *remoteauth.Limiter
 	sessionKey        []byte
+	setupCode         string // see SetupCode; same mutex, never written to disk
 	// remoteDevicesMu protects a.cfg.RemoteAccess.Devices specifically: it's
 	// mutated on every authenticated remote request (VerifyRemoteDeviceToken
 	// touches LastSeenAt), unlike the rest of a.cfg's RemoteAccess fields,

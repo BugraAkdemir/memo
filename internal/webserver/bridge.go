@@ -239,6 +239,10 @@ type FullBridge interface {
 	// it is now pointed at a different Memo). Empty when unavailable —
 	// see internal/app/install_id.go.
 	InstallID() string
+	// CheckSetupCode is asked before the two calls below for a request that
+	// does not come from this computer: the code proves its sender can see the
+	// server's screen or log.
+	CheckSetupCode(remoteAddr, code string) error
 	CreateAdminAccount(username, password string) (token string, err error)
 	// BootstrapTokenAuth is the token-only counterpart to CreateAdminAccount
 	// — see its own doc comment (internal/app/remote_auth.go) for why the

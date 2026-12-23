@@ -37,6 +37,22 @@ func TestRemoteStatusCmd_PrintsWarningOnAuthDisabled(t *testing.T) {
 	}
 }
 
+// The server installers cut the code out of the line "... Setup code: ABCD-2345"
+// (scripts/get-memo-server.sh), so its form must not change.
+func TestRemoteStatusCmd_PrintsTheSetupCode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"enabled": true, "running": true, "auth_mode": "token", "setup_code": "ABCD-2345"})
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	got := captureStdout(t, func() { remoteStatusCmd(ctx, replcli.NewClient(srv.URL)) })
+	if !strings.Contains(got, "Setup code: ABCD-2345\n") {
+		t.Errorf("setup code line missing in %q", got)
+	}
+}
+
 func TestHintIfUnauthorized_PrintsJournalHintOn401(t *testing.T) {
 	got := captureStderr(t, func() {
 		hintIfUnauthorized(fmt.Errorf("GET /api/remote-access: 401 Unauthorized (unauthorized)"))

@@ -87,6 +87,7 @@ type Client struct {
 	storeDB      *sqlstore.Container
 	store        *Store
 	qrCodes      []string
+	qrAt         time.Time // when qrCodes arrived, see validQRCodes
 	msgCh        chan Message
 	errCh        chan error
 	started      bool
@@ -152,11 +153,38 @@ func NewClient(cfg Config) *Client {
 // SetStore attaches a message store to the client.
 func (c *Client) SetStore(s *Store) { c.store = s }
 
-// QRCodes returns the most recent batch of QR codes for pairing.
+// How long WhatsApp accepts each code of a batch: the first one for a minute,
+// every following one for 20 seconds.
+const (
+	firstQRLife = 60 * time.Second
+	nextQRLife  = 20 * time.Second
+)
+
+// QRCodes returns the pairing codes that can still be scanned, the one to show
+// first. It is empty while the next batch is on its way.
 func (c *Client) QRCodes() []string {
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
-	return c.qrCodes
+	return validQRCodes(c.qrCodes, time.Since(c.qrAt))
+}
+
+// validQRCodes drops the codes of a batch that expired age after it arrived.
+// WhatsApp sends the whole batch at once and expects it to be shown one after
+// another; showing only the first left an unusable picture on the screen after
+// one minute.
+func validQRCodes(codes []string, age time.Duration) []string {
+	life := firstQRLife
+	for len(codes) > 0 && age >= life {
+		codes = codes[1:]
+		age -= life
+		life = nextQRLife
+	}
+	return codes
+}
+
+// waitingForPairing reports whether no account is linked yet. Caller holds startMu.
+func (c *Client) waitingForPairing() bool {
+	return c.waClient != nil && c.waClient.Store != nil && c.waClient.Store.ID == nil
 }
 
 // MessageChannel returns the channel that receives incoming messages.
@@ -252,7 +280,9 @@ func (c *Client) Start(ctx context.Context) error {
 	// connection itself already succeeded above, so a ctx cancellation here
 	// (app shutting down) is not a Start() failure — return nil and let
 	// Stop() tear the client down.
-	if deviceStore != nil {
+	// Without one there is nothing to wait for, and startMu is held here: the
+	// first QR code would stay invisible until this wait ends.
+	if deviceStore != nil && deviceStore.ID != nil {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			if c.waClient.IsLoggedIn() {
@@ -739,8 +769,10 @@ func sanitizeJID(jid string) string {
 func (c *Client) handleEvent(evt interface{}) {
 	switch v := evt.(type) {
 	case *waEvent.QR:
+		at := time.Now() // before waiting for the lock
 		c.startMu.Lock()
 		c.qrCodes = v.Codes
+		c.qrAt = at
 		c.startMu.Unlock()
 	case *waEvent.PairSuccess:
 		logx.Printf("WhatsApp: paired successfully with %s", v.ID)
@@ -767,7 +799,11 @@ func (c *Client) handleEvent(evt interface{}) {
 	case *waEvent.Disconnected:
 		logx.Printf("WhatsApp: disconnected")
 		c.startMu.Lock()
-		c.lastError = "connection lost"
+		if !c.waitingForPairing() {
+			// While pairing, WhatsApp ends the connection when a batch of codes
+			// is used up. That is no error: the next batch follows.
+			c.lastError = "connection lost"
+		}
 		// Spawn autoReconnect only if the client is up and no reconnect
 		// loop is already running — claim `reconnecting` here, under the
 		// same lock as the check, so a burst of Disconnected events can't
@@ -831,9 +867,12 @@ func (c *Client) autoReconnect() {
 	// writes.
 	stopCh := c.stopCh
 	myGen := c.startGen
+	delay := 5 * time.Second
+	if c.waitingForPairing() {
+		delay = 500 * time.Millisecond // somebody is looking at the QR card
+	}
 	c.startMu.Unlock()
 
-	delay := 5 * time.Second
 	const maxDelay = 2 * time.Minute
 	for {
 		select {

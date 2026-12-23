@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"memo/internal/logx"
 	"memo/internal/taskloop"
 	"memo/internal/truncate"
 )
@@ -198,6 +199,27 @@ func (a *App) postTaskFinishMessage(data string) {
 		msg = fmt.Sprintf(a.t("✅ Görev bitti — %d/%d madde tamamlandı.", "✅ Task done — %d/%d items completed."), done, total)
 	}
 	sm.AddMessageToSession(tl.ChatID, "assistant", msg, "", "")
+}
+
+// postTaskNotStarted keeps why a list did not start where the person looks for it,
+// on the list and in its chat: the answer to the start itself is gone with its
+// toast, and a start can also come from Telegram or from a tool.
+func (a *App) postTaskNotStarted(tl *taskloop.TaskList, why error) {
+	msg := why.Error()
+	if tl.Note == msg {
+		return // it says so already
+	}
+	if err := a.taskloopStore.SetNote(tl.ID, msg); err != nil {
+		logx.Printf("taskloop: note why %s did not start: %v", tl.ID, err)
+	}
+	release, free := a.lockChatStream(tl.ChatID)
+	if !free {
+		return // an answer is being written there; the agent that asked for the start gets the reason as its result
+	}
+	defer release()
+	if sm := a.getSessionManager(); sm != nil {
+		sm.AddMessageToSession(tl.ChatID, "assistant", a.t("⛔ Görev başlatılmadı: ", "⛔ Task not started: ")+msg, "", "")
+	}
 }
 
 // taskFailureText says why a list, or which of its items, did not finish, and

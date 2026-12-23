@@ -225,9 +225,9 @@ type TaskLoopConfig struct {
 
 	// --- v4.5.0 planner/executor mode ("planlayıcı") ---
 	// Per-role model, each "provider/model" or a bare model name. Empty means
-	// "unset" — resolveRoleModels then reads a Task.md header, an AGENTS.md
-	// directive, and finally falls back to the active provider. No role has a
-	// location bias.
+	// "unset": the active provider. What a Task.md header or an AGENTS.md
+	// directive names for a role counts before these (roleChoiceFor). No role has
+	// a location bias.
 	PlannerModel  string `yaml:"planner_model" json:"planner_model"`
 	CoderModel    string `yaml:"coder_model" json:"coder_model"`
 	VerifierModel string `yaml:"verifier_model" json:"verifier_model"`
@@ -599,14 +599,14 @@ type AutonomyBriefingConfig struct {
 // AutonomyConfig controls the Digital Twin autonomous communication and
 // decision engine (see PLAN_mail_and_autonomous_system.md).
 type AutonomyConfig struct {
-	Enabled                     bool                   `yaml:"enabled" json:"enabled"`
-	Mode                        string                 `yaml:"mode" json:"mode"` // "full_auto" | "draft_only"
-	GracePeriodSeconds          int                    `yaml:"grace_period_seconds" json:"grace_period_seconds"`
-	AllowProjectInspection      bool                   `yaml:"allow_project_inspection" json:"allow_project_inspection"`
-	IgnoreGroupsAndCC           bool                   `yaml:"ignore_groups_and_cc" json:"ignore_groups_and_cc"`
-	MaxAutoRepliesPerContactHr  int                    `yaml:"max_auto_replies_per_contact_hour" json:"max_auto_replies_per_contact_hour"`
-	Channels                    AutonomyChannelsConfig `yaml:"channels" json:"channels"`
-	Briefing                    AutonomyBriefingConfig `yaml:"briefing" json:"briefing"`
+	Enabled                    bool                   `yaml:"enabled" json:"enabled"`
+	Mode                       string                 `yaml:"mode" json:"mode"` // "full_auto" | "draft_only"
+	GracePeriodSeconds         int                    `yaml:"grace_period_seconds" json:"grace_period_seconds"`
+	AllowProjectInspection     bool                   `yaml:"allow_project_inspection" json:"allow_project_inspection"`
+	IgnoreGroupsAndCC          bool                   `yaml:"ignore_groups_and_cc" json:"ignore_groups_and_cc"`
+	MaxAutoRepliesPerContactHr int                    `yaml:"max_auto_replies_per_contact_hour" json:"max_auto_replies_per_contact_hour"`
+	Channels                   AutonomyChannelsConfig `yaml:"channels" json:"channels"`
+	Briefing                   AutonomyBriefingConfig `yaml:"briefing" json:"briefing"`
 }
 
 // DevGatewayConfig controls the OpenAI/Anthropic-compatible local API

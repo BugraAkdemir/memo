@@ -540,6 +540,7 @@ type TaskList struct {
 	ChatID string     `json:"chat_id"`
 	Title  string     `json:"title"`
 	Status string     `json:"status"`
+	Note   string     `json:"note"`
 	Mode   string     `json:"mode"`
 	Items  []TaskItem `json:"items"`
 }

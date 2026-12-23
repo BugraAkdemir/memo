@@ -226,7 +226,7 @@ func (a *App) autoRouteImageTurn(ctx context.Context, messages []api.Message, us
 	}
 	// Unattended and coding contexts keep to the text model: a task step that
 	// happens to say "draw" is not a request for a picture.
-	if codeModeActive(ctx) || taskRunConfigFromCtx(ctx) != nil {
+	if codeModeActive(ctx) || taskRunConfigFromCtx(ctx) != nil || staysWithItsProvider(ctx) {
 		return nil, false
 	}
 

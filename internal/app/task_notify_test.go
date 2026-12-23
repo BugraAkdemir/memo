@@ -48,3 +48,29 @@ func TestFactualTaskRollup(t *testing.T) {
 		t.Fatalf("rollup = %q", got)
 	}
 }
+
+// Whoever is named for the list is gone: the report is the one made of facts, and
+// it says why the list ended.
+func TestGenerateTaskReport_NamedProviderCannotBeUsed(t *testing.T) {
+	a, sm := taskProvidersApp(t)
+	reqs := &capturedRequests{}
+	inUse := newSendMessageTestApp(t, reqs)
+	a.providerRouter, a.providerCfgMgr, a.activeProviderName = inUse.providerRouter, inUse.providerCfgMgr, "test"
+	for _, header := range []string{"# sağlayıcı: local\n", "# mod: worker\n# sağlayıcı: old\n", "# doğrulayıcı: old\n"} {
+		tl, _ := listFromTaskMd(t, a, sm, header+"\n- [ ] a private item\n")
+		tl.Note = "why it ended"
+		if got := a.generateTaskReport(tl); got != "" {
+			t.Errorf("%q: report = %q", header, got)
+		}
+		if got := factualTaskRollup(tl, "en"); got != "0/1 items done\nwhy it ended" {
+			t.Errorf("%q: facts = %q", header, got)
+		}
+	}
+	if got := reqs.String(); got != "" {
+		t.Errorf("went to the provider in use:\n%s", got)
+	}
+	tl, _ := listFromTaskMd(t, a, sm, "\n- [ ] an item\n")
+	if a.generateTaskReport(tl); !reqs.containsAny("an item") {
+		t.Error("a list that names nobody gets no report from the provider in use any more")
+	}
+}

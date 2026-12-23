@@ -21,8 +21,9 @@ func (a *App) planTaskConfig(ctx context.Context, listID, chatID string, items [
 	}
 	// Provider lock (default): the task runs on whatever provider is active
 	// right now — planning must not pick a different one. Only "# sağlayıcı:
-	// otomatik" re-enables autonomous provider/model selection here.
-	if !a.resolveProviderPolicy(listID).roaming {
+	// otomatik" re-enables autonomous provider/model selection here, and not for
+	// a list whose work was given to a named one.
+	if !a.resolveProviderPolicy(listID).roaming || a.roleChoiceFor(listID, "coder").Name != "" {
 		return nil
 	}
 
@@ -31,7 +32,7 @@ func (a *App) planTaskConfig(ctx context.Context, listID, chatID string, items [
 	trc := a.taskRunCfgs[listID]
 	a.taskRunMu.RUnlock()
 	if trc == nil {
-		built, err := a.buildTaskRunConfig()
+		built, err := a.buildTaskRunConfig(listID)
 		if err != nil {
 			return fmt.Errorf("no provider snapshot: %w", err)
 		}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -290,6 +291,10 @@ func (a *App) acceptancecheck(ctx context.Context, listID string, step taskloop.
 			}
 		case "fuzzy":
 			ok, detail, err := a.runFuzzyCheck(ctx, listID, projectPath, c.Spec)
+			var gone *taskloop.ProviderUnusableError
+			if errors.As(err, &gone) {
+				return false, "", err // whoever was to check cannot be used: the list ends, nothing passes unseen
+			}
 			if err != nil {
 				logx.Printf("TASKLOOP: fuzzy check error (%s): %v — treating as pass", listID, taskloop.ReviewErrorReason(err))
 				continue
@@ -403,11 +408,11 @@ func (a *App) compactPlanState(ctx context.Context, listID, current string) (str
 		api.NewTextMessage("system", `Aşağıdaki ilerleme kaydını kısalt. Kararları, dokunulan dosyaları ve keşfedilen tuzakları KORU; tekrarları ve ayrıntıyı at. Markdown döndür.`),
 		api.NewTextMessage("user", current),
 	}
-	verifier, err := a.planexecRoleRouter(listID, "verifier")
+	router, err := a.listTextRouter(listID)
 	if err != nil {
 		return "", err
 	}
-	raw := a.callLLMForReviewWith(ctx, msgs, categoryCompaction, verifier)
+	raw := a.callLLMForReviewWith(ctx, msgs, categoryCompaction, router)
 	if strings.HasPrefix(raw, "⚠") {
 		return "", fmt.Errorf("compactor LLM: %s", raw)
 	}

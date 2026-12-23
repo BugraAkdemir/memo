@@ -26,6 +26,9 @@ func (r *appSubAgentRunner) Run(ctx context.Context, spec taskloop.SubAgentSpec,
 	base := r.a.agentExecutor
 	effort := ""
 	if trc != nil {
+		if trc.err != nil {
+			return "", trc.err
+		}
 		router = trc.exec.ActiveRouter()
 		base = trc.exec
 		// Orchestra may select a different role model with different effort support.
@@ -119,8 +122,8 @@ func subRoleToOrchestra(role taskloop.SubRole) orchestra.RoleName {
 
 // resolveSubAgentSpecs turns one item into a writer + read-only roles. When
 // Orchestra is enabled each role's model/prompt comes from its RoleConfig;
-// otherwise every role runs on the task's own model with a role-specific
-// system prompt.
+// otherwise, and always when the list names its provider, every role runs on the
+// task's own model with a role-specific system prompt.
 func (a *App) resolveSubAgentSpecs(ctx context.Context, itemText, feedback string) []taskloop.SubAgentSpec {
 	roles := []taskloop.SubRole{
 		taskloop.SubRoleCoder,
@@ -137,7 +140,7 @@ func (a *App) resolveSubAgentSpecs(ctx context.Context, itemText, feedback strin
 	orchOn := false
 	if cond != nil {
 		orchCfg = cond.Config()
-		orchOn = orchCfg.Enabled
+		orchOn = orchCfg.Enabled && !staysWithItsProvider(ctx)
 	}
 
 	taskModel := ""

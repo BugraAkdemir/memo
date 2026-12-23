@@ -62,8 +62,20 @@ type TaskList struct {
 	// ResumeNotes are messages the user typed while the list was paused; the
 	// next coder/worker turn consumes and clears them (v4.6.0 Faz F).
 	ResumeNotes []string `json:"resume_notes,omitempty"`
-	CreatedAt   string   `json:"created_at"`
-	UpdatedAt   string   `json:"updated_at"`
+	// Providers is what the files of the project named for the roles "planner",
+	// "coder" and "verifier" when the list was last started. A running list keeps
+	// to it: its file may be moved, or rewritten by the agent itself. nil = never
+	// read.
+	Providers map[string]NamedProvider `json:"providers,omitempty"`
+	CreatedAt string                   `json:"created_at"`
+	UpdatedAt string                   `json:"updated_at"`
+}
+
+// NamedProvider is what a role of a list was told to run on, and in which file.
+type NamedProvider struct {
+	Name string `json:"name"`           // a provider, a model or "provider/model"
+	File string `json:"file"`           // "Task.md" or "AGENTS.md"
+	List string `json:"list,omitempty"` // the provider of the whole list, for a model without one
 }
 
 // Task list execution modes.
@@ -275,6 +287,18 @@ func (s *Store) SetNote(id, note string) error {
 		return nil
 	}
 	tl.Note = note
+	return s.save(tl)
+}
+
+// SetProviders replaces what the files of a list named for its roles.
+func (s *Store) SetProviders(id string, named map[string]NamedProvider) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tl, ok := s.list[id]
+	if !ok {
+		return fmt.Errorf("tasklist %s not found", id)
+	}
+	tl.Providers = named
 	return s.save(tl)
 }
 

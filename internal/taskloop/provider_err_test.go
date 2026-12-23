@@ -1,8 +1,14 @@
 package taskloop
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestClassifyProviderErr(t *testing.T) {
@@ -64,10 +70,10 @@ func TestErrHelpers(t *testing.T) {
 func TestRetryAfterHint(t *testing.T) {
 	cases := map[string]int{
 		"Rate limited. Please try again in 34 seconds.": 34,
-		"retry after 120s":                              120,
-		"Retry-After: 5":                                5,
-		"no hint here":                                  0,
-		"":                                              0,
+		"retry after 120s": 120,
+		"Retry-After: 5":   5,
+		"no hint here":     0,
+		"":                 0,
 	}
 	for msg, want := range cases {
 		var err error
@@ -76,6 +82,122 @@ func TestRetryAfterHint(t *testing.T) {
 		}
 		if got := retryAfterHint(err); got != want {
 			t.Errorf("retryAfterHint(%q) = %d, want %d", msg, got, want)
+		}
+	}
+}
+
+// A provider that the list names and that cannot be used ends the list wherever
+// that is noticed: no second try, no waiting for it, no other item. What was being
+// done goes back in line, so that the list can be started again.
+func TestEngine_UnusableProviderEndsTheList(t *testing.T) {
+	gone := &ProviderUnusableError{Text: `"home" is switched off (rate limit, dial tcp).`}
+	plan := Plan{Steps: []PlanStep{
+		{ID: "S1", ItemID: "1", Text: "a"},
+		{ID: "S2", ItemID: "2", Text: "b", DependsOn: []string{"S1"}},
+	}}
+	for _, where := range []string{"planner", "step", "check", "escalation", "pending escalation", "worker", "review"} {
+		t.Run(where, func(t *testing.T) {
+			var calls atomic.Int32
+			fails := func(here string) error {
+				if here != where {
+					return nil
+				}
+				calls.Add(1)
+				return fmt.Errorf("%s: %w", here, gone)
+			}
+			var events []string
+			var mu sync.Mutex
+			store, _ := NewStore(t.TempDir())
+			tl, _ := store.Create("c1", "T", []string{"item a", "item b"})
+			if where != "worker" && where != "review" {
+				_ = store.SetMode(tl.ID, ModePlanner)
+			}
+			offline := where == "pending escalation"
+			eng := NewEngine(store,
+				func(context.Context, string, string) (string, error) { return "ok", fails("worker") },
+				func(context.Context, string, string) (bool, string, error) { return true, "", fails("review") },
+				func(bool) {},
+				func(name, data string) {
+					mu.Lock()
+					defer mu.Unlock()
+					if name == "tasklist:finished" {
+						events = append(events, data)
+					}
+				},
+				WithAutoApprovePlan(true), WithMaxExecutorAttempts(1),
+				WithPlanner(func(_ context.Context, listID, _, _, _ string, _ []string, _ string) (*Plan, error) {
+					p := plan
+					p.ListID = listID
+					return &p, fails("planner")
+				}),
+				WithStepRunner(func(context.Context, string, PlanStep, string) (string, error) {
+					if strings.HasSuffix(where, "escalation") {
+						return "", errors.New("the step does not work")
+					}
+					return "did it", fails("step")
+				}),
+				WithAcceptanceChecker(func(context.Context, string, PlanStep) (bool, string, error) { return true, "", fails("check") }),
+				WithEscalator(func(context.Context, string, PlanStep, EscalationInput) ([]PlanStep, error) {
+					if offline {
+						return nil, errors.New("dial tcp: no such host")
+					}
+					calls.Add(1)
+					return nil, fmt.Errorf("planner: %w", gone)
+				}),
+			)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			defer eng.Shutdown(ctx)
+			if err := eng.Start(ctx, tl.ID); err != nil {
+				t.Fatal(err)
+			}
+			if offline {
+				waitForStatus(t, store, tl.ID, taskListWaitingEscalation, 5*time.Second)
+				eng.Stop(tl.ID)
+				waitUntilStopped(t, eng, tl.ID)
+				offline = false
+				if err := eng.Start(ctx, tl.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitForStatus(t, store, tl.ID, taskListFailed, 5*time.Second)
+			waitUntilStopped(t, eng, tl.ID)
+
+			got, _ := store.Get(tl.ID)
+			if got.Note != gone.Text {
+				t.Errorf("note = %q", got.Note)
+			}
+			if n := calls.Load(); n != 1 {
+				t.Errorf("asked %d times, want once", n)
+			}
+			mu.Lock()
+			if len(events) != 1 || events[0] != tl.ID+":"+taskListFailed {
+				t.Errorf("finished events = %v", events)
+			}
+			mu.Unlock()
+			for _, it := range got.Items {
+				if it.Status != "pending" {
+					t.Errorf("item %q = %s, want pending", it.Text, it.Status)
+				}
+			}
+			if where == "step" || where == "check" {
+				saved, err := store.GetPlan(tl.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if s := saved.Steps[0]; s.Status != "pending" || s.Attempts != 0 {
+					t.Errorf("step = %+v, want it back in line with all its tries", s)
+				}
+			}
+		})
+	}
+}
+
+func waitUntilStopped(t *testing.T, eng *Engine, listID string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); eng.IsRunning(listID); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the list still runs")
 		}
 	}
 }

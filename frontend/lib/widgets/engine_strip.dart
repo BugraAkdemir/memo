@@ -196,6 +196,7 @@ class EngineStrip extends ConsumerWidget {
                     _LiveIndicator(
                       icon: Icons.hub_outlined,
                       label: '${L10n.t('engine_memory')}: ${_fileName(emb!.modelPath)}',
+                      stopHint: L10n.t('engine_memory_stop_tip'),
                       onStop: () async {
                         await ref.read(apiClientProvider).stopEmbeddingModel();
                         ref.invalidate(embeddingStatusProvider);
@@ -203,8 +204,8 @@ class EngineStrip extends ConsumerWidget {
                     ),
                   ] else if (memoryEnabled) ...[
                     // Memory is turned on in Settings but no embedding server is
-                    // actually running — RAG silently does nothing until this is
-                    // fixed, so surface it instead of failing invisibly.
+                    // actually running: Memo remembers all the same, but searches
+                    // by keyword only until this is fixed.
                     //
                     // firstSlotHasContent (not "chatRunning || isApiProvider"): the
                     // offline hint renders whenever chat isn't running AND there's
@@ -329,11 +330,15 @@ class _LiveIndicator extends StatelessWidget {
   /// Set when the model is loaded but not in use: explains why, and the dot is
   /// not green.
   final String? idleHint;
+
+  /// What stopping does, when that is not plain from "Stop model".
+  final String? stopHint;
   const _LiveIndicator({
     required this.icon,
     required this.label,
     required this.onStop,
     this.idleHint,
+    this.stopHint,
   });
 
   @override
@@ -369,7 +374,7 @@ class _LiveIndicator extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Tooltip(
-          message: L10n.t('stop_model'),
+          message: stopHint ?? L10n.t('stop_model'),
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
             child: GestureDetector(
@@ -671,12 +676,10 @@ class _CodeSubModeIndicator extends ConsumerWidget {
   }
 }
 
-/// Memory is enabled in Settings but the embedding server isn't running —
-/// previously this failed silently (a backend log line + an internal event
-/// nothing in Flutter reads), so RAG just stopped working with zero visible
-/// indication. Surfaces it here instead, with a call to action tailored to
-/// the actual cause: no embedding model downloaded yet vs. one exists but
-/// isn't running.
+/// Memory is enabled in Settings but the embedding server isn't running. Memo
+/// goes on remembering and finds it by keyword only, which nobody would notice.
+/// Says so here, with a call to action tailored to the actual cause: no
+/// embedding model downloaded yet vs. one exists but isn't running.
 class _MemoryWarningIndicator extends StatelessWidget {
   final bool hasModel;
   final VoidCallback onTap;

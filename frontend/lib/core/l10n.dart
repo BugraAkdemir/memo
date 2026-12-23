@@ -3090,8 +3090,10 @@ class L10n {
     'engine_downloading_models': 'Modeller iniyor',
     'engine_memory_missing': 'Hafıza modeli yok',
     'engine_memory_missing_action': 'model indir',
-    'engine_memory_stopped': 'Hafıza kapalı — RAG çalışmıyor',
-    'engine_memory_stopped_action': 'başlat',
+    'engine_memory_stopped': 'Hafıza açık, yalnız kelimeyle arıyor',
+    'engine_memory_stopped_action': 'hafıza modelini başlat',
+    'engine_memory_stop_tip':
+        'Hafıza modelini durdur.\nMemo hatırlamaya devam eder, yalnız kelimeyle arar.\nHatırlamasın istersen hafızayı Ayarlar’dan kapat.',
 
     // Launchpad
     'launchpad_title': 'Hoş Geldin',
@@ -7208,8 +7210,10 @@ class L10n {
     'engine_downloading_models': 'Downloading models',
     'engine_memory_missing': 'No memory model',
     'engine_memory_missing_action': 'download one',
-    'engine_memory_stopped': 'Memory off — RAG not working',
-    'engine_memory_stopped_action': 'start it',
+    'engine_memory_stopped': 'Memory is on, by keyword only',
+    'engine_memory_stopped_action': 'start the memory model',
+    'engine_memory_stop_tip':
+        'Stop the memory model.\nMemo goes on remembering, it then searches by keyword only.\nTo have nothing remembered, switch memory off in Settings.',
 
     // Launchpad
     'launchpad_title': 'Welcome',

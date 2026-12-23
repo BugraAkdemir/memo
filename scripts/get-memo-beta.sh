@@ -285,12 +285,10 @@ memo_refresh_engines() {
             memo_engine_older "$installed" "$latest" || continue
 
             manifest="$(curl -fsSL --max-time 20 "${MEMO_COMPONENTS_BASE:-https://data.memocpp.com/update/components}/$comp/$latest/manifest.json?cachebust=$(date +%s)" 2>/dev/null | tr -d '\n\r')" || manifest=""
-            entry=""
-            for key in "linux/$folder" "linux/$folder-arm64"; do
-                case "$arch" in aarch64|arm64) ;; *) [ "$key" = "linux/$folder-arm64" ] && continue ;; esac
-                entry="$(printf '%s' "$manifest" | memo_json_obj "$key")"
-                [ -n "$entry" ] && break
-            done
+            # ARM packages have names of their own but go into the same folders.
+            key="linux/$folder"
+            case "$arch" in aarch64|arm64) key="linux/${folder%-arm64}-arm64" ;; esac
+            entry="$(printf '%s' "$manifest" | memo_json_obj "$key")"
             if [ -z "$entry" ]; then continue; fi                  # nothing published for this folder (e.g. nvidia llama)
             url="$(printf '%s' "$entry" | memo_json_str url)"
             want="$(printf '%s' "$entry" | memo_json_str sha256)"

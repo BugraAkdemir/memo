@@ -150,3 +150,20 @@ func TestEnginePackageFor(t *testing.T) {
 		}
 	}
 }
+
+// An ARM computer once got the engine for x86: it was downloaded, did not start
+// and was taken back, every time.
+func TestPackageKey(t *testing.T) {
+	for _, tc := range [][4]string{
+		{"linux", "amd64", "cpu", "linux/cpu"},
+		{"linux", "arm64", "cpu", "linux/cpu-arm64"},
+		{"linux", "arm64", "cpu-arm64", "linux/cpu-arm64"},
+		{"linux", "arm64", "cliproxy", "linux/cliproxy-arm64"},
+		{"darwin", "arm64", "cpu", "darwin/cpu"},
+		{"windows", "amd64", "nvidia", "windows/nvidia"},
+	} {
+		if got := packageKey(tc[0], tc[1], tc[2]); got != tc[3] {
+			t.Errorf("packageKey(%s, %s, %s) = %s, want %s", tc[0], tc[1], tc[2], got, tc[3])
+		}
+	}
+}

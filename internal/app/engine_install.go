@@ -207,15 +207,20 @@ func enginePackageFor(files map[string]updater.File, goos, goarch, inUse string,
 		if folder == "" {
 			continue
 		}
-		key := goos + "/" + folder
-		if goos == "linux" && goarch == "arm64" {
-			key += "-arm64"
-		}
-		if pkg, ok := files[key]; ok {
+		if pkg, ok := files[packageKey(goos, goarch, folder)]; ok {
 			return folder, pkg, true
 		}
 	}
 	return "", updater.File{}, false
+}
+
+// packageKey names the package of an engine folder in a component manifest.
+func packageKey(goos, goarch, folder string) string {
+	key := goos + "/" + folder
+	if goos == "linux" && goarch == "arm64" && !strings.HasSuffix(key, "-arm64") {
+		key += "-arm64"
+	}
+	return key
 }
 
 // dropFallbackEngine goes back to Memo's own engine after an update of Memo: a

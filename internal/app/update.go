@@ -334,7 +334,7 @@ func (a *App) fillComponentFromManifest(ctx context.Context, client *updater.Cli
 		logx.Printf("update: component manifest %s %s: %v", name, latest, err)
 		return
 	}
-	f, ok := m.Files[runtime.GOOS+"/"+folder]
+	f, ok := m.Files[packageKey(runtime.GOOS, runtime.GOARCH, folder)]
 	if !ok {
 		ci.Reason = "not_for_this_machine"
 		return
@@ -631,7 +631,7 @@ func (a *App) runComponentUpdate(ctx context.Context, name components.Name) erro
 	if err != nil {
 		return err
 	}
-	f, ok := m.Files[runtime.GOOS+"/"+ci.Folder]
+	f, ok := m.Files[packageKey(runtime.GOOS, runtime.GOARCH, ci.Folder)]
 	if !ok {
 		return fmt.Errorf("the %s %s release has nothing for %s/%s", name, ci.Latest, runtime.GOOS, ci.Folder)
 	}

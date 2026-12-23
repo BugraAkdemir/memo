@@ -459,7 +459,7 @@ class ConfirmStepDialog extends StatelessWidget {
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: color,
-                    foregroundColor: Colors.white,
+                    foregroundColor: theme.textInverse,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () => Navigator.of(context).pop(true),
@@ -556,7 +556,7 @@ class SelfInterestConsentDialog extends StatelessWidget {
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: MemoTheme.red,
-                      foregroundColor: Colors.white,
+                      foregroundColor: theme.textInverse,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onPressed: () => Navigator.of(context).pop(true),

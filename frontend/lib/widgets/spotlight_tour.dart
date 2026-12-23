@@ -246,10 +246,10 @@ class _SpotlightTourState extends State<SpotlightTour>
                             _currentStep < widget.targetKeys.length - 1
                                 ? L10n.t('tour_next')
                                 : L10n.t('tour_done'),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
-                              color: Colors.white,
+                              color: MemoTheme.of(context).textInverse,
                             ),
                           ),
                         ),

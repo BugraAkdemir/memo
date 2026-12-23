@@ -113,7 +113,7 @@ class _RoutineNoticeCardState extends ConsumerState<RoutineNoticeCard> {
           onPressed: _busy ? null : () => unawaited(_seen(r)),
           style: FilledButton.styleFrom(
             backgroundColor: MemoTheme.accent,
-            foregroundColor: Colors.white,
+            foregroundColor: MemoTheme.of(context).textInverse,
           ),
           child: Text(L10n.t('ok')),
         ),

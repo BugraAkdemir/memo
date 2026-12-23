@@ -456,7 +456,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               tooltip: L10n.t('calendar_add_event_btn'),
               visualDensity: density,
               style: IconButton.styleFrom(
-                  backgroundColor: MemoTheme.accent, foregroundColor: Colors.white),
+                  backgroundColor: MemoTheme.accent,
+                  foregroundColor: MemoTheme.of(context).textInverse),
               icon: const Icon(Icons.add),
               onPressed: _add,
             ),
@@ -571,7 +572,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             children: [
               Text('${day.day}',
                   style: TextStyle(
-                    color: isSelected ? Colors.white : c.textMain,
+                    color: isSelected ? c.textInverse : c.textMain,
                     fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
                     fontSize: 13,
                   )),

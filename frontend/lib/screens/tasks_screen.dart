@@ -95,7 +95,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   label: Text(L10n.t('taskloop_new_list')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: MemoTheme.accent,
-                    foregroundColor: Colors.white,
+                    foregroundColor: MemoTheme.of(context).textInverse,
                     textStyle: const TextStyle(fontSize: 12),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   ),
@@ -239,7 +239,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: MemoTheme.red,
-                foregroundColor: Colors.white,
+                foregroundColor: MemoTheme.of(context).textInverse,
               ),
               child: Text(L10n.t('delete')),
             ),

@@ -148,10 +148,10 @@ class _ReportBugTabState extends ConsumerState<ReportBugTab> {
           child: FilledButton.icon(
             onPressed: _sending ? null : _submit,
             icon: _sending
-                ? const SizedBox(
+                ? SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: theme.textInverse),
                   )
                 : const Icon(Icons.bug_report_outlined, size: 18),
             label: Text(L10n.t('report_bug_submit_btn')),

@@ -174,7 +174,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
           label: Text(L10n.t('launchpad_connect_wa')),
           style: ElevatedButton.styleFrom(
             backgroundColor: MemoTheme.accent,
-            foregroundColor: Colors.white,
+            foregroundColor: MemoTheme.of(context).textInverse,
             padding: const EdgeInsets.symmetric(vertical: 12),
           ),
         ),

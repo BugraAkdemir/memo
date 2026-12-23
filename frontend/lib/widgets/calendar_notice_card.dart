@@ -66,7 +66,7 @@ class _CalendarNoticeCardState extends ConsumerState<CalendarNoticeCard> {
             onPressed: onPressed,
             style: FilledButton.styleFrom(
               backgroundColor: MemoTheme.accent,
-              foregroundColor: Colors.white,
+              foregroundColor: MemoTheme.of(context).textInverse,
             ),
             child: label,
           )

@@ -103,7 +103,7 @@ class _ReminderCardState extends ConsumerState<ReminderCard> {
           onPressed: _busy ? null : () => unawaited(_answer(r)),
           style: FilledButton.styleFrom(
             backgroundColor: MemoTheme.accent,
-            foregroundColor: Colors.white,
+            foregroundColor: MemoTheme.of(context).textInverse,
           ),
           child: Text(L10n.t('ok')),
         ),

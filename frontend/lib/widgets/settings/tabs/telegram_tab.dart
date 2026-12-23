@@ -187,16 +187,16 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
         child: ElevatedButton.icon(
           onPressed: _connecting ? null : _handleConnect,
           icon: _connecting
-              ? const SizedBox(
+              ? SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: theme.textInverse),
                 )
               : const Icon(Icons.link_rounded, size: 18),
           label: Text(L10n.t('connect')),
           style: ElevatedButton.styleFrom(
             backgroundColor: MemoTheme.accent,
-            foregroundColor: Colors.white,
+            foregroundColor: theme.textInverse,
             padding: const EdgeInsets.symmetric(vertical: 12),
           ),
         ),

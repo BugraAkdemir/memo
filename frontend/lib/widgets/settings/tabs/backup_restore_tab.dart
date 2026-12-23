@@ -1225,7 +1225,7 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: MemoTheme.of(context).textInverse,
                           ),
                         )
                       : Icon(Icons.login, size: 16),
@@ -1242,7 +1242,7 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: MemoTheme.of(context).textInverse,
                           ),
                         )
                       : Text(L10n.t('backup_update_creds_btn')),

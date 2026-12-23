@@ -149,7 +149,7 @@ class _ProactiveSuggestionBannerState extends ConsumerState<ProactiveSuggestionB
                         ),
                         child: Text(
                           L10n.t('proactive_suggestion_accept'),
-                          style: const TextStyle(fontSize: 12, color: Colors.white),
+                          style: TextStyle(fontSize: 12, color: theme.textInverse),
                         ),
                       ),
                     ],

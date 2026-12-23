@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -57,4 +58,24 @@ void main() {
       }
     });
   }
+
+  // White reads on the dark accent of a light look only. In the dark looks the
+  // accent is light: on Page, whose accent is nearly white, the labels of a
+  // dozen buttons could not be seen. textInverse is the colour made for this.
+  test('no filled button writes in fixed white', () {
+    final filled = RegExp(r'(backgroundColor|selectedColor): MemoTheme\.(accent|red)\b(?!\.)');
+    final white = RegExp(r'\bColors\.white\b');
+    final bad = <String>[];
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      if (!f.path.endsWith('.dart')) continue;
+      final lines = f.readAsLinesSync();
+      for (var i = 0; i < lines.length; i++) {
+        if (!filled.hasMatch(lines[i])) continue;
+        for (var j = math.max(0, i - 10); j < math.min(lines.length, i + 14); j++) {
+          if (white.hasMatch(lines[j])) bad.add('${f.path}:${j + 1}');
+        }
+      }
+    }
+    expect(bad.toSet(), isEmpty, reason: 'use MemoTheme.of(context).textInverse');
+  });
 }

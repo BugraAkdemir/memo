@@ -202,7 +202,7 @@ class SettingsCard extends StatelessWidget {
               children: ['subtle', 'normal', 'assertive'].map((l) {
                 final selected = level == l;
                 return ChoiceChip(
-                  label: Text(L10n.t('learning_level_$l'), style: TextStyle(fontSize: 11, color: selected ? Colors.white : theme.textDim)),
+                  label: Text(L10n.t('learning_level_$l'), style: TextStyle(fontSize: 11, color: selected ? theme.textInverse : theme.textDim)),
                   selected: selected,
                   selectedColor: MemoTheme.accent,
                   onSelected: selected ? null : (v) => ref.read(learningSettingsProvider.notifier).update(enabled, l),

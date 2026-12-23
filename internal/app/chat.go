@@ -82,6 +82,7 @@ func (a *App) ToggleIncognito(enabled bool) {
 	a.incognitoMu.Lock()
 	a.isIncognito = enabled
 	a.incognitoMessages = nil
+	a.incognitoPictures = nil
 	a.incognitoSession++
 	a.incognitoMu.Unlock()
 	// The conversation is gone, and with it the only place an answer could go.

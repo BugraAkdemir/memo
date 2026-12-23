@@ -158,7 +158,8 @@ type App struct {
 	incognitoMu          sync.RWMutex
 	isIncognito          bool
 	incognitoMessages    []api.Message
-	incognitoSession     uint64 // counts Incognito sessions; see incognito_turn.go
+	incognitoPictures    map[string][]byte // drawn in this Incognito session, by name; never a file
+	incognitoSession     uint64            // counts Incognito sessions; see incognito_turn.go
 	chatTurns            chatTurns
 	whisperServer        *whisper.Server
 	whisperMu            sync.RWMutex

@@ -440,6 +440,9 @@ func resolveInside(path string, dirs []string) (realPath string, inside bool) {
 // A relative path is taken as-is (relative to the working directory), which
 // keeps the historical "data/images/…" form working.
 func (a *App) GetImageBase64(path string) string {
+	if picture := a.incognitoPicture(path); picture != nil {
+		return "data:" + detectMime(path, picture) + ";base64," + base64.StdEncoding.EncodeToString(picture)
+	}
 	realPath, allowed := resolveInside(path, chatImageDirs())
 	if realPath == "" {
 		return ""

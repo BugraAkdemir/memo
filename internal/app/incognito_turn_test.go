@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
+	"os"
 	"strings"
 	"testing"
 
 	"memo/internal/api"
 	"memo/internal/config"
+	"memo/internal/provider"
 )
 
 // waitForText reads ch until the reply has begun.
@@ -66,6 +69,98 @@ func TestIncognito_LateReplyDoesNotEnterTheNextSession(t *testing.T) {
 	if len(a.incognitoMessages) != 0 {
 		t.Fatalf("got %+v", a.incognitoMessages)
 	}
+}
+
+// drawPrivately runs one picture turn of gen in Incognito and returns the path the
+// app was given for the picture, "" when it was given none.
+func drawPrivately(t *testing.T, a *App, gen provider.ImageGenerator) string {
+	t.Helper()
+	ctx := a.withPrivacyDecided(context.Background())
+	if !isPrivateTurn(ctx) {
+		t.Fatal("the turn is not private")
+	}
+	a.beginIncognitoTurn(ctx, api.NewTextMessage("user", "draw a cat"))
+	out := make(chan api.StreamChunk, 8)
+	a.streamImageGeneration(ctx, gen, "some/image-model", "draw a cat", "draw a cat", "", nil, out)
+	close(out)
+	path := ""
+	for c := range out {
+		if c.FinishReason == imageGenerationMarker {
+			path = c.Content
+		}
+	}
+	return path
+}
+
+// picturesOnDisk lists the files in the folder of the pictures Memo drew.
+func picturesOnDisk(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(generatedImagesDir())
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// A picture drawn in Incognito stayed in data/generated-images after the
+// conversation was gone. It is shown while the conversation is open and never
+// becomes a file, so nothing is left when Incognito is switched off, begins anew
+// or Memo is closed.
+func TestIncognito_PictureEndsWithItsConversation(t *testing.T) {
+	a, _ := newTestAppForImageGen(t)
+	picture := base64.StdEncoding.EncodeToString([]byte("\x89PNG private picture"))
+	gen := &fakeImageGenerator{imageOnly: true, resp: &provider.ImageResponse{Images: []provider.GeneratedImage{{B64JSON: picture, MediaType: "image/png"}}}}
+
+	for name, end := range map[string]func(){
+		"switched off": func() { a.ToggleIncognito(false) },
+		"begun anew":   func() { a.ToggleIncognito(true) },
+	} {
+		a.ToggleIncognito(true)
+		path := drawPrivately(t, a, gen)
+		if path == "" {
+			t.Fatalf("%s: the app was told of no picture", name)
+		}
+		if got := a.GetImageBase64(path); got != "data:image/png;base64,"+picture {
+			t.Errorf("%s: while the conversation is open the picture is %q", name, got)
+		}
+		if files := picturesOnDisk(t); len(files) > 0 {
+			t.Errorf("%s: the private picture is a file: %v", name, files)
+		}
+		end()
+		if a.GetImageBase64(path) != "" {
+			t.Errorf("%s: the picture outlived its conversation", name)
+		}
+	}
+}
+
+// The model can take a minute: Incognito may be over when the picture comes.
+func TestIncognito_PictureThatComesTooLateIsDropped(t *testing.T) {
+	a, _ := newTestAppForImageGen(t)
+	gen := &fakeImageGenerator{imageOnly: true, resp: &provider.ImageResponse{Images: []provider.GeneratedImage{{B64JSON: base64.StdEncoding.EncodeToString([]byte("late")), MediaType: "image/png"}}}}
+	a.ToggleIncognito(true)
+	if path := drawPrivately(t, a, endsIncognito{gen, a}); path != "" {
+		t.Errorf("the picture of a conversation that is over was kept as %s", path)
+	}
+	if files := picturesOnDisk(t); len(files) > 0 || len(a.incognitoPictures) > 0 {
+		t.Errorf("left behind: files %v, %d in memory", files, len(a.incognitoPictures))
+	}
+}
+
+// endsIncognito is an image model during whose work Incognito is switched off and
+// on again.
+type endsIncognito struct {
+	*fakeImageGenerator
+	a *App
+}
+
+func (e endsIncognito) GenerateImage(ctx context.Context, req provider.ImageRequest) (*provider.ImageResponse, error) {
+	e.a.ToggleIncognito(false)
+	e.a.ToggleIncognito(true)
+	return e.fakeImageGenerator.GenerateImage(ctx, req)
 }
 
 // A Telegram, WhatsApp or Self-Driving turn never belongs to the Incognito

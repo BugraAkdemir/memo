@@ -126,6 +126,19 @@ func saveGeneratedImage(img provider.GeneratedImage) (string, error) {
 	return path, nil
 }
 
+// keepGeneratedImage puts the picture of this turn where the app can load it and
+// returns its path: a sealed file, or only memory when the turn is private.
+func (a *App) keepGeneratedImage(ctx context.Context, img provider.GeneratedImage) (string, error) {
+	if !isPrivateTurn(ctx) {
+		return saveGeneratedImage(img)
+	}
+	raw, err := base64.StdEncoding.DecodeString(img.B64JSON)
+	if err != nil {
+		return "", fmt.Errorf("decode image: %w", err)
+	}
+	return a.keepIncognitoPicture(ctx, raw, imageExtension(img.MediaType))
+}
+
 // streamImageGeneration runs one image-generation turn and drives outCh the
 // same way the chat paths in callLLMStream do: an activity signal, a
 // terminal Done (or Error) chunk, and exactly one finishStream/
@@ -169,7 +182,7 @@ func (a *App) streamImageGeneration(ctx context.Context, gen provider.ImageGener
 		return
 	}
 
-	path, err := saveGeneratedImage(resp.Images[0])
+	path, err := a.keepGeneratedImage(ctx, resp.Images[0])
 	if err != nil {
 		logx.Printf("IMAGE: %v", err)
 		errMsg := "⚠️ " + a.t("Üretilen görsel kaydedilemedi: ", "Could not save the generated image: ") + err.Error()

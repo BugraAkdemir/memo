@@ -4,7 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"strings"
 
+	"golang.org/x/net/idna"
 	"memo/internal/truncate"
 	"memo/internal/websearch"
 )
@@ -51,6 +56,33 @@ func browserEngineMissing(ctx context.Context) bool {
 	return !checker.IsInstalled(ctx)
 }
 
+// mayOpen keeps an account without the Agent permission off this computer. Memo
+// takes a request from here for its owner's, so this tool would read out the
+// calendar, the memory and everything else the account itself is refused.
+func mayOpen(ctx context.Context, address string) bool {
+	return AgentAllowed(ctx) || !onThisComputer(address)
+}
+
+// onThisComputer reports whether an address can lead to this computer in a way that
+// Memo's own API trusts (namesThisComputer in internal/webserver): a loopback
+// address, the computer's own name, or a name without a dot such as localhost.
+func onThisComputer(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return false // nothing is opened for it
+	}
+	host := u.Hostname()
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii // full-width digits and dots count as plain ones when it is opened
+	}
+	host = strings.TrimSuffix(host, ".")
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsUnspecified()
+	}
+	own, _ := os.Hostname()
+	return !strings.Contains(host, ".") || strings.EqualFold(host, own)
+}
+
 func FetchPage(ctx context.Context, argsJSON json.RawMessage, _ string, _ func(string) error) (string, error) {
 	var args FetchPageArgs
 	if err := json.Unmarshal(argsJSON, &args); err != nil {
@@ -58,6 +90,13 @@ func FetchPage(ctx context.Context, argsJSON json.RawMessage, _ string, _ func(s
 	}
 	if args.URL == "" {
 		return "", fmt.Errorf("url is required")
+	}
+	refused := T(
+		"Bu hesap bu adresi açamaz: adres bu bilgisayara çıkabilir ve bunun için Agent izni gerekir. Kullanıcıya bunu söyle, başka bir adresle deneme.",
+		"This account may not open this address: it can lead to this computer, and that needs the Agent permission. Tell the user so, and do not try another address for it.",
+	)
+	if !mayOpen(ctx, args.URL) {
+		return refused, nil
 	}
 
 	if ok, tried := reserveFetchDomain(ctx, args.URL); !ok {
@@ -70,6 +109,9 @@ func FetchPage(ctx context.Context, argsJSON json.RawMessage, _ string, _ func(s
 	page, err := websearchFetch(ctx, args.URL)
 	if err != nil {
 		return "", fmt.Errorf(T("sayfa getirilemedi: %w", "could not fetch page: %w"), err)
+	}
+	if !mayOpen(ctx, page.URL) { // a page elsewhere led here
+		return refused, nil
 	}
 	if page.Content == "" {
 		if browserEngineMissing(ctx) {

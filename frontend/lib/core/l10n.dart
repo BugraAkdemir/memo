@@ -2310,6 +2310,7 @@ class L10n {
     'phone_pair_copied': 'Kopyalandı',
     'phone_pair_secret_note': 'Bu kod telefonunu doğrudan içeri alır. Kimseye gösterme; cihazı aşağıdaki listeden istediğin zaman kaldırabilirsin.',
     'phone_pair_password_note': 'Telefonda kullanıcı adın ve şifrenle giriş yaparsın.',
+    'phone_pair_stays_open': 'Sen uzaktan erişimi kapatana kadar Memo bu ağdaki cihazlara açık kalır; yeniden başlatınca da.',
     'phone_pair_trouble': 'Sayfa açılmıyorsa bilgisayarının güvenlik duvarı Memo\'yu engelliyor olabilir.',
     'phone_pair_no_address': 'Bu bilgisayar bir ağa bağlı görünmüyor. Wi-Fi\'a bağlanıp yeniden dene.',
     'remote_turn_off_note':
@@ -6445,6 +6446,7 @@ class L10n {
     'phone_pair_copied': 'Copied',
     'phone_pair_secret_note': 'This code lets your phone straight in. Show it to nobody; you can remove the device from the list below at any time.',
     'phone_pair_password_note': 'On the phone you sign in with your user name and password.',
+    'phone_pair_stays_open': 'Memo stays open to devices on your network until you turn remote access off, also after a restart.',
     'phone_pair_trouble': 'If the page does not open, the firewall of this computer may be blocking Memo.',
     'phone_pair_no_address': 'This computer does not seem to be on a network. Connect it to Wi-Fi and try again.',
     'remote_turn_off_note':

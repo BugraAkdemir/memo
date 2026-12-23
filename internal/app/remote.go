@@ -230,11 +230,12 @@ func (a *App) openNetwork(port int, withNgrok bool) error {
 		port = ws.GetPort()
 	}
 
-	// Skip no-op only when listen state already matches the request. If remote
-	// is "enabled" but still bound to 127.0.0.1 (failed rebind, race with
-	// Shutdown), fall through and try again — Swarm LAN join depends on this.
-	if a.remoteAccessEnabled && ws.GetPort() == port &&
-		a.cfg.RemoteAccess.NgrokMode == (a.currentNgrok() != nil) && ws.GetListenAddr() == "0.0.0.0" {
+	// Open already, for whatever reason: a rebind would only cut connections.
+	// What counts is the listen state. If remote is "enabled" but still bound to
+	// 127.0.0.1 (failed rebind, race with Shutdown), fall through and try again —
+	// Swarm LAN join depends on this.
+	if ws.IsRunning() && ws.GetPort() == port && ws.GetListenAddr() == "0.0.0.0" &&
+		(!withNgrok || a.currentNgrok() != nil) {
 		return nil
 	}
 

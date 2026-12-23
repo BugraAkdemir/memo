@@ -3,6 +3,9 @@
 package app
 
 import (
+	"bufio"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -119,16 +122,24 @@ func fakeNgrok(t *testing.T) {
 	}
 }
 
+// What opens and closes the network, for the tables below.
+type netStep func(a *App) error
+
+func byPerson(on bool) netStep { return func(a *App) error { return a.SetRemoteAccess(on, 0) } }
+
+// Without a key no tunnel program starts, the network is opened all the same.
+func byNgrok(on bool) netStep { return func(a *App) error { return a.SetNgrokMode(on, 0, "") } }
+
+func byTailscale(on bool) netStep {
+	return func(a *App) error { return a.SetTailscaleMode(on, "", "", false, 0) }
+}
+
+func byRoom(a *App) error { return a.openSwarmLAN(a.getWebServer().GetPort()) }
+
 // TestRestart_OnlyThePersonsChoiceStaysOpen: a paired phone used to lose Memo at
 // every restart, although nobody had turned remote access off.
 func TestRestart_OnlyThePersonsChoiceStaysOpen(t *testing.T) {
 	const closed, open = "127.0.0.1", "0.0.0.0"
-	type step func(a *App) error
-	person := func(on bool) step { return func(a *App) error { return a.SetRemoteAccess(on, 0) } }
-	// Without a key no tunnel program starts, the network is opened all the same.
-	ngrok := func(on bool) step { return func(a *App) error { return a.SetNgrokMode(on, 0, "") } }
-	tailscale := func(on bool) step { return func(a *App) error { return a.SetTailscaleMode(on, "", "", false, 0) } }
-	room := func(a *App) error { return a.openSwarmLAN(a.getWebServer().GetPort()) }
 	flag := func(a *App) error { return a.OpenNetwork(0) } // --lan
 	left := func(a *App) error {
 		return a.updateConfig(func(cfg *config.AppConfig) { cfg.RemoteAccess.Enabled = true })
@@ -136,21 +147,21 @@ func TestRestart_OnlyThePersonsChoiceStaysOpen(t *testing.T) {
 
 	for _, c := range []struct {
 		name  string
-		steps []step
+		steps []netStep
 		now   string
 		after string
 	}{
-		{"the person opened it", []step{person(true)}, open, open},
-		{"the person turned it off again", []step{person(true), person(false)}, closed, closed},
-		{"ngrok on and off, the person's network stays", []step{person(true), ngrok(true), ngrok(false)}, open, open},
-		{"Tailscale on and off, the person's network stays", []step{person(true), tailscale(true), tailscale(false)}, open, open},
-		{"a room beside the person's network", []step{person(true), room, (*App).closeSwarmLAN}, open, open},
-		{"--lan for one run", []step{flag}, open, closed},
-		{"a room", []step{room}, open, closed},
-		{"ngrok without a key", []step{ngrok(true)}, open, closed},
-		{"everything off closes the person's network too", []step{person(true), ngrok(true), person(false)}, closed, closed},
-		{"turned off, and later a tunnel", []step{person(true), person(false), ngrok(true)}, open, closed},
-		{"5.2 left it on after Tailscale was turned off", []step{left}, closed, closed},
+		{"the person opened it", []netStep{byPerson(true)}, open, open},
+		{"the person turned it off again", []netStep{byPerson(true), byPerson(false)}, closed, closed},
+		{"ngrok on and off, the person's network stays", []netStep{byPerson(true), byNgrok(true), byNgrok(false)}, open, open},
+		{"Tailscale on and off, the person's network stays", []netStep{byPerson(true), byTailscale(true), byTailscale(false)}, open, open},
+		{"a room beside the person's network", []netStep{byPerson(true), byRoom, (*App).closeSwarmLAN}, open, open},
+		{"--lan for one run", []netStep{flag}, open, closed},
+		{"a room", []netStep{byRoom}, open, closed},
+		{"ngrok without a key", []netStep{byNgrok(true)}, open, closed},
+		{"everything off closes the person's network too", []netStep{byPerson(true), byNgrok(true), byPerson(false)}, closed, closed},
+		{"turned off, and later a tunnel", []netStep{byPerson(true), byPerson(false), byNgrok(true)}, open, closed},
+		{"5.2 left it on after Tailscale was turned off", []netStep{left}, closed, closed},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a, _ := newRemoteSwitchTestApp(t)
@@ -165,6 +176,70 @@ func TestRestart_OnlyThePersonsChoiceStaysOpen(t *testing.T) {
 			next := startAgain(t, a)
 			if got := next.getWebServer().GetListenAddr(); got != c.after {
 				t.Errorf("after the restart: listening on %s, want %s; settings %+v", got, c.after, next.cfg.RemoteAccess)
+			}
+		})
+	}
+}
+
+// TestSetRemoteAccess_OpenAlready: a phone is paired while a tunnel or a room has
+// the network open. It must stay open for the phone when that ends, and nobody
+// who is connected may notice the change.
+func TestSetRemoteAccess_OpenAlready(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		open, close netStep
+	}{
+		{"Tailscale", byTailscale(true), byTailscale(false)},
+		{"Tailscale since the start", func(a *App) error {
+			defer a.startupTailscale()
+			return a.updateConfig(func(cfg *config.AppConfig) {
+				cfg.RemoteAccess.Enabled, cfg.RemoteAccess.TunnelMode = true, "tailscale"
+			})
+		}, byTailscale(false)},
+		{"a room", byRoom, (*App).closeSwarmLAN},
+		{"ngrok that is not running", byNgrok(true), byNgrok(false)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			if err := c.open(a); err != nil {
+				t.Fatal(err)
+			}
+			ws := a.getWebServer()
+			if got := ws.GetListenAddr(); got != "0.0.0.0" {
+				t.Fatalf("setup: listening on %s", got)
+			}
+			conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(ws.GetPort()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			answers := bufio.NewReader(conn)
+			ask := func() error {
+				if _, err := conn.Write([]byte("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")); err != nil {
+					return err
+				}
+				resp, err := http.ReadResponse(answers, nil)
+				if err != nil {
+					return err
+				}
+				_, err = io.Copy(io.Discard, resp.Body)
+				return err
+			}
+			if err := ask(); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := a.SetRemoteAccess(true, 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := ask(); err != nil {
+				t.Errorf("the connection was lost: %v", err)
+			}
+			if err := c.close(a); err != nil {
+				t.Fatal(err)
+			}
+			if got := ws.GetListenAddr(); got != "0.0.0.0" || !a.cfg.RemoteAccess.KeepOpen {
+				t.Errorf("listening on %s, kept open %v: the phone is locked out", got, a.cfg.RemoteAccess.KeepOpen)
 			}
 		})
 	}

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -66,8 +67,17 @@ class _PhonePairingButtonState extends ConsumerState<PhonePairingButton> {
       final token = mode == 'token' || mode == 'token_password'
           ? await api.createRemoteDevice(L10n.t('phone_pair_device_name'))
           : '';
-      // Port 0: whichever one the backend listens on now.
-      if (!open) await api.setRemoteAccess(true, 0);
+      // Also when it is open already, for a tunnel or a Swarm room: from now on
+      // it is open for the phone too and stays so when the tunnel or the room
+      // ends. Port 0: whichever one the backend listens on now.
+      var staysOpen = open; // nobody was asked, so the code window says it
+      try {
+        await api.setRemoteAccess(true, 0);
+      } on DioException catch (e) {
+        // Not for a restricted account to decide; the address works all the same.
+        if (!open || e.response?.statusCode != 403) rethrow;
+        staysOpen = false;
+      }
       final status = await api.getRemoteAccess();
       final addresses = homeNetworkAddresses(
         (status['addresses'] as List?)?.whereType<String>() ?? const [],
@@ -79,7 +89,11 @@ class _PhonePairingButtonState extends ConsumerState<PhonePairingButton> {
         setState(() => _busy = false); // the waiting is over, the code is there
         await showDialog<void>(
           context: context,
-          builder: (_) => PhonePairingDialog(addresses: addresses, token: token),
+          builder: (_) => PhonePairingDialog(
+            addresses: addresses,
+            token: token,
+            staysOpen: staysOpen,
+          ),
         );
       }
     } catch (e) {
@@ -118,10 +132,18 @@ class _PhonePairingButtonState extends ConsumerState<PhonePairingButton> {
 
 /// The QR code with the address and, where the server takes one, the token.
 class PhonePairingDialog extends StatefulWidget {
-  const PhonePairingDialog({super.key, required this.addresses, required this.token});
+  const PhonePairingDialog({
+    super.key,
+    required this.addresses,
+    required this.token,
+    this.staysOpen = false,
+  });
 
   final List<String> addresses;
   final String token;
+
+  /// Say that Memo now stays open to the network.
+  final bool staysOpen;
 
   @override
   State<PhonePairingDialog> createState() => _PhonePairingDialogState();
@@ -210,6 +232,10 @@ class _PhonePairingDialogState extends State<PhonePairingDialog> {
                 style: hint,
               ),
               const SizedBox(height: 8),
+              if (widget.staysOpen) ...[
+                Text(L10n.t('phone_pair_stays_open'), style: hint),
+                const SizedBox(height: 8),
+              ],
               Text(L10n.t('phone_pair_trouble'), style: hint),
             ],
           ),

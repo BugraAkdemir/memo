@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"memo/internal/config"
+	"memo/internal/mcpserver"
 	"memo/internal/webserver"
 )
 
@@ -15,9 +16,14 @@ var _ webserver.NoticeBridge = (*App)(nil)
 // away by itself with the next good save and is never stored as dismissed.
 const noticeNotSaved = "chats_not_saved"
 
+// noticeAgentsMemory is the id of the notice that agents connected with an older
+// Memo now reach the general memory. Always the same id: closed once, it is over.
+const noticeAgentsMemory = "mcp_general_memory"
+
 // Notices reports what went wrong with the person's own data and would otherwise
 // only be in the log: a settings file that could not be read, chat files that
-// could not be read, chats that are not being saved.
+// could not be read, chats that are not being saved. Also which agents reach more
+// of it since an update than the person had allowed.
 func (a *App) Notices() []webserver.Notice {
 	out := []webserver.Notice{}
 	add := func(n webserver.Notice, dismissed []string) {
@@ -29,9 +35,10 @@ func (a *App) Notices() []webserver.Notice {
 	a.cfgMu.RLock()
 	started := a.cfg != nil
 	var recovery *config.ConfigRecovery
-	var dismissed []string
+	var dismissed, agents []string
 	if started {
 		dismissed = append(dismissed, a.cfg.DismissedNotices...)
+		agents = agentsNewToGeneralMemory(a.cfg.MCP)
 		if a.cfg.Recovery != nil {
 			r := *a.cfg.Recovery
 			recovery = &r
@@ -73,7 +80,26 @@ func (a *App) Notices() []webserver.Notice {
 	if err := sm.SaveError(); err != nil {
 		add(webserver.Notice{ID: noticeNotSaved, Kind: "chats_not_saved", Detail: err.Error()}, nil)
 	}
+	if len(agents) > 0 {
+		add(webserver.Notice{ID: noticeAgentsMemory, Kind: "mcp_general_memory", Names: agents, AdminOnly: true}, dismissed)
+	}
 	return out
+}
+
+// agentsNewToGeneralMemory names the connected agents stored with the memory scope
+// "none", or without one. Up to 5.2 that was the default and kept them out of the
+// general memory; now it does not, and no client is stored with it any more.
+func agentsNewToGeneralMemory(m config.MCPConfig) []string {
+	if !m.Enabled {
+		return nil
+	}
+	var names []string
+	for _, c := range m.Clients {
+		if (c.MemoryScope == "" || c.MemoryScope == mcpserver.MemoryScopeNone) && slices.Contains(c.Groups, mcpserver.GroupMemory) {
+			names = append(names, c.Name)
+		}
+	}
+	return names
 }
 
 // DismissNotice remembers that the person has seen a notice.

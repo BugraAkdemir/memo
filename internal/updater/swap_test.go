@@ -433,6 +433,30 @@ func TestApply_SwapFailureRelaunchesTheOldVersionAndChangesNothing(t *testing.T)
 	}
 }
 
+// A computer that cannot run the new version keeps the old one, and keeps it running.
+func TestApply_ARefusedUpdateTouchesNothingAndStartsTheOldVersionAgain(t *testing.T) {
+	d := setup(t)
+	before := snapshot(t, d.install)
+	f := &fakeMemo{t: t, install: d.install, health: func(int) (string, error) { return "V4.7.0", nil }}
+	o := fastOpts(d, "V4.7.0")
+	o.Refuse = errors.New("needs a newer system")
+	var polls int32
+	alive := func(int) bool { return atomic.AddInt32(&polls, 1) < 4 }
+
+	if err := Apply(context.Background(), o, f.deps(alive)); !errors.Is(err, o.Refuse) {
+		t.Fatalf("err = %v, want %v", err, o.Refuse)
+	}
+	if atomic.LoadInt32(&polls) < 4 {
+		t.Error("the old Memo was started again while it was still running")
+	}
+	if !reflect.DeepEqual(f.launches, []string{"backend-OLD"}) {
+		t.Errorf("launches = %v; want the old Memo started once", f.launches)
+	}
+	if diffs := diff(before, snapshot(t, d.install)); len(diffs) > 0 {
+		t.Fatalf("install changed:\n%s", strings.Join(diffs, "\n"))
+	}
+}
+
 func TestApply_CancelledContextStopsWaiting(t *testing.T) {
 	d := setup(t)
 	f := &fakeMemo{t: t, install: d.install, health: func(int) (string, error) { return "V4.7.0", nil }}

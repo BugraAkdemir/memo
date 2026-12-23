@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -87,6 +89,28 @@ func TestBridgeStarter_StartsMemoOnceAndLeavesARestartAlone(t *testing.T) {
 	never := &bridgeStarter{running: func(context.Context) bool { return false }, spawn: func() error { t.Fatal("--no-start started a backend"); return nil }, now: time.Now}
 	if never.ensure(ctx) == nil {
 		t.Fatal("--no-start without a backend must fail")
+	}
+}
+
+// The copy an AppImage leaves for agents has no engines beside it. A Memo started from it
+// would be joined by the app later, which would then have no local models.
+func TestBridgeStarter_TheCopyOfAnAppImageWaitsForTheApp(t *testing.T) {
+	home := t.TempDir()
+	starts := func(rel ...string) bool {
+		exe := filepath.Join(append([]string{home}, rel...)...)
+		return newBridgeStarter(replcli.NewClient("http://127.0.0.1:1"), 1, true, exe).autoStart
+	}
+	if starts(".memo", "bin", "memo") {
+		t.Error("the copy starts a Memo without engines")
+	}
+	if !starts("go", "bin", "memo") || !starts("memo-src", "memo") {
+		t.Error("another build of Memo no longer starts it")
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".memo", "binaries"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !starts(".memo", "bin", "memo") {
+		t.Error("an installed Memo is no longer started for the agent")
 	}
 }
 

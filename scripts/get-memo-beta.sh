@@ -43,17 +43,10 @@ MEMO_HOME="$HOME/.memo"
 
 os="$(uname -s)"
 arch="$(uname -m)"
-# Intel programs under Rosetta see x86_64 on an Apple Silicon Mac too.
-if [ "$os" = "Darwin" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = "1" ]; then arch="arm64"; fi
 case "$os/$arch" in
     Linux/x86_64|Linux/amd64)  url="$DOMAIN/memo_beta.tar.gz" ;;
     Linux/aarch64|Linux/arm64) url="$DOMAIN/memo_arm_beta.zip" ;;
-    Darwin/arm64)              url="$DOMAIN/memo-mac_beta.zip" ;;
-    Darwin/*)
-        echo -e "${RED}Memo for Mac is built for Apple Silicon (M1 and newer); this Mac has an Intel processor.${NC}" >&2
-        echo -e "You can still use a Memo that runs on another computer: https://github.com/BugraAkdemir/memo" >&2
-        exit 1
-        ;;
+    Darwin/*)                  url="$DOMAIN/memo-mac_beta.zip" ;;
     Linux/*)
         echo -e "${RED}There is no Memo for this processor ($arch). It needs a 64-bit Intel, AMD or ARM computer.${NC}" >&2
         exit 1
@@ -66,6 +59,13 @@ esac
 # A 32-bit system (Raspberry Pi OS still offers one) can run on a 64-bit processor.
 if [ "$os" = "Linux" ] && [ "$(getconf LONG_BIT 2>/dev/null || echo 64)" = "32" ]; then
     echo -e "${RED}This system is 32-bit, Memo needs a 64-bit one (for a Raspberry Pi: Raspberry Pi OS 64-bit).${NC}" >&2
+    exit 1
+fi
+# The app is built for macOS 14 (frontend/macos/Podfile). An unknown version is no reason to stop.
+macos="$([ "$os" = "Darwin" ] && sw_vers -productVersion 2>/dev/null || true)"
+if [ "${macos%%.*}" -lt 14 ] 2>/dev/null; then
+    echo -e "${RED}Memo needs macOS 14 or newer, this Mac has macOS $macos. Nothing was changed.${NC}" >&2
+    echo -e "On macOS 13 stay on Memo 5.1.0 (Apple Silicon only): https://github.com/BugraAkdemir/memo/releases/tag/v5.1.0" >&2
     exit 1
 fi
 

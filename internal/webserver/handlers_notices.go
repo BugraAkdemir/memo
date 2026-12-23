@@ -3,6 +3,7 @@ package webserver
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 )
 
 // NoticeBridge reports trouble with the person's own data that they would not see
@@ -18,7 +19,8 @@ type Notice struct {
 	ID string `json:"id"`
 	// Kind is config_reset (config.yaml was unreadable, every setting is back to
 	// its default), config_partial (only the unreadable values are), chats_damaged
-	// (Count chat files could not be read) or chats_not_saved.
+	// (Count chat files could not be read), chats_not_saved or mcp_general_memory
+	// (the agents in Names reach the general memory, which they did not up to 5.2).
 	Kind string `json:"kind"`
 	// Path is where the original data was kept.
 	Path string `json:"path,omitempty"`
@@ -26,6 +28,10 @@ type Notice struct {
 	Count int `json:"count,omitempty"`
 	// Detail is the raw reason of a chats_not_saved notice.
 	Detail string `json:"detail,omitempty"`
+	// Names are the connected agents a mcp_general_memory notice is about.
+	Names []string `json:"names,omitempty"`
+	// AdminOnly keeps the notice from accounts that could not act on it.
+	AdminOnly bool `json:"-"`
 }
 
 // handleNotices implements GET /api/notices. Read-only and shown to everybody who
@@ -40,7 +46,11 @@ func (s *Server) handleNotices(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not available", http.StatusNotImplemented)
 		return
 	}
-	writeJSON(w, b.Notices())
+	notices := b.Notices()
+	if !s.callerIsAdmin(r) {
+		notices = slices.DeleteFunc(notices, func(n Notice) bool { return n.AdminOnly })
+	}
+	writeJSON(w, notices)
 }
 
 // handleDismissNotice implements POST /api/notices/dismiss {"id"}. It changes the

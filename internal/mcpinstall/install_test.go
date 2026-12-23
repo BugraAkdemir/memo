@@ -374,14 +374,45 @@ func TestSkill_ForeignAndEditedOnesAreLeftAlone(t *testing.T) {
 		}
 	}
 	const old = "---\nname: memo\n---\nold text\n"
-	for _, hash := range []string{textHash(old), ""} { // "": installed by 5.2.0
-		if setHash(old, hash); read(t, res.SkillFile) != mcpserver.AgentSkill {
-			t.Fatalf("not brought up to date (hash %q)", hash)
+	v520 := read(t, filepath.Join("testdata", "skill-5.2.0.md"))
+	for name, c := range map[string]struct{ text, hash string }{
+		"an older text":             {old, textHash(old)},
+		"5.2.0, which kept no hash": {v520, ""},
+		"5.2.0 on Windows":          {strings.ReplaceAll(v520, "\n", "\r\n"), ""},
+	} {
+		if setHash(c.text, c.hash); read(t, res.SkillFile) != mcpserver.AgentSkill {
+			t.Errorf("%s: not brought up to date", name)
 		}
 	}
-	const edited = "---\nname: memo\n---\nmy own words\n"
-	if setHash(edited, textHash(old)); read(t, res.SkillFile) != edited {
-		t.Fatal("the user's edits were overwritten")
+	for name, c := range map[string]struct{ text, hash string }{
+		"with a hash": {"---\nname: memo\n---\nmy own words\n", textHash(old)},
+		"since 5.2.0": {v520 + "- Leave Memo alone in ~/work.\n", ""},
+	} {
+		if setHash(c.text, c.hash); read(t, res.SkillFile) != c.text {
+			t.Errorf("%s: the user's edits were overwritten", name)
+		}
+	}
+}
+
+// On Windows Git checks texts out with \r\n line ends unless told not to. Memo would
+// then write such a skill and not know it again.
+func TestSkill_WrittenOnWindowsIsRemovedAgain(t *testing.T) {
+	e := newEnv(t)
+	res := e.install("claude-code", Options{Skill: true})
+	fromWindows := func() {
+		t.Helper()
+		if err := os.WriteFile(res.SkillFile, []byte(strings.ReplaceAll(mcpserver.AgentSkill, "\n", "\r\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fromWindows()
+	if again := e.install("claude-code", Options{Skill: true}); again.Note != "" {
+		t.Errorf("Memo's own skill was taken for another one: %q", again.Note)
+	}
+	fromWindows()
+	e.uninstall("claude-code")
+	if _, err := os.Stat(res.SkillFile); !os.IsNotExist(err) {
+		t.Errorf("the skill stayed behind after disconnecting (%v)", err)
 	}
 }
 

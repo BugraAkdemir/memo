@@ -17,6 +17,9 @@ type ApplyOptions struct {
 	WaitPIDs []int  // processes that must be gone before any file is touched
 	// Expect is the version the relaunched backend must report ("V4.7.0").
 	Expect string
+	// Refuse, when set, is why this computer cannot take the new version: no file is
+	// touched, and the old Memo is started again as soon as it has exited.
+	Refuse error
 
 	WaitTimeout   time.Duration // for WaitPIDs; default 90s
 	HealthTimeout time.Duration // for the relaunched backend; default 120s
@@ -84,6 +87,14 @@ func Apply(ctx context.Context, o ApplyOptions, d ApplyDeps) error {
 	logf("waiting for pids %v to exit", o.WaitPIDs)
 	if err := waitGone(ctx, o.WaitPIDs, alive, o.WaitTimeout, o.PollEvery); err != nil {
 		return err
+	}
+
+	if o.Refuse != nil {
+		logf("not installing it, nothing changed: %v", o.Refuse)
+		if _, err := d.Relaunch(); err != nil {
+			logf("could not relaunch the previous version: %v", err)
+		}
+		return o.Refuse
 	}
 
 	// 2. Swap.

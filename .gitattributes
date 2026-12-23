@@ -2,3 +2,9 @@
 # Windows) would corrupt its last column, so it is always LF.
 internal/cliproxy/PINNED.txt text eol=lf
 scripts/*.sh text eol=lf
+# Texts inside the program that Memo writes to disk and later compares with its own copy
+# or searches for a whole line: built with CRLF, Memo would not know its own files again.
+internal/mcpserver/skill/* text eol=lf
+internal/mcpinstall/testdata/* text eol=lf
+internal/project/templates/* text eol=lf
+internal/skills/memo-system/* text eol=lf

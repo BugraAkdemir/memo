@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -273,23 +274,37 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 	// lets Memo keep a Memo project's memory isolated even for clients
 	// without MCP roots support (Codex).
 	workdir, _ := os.Getwd()
-	starter := &bridgeStarter{
-		autoStart: autoStart,
-		running:   func(ctx context.Context) bool { return client.Status(ctx) == nil },
-		spawn:     func() error { return spawnDetachedBackend(port) },
-		now:       time.Now,
-	}
-	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.BridgeConfig{
+	exe, _ := os.Executable()
+	starter := newBridgeStarter(client, port, autoStart, exe)
+	cfg := mcpserver.BridgeConfig{
 		Remote:    mcpserver.RemoteTransport(endpoint, token, workdir),
 		Ensure:    starter.ensure,
 		OnSession: attached.refresh,
 		Version:   strings.TrimSpace(versionFile),
-	})
+	}
+	if !starter.autoStart {
+		cfg.LookAgain = 3 * time.Second
+	}
+	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, cfg)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "memo mcp:", explainMCPError(err))
 		return 1
 	}
 	return 0
+}
+
+// isAppImageCopy reports whether exe is the copy of the program an AppImage
+// leaves in ~/.memo/bin for connected agents (run_memo.sh). The engines stay in
+// the AppImage. A Memo started from the copy would hold the port, and the app,
+// once opened, would join it and have no local models and no subscriptions. So
+// that bridge waits for the app.
+func isAppImageCopy(exe string) bool {
+	memoHome := filepath.Dir(filepath.Dir(exe))
+	if filepath.Base(memoHome) != ".memo" || filepath.Base(filepath.Dir(exe)) != "bin" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(memoHome, "binaries"))
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // bridgeStarter gets a backend running for the bridge without ever waiting:
@@ -315,6 +330,15 @@ const (
 	// next to a starting one only makes it slower.
 	bridgeSpawnAgain = 90 * time.Second
 )
+
+func newBridgeStarter(client *replcli.Client, port int, autoStart bool, exe string) *bridgeStarter {
+	return &bridgeStarter{
+		autoStart: autoStart && !isAppImageCopy(exe),
+		running:   func(ctx context.Context) bool { return client.Status(ctx) == nil },
+		spawn:     func() error { return spawnDetachedBackend(port) },
+		now:       time.Now,
+	}
+}
 
 // ensure is mcpserver.BridgeConfig.Ensure (called one at a time).
 func (s *bridgeStarter) ensure(ctx context.Context) error {

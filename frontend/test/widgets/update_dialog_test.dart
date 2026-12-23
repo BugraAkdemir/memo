@@ -259,6 +259,19 @@ void main() {
       expect(quit, 0);
     });
 
+    testWidgets('a restart quicker than the polling is noticed too', (tester) async {
+      backend.statuses.add({'state': 'restarting', 'kind': 'app'});
+      await openDialog(tester, AppUpdateInfo.fromJson(_appCheck()), localDesktop: false);
+      await tester.tap(find.byKey(const Key('update_now')));
+      await settle(tester, 100);
+      expect(find.text(L10n.t('update_restarting')), findsOneWidget);
+      expect(find.byKey(const Key('update_reload')), findsNothing);
+
+      backend.statuses[0] = {'state': 'idle'}; // the new Memo; the old one was never seen missing
+      await settle(tester, 100);
+      expect(find.byKey(const Key('update_reload')), findsOneWidget);
+    });
+
     testWidgets('a rejected start (not an admin) shows the error and allows trying again', (tester) async {
       backend.applyStatus = 403;
       await openDialog(tester, AppUpdateInfo.fromJson(_appCheck()));

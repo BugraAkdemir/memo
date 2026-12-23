@@ -92,6 +92,10 @@ type BridgeConfig struct {
 	// for a Memo that is starting (default 45 s).
 	HandshakeWait time.Duration
 	ConnectWait   time.Duration
+	// LookAgain is for a bridge that cannot start Memo itself: how often it
+	// looks whether Memo was opened, when the agent had to be answered without
+	// it. An agent asks for the tools once and would never see them.
+	LookAgain time.Duration
 }
 
 const (
@@ -286,7 +290,29 @@ func (b *bridge) initialize(req *jsonrpc.Request) {
 		b.reply(req.ID, o.session.init)
 	case <-wait.C:
 		b.reply(req.ID, b.ownInitializeResult(req.Params))
+		if b.cfg.LookAgain > 0 {
+			b.awaitMemo()
+		}
 	case <-b.ctx.Done():
+	}
+}
+
+// awaitMemo tells the agent that the tools are there once Memo is.
+func (b *bridge) awaitMemo() {
+	for {
+		_, err := b.connected(time.Now())
+		if err == nil {
+			b.toolsChanged()
+			return
+		}
+		if refusedByMemo(err) {
+			return
+		}
+		select {
+		case <-time.After(b.cfg.LookAgain):
+		case <-b.ctx.Done():
+			return
+		}
 	}
 }
 
@@ -604,9 +630,13 @@ func (b *bridge) connect(params json.RawMessage) (*bridgeSession, error) {
 	}
 	if again {
 		// An updated Memo may offer other tools than the one before.
-		b.toAgent(&jsonrpc.Request{Method: "notifications/tools/list_changed", Params: json.RawMessage(`{}`)})
+		b.toolsChanged()
 	}
 	return s, nil
+}
+
+func (b *bridge) toolsChanged() {
+	b.toAgent(&jsonrpc.Request{Method: "notifications/tools/list_changed", Params: json.RawMessage(`{}`)})
 }
 
 // bridgeHandshake opens an MCP session on conn with the agent's own

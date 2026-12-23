@@ -7,12 +7,16 @@ class DataNotice {
   final int count;
   final String detail;
 
+  /// The connected agents a `mcp_general_memory` notice is about.
+  final List<String> names;
+
   const DataNotice({
     required this.id,
     required this.kind,
     this.path = '',
     this.count = 0,
     this.detail = '',
+    this.names = const [],
   });
 
   factory DataNotice.fromJson(Map<String, dynamic> json) => DataNotice(
@@ -21,5 +25,10 @@ class DataNotice {
         path: json['path'] is String ? json['path'] as String : '',
         count: json['count'] is num ? (json['count'] as num).toInt() : 0,
         detail: json['detail'] is String ? json['detail'] as String : '',
+        names: [
+          if (json['names'] is List)
+            for (final n in json['names'] as List)
+              if (n is String) n,
+        ],
       );
 }

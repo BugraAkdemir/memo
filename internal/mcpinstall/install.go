@@ -11,6 +11,7 @@
 package mcpinstall
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -532,11 +533,21 @@ func (in *Installer) Tokens(agent string) (tokens []string, file string, known b
 // skillMarker is how Memo recognises a SKILL.md it wrote.
 const skillMarker = "\nname: memo\n"
 
+// skillHash520 is the text 5.2.0 installed, which kept no hash of it.
+const skillHash520 = "fd2a307a93696444"
+
+// readSkill returns an installed skill with plain line ends: the Windows build
+// of 5.2.0 wrote them as \r\n.
+func readSkill(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	return strings.ReplaceAll(string(data), "\r\n", "\n"), err
+}
+
 // writeSkill writes the embedded skill into dir/memo/SKILL.md, refusing to
 // overwrite a different skill that happens to be called memo.
 func writeSkill(dir string, rec *Record) error {
 	path := filepath.Join(dir, "memo", "SKILL.md")
-	if old, err := os.ReadFile(path); err == nil && !strings.Contains(string(old), skillMarker) {
+	if old, err := readSkill(path); err == nil && !strings.Contains(old, skillMarker) {
 		return fmt.Errorf("%s exists and is not Memo's skill; left as it is", path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -553,7 +564,7 @@ func removeSkill(rec Record) {
 	if rec.SkillFile == "" {
 		return
 	}
-	if data, err := os.ReadFile(rec.SkillFile); err == nil && strings.Contains(string(data), skillMarker) {
+	if old, err := readSkill(rec.SkillFile); err == nil && strings.Contains(old, skillMarker) {
 		_ = os.Remove(rec.SkillFile)
 		_ = os.Remove(filepath.Dir(rec.SkillFile)) // only if empty
 	}
@@ -573,12 +584,11 @@ func RefreshSkills(records string) error {
 		if rec.SkillFile == "" || rec.SkillHash == now {
 			continue
 		}
-		old, err := os.ReadFile(rec.SkillFile)
-		if err != nil || !strings.Contains(string(old), skillMarker) {
+		old, err := readSkill(rec.SkillFile)
+		if err != nil || !strings.Contains(old, skillMarker) {
 			continue
 		}
-		// Installs from before the hash was kept are refreshed once.
-		if rec.SkillHash != "" && textHash(string(old)) != rec.SkillHash {
+		if textHash(old) != cmp.Or(rec.SkillHash, skillHash520) {
 			continue
 		}
 		if err := fileutil.AtomicWrite(rec.SkillFile, []byte(mcpserver.AgentSkill), 0o644); err != nil {

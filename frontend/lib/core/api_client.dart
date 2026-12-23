@@ -749,6 +749,22 @@ class MemoApiClient {
     await _dio.post('/api/chats/rename', data: {'id': id, 'title': title});
   }
 
+  /// Keep a chat at the top of the list, or let it go.
+  Future<void> pinChat(String id, bool pinned) async {
+    await _dio.post('/api/chats/pin', data: {'id': id, 'pinned': pinned});
+  }
+
+  /// The chats with a message that contains [query] (two letters or more).
+  Future<List<ChatSearchHit>> searchChats(String query) async {
+    final res = await _dio.get('/api/chats/search', queryParameters: {'q': query});
+    final data = res.data;
+    if (data is! List) return const [];
+    return [
+      for (final e in data)
+        if (e is Map) ChatSearchHit.fromJson(Map<String, dynamic>.from(e)),
+    ];
+  }
+
   /// Get active chat ID.
   Future<String> getActiveChatId() async {
     final res = await _dio.get('/api/chats/active');

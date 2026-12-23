@@ -17,10 +17,11 @@
 ## 2. CHAT SCREEN (chat_screen.dart)
 
 ### 2.1 Chat Sidebar (chat_sidebar.dart)
-- Width: 260px
-- Search bar (filter by title)
-- "New Chat" button
-- Chat list: title, preview, timestamp, delete on hover
+- Width: 232–264 px, depending on the design
+- "New Chat" button, Incognito button
+- Search field: filters titles as you type; from two letters on it also lists chats with a matching message and a piece of it (`GET /api/chats/search`). Capitals and Turkish letters do not matter. Enter opens the first result, Escape empties the field
+- Chat list under the headings Pinned / Today / Yesterday / Last 7 days / Older. Right click or long press: pin, rename, delete
+- Deleting (the bin on the open or hovered row, or the menu) takes the row away at once and offers Undo for six seconds; only then is the server told. Closing the app in between keeps the chat
 - Active chat highlight
 - A small spinner on every chat that is generating a reply right now (and a "just finished" mark right after) — background tasks, WhatsApp/Telegram replies, other browser tabs and Claude Code/Codex sessions included (v4.6.0, `GET /api/chats/streaming`)
 - Empty state: "No chats yet"
@@ -414,6 +415,8 @@ Five sections switched with a pill bar, each pill carrying a live count (v4.6.0)
 - POST /api/chats/switch
 - POST /api/chats/delete
 - POST /api/chats/rename
+- POST /api/chats/pin
+- GET /api/chats/search
 - GET /api/chats/active
 - GET /api/chat/export
 - GET /api/chat/title

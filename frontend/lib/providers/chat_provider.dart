@@ -261,6 +261,115 @@ class ChatListNotifier extends AsyncNotifier<List<ChatSession>> {
     await api.renameChat(id, title);
     await refresh();
   }
+
+  Future<void> setPinned(String id, bool pinned) async {
+    try {
+      await ref.read(apiClientProvider).pinChat(id, pinned);
+      await refresh();
+    } catch (e) {
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('chat_pin_failed', {'e': FriendlyError.describeGeneric(e)});
+    }
+  }
+}
+
+/// The chats that were deleted on this screen a moment ago. They are not in the
+/// list any more, but the server is only told when the time to undo is over. An
+/// app that is closed in between keeps the chat.
+final chatDeletionProvider =
+    StateNotifierProvider<ChatDeletionNotifier, Set<String>>(
+        (ref) => ChatDeletionNotifier(ref));
+
+class ChatDeletionNotifier extends StateNotifier<Set<String>> {
+  ChatDeletionNotifier(this._ref) : super(const {}) {
+    // Somebody writes in a chat that is about to go: then it is not garbage.
+    _ref.listen<bool>(isSendingProvider, (_, sending) {
+      if (!sending || state.isEmpty || _ref.read(incognitoProvider)) return;
+      keep(_ref.read(activeChatIdProvider).valueOrNull ?? '');
+    });
+  }
+
+  /// How long "Undo" is offered. The server is told a second later, so that a
+  /// tap on it always counts.
+  static const undoTime = Duration(seconds: 6);
+
+  final Ref _ref;
+  Timer? _timer;
+
+  /// The deleted chat that was open, and the one that was opened instead.
+  String? _left;
+  String? _shown;
+
+  Future<void> remove(String id) async {
+    state = {...state, id};
+    _timer?.cancel();
+    _timer = Timer(undoTime + const Duration(seconds: 1), () => unawaited(_commit()));
+    // What is on the screen in Incognito is not in this chat: leave it there.
+    if (_ref.read(incognitoProvider) ||
+        _ref.read(activeChatIdProvider).valueOrNull != id) {
+      return;
+    }
+    final next = (_ref.read(chatListProvider).valueOrNull ?? const <ChatSession>[])
+        .where((c) => !state.contains(c.id))
+        .firstOrNull;
+    // The only chat stays open; the server makes a new one when it goes.
+    if (next == null) return;
+    try {
+      await _ref.read(activeChatIdProvider.notifier).switchTo(next.id);
+    } catch (e) {
+      debugPrint('chat: leaving a deleted chat failed: ${FriendlyError.describeGeneric(e)}');
+      return;
+    }
+    if (!mounted) return;
+    if (_left == null || _shown != id) _left = id;
+    _shown = next.id;
+  }
+
+  /// Brings back what was deleted, and the chat that was open.
+  Future<void> undo() async {
+    if (!(_timer?.isActive ?? false)) return;
+    _timer?.cancel();
+    final left = _left;
+    final stayed = _ref.read(activeChatIdProvider).valueOrNull == _shown;
+    _left = _shown = null;
+    state = const {};
+    if (left == null || !stayed || _ref.read(incognitoProvider)) return;
+    try {
+      await _ref.read(activeChatIdProvider.notifier).switchTo(left);
+    } catch (e) {
+      debugPrint('chat: reopening a chat failed: ${FriendlyError.describeGeneric(e)}');
+    }
+  }
+
+  /// [id] is used again: it is not deleted.
+  void keep(String id) {
+    if (!state.contains(id)) return;
+    state = {...state}..remove(id);
+    if (state.isEmpty) _timer?.cancel();
+  }
+
+  Future<void> _commit() async {
+    _left = _shown = null;
+    final list = _ref.read(chatListProvider.notifier);
+    for (final id in state.toList()) {
+      if (!mounted || !state.contains(id)) continue;
+      try {
+        await list.delete(id);
+      } catch (e) {
+        if (!mounted) return;
+        _ref.read(errorMessageProvider.notifier).state =
+            L10n.t('chat_delete_failed', {'e': FriendlyError.describeGeneric(e)});
+      }
+      // The list no longer has it, or it could not be deleted and comes back.
+      if (mounted) state = {...state}..remove(id);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 }
 
 // ─── Active Chat ────────────────────────────────────────────────
@@ -279,6 +388,7 @@ class ActiveChatIdNotifier extends AsyncNotifier<String> {
   }
 
   Future<void> switchTo(String id) async {
+    ref.read(chatDeletionProvider.notifier).keep(id);
     // The chat that is open and answering stays as it is.
     if (state.valueOrNull == id && ref.read(isSendingProvider)) return;
     final api = ref.read(apiClientProvider);

@@ -18,6 +18,7 @@ import 'package:memo_flutter/providers/new_chat_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 import 'package:memo_flutter/screens/chat_screen.dart';
 import 'package:memo_flutter/providers/skill_provider.dart';
+import 'package:memo_flutter/widgets/chat_input.dart';
 import 'package:memo_flutter/widgets/new_chat_landing.dart';
 import 'package:memo_flutter/widgets/slash_menu.dart';
 
@@ -95,7 +96,9 @@ void main() {
     container = ProviderScope.containerOf(tester.element(find.byType(ChatScreen)));
   }
 
-  Finder field() => find.byType(TextField);
+  // The composer's field; the chat list next to it has one for searching.
+  Finder field() => find.descendant(of: find.byType(ChatInput), matching: find.byType(TextField));
+  Finder editable() => find.descendant(of: field(), matching: find.byType(EditableText));
   Finder chatSeg() => find.descendant(
         of: find.byType(NewChatLanding),
         matching: find.text(L10n.t('mode_chat_label')),
@@ -108,7 +111,7 @@ void main() {
   testWidgets('slash menu on the landing page follows arrows and keeps the composer focused', (tester) async {
     await pump(tester, height: 748);
     await tester.tap(field());
-    final before = tester.state<EditableTextState>(find.byType(EditableText));
+    final before = tester.state<EditableTextState>(editable());
     await tester.enterText(field(), '/');
     await tester.pumpAndSettle();
     final rows = buildSlashItems(skills: fakeSkills());
@@ -120,8 +123,8 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field()).controller!.text, '${rows[7].key} ');
-    expect(identical(tester.state<EditableTextState>(find.byType(EditableText)), before), isTrue);
-    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    expect(identical(tester.state<EditableTextState>(editable()), before), isTrue);
+    expect(tester.widget<EditableText>(editable()).focusNode.hasFocus, isTrue);
   });
 
   testWidgets('mouse wheel reaches the bottom of the slash menu on the landing page', (tester) async {

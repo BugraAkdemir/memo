@@ -182,6 +182,9 @@ class ChatSession {
   final int msgCount;
   final String? projectPath;
 
+  /// Kept above the other chats in the list.
+  final bool pinned;
+
   const ChatSession({
     required this.id,
     required this.title,
@@ -189,6 +192,7 @@ class ChatSession {
     required this.updatedAt,
     required this.msgCount,
     this.projectPath,
+    this.pinned = false,
   });
 
   bool get isAgentChat => projectPath != null && projectPath!.isNotEmpty;
@@ -200,6 +204,35 @@ class ChatSession {
         updatedAt: json['updated_at'] as String? ?? '',
         msgCount: json['msg_count'] as int? ?? 0,
         projectPath: json['project_path'] as String?,
+        pinned: json['pinned'] == true,
+      );
+}
+
+/// A chat with a message that contains what was searched for — mirrors Go
+/// `sessions.SearchHit`.
+class ChatSearchHit {
+  final String chatId;
+  final String title;
+  final String updatedAt;
+  final int messageIndex;
+
+  /// One line of the message, around the match.
+  final String snippet;
+
+  const ChatSearchHit({
+    required this.chatId,
+    required this.title,
+    this.updatedAt = '',
+    this.messageIndex = 0,
+    this.snippet = '',
+  });
+
+  factory ChatSearchHit.fromJson(Map<String, dynamic> json) => ChatSearchHit(
+        chatId: json['chat_id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        updatedAt: json['updated_at'] as String? ?? '',
+        messageIndex: (json['message_index'] as num?)?.toInt() ?? 0,
+        snippet: json['snippet'] as String? ?? '',
       );
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // plannerMaxAttempts is how many times runPlanExec retries the planner call
@@ -65,6 +66,7 @@ type Engine struct {
 	workerConfigHook func(ctx context.Context, listID string) context.Context
 	selfHeal         func(ctx context.Context, listID string, workerErr error) bool
 	modelLabelFn     func(listID string) string // "provider/model" for the activity log; nil-safe
+	text             func(tr, en string) string // picks the interface language; see txt
 	planConfig       func(ctx context.Context, listID, chatID string, items []string) error
 	retry            *RetryScheduler
 	subOrch          *SubAgentOrchestrator
@@ -146,6 +148,19 @@ func WithSelfHeal(fn func(ctx context.Context, listID string, workerErr error) b
 // whenever the provider changes. Nil-safe.
 func WithModelLabel(fn func(listID string) string) EngineOption {
 	return func(e *Engine) { e.modelLabelFn = fn }
+}
+
+// WithText supplies the choice between a Turkish and an English sentence for
+// everything a person reads: errors, the reason an item stopped, activity lines.
+func WithText(fn func(tr, en string) string) EngineOption {
+	return func(e *Engine) { e.text = fn }
+}
+
+func (e *Engine) txt(tr, en string) string {
+	if e.text == nil {
+		return tr
+	}
+	return e.text(tr, en)
 }
 
 // emitModelLine writes the current provider/model into the activity log, if a
@@ -295,21 +310,21 @@ func (e *Engine) Start(ctx context.Context, listID string) error {
 	// A cancelled list is terminal — it must not be resumable (that is the
 	// whole difference between Cancel() and Stop()).
 	if tl, err := e.store.Get(listID); err == nil && tl.Status == taskListCancelled {
-		return fmt.Errorf("tasklist %s iptal edildi, devam ettirilemez", listID)
+		return e.cancelledError()
 	}
 
 	e.mu.Lock()
 	if e.shuttingDown {
 		e.mu.Unlock()
-		return fmt.Errorf("tasklist %s başlatılamadı: motor kapanıyor", listID)
+		return errors.New(e.txt("Memo kapanıyor, liste başlatılmadı.", "Memo is shutting down; the list was not started."))
 	}
 	if _, running := e.active[listID]; running {
 		e.mu.Unlock()
-		return fmt.Errorf("tasklist %s zaten çalışıyor", listID)
+		return e.runningError()
 	}
 	if limit > 0 && len(e.active) >= limit {
 		e.mu.Unlock()
-		return fmt.Errorf("en fazla %d görev listesi aynı anda çalışabilir", limit)
+		return fmt.Errorf(e.txt("Aynı anda en fazla %d görev listesi çalışabilir.", "At most %d task lists can run at the same time."), limit)
 	}
 	listCtx, cancel := context.WithCancel(ctx)
 	e.active[listID] = cancel
@@ -326,7 +341,7 @@ func (e *Engine) Start(ctx context.Context, listID string) error {
 	if shouldBypass {
 		e.setBypass(true)
 		if e.onEvent != nil {
-			e.onEvent("taskloop:bypass_enabled", "araç izinleri otomatik onaylanıyor")
+			e.onEvent("taskloop:bypass_enabled", e.txt("araç izinleri otomatik onaylanıyor", "tool permissions are approved automatically"))
 		}
 	}
 
@@ -390,7 +405,7 @@ func (e *Engine) Stop(listID string) {
 		// still move it to paused so the UI shows a stopped list.
 		if tl, err := e.store.Get(listID); err == nil {
 			switch tl.Status {
-			case taskListWaitingLimit, taskListWaitingUser:
+			case taskListWaitingLimit, taskListWaitingUser, taskListWaitingEscalation:
 				e.parkPaused(listID)
 			}
 		}
@@ -427,8 +442,12 @@ func (e *Engine) parkPaused(listID string) {
 // Cancel terminates a list for good. Unlike Stop() (pause — the list stays
 // resumable), Cancel moves it to "cancelled" and it stays there. The terminal
 // status is written BEFORE the context is cancelled so the run() goroutine's
-// own ctx.Done cleanup (parkPaused) sees it and leaves it alone.
+// own ctx.Done cleanup (parkPaused) sees it and leaves it alone. A list that is
+// already finished keeps its result.
 func (e *Engine) Cancel(listID string) {
+	if tl, err := e.store.Get(listID); err == nil && Finished(tl.Status) {
+		return
+	}
 	e.retry.Cancel(listID)
 	e.clearTransientFor(listID)
 
@@ -474,7 +493,9 @@ func (e *Engine) SkipCurrent(listID string) error {
 	// depending on the list's mode. Fail loudly instead of no-op-ing so
 	// the caller can tell the user Skip isn't supported here yet.
 	if tl.Mode == ModePlanner && e.planner != nil {
-		return fmt.Errorf("tasklist %s planlayıcı/uygulayıcı modunda — mevcut adımı atlama henüz desteklenmiyor; listeyi duraklatabilir ya da iptal edebilirsiniz", listID)
+		return errors.New(e.txt(
+			"Planlı bir listede tek bir adım atlanamaz; listeyi duraklatabilir ya da iptal edebilirsin.",
+			"A single step of a planned list cannot be skipped; you can pause or cancel the list."))
 	}
 
 	e.mu.Lock()
@@ -489,7 +510,7 @@ func (e *Engine) SkipCurrent(listID string) error {
 
 	for _, it := range tl.Items {
 		if it.Status == "pending" || it.Status == "running" {
-			return e.store.SetItemStuck(listID, it.ID, "kullanıcı tarafından atlandı")
+			return e.store.SetItemStuck(listID, it.ID, e.skippedNote())
 		}
 	}
 	return nil
@@ -506,7 +527,7 @@ func (e *Engine) run(ctx context.Context, listID string) {
 		if shouldRestore {
 			e.setBypass(false)
 			if e.onEvent != nil {
-				e.onEvent("taskloop:bypass_disabled", "araç izinleri normale döndü")
+				e.onEvent("taskloop:bypass_disabled", e.txt("araç izinleri normale döndü", "tool permissions are back to normal"))
 			}
 		}
 	}()
@@ -517,6 +538,7 @@ func (e *Engine) run(ctx context.Context, listID string) {
 	defer func() {
 		if r := recover(); r != nil {
 			logx.Printf("TASKLOOP: panic in list %s: %v", listID, r)
+			e.setNote(listID, e.txt("Beklenmeyen bir hata oldu; ayrıntısı günlükte.", "Something unexpected went wrong; the log has the details."))
 			if err := e.store.SetStatus(listID, "paused"); err != nil {
 				logx.Printf("TASKLOOP: set list paused after panic %s: %v", listID, err)
 			}
@@ -531,6 +553,7 @@ func (e *Engine) run(ctx context.Context, listID string) {
 
 	e.rtStart(listID)
 	defer e.rtEnd(listID)
+	e.setNote(listID, "") // why it stopped last time no longer applies
 
 	// v4.5.0: a planner/executor list takes a completely separate path. The
 	// worker-mode body below is byte-for-byte unchanged.
@@ -615,13 +638,14 @@ func (e *Engine) run(ctx context.Context, listID string) {
 				// User asked to skip this item: mark it stuck and re-enter to
 				// continue with the rest (a fresh Start, since our ctx is now
 				// cancelled).
-				if err := e.store.SetItemStuck(listID, item.ID, "kullanıcı tarafından atlandı"); err != nil {
+				item.Note = e.skippedNote()
+				if err := e.store.SetItemStuck(listID, item.ID, item.Note); err != nil {
 					logx.Printf("TASKLOOP: skip mark stuck %s/%s: %v", listID, item.ID, err)
 				}
 				if e.onEvent != nil {
 					e.onEvent("tasklist:item_stuck", fmt.Sprintf("%s:%s", listID, item.ID))
 				}
-				e.emitActivity(listID, "item_stuck", stuckActivityLine(item))
+				e.emitActivity(listID, "item_stuck", e.stuckActivityLine(item))
 				go func() {
 					time.Sleep(150 * time.Millisecond) // let this run's deferred cleanup finish
 					if err := e.Start(context.Background(), listID); err != nil {
@@ -644,6 +668,9 @@ func (e *Engine) run(ctx context.Context, listID string) {
 			e.rtMu.Lock()
 			delete(e.transientAttempts, transientKey(listID, item.ID))
 			e.rtMu.Unlock()
+			if err := e.store.SetItemResult(listID, item.ID, item.Result); err != nil {
+				logx.Printf("TASKLOOP: set item result %s/%s: %v", listID, item.ID, err)
+			}
 			if err := e.store.SetItemDone(listID, item.ID); err != nil {
 				logx.Printf("TASKLOOP: set item done %s/%s: %v", listID, item.ID, err)
 			}
@@ -664,7 +691,7 @@ func (e *Engine) run(ctx context.Context, listID string) {
 			if e.onEvent != nil {
 				e.onEvent("tasklist:item_stuck", fmt.Sprintf("%s:%s", listID, item.ID))
 			}
-			e.emitActivity(listID, "item_stuck", stuckActivityLine(item))
+			e.emitActivity(listID, "item_stuck", e.stuckActivityLine(item))
 		}
 	}
 
@@ -710,7 +737,7 @@ func (e *Engine) runPlanExec(ctx context.Context, listID string, tl *TaskList) {
 			logx.Printf("TASKLOOP: set planning %s: %v", listID, err)
 		}
 		e.emitEvent("taskloop:planning", listID)
-		e.emitActivity(listID, "plan_start", "Plan hazırlanıyor — repo inceleniyor")
+		e.emitActivity(listID, "plan_start", e.txt("Plan hazırlanıyor — repo inceleniyor", "Preparing the plan — looking at the repository"))
 
 		preamble := e.buildPlanningPreamble(tl)
 		root := ""
@@ -728,7 +755,7 @@ func (e *Engine) runPlanExec(ctx context.Context, listID string, tl *TaskList) {
 			plan, perr = e.planner(ctx, listID, tl.ChatID, root, preamble, itemTexts(tl), granularity)
 			if perr == nil {
 				if nerr := plan.Normalize(); nerr != nil {
-					perr = fmt.Errorf("geçersiz plan: %w", nerr)
+					perr = fmt.Errorf(e.txt("geçersiz plan: %w", "invalid plan: %w"), nerr)
 				}
 			}
 			if perr == nil {
@@ -746,7 +773,7 @@ func (e *Engine) runPlanExec(ctx context.Context, listID string, tl *TaskList) {
 			}
 		}
 		if perr != nil {
-			e.failPlan(listID, fmt.Sprintf("planlama başarısız (%d deneme): %v", plannerMaxAttempts, perr))
+			e.failPlan(listID, fmt.Sprintf(e.txt("Plan %d denemede hazırlanamadı: %v", "The plan could not be made in %d attempts: %v"), plannerMaxAttempts, perr))
 			return
 		}
 		plan.ListID = listID
@@ -754,7 +781,7 @@ func (e *Engine) runPlanExec(ctx context.Context, listID string, tl *TaskList) {
 			e.failPlan(listID, err.Error())
 			return
 		}
-		e.emitActivity(listID, "plan_done", fmt.Sprintf("Plan hazır — %d adım", len(plan.Steps)))
+		e.emitActivity(listID, "plan_done", fmt.Sprintf(e.txt("Plan hazır — %d adım", "Plan ready — %d steps"), len(plan.Steps)))
 		if tl.TaskMdPath != "" {
 			if err := WritePlanMd(PlanMdPath(tl.TaskMdPath), *plan, itemTextMap(tl)); err != nil {
 				logx.Printf("TASKLOOP: write Plan.md %s: %v", listID, err)
@@ -786,7 +813,7 @@ func (e *Engine) ApprovePlan(ctx context.Context, listID string) error {
 		return err
 	}
 	if tl.Status != taskListAwaitingPlan {
-		return fmt.Errorf("tasklist %s onay bekleyen durumda değil (%s)", listID, tl.Status)
+		return errors.New(e.txt("Bu listenin onay bekleyen bir planı yok.", "This list has no plan waiting for approval."))
 	}
 	if tl.TaskMdPath != "" {
 		if p, perr := ParsePlanMd(PlanMdPath(tl.TaskMdPath)); perr == nil {
@@ -816,8 +843,13 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 	e.emitModelLine(listID)
 
 	if e.stepRunner == nil {
-		e.failPlan(listID, "executor yapılandırılmamış (WithStepRunner)")
+		e.failPlan(listID, e.txt("Adımları yürütecek ajan hazır değil.", "The agent that carries out the steps is not available."))
 		return
+	}
+	// Steps that a pause or a restart cut off are still marked running; nothing
+	// is working on them now, and only pending steps are picked up below.
+	if err := e.store.RequeueInterruptedSteps(listID); err != nil {
+		logx.Printf("TASKLOOP: requeue steps %s: %v", listID, err)
 	}
 	plan, err := e.store.GetPlan(listID)
 	if err != nil {
@@ -926,9 +958,9 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 		completed, retried := 0, 0
 		for r := range results {
 			if r.err == nil {
-				_ = e.store.SetStepStatus(listID, r.id, "done", "")
+				_ = e.store.SetStepDone(listID, r.id, truncateLine(r.out, 240))
 				e.emitEvent("taskloop:step_done", fmt.Sprintf("%s:%s", listID, r.id))
-				doneLine := r.id + " bitti"
+				doneLine := r.id + e.txt(" bitti", " done")
 				if o := truncateLine(r.out, 180); o != "" {
 					doneLine += " — " + o
 				}
@@ -941,13 +973,13 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 				logx.Printf("TASKLOOP: step %s/%s failed (attempt %d/%d), retrying: %v",
 					listID, r.id, attemptsOf(r.id), maxAttempts, r.err)
 				_ = e.store.SetStepStatus(listID, r.id, "pending", r.err.Error())
-				e.emitActivity(listID, "step_retry", fmt.Sprintf("%s tekrar deneniyor (%d/%d)", r.id, attemptsOf(r.id), maxAttempts))
+				e.emitActivity(listID, "step_retry", fmt.Sprintf(e.txt("%s tekrar deneniyor (%d/%d)", "%s is tried again (%d/%d)"), r.id, attemptsOf(r.id), maxAttempts))
 				progressed = true // a wave with a retry queued is still forward motion
 				retried++
 			} else {
 				logx.Printf("TASKLOOP: step %s/%s stuck after %d attempts: %v", listID, r.id, maxAttempts, r.err)
 				_ = e.store.SetStepStatus(listID, r.id, "stuck", r.err.Error())
-				e.emitActivity(listID, "step_stuck", fmt.Sprintf("%s takıldı — %s", r.id, truncateLine(r.err.Error(), 160)))
+				e.emitActivity(listID, "step_stuck", fmt.Sprintf(e.txt("%s takıldı — %s", "%s is stuck — %s"), r.id, truncateLine(r.err.Error(), 160)))
 			}
 			if r.summary != "" {
 				state = appendState(state, r.summary)
@@ -1007,12 +1039,13 @@ func (e *Engine) escalateStuckSteps(ctx context.Context, listID string, tl *Task
 		}
 		input := EscalationInput{StepID: s.ID, Error: s.Note}
 		e.emitEvent("taskloop:escalating", fmt.Sprintf("%s:%s", listID, s.ID))
-		e.emitActivity(listID, "escalate", s.ID+" takıldı → yeniden planlanıyor")
+		e.emitActivity(listID, "escalate", s.ID+e.txt(" takıldı → yeniden planlanıyor", " is stuck → planning it again"))
 		repl, err := e.escalator(ctx, listID, s, input)
 		if err != nil {
 			if isOfflineErr(err) {
 				plan.PendingEscalation = &input
 				_ = e.store.SavePlan(listID, *plan)
+				e.setNote(listID, truncateLine(input.Error, 300))
 				_ = e.store.SetStatus(listID, taskListWaitingEscalation)
 				e.emitEvent("taskloop:waiting_escalation", listID)
 				if e.retry != nil {
@@ -1043,7 +1076,7 @@ func (e *Engine) escalateStuckSteps(ctx context.Context, listID string, tl *Task
 		// resolution — not just the "escalating" start line above — with the
 		// actual sub-step count, so the chat activity log and Tasks detail
 		// screen both carry an explicit "+N adım" line.
-		e.emitActivity(listID, "escalate", escalationResolvedText(s.ID, len(repl)))
+		e.emitActivity(listID, "escalate", e.escalationResolvedText(s.ID, len(repl)))
 		e.emitEvent("taskloop:escalated", fmt.Sprintf("%s:%s", listID, s.ID))
 		return true, false
 	}
@@ -1055,12 +1088,12 @@ func (e *Engine) escalateStuckSteps(ctx context.Context, listID string, tl *Task
 // by replCount-1, which is what confused users in BUG-PLAN11 ("7/13" with no
 // explanation of the 13); a same-count replacement is just a reworded retry,
 // not a split, so it gets a plainer message instead of a misleading "+0".
-func escalationResolvedText(stepID string, replCount int) string {
+func (e *Engine) escalationResolvedText(stepID string, replCount int) string {
 	delta := replCount - 1
 	if delta > 0 {
-		return fmt.Sprintf("%s %d alt-adıma bölündü (+%d adım)", stepID, replCount, delta)
+		return fmt.Sprintf(e.txt("%s %d alt-adıma bölündü (+%d adım)", "%s was split into %d smaller steps (+%d steps)"), stepID, replCount, delta)
 	}
-	return fmt.Sprintf("%s yeniden planlandı", stepID)
+	return fmt.Sprintf(e.txt("%s yeniden planlandı", "%s was planned again"), stepID)
 }
 
 // resumePendingEscalation retries a parked offline escalation. Returns true if
@@ -1098,7 +1131,7 @@ func (e *Engine) resumePendingEscalation(ctx context.Context, listID string, tl 
 	if tl.TaskMdPath != "" {
 		_ = WritePlanMd(PlanMdPath(tl.TaskMdPath), *plan, itemTextMap(tl))
 	}
-	e.emitActivity(listID, "escalate", escalationResolvedText(pe.StepID, len(repl)))
+	e.emitActivity(listID, "escalate", e.escalationResolvedText(pe.StepID, len(repl)))
 	e.emitEvent("taskloop:escalated", fmt.Sprintf("%s:%s", listID, pe.StepID))
 	return true
 }
@@ -1179,10 +1212,10 @@ func (e *Engine) runOneStep(ctx context.Context, listID string, step PlanStep, s
 	if e.acceptChecker != nil {
 		pass, detail, cerr := e.acceptChecker(ctx, listID, step)
 		if cerr != nil {
-			return "", fmt.Errorf("kabul kontrolü hatası: %w", cerr)
+			return "", fmt.Errorf(e.txt("kabul kontrolü hatası: %w", "the check of the result failed to run: %w"), cerr)
 		}
 		if !pass {
-			return "", fmt.Errorf("kabul kontrolü geçmedi: %s", detail)
+			return "", fmt.Errorf(e.txt("kabul kontrolü geçmedi: %s", "the result did not pass its check: %s"), detail)
 		}
 	}
 	return out, nil
@@ -1241,6 +1274,9 @@ func (e *Engine) syncItemProgress(listID string, plan *Plan) {
 		if !allDone {
 			continue
 		}
+		if err := e.store.SetItemResult(listID, it.ID, stepsResult(steps)); err != nil {
+			logx.Printf("TASKLOOP: plan item result %s/%s: %v", listID, it.ID, err)
+		}
 		if err := e.store.SetItemDone(listID, it.ID); err != nil {
 			logx.Printf("TASKLOOP: plan item done %s/%s: %v", listID, it.ID, err)
 		}
@@ -1275,12 +1311,12 @@ func (e *Engine) finishPlanItems(listID string, tl *TaskList, plan *Plan) {
 			anyDone = true
 			continue
 		}
-		if err := e.store.SetItemStuck(listID, it.ID, "bazı adımlar tamamlanamadı"); err != nil {
+		it.Note = e.unfinishedReason(plan, strconv.Itoa(idx+1))
+		if err := e.store.SetItemStuck(listID, it.ID, it.Note); err != nil {
 			logx.Printf("TASKLOOP: plan item stuck %s/%s: %v", listID, it.ID, err)
 		}
 		e.emitEvent("tasklist:item_stuck", fmt.Sprintf("%s:%s", listID, it.ID))
-		it.Note = "bazı adımlar tamamlanamadı"
-		e.emitActivity(listID, "item_stuck", stuckActivityLine(it))
+		e.emitActivity(listID, "item_stuck", e.stuckActivityLine(it))
 		anyStuck = true
 	}
 	final := taskListDone
@@ -1296,6 +1332,7 @@ func (e *Engine) finishPlanItems(listID string, tl *TaskList, plan *Plan) {
 func (e *Engine) failPlan(listID, note string) {
 	e.clearTransientFor(listID)
 	logx.Printf("TASKLOOP: plan-exec %s failed: %s", listID, note)
+	e.setNote(listID, note)
 	if err := e.store.SetStatus(listID, taskListFailed); err != nil {
 		logx.Printf("TASKLOOP: set failed %s: %v", listID, err)
 	}
@@ -1336,10 +1373,10 @@ func EstTokens(s string) int { return approxTokens(s) }
 // stuckActivityLine turns a stuck item into a one-line "why" for the chat
 // activity log, so a red row says what actually failed (worker error, empty
 // output, CEO never approved, …) instead of a bare "item stuck".
-func stuckActivityLine(item *TaskItem) string {
+func (e *Engine) stuckActivityLine(item *TaskItem) string {
 	note := strings.TrimSpace(item.Note)
 	if note == "" {
-		note = "sebep belirtilmedi"
+		note = e.txt("sebep belirtilmedi", "no reason was given")
 	}
 	if head := truncateLine(item.Text, 50); head != "" {
 		return head + " — " + truncateLine(note, 180)
@@ -1351,6 +1388,9 @@ func truncateLine(s string, n int) string {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
 	return s[:n] + "…"
 }
@@ -1457,7 +1497,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 					}
 				}
 				if allFailed {
-					err = fmt.Errorf("tüm alt-agent'lar başarısız oldu: %w", errors.Join(causes...))
+					err = fmt.Errorf(e.txt("tüm alt-agent'lar başarısız oldu: %w", "every sub-agent failed: %w"), errors.Join(causes...))
 				}
 			}
 		} else {
@@ -1474,7 +1514,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 			// same item.
 			if IsChatBusyErr(err) {
 				if busyWaits >= maxChatBusyWaits {
-					item.Note = fmt.Sprintf("görev sohbeti %d denemede de meşgul kaldı: %v", maxChatBusyWaits, err)
+					item.Note = fmt.Sprintf(e.txt("görev sohbeti %d denemede de meşgul kaldı: %v", "the chat of this task was still busy after %d waits: %v"), maxChatBusyWaits, err)
 					return false, false, false
 				}
 				busyWaits++
@@ -1508,7 +1548,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				if e.suspendForTransient(listID, item, err) {
 					return false, false, true
 				}
-				item.Note = fmt.Sprintf("geçici sağlayıcı hatası, %d beklemeli denemeden sonra bırakıldı: %v",
+				item.Note = fmt.Sprintf(e.txt("geçici sağlayıcı hatası, %d beklemeli denemeden sonra bırakıldı: %v", "the provider kept failing, given up after %d retries: %v"),
 					len(e.transientRetryDelays), err)
 				e.clearTransientFor(listID)
 				return false, false, false
@@ -1522,12 +1562,12 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				e.parkWaitingUser(listID, item, err)
 				return false, false, true
 			}
-			item.Note = fmt.Sprintf("İşçi hatası (tur %d): %v", round, err)
+			item.Note = fmt.Sprintf(e.txt("İşçi hatası (tur %d): %v", "The agent failed (round %d): %v"), round, err)
 			return false, false, false
 		}
 
 		if workerOutput == "" {
-			item.Note = fmt.Sprintf("İşçi boş çıktı döndü (tur %d)", round)
+			item.Note = fmt.Sprintf(e.txt("İşçi boş çıktı döndü (tur %d)", "The agent answered nothing (round %d)"), round)
 			return false, false, false
 		}
 
@@ -1545,11 +1585,12 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				}
 				continue
 			}
-			item.Note = fmt.Sprintf("CEO inceleme hatası (tur %d): %v", round, err)
+			item.Note = fmt.Sprintf(e.txt("Sonuç denetlenemedi (tur %d): %v", "The result could not be reviewed (round %d): %v"), round, err)
 			return false, false, false
 		}
 
 		if approved {
+			item.Result = truncate.Text(strings.TrimSpace(workerOutput), itemResultMax)
 			return true, false, false
 		}
 
@@ -1558,7 +1599,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 		}
 
 		if round >= maxRoundsPerItem {
-			item.Note = fmt.Sprintf("5 tur sonunda onaylanmadı: %s", feedback)
+			item.Note = fmt.Sprintf(e.txt("%d tur sonunda onaylanmadı: %s", "Not accepted after %d rounds: %s"), maxRoundsPerItem, feedback)
 			return false, false, false
 		}
 
@@ -1571,7 +1612,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 		))
 	}
 
-	item.Note = "maksimum tur sayısına ulaşıldı"
+	item.Note = e.txt("maksimum tur sayısına ulaşıldı", "the highest number of rounds was reached")
 	return false, false, false
 }
 
@@ -1582,6 +1623,7 @@ func (e *Engine) parkWaitingUser(listID string, item *TaskItem, cause error) {
 	if err := e.store.ResetItemPending(listID, item.ID); err != nil {
 		logx.Printf("TASKLOOP: park reset item %s/%s: %v", listID, item.ID, err)
 	}
+	e.setNote(listID, truncateLine(cause.Error(), 300))
 	if err := e.store.SetStatus(listID, taskListWaitingUser); err != nil {
 		logx.Printf("TASKLOOP: park set status %s: %v", listID, err)
 	}
@@ -1617,6 +1659,7 @@ func (e *Engine) suspendForTransient(listID string, item *TaskItem, workerErr er
 	if err := e.store.ResetItemPending(listID, item.ID); err != nil {
 		logx.Printf("TASKLOOP: transient park reset item %s/%s: %v", listID, item.ID, err)
 	}
+	e.setNote(listID, truncateLine(workerErr.Error(), 300))
 	if err := e.store.SetStatus(listID, taskListWaitingLimit); err != nil {
 		logx.Printf("TASKLOOP: transient park set status %s: %v", listID, err)
 	}
@@ -1649,6 +1692,7 @@ func (e *Engine) suspendForRateLimit(listID string, item *TaskItem, workerErr er
 	if err := e.store.ResetItemPending(listID, item.ID); err != nil {
 		return err
 	}
+	e.setNote(listID, truncateLine(workerErr.Error(), 300))
 	if err := e.store.SetStatus(listID, taskListWaitingLimit); err != nil {
 		return err
 	}

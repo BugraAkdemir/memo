@@ -43,6 +43,7 @@ type swarmStubBridge struct {
 	warmed        int
 
 	injectTask        func(listID, text string) (string, error)
+	retryTask         func(listID string) error
 	listRunningTasks  func() []taskloop.RunningTaskInfo
 	getActivityStatus func() models.ActivityStatus
 
@@ -677,6 +678,12 @@ func (b *swarmStubBridge) CreateTaskListFromTaskMd(chatID, title, taskMdPath str
 }
 func (b *swarmStubBridge) CancelTaskList(listID string) error  { return nil }
 func (b *swarmStubBridge) SkipCurrentItem(listID string) error { return nil }
+func (b *swarmStubBridge) RetryTaskList(ctx context.Context, listID string) error {
+	if b.retryTask != nil {
+		return b.retryTask(listID)
+	}
+	return nil
+}
 func (b *swarmStubBridge) InjectTaskMessage(ctx context.Context, listID, text string) (string, error) {
 	if b.injectTask != nil {
 		return b.injectTask(listID, text)

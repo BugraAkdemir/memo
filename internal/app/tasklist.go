@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"memo/internal/api"
 	"memo/internal/logx"
@@ -12,13 +13,21 @@ import (
 	"time"
 )
 
+// taskloopUnavailable: the task system did not start (its folder could not be
+// opened); the log has the reason.
+func (a *App) taskloopUnavailable() error {
+	return errors.New(a.t("Görev sistemi başlatılamadı.", "The task system did not start."))
+}
+
 func (a *App) CreateTaskList(chatID, title string, items []string) (*taskloop.TaskList, error) {
 	if a.taskloopStore == nil {
-		return nil, fmt.Errorf("görev listesi sistemi başlatılmamış")
+		return nil, a.taskloopUnavailable()
 	}
 	sm := a.getSessionManager()
 	if sm == nil || !sm.IsAgentChat(chatID) {
-		return nil, fmt.Errorf("görev listesi yalnızca bir ajan sohbetine bağlanabilir; önce Ajan sekmesinden bir proje sohbeti seçin")
+		return nil, errors.New(a.t(
+			"Görev listesi yalnızca bir proje klasörüne bağlı sohbette çalışır; önce bir proje sohbeti aç.",
+			"A task list only works in a chat that has a project folder; open a project chat first."))
 	}
 	return a.taskloopStore.Create(chatID, title, items)
 }
@@ -30,18 +39,20 @@ func (a *App) CreateTaskList(chatID, title string, items []string) (*taskloop.Ta
 // is an error.
 func (a *App) CreateTaskListFromTaskMd(chatID, title, taskMdPath string) (*taskloop.TaskList, error) {
 	if a.taskloopStore == nil {
-		return nil, fmt.Errorf("görev listesi sistemi başlatılmamış")
+		return nil, a.taskloopUnavailable()
 	}
 	sm := a.getSessionManager()
 	if sm == nil || !sm.IsAgentChat(chatID) {
-		return nil, fmt.Errorf("görev listesi yalnızca bir ajan sohbetine bağlanabilir; önce Ajan sekmesinden bir proje sohbeti seçin")
+		return nil, errors.New(a.t(
+			"Görev listesi yalnızca bir proje klasörüne bağlı sohbette çalışır; önce bir proje sohbeti aç.",
+			"A task list only works in a chat that has a project folder; open a project chat first."))
 	}
 	parsed, err := taskloop.ParseTaskMd(taskMdPath)
 	if err != nil {
 		return nil, err
 	}
 	if len(parsed.Items) == 0 {
-		return nil, fmt.Errorf("Task.md içinde onay kutusu maddesi bulunamadı: %s", taskMdPath)
+		return nil, fmt.Errorf(a.t("Bu dosyada \"- [ ]\" ile başlayan bir madde yok: %s", "This file has no item that starts with \"- [ ]\": %s"), taskMdPath)
 	}
 	texts := make([]string, len(parsed.Items))
 	for i, it := range parsed.Items {
@@ -107,7 +118,7 @@ func (a *App) memoSystemGuidance() string {
 
 func (a *App) GetTaskList(id string) (*taskloop.TaskList, error) {
 	if a.taskloopStore == nil {
-		return nil, fmt.Errorf("görev listesi sistemi başlatılmamış")
+		return nil, a.taskloopUnavailable()
 	}
 	return a.taskloopStore.Get(id)
 }
@@ -121,7 +132,7 @@ func (a *App) ListTaskLists() []taskloop.TaskListInfo {
 
 func (a *App) DeleteTaskList(id string) error {
 	if a.taskloopStore == nil {
-		return fmt.Errorf("görev listesi sistemi başlatılmamış")
+		return a.taskloopUnavailable()
 	}
 	if a.taskloopEngine != nil && a.taskloopEngine.IsRunning(id) {
 		a.taskloopEngine.Stop(id)
@@ -130,11 +141,25 @@ func (a *App) DeleteTaskList(id string) error {
 }
 
 func (a *App) StartTaskList(ctx context.Context, listID string) error {
-	if a.taskloopEngine == nil {
-		return fmt.Errorf("görev döngüsü motoru başlatılmamış")
+	if err := a.prepareTaskListStart(listID); err != nil {
+		return err
 	}
-	if a.taskloopStore == nil {
-		return fmt.Errorf("görev listesi sistemi başlatılmamış")
+	return a.taskloopEngine.Start(ctx, listID)
+}
+
+// RetryTaskList runs the items of a list that failed again and leaves the
+// finished ones alone.
+func (a *App) RetryTaskList(ctx context.Context, listID string) error {
+	if err := a.prepareTaskListStart(listID); err != nil {
+		return err
+	}
+	return a.taskloopEngine.RetryFailed(ctx, listID)
+}
+
+// prepareTaskListStart checks that a list may run now, whatever starts it.
+func (a *App) prepareTaskListStart(listID string) error {
+	if a.taskloopEngine == nil || a.taskloopStore == nil {
+		return a.taskloopUnavailable()
 	}
 	tl, err := a.taskloopStore.Get(listID)
 	if err != nil {
@@ -142,7 +167,9 @@ func (a *App) StartTaskList(ctx context.Context, listID string) error {
 	}
 	sm := a.getSessionManager()
 	if sm == nil || !sm.IsAgentChat(tl.ChatID) {
-		return fmt.Errorf("bu listenin bağlı olduğu sohbet artık bir ajan sohbeti değil (silinmiş olabilir); listeyi yeniden oluşturun")
+		return errors.New(a.t(
+			"Bu listenin proje sohbeti artık yok; listeyi yeniden oluştur.",
+			"The project chat of this list no longer exists; create the list again."))
 	}
 	// Every consumer downstream of "which task is this chat's" assumes at
 	// most one: chatBoundTaskID (taskstatus_tool.go, backs get_task_status/
@@ -166,7 +193,7 @@ func (a *App) StartTaskList(ctx context.Context, listID string) error {
 	if a.taskNotifyBus != nil {
 		a.taskNotifyBus.SetLevel(listID, tl.NotifyLevel)
 	}
-	return a.taskloopEngine.Start(ctx, listID)
+	return nil
 }
 
 func (a *App) StopTaskList(listID string) {
@@ -181,7 +208,14 @@ func (a *App) StopTaskList(listID string) {
 // after Stop() used to race that cleanup and land back on "paused".
 func (a *App) CancelTaskList(listID string) error {
 	if a.taskloopEngine == nil || a.taskloopStore == nil {
-		return fmt.Errorf("görev döngüsü motoru başlatılmamış")
+		return a.taskloopUnavailable()
+	}
+	tl, err := a.taskloopStore.Get(listID)
+	if err != nil {
+		return err
+	}
+	if taskloop.Finished(tl.Status) {
+		return errors.New(a.t("Bu liste zaten bitti.", "This list has already ended."))
 	}
 	a.taskloopEngine.Cancel(listID)
 	return nil
@@ -190,7 +224,7 @@ func (a *App) CancelTaskList(listID string) error {
 // SkipCurrentItem abandons whatever item a list is on and moves to the next.
 func (a *App) SkipCurrentItem(listID string) error {
 	if a.taskloopEngine == nil {
-		return fmt.Errorf("görev döngüsü motoru başlatılmamış")
+		return a.taskloopUnavailable()
 	}
 	return a.taskloopEngine.SkipCurrent(listID)
 }
@@ -199,7 +233,7 @@ func (a *App) SkipCurrentItem(listID string) error {
 // agent chat and returns the assistant's reply.
 func (a *App) InjectTaskMessage(ctx context.Context, listID, text string) (string, error) {
 	if a.taskloopStore == nil {
-		return "", fmt.Errorf("görev listesi sistemi başlatılmamış")
+		return "", a.taskloopUnavailable()
 	}
 	tl, err := a.taskloopStore.Get(listID)
 	if err != nil {

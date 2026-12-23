@@ -146,12 +146,13 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET`/`POST` | `/api/tasklists` | List task lists / create one from a `Task.md` |
-| `GET`/`PUT`/`DELETE` | `/api/tasklists/{id}` | Get/update/delete a task list |
-| `POST` | `/api/tasklists/{id}/plan` | Trigger a planning turn (planner mode) |
+| `GET`/`DELETE` | `/api/tasklists/{id}` | Get/delete a task list. `note` says why it stopped; each item has `status`, `note` (why it is stuck) and `result` (what was done) |
+| `GET`/`PUT` | `/api/tasklists/{id}/plan` | Read/save the text of `Plan.md`; text without a readable plan is refused |
 | `POST` | `/api/tasklists/{id}/approve-plan` | Approve a pending `Plan.md` |
 | `GET` | `/api/tasks/running` | Live view of the currently-running task list |
 | `GET` | `/api/tasks/events` | SSE stream of task-loop activity |
-| `POST` | `/api/tasks/{id}/pause`, `/resume`, `/cancel`, `/skip`, `/inject` | Control a running task list from outside the model (pause/resume/cancel current item, skip it, or inject a message) |
+| `POST` | `/api/tasks/{id}/pause`, `/resume`, `/cancel`, `/skip`, `/inject` | Control a running task list from outside the model (pause/resume/cancel current item, skip it, or inject a message). Errors are `{"error": "…"}` in the interface language; a finished list cannot be cancelled |
+| `POST` | `/api/tasks/{id}/retry` | Run the stuck items of a stopped list again and leave finished ones alone; `409` with the reason when it runs already, was cancelled or has nothing to retry |
 | `GET`/`PUT` | `/api/taskloop/settings` | Persistent task-loop configuration |
 
 ### 🛠️ Code Mode

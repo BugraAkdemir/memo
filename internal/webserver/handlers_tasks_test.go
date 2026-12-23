@@ -2,6 +2,7 @@ package webserver
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,6 +69,30 @@ func TestHandleTaskControlByID_Inject(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
 	if body["reply"] != "done: applied" {
 		t.Fatalf("reply = %q", body["reply"])
+	}
+}
+
+func TestHandleTaskControlByID_Retry(t *testing.T) {
+	var retried string
+	refuse := error(nil)
+	s := &Server{fullBridge: &swarmStubBridge{retryTask: func(listID string) error {
+		retried = listID
+		return refuse
+	}}}
+	call := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.handleTaskControlByID(w, httptest.NewRequest(http.MethodPost, "/api/tasks/L9/retry", nil))
+		return w
+	}
+	if w := call(); w.Code != http.StatusOK || retried != "L9" {
+		t.Fatalf("retry: %d %s, list %q", w.Code, w.Body, retried)
+	}
+	// The app shows the sentence, so it has to arrive as JSON.
+	refuse = errors.New("No item of this list needs another try.")
+	w := call()
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusConflict || body["error"] != refuse.Error() {
+		t.Fatalf("refused retry: %d %s (%v)", w.Code, w.Body, err)
 	}
 }
 

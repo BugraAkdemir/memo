@@ -14,6 +14,7 @@ type TaskListInfo struct {
 	DoneCount int    `json:"done_count"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+	Note      string `json:"note"`
 }
 
 func (c *Client) ListTaskLists(ctx context.Context) ([]TaskListInfo, error) {
@@ -51,6 +52,11 @@ func (c *Client) DeleteTaskList(ctx context.Context, id string) error {
 
 func (c *Client) StartTaskList(ctx context.Context, id string) error {
 	return c.doJSON(ctx, http.MethodPost, "/api/tasklists/"+id+"/start", nil, nil)
+}
+
+// RetryTaskList runs the failed items of a list again.
+func (c *Client) RetryTaskList(ctx context.Context, id string) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/tasks/"+id+"/retry", nil, nil)
 }
 
 func (c *Client) StopTaskList(ctx context.Context, id string) error {

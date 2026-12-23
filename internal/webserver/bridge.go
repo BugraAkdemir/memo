@@ -450,6 +450,8 @@ type FullBridge interface {
 	StartTaskList(ctx context.Context, listID string) error
 	StopTaskList(listID string)
 	CancelTaskList(listID string) error
+	// RetryTaskList runs the failed items of a stopped list again.
+	RetryTaskList(ctx context.Context, listID string) error
 	SkipCurrentItem(listID string) error
 	InjectTaskMessage(ctx context.Context, listID, text string) (string, error)
 	ListRunningTasks() []taskloop.RunningTaskInfo

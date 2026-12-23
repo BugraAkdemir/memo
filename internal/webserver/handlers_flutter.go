@@ -3717,13 +3717,13 @@ func (s *Server) handleTaskLists(w http.ResponseWriter, r *http.Request) {
 			tl, err = s.fullBridge.CreateTaskList(req.ChatID, req.Title, req.Items)
 		}
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		// An explicit mode from the create dialog overrides any "# mod:" header.
 		if req.Mode != "" && tl != nil {
 			if merr := s.fullBridge.SetTaskListMode(tl.ID, req.Mode); merr != nil {
-				http.Error(w, merr.Error(), http.StatusInternalServerError)
+				jsonError(w, merr.Error(), http.StatusInternalServerError)
 				return
 			}
 			if fresh, ferr := s.fullBridge.GetTaskList(tl.ID); ferr == nil {
@@ -3751,7 +3751,7 @@ func (s *Server) handleTaskLoopSettings(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if err := s.fullBridge.UpdateTaskLoopSettings(c); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, s.fullBridge.GetTaskLoopSettings())
@@ -3791,7 +3791,7 @@ func (s *Server) handleTaskListByID(w http.ResponseWriter, r *http.Request) {
 		// list's lifecycle, so a background context here is correct, not
 		// just a workaround.
 		if err := s.fullBridge.StartTaskList(context.Background(), listID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "started"})
@@ -3801,7 +3801,7 @@ func (s *Server) handleTaskListByID(w http.ResponseWriter, r *http.Request) {
 	case subAction == "plan" && r.Method == http.MethodGet:
 		md, err := s.fullBridge.GetTaskPlanMd(listID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			jsonError(w, err.Error(), http.StatusNotFound)
 			return
 		}
 		writeJSON(w, map[string]string{"plan_md": md})
@@ -3814,26 +3814,26 @@ func (s *Server) handleTaskListByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.SaveTaskPlanMd(listID, body.PlanMd); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			jsonError(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "saved"})
 	case subAction == "approve-plan" && r.Method == http.MethodPost:
 		if err := s.fullBridge.ApproveTaskPlan(listID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "approved"})
 	case subAction == "" && r.Method == http.MethodGet:
 		tl, err := s.fullBridge.GetTaskList(listID)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			jsonError(w, err.Error(), http.StatusNotFound)
 			return
 		}
 		writeJSON(w, tl)
 	case subAction == "" && r.Method == http.MethodDelete:
 		if err := s.fullBridge.DeleteTaskList(listID); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "deleted"})

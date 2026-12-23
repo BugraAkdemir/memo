@@ -77,7 +77,14 @@ func (c *Client) doJSONWith(ctx context.Context, httpClient *http.Client, method
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("%s %s: %s (%s)", method, path, resp.Status, strings.TrimSpace(string(body)))
+		text := strings.TrimSpace(string(body))
+		var reply struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &reply) == nil && reply.Error != "" {
+			text = reply.Error
+		}
+		return fmt.Errorf("%s %s: %s (%s)", method, path, resp.Status, text)
 	}
 
 	if respBody != nil {

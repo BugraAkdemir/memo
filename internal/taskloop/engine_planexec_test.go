@@ -346,8 +346,9 @@ func TestEscalationResolvedText(t *testing.T) {
 		{"S3", 6, "S3 6 alt-adıma bölündü (+5 adım)"},
 		{"S1", 1, "S1 yeniden planlandı"}, // 1-for-1 reword, not a split
 	}
+	eng := &Engine{}
 	for _, c := range cases {
-		if got := escalationResolvedText(c.stepID, c.replCount); got != c.want {
+		if got := eng.escalationResolvedText(c.stepID, c.replCount); got != c.want {
 			t.Errorf("escalationResolvedText(%q, %d) = %q, want %q", c.stepID, c.replCount, got, c.want)
 		}
 	}

@@ -39,6 +39,8 @@ type PlanStep struct {
 	Status           string            `json:"status,omitempty"`     // "pending" | "running" | "done" | "stuck"
 	Attempts         int               `json:"attempts,omitempty"`
 	Note             string            `json:"note,omitempty"`
+	// Result is a short account of what the step did, kept when it is finished.
+	Result string `json:"result,omitempty"`
 	// EscalationDepth counts how many times this step's lineage has been
 	// re-planned by the escalator, tracked explicitly rather than inferred
 	// from the step ID's dot-count. escalateStuckSteps's depth guard used

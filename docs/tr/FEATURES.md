@@ -70,6 +70,7 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 - **Telefonda sıfır işlem yükü**: tüm yapay zeka Memo'yu çalıştıran makinede kalır; telefon LAN, ngrok ya da Tailscale üzerinden bağlanan bir uzak görüntüleyicidir.
 - **Yapısal özellik paritesi**: sohbet, ajan modu, takvim, rutinler, model deposu ve ayarlar masaüstü ekranlarının kendisidir — yeniden yazılmadı, dar ekran için yerleştirildi.
 - **OS seviyesi takvim hatırlatıcıları**: işletim sistemine zamanlanır, böylece uygulama kapalı ve telefon o günden beri backend'i hiç duymamış olsa bile ateşlenir.
+- **Masaüstünde ve tarayıcıda hatırlatmalar**: her ekranda, sen yanıtlayana kadar duran bir kart (Tamam ya da 10 dakika sonra yeniden). Pencere gizliyken ya da arkadayken Linux ve macOS ayrıca sistem bildirimi gösterir, masaüstü maskotu söyler; Windows'ta maskot açık değilse Memo'nun penceresi geri gelir.
 - **Sesli giriş**: telefon kaydeder, backend yazıya çevirir. TTS yanıtları native bir ses eklentisiyle çalınır.
 - **Telefonda olmayanlar**: Live Mode'un native realtime motorları (ayrık transcribe/synthesize döngüsüne düşer), masaüstü maskotu, sistem tepsisi ve CLI kurulumu.
 

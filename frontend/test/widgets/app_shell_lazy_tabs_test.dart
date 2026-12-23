@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/desktop_alert.dart';
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/notification_service.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
@@ -28,6 +30,7 @@ import 'package:memo_flutter/screens/swarm_screen.dart';
 class _ShellFakeAdapter implements HttpClientAdapter {
   final List<String> requestedPaths = [];
   List<Map<String, dynamic>> calendarEvents = [];
+  List<Map<String, dynamic>> dueReminders = [];
   final List<StreamController<Uint8List>> calendarStreams = [];
 
   @override
@@ -72,6 +75,8 @@ class _ShellFakeAdapter implements HttpClientAdapter {
     Object data = <String, dynamic>{};
     if (options.path == '/api/calendar/events') {
       data = calendarEvents;
+    } else if (options.path == '/api/calendar/reminders') {
+      data = dueReminders;
     } else if (options.path == '/api/calendar/settings') {
       data = {'reminder_lead_minutes': 30};
     } else if (options.path == '/api/status') {
@@ -120,6 +125,17 @@ class _ShellFakeAdapter implements HttpClientAdapter {
   }
 }
 
+class _QuietAlert extends DesktopAlert {
+  _QuietAlert(super.ref);
+
+  @override
+  Future<void> raise({
+    required String key,
+    required String title,
+    required String body,
+  }) async {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -149,6 +165,7 @@ void main() {
         tourSeenProvider.overrideWith((ref) => TourSeenNotifier(prefs)),
         connectionStatusProvider.overrideWith((ref) => Stream.value(true)),
         llamaInstalledProvider.overrideWith((ref) async => true),
+        desktopAlertProvider.overrideWith(_QuietAlert.new),
         pendingProactiveSuggestionProvider.overrideWith(
           (ref) => const Stream.empty(),
         ),
@@ -219,6 +236,44 @@ void main() {
         tester.element(find.byType(ModelStoreScreen, skipOffstage: false)),
         same(modelElement),
       );
+
+      await disposeHarness(tester, api, container);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'a due calendar reminder shows on every tab and opens the calendar',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final (adapter, api, container) = await createHarness();
+      adapter.dueReminders = [
+        {
+          'id': 'ev-1',
+          'title': 'Dentist',
+          'start_time': '2026-12-24T10:00:00Z',
+          'minutes_left': 20,
+        },
+      ];
+      await container.read(authGateProvider.future);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: AppShell()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Dentist'), findsOneWidget);
+
+      await tester.tap(find.text(L10n.t('reminder_open_calendar')));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(CalendarScreen), findsOneWidget);
 
       await disposeHarness(tester, api, container);
     },

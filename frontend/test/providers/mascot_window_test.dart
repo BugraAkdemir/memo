@@ -110,6 +110,17 @@ void main() {
     },
   );
 
+  test('only a pet on the screen can say a reminder', () async {
+    expect(await owner.remind('Dentist'), isFalse);
+    expect(created, 0);
+    await owner.toggle();
+    expect(await owner.remind('Dentist'), isTrue);
+    expect(await owner.remind(null), isTrue);
+    expect(commands.map((c) => c.method), ['show', 'remind', 'remind']);
+    expect(commands[1].arguments, 'Dentist');
+    expect(commands[2].arguments, isNull);
+  });
+
   test('skin changes are sent to the same open or hidden pet', () async {
     await owner.updateSkin('pixel');
     expect(created, 0);

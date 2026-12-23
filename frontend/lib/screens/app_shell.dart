@@ -37,6 +37,7 @@ import '../widgets/update_prompt.dart';
 import '../widgets/version_banner.dart';
 import '../providers/update_provider.dart';
 import '../widgets/proactive_suggestion_banner.dart';
+import '../widgets/reminder_card.dart';
 import '../widgets/engine_strip.dart';
 import '../widgets/launchpad_view.dart';
 import '../widgets/spotlight_tour.dart';
@@ -457,6 +458,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                 const BackendUnreachableOverlay(),
                 const AuthGateOverlay(),
                 const UpdatePrompt(),
+                if (!notificationsSupported)
+                  ReminderCard(onOpenCalendar: () => _handleTabChange(calendarTabIndex)),
                 const VersionBanner(),
                 const ProactiveSuggestionBanner(),
                 // Phone-only first screen; renders nothing on desktop/web and

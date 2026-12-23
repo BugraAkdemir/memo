@@ -101,6 +101,16 @@ class MascotWindowNotifier extends StateNotifier<WindowController?> {
     }
   });
 
+  /// Lets the pet say [text] until this is called with null. Returns false when
+  /// no pet is on the screen to say it.
+  Future<bool> remind(String? text) async {
+    if (state == null) return false;
+    await _enqueue(() async {
+      await mascotLifecycleChannel.invokeMethod<void>('remind', text);
+    });
+    return true;
+  }
+
   @override
   void dispose() {
     unawaited(_windowsChanged.cancel());

@@ -92,3 +92,20 @@ bool liveRealtimePlaybackSupportedFor({
 /// see core/notification_service.dart.
 bool get notificationsSupported =>
     isMobilePlatformFor(isWeb: kIsWeb, platform: defaultTargetPlatform);
+
+/// Whether a notification can be handed to the desktop's own notification
+/// centre at once (NotificationService.showNow). Windows is out: the plugin has
+/// no implementation there. It can still fail at run time (no notification
+/// service on a bare Linux session, permission refused on macOS), so whoever
+/// asks for one needs a second way to be seen.
+bool get desktopNotificationsSupported => desktopNotificationsSupportedFor(
+      isWeb: kIsWeb,
+      platform: defaultTargetPlatform,
+    );
+
+bool desktopNotificationsSupportedFor({
+  required bool isWeb,
+  required TargetPlatform platform,
+}) =>
+    !isWeb &&
+    (platform == TargetPlatform.linux || platform == TargetPlatform.macOS);

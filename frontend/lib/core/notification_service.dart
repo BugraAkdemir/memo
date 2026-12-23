@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show VoidCallback, debugPrint;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -16,13 +17,12 @@ import 'platform_capabilities.dart';
 /// those polled `GET /api/routines/mobile-ready`, an endpoint the backend
 /// removed in v3.9.0, so that half had already been dead code for months.
 ///
-/// Inert on desktop and web. [init] itself checks
+/// Scheduling is inert on desktop and web. [init] itself checks
 /// [notificationsSupported] and returns without doing anything, and every
 /// other method early-returns while uninitialized — so no call site needs a
-/// platform check of its own. Desktop notifications are possible (this
-/// package supports Linux and macOS) but deliberately out of scope: macOS
-/// needs a signed app with the right entitlement, and none of it can be
-/// verified from this development setup.
+/// platform check of its own. On Linux and macOS [showNow] shows one right
+/// away while the app runs; it reports whether that worked, because it depends
+/// on the session (Linux) or on permission and signing (macOS).
 class NotificationService {
   NotificationService._();
 
@@ -175,6 +175,68 @@ class NotificationService {
       }
     }
     return ids;
+  }
+
+  static const int _desktopBase = 200000;
+  static bool _desktopReady = false;
+  static VoidCallback? _onDesktopTap;
+
+  /// Shows a notification at once in the desktop's own notification centre.
+  /// [key] identifies what it is about: the same key replaces its notification.
+  /// Returns false when this desktop cannot show one; the caller then has to
+  /// reach the person another way.
+  static Future<bool> showNow({
+    required String key,
+    required String title,
+    required String body,
+    VoidCallback? onTap,
+  }) async {
+    if (!desktopNotificationsSupported) return false;
+    _onDesktopTap = onTap;
+    try {
+      final mac = _plugin.resolvePlatformSpecificImplementation<
+          MacOSFlutterLocalNotificationsPlugin>();
+      if (mac == null &&
+          _plugin.resolvePlatformSpecificImplementation<
+                  LinuxFlutterLocalNotificationsPlugin>() ==
+              null) {
+        return false;
+      }
+      if (!_desktopReady) {
+        await _plugin.initialize(
+          InitializationSettings(
+            macOS: const DarwinInitializationSettings(
+              requestAlertPermission: false,
+              requestBadgePermission: false,
+              requestSoundPermission: false,
+            ),
+            linux: LinuxInitializationSettings(
+              defaultActionName: L10n.t('tray_open'),
+            ),
+          ),
+          onDidReceiveNotificationResponse: (_) => _onDesktopTap?.call(),
+        );
+        _desktopReady = true;
+      }
+      // Asked for when there is something to say, not at the first start.
+      if (mac != null &&
+          !(await mac.requestPermissions(alert: true, sound: true) ?? false)) {
+        return false;
+      }
+      await _plugin.show(
+        _desktopBase + (key.hashCode & 0x7FFF),
+        title,
+        body,
+        const NotificationDetails(
+          linux: LinuxNotificationDetails(),
+          macOS: DarwinNotificationDetails(),
+        ),
+      );
+      return true;
+    } catch (e) {
+      debugPrint('notifications: desktop notification failed: $e');
+      return false;
+    }
   }
 
   /// Cancels a previously scheduled reminder. A no-op when nothing was

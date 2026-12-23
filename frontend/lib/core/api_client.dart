@@ -3250,6 +3250,26 @@ class MemoApiClient {
     await _dio.delete('/api/calendar/events/$id');
   }
 
+  /// The events to remind of now; each stays until it is dismissed.
+  Future<List<Map<String, dynamic>>> getDueReminders() async {
+    final res = await _dio.get('/api/calendar/reminders');
+    if (res.data is! List) return [];
+    return _guardList<Map<String, dynamic>>(res.data);
+  }
+
+  /// Dismisses a due reminder, or hides it for [snoozeMinutes]. [start] is the
+  /// event's start_time as [getDueReminders] gave it.
+  Future<void> answerReminder(String eventId, String start, {int? snoozeMinutes}) async {
+    await _dio.post(
+      '/api/calendar/reminders/$eventId',
+      data: {
+        'action': snoozeMinutes == null ? 'dismiss' : 'snooze',
+        'start_time': start,
+        if (snoozeMinutes != null) 'minutes': snoozeMinutes,
+      },
+    );
+  }
+
   /// Get calendar settings (reminder lead minutes).
   Future<Map<String, dynamic>> getCalendarSettings() async {
     final res = await _dio.get('/api/calendar/settings');

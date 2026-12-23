@@ -70,6 +70,7 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 - **Zero processing on the phone**: all AI stays on the machine running Memo; the phone is a remote viewport that connects over LAN, ngrok or Tailscale.
 - **Feature parity by construction**: chat, agent mode, calendar, routines, the model store and settings are the desktop screens, laid out for a narrow viewport rather than reimplemented.
 - **OS-level calendar reminders**: scheduled with the OS, so they fire even when the app is closed and the phone hasn't heard from the backend since.
+- **Reminders on the desktop and in the browser**: a card on every screen that stays until you answer it (OK, or again in 10 minutes). With the window hidden or behind others, Linux and macOS also show a system notification, the desktop mascot says it, and on Windows without the mascot Memo's window comes back.
 - **Voice input**: the phone records, the backend transcribes. TTS replies play through a native audio plugin.
 - **Not on a phone**: Live Mode's native realtime engines (they fall back to the discrete transcribe/synthesize loop), the desktop mascot, the system tray, and CLI installation.
 

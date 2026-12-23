@@ -86,6 +86,10 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
   MascotMood _mood = MascotMood.idle;
   MascotSkin _skin = MascotSkin.classic;
   String? _toolName;
+
+  /// Something the person has to know now (core/desktop_alert.dart). It stays in
+  /// the bubble, before what Memo is busy with.
+  String? _reminder;
   Timer? _pollTimer;
   Dio? _dio;
   int _pollGeneration = 0;
@@ -127,6 +131,8 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
           await _hideWindow(notifyOwner: false);
         case 'skin':
           setState(() => _skin = MascotSkinPrefValue.fromPrefValue(call.arguments as String?));
+        case 'remind':
+          setState(() => _reminder = call.arguments as String?);
       }
     });
     if (!mounted) return;
@@ -271,7 +277,7 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
               ),
             ),
             const SizedBox(height: _bubbleGap),
-            _StatusBubble(mood: _mood, toolName: _toolName),
+            _StatusBubble(mood: _mood, toolName: _toolName, reminder: _reminder),
           ],
         ),
       ),
@@ -282,8 +288,9 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
 class _StatusBubble extends StatelessWidget {
   final MascotMood mood;
   final String? toolName;
+  final String? reminder;
 
-  const _StatusBubble({required this.mood, required this.toolName});
+  const _StatusBubble({required this.mood, required this.toolName, this.reminder});
 
   String? _textFor(MascotMood mood, String? toolName) => switch (mood) {
         MascotMood.idle => null,
@@ -299,7 +306,7 @@ class _StatusBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = _textFor(mood, toolName);
+    final text = reminder ?? _textFor(mood, toolName);
     return SizedBox(
       height: _bubbleAreaHeight,
       width: _petAreaSize.width,

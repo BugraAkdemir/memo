@@ -237,7 +237,11 @@ class _TaskLoopTabState extends ConsumerState<TaskLoopTab> {
         borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
         border: Border.all(color: c.borderSoft),
       ),
-      child: Column(
+      // Switches paint their ink on the nearest Material; without one of its own
+      // the panel's background would cover it.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
@@ -254,6 +258,7 @@ class _TaskLoopTabState extends ConsumerState<TaskLoopTab> {
           const SizedBox(height: 12),
           ...children,
         ],
+        ),
       ),
     );
   }

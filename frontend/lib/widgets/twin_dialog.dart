@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/l10n.dart';
 import '../models/twin.dart';
 import 'task_from_message_dialog.dart';
+import 'auto_reply_confirm.dart';
 import 'autonomy_panel.dart';
 import 'briefing_content_editor.dart';
+import 'settings_dialog.dart';
 import 'timezone_picker.dart';
 import '../providers/chat_provider.dart';
 import '../providers/mail_provider.dart';
@@ -37,6 +39,9 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
   String? _selected;
   String? _project;
   String _policy = 'default';
+
+  /// Rebuilds the policy field with the old value after a "no".
+  int _policyRefused = 0;
   final _name = TextEditingController();
   final _address = TextEditingController();
   Map<String, dynamic> _zone = const {};
@@ -181,6 +186,27 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
       _timeline = null;
       _error = null;
     });
+  }
+
+  Future<void> _pickPolicy(String policy) async {
+    if (policy == 'full_auto' && _policy != policy) {
+      final autonomy = _state?.preferences['autonomy'];
+      final grace = autonomy is Map ? autonomy['grace_seconds'] : null;
+      final yes = await confirmAutomaticReplies(
+        context,
+        seconds: grace is int && grace >= 10 ? grace : 60,
+        decisionReady: _state?.decisionReady ?? true,
+        name: _name.text.trim().isNotEmpty
+            ? _name.text.trim()
+            : (_aliases.isEmpty ? '?' : _aliases.first.address),
+      );
+      if (!mounted) return;
+      if (!yes) {
+        setState(() => _policyRefused++);
+        return;
+      }
+    }
+    setState(() => _policy = policy);
   }
 
   Future<void> _saveContact() => _run(() async {
@@ -391,7 +417,7 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     isExpanded: true,
-                    key: ValueKey(_policy),
+                    key: ValueKey(_policyRefused == 0 ? _policy : '$_policy-$_policyRefused'),
                     initialValue: _policy,
                     decoration: InputDecoration(
                       labelText: L10n.t('twin_contact_policy'),
@@ -410,7 +436,7 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
                     ],
                     onChanged: _busy
                         ? null
-                        : (v) => setState(() => _policy = v!),
+                        : (v) => _pickPolicy(v!),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -685,6 +711,14 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
         ? Map<String, dynamic>.from(_state!.preferences['briefing'] as Map)
         : {},
     timezone: '${_state!.preferences['timezone'] ?? ''}',
+    decisionReady: _state!.decisionReady,
+    onOpenDecisionModel: () async {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => const SettingsDialog(initialTab: SettingsDialog.learningTabIndex),
+      );
+      if (mounted) await _load();
+    },
     timezoneOffset: _state!.timezoneOffset,
     onTimezone: (zone) => _run(() async {
       await ref.read(apiClientProvider).callTwin('preferences', {

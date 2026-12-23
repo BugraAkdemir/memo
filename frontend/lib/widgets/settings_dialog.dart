@@ -59,6 +59,9 @@ class SettingsDialog extends ConsumerStatefulWidget {
   /// hardcode the position of one entry in that list.
   static const remoteAccessTabIndex = 15;
 
+  /// Index of the Learning tab, where the decision model is chosen.
+  static const learningTabIndex = 9;
+
   /// Index of the WhatsApp tab — used by AppShell's launchpad "Connect
   /// WhatsApp" card, which used to jump to a dedicated nav tab that no
   /// longer exists (folded into Settings, see whatsapp_tab.dart's doc

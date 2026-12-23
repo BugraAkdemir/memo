@@ -57,6 +57,24 @@ func TestMeetingNoteIsShownAndSentWhenAsked(t *testing.T) {
 	}
 }
 
+// Automatic replies need a decision model. Without one the panel has to say so,
+// or the person waits for replies that never go out.
+func TestMailScorerReadyNeedsAnEnabledDecisionModel(t *testing.T) {
+	a, _, _ := radarApp(t, 48)
+	if a.mailScorerReady() {
+		t.Error("ready without a decision model")
+	}
+	a.cfg.Learning.DecisionEnabled = true
+	a.cfg.Learning.DecisionProvider, a.cfg.Learning.DecisionModel = "gone", "m"
+	if a.mailScorerReady() {
+		t.Error("ready although the provider does not exist")
+	}
+	a.cfg.Learning.DecisionProvider = "writer"
+	if !a.mailScorerReady() {
+		t.Error("not ready with an enabled decision model")
+	}
+}
+
 func TestDuePromiseIsShownUntilClosed(t *testing.T) {
 	ctx := context.Background()
 	a, s, _ := briefingApp(t, false, false, false)

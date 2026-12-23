@@ -91,6 +91,9 @@ func TestIncognito_AutoRouteDrawsThePictureAndKeepsNone(t *testing.T) {
 			resp.Body.Close()
 			return resp.StatusCode, ""
 		}
+		if kept := resp.Header.Get("Cache-Control"); kept != "no-store" {
+			t.Errorf("a browser may keep the picture on its disk: Cache-Control %q", kept)
+		}
 		var out struct {
 			Data string `json:"data"`
 		}

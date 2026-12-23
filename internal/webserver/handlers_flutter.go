@@ -1292,6 +1292,8 @@ func (s *Server) handleImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	// A browser would keep the picture on its disk, one drawn in Incognito too.
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]string{"data": b64})
 }
 

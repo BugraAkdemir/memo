@@ -213,7 +213,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET`/`PUT` | `/api/proactive/settings` | Get/update proactive learning level |
 | `GET` | `/api/proactive/pending` | Poll for a pending suggestion |
-| `POST` | `/api/proactive/respond` | Accept/dismiss/suppress a suggestion |
+| `POST` | `/api/proactive/respond` | Accept/dismiss/suppress a suggestion; answers `accepted`, and starts nothing by itself |
 | `GET` | `/api/proactive/patterns` | List learned patterns |
 | `POST` | `/api/proactive/patterns/forget` | Forget one pattern |
 | `POST` | `/api/proactive/clear` | Clear all patterns |

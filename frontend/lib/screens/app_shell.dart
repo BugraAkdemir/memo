@@ -465,7 +465,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 const AuthGateOverlay(),
                 const UpdatePrompt(),
                 const VersionBanner(),
-                const ProactiveSuggestionBanner(),
+                ProactiveSuggestionBanner(onOpenChat: () => _handleTabChange(0)),
                 const CalendarNoticeCard(),
                 const TwinReminderCard(),
                 const MessageReadingNotice(),

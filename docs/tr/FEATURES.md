@@ -322,7 +322,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 ### Proaktif Öğrenme ve Ortamsal Dürtüler
 - Memo kullanım desenlerini fark eder (belirtilmiş bir alışkanlık, ya da belirli bir saatte yapma eğiliminde olduğunuz bir şey) ve kendiliğinden gündeme getirebilir — varsayılan olarak ince bir seviyede açık.
 - Doğrudan belirtilmiş bir alışkanlık ("her gece 9 civarı kod yazarım") anında güvenilir; pasif olarak gözlemlenen bir desen önce istatistiksel olarak ortaya çıkmalı.
-- Bir dürtü normal bir yanıta işlenmiş olarak, ya da bir masaüstü öneri banner'ı olarak (Evet / Şimdi değil / Sormayı Durdur) görünebilir.
+- Bir dürtü normal bir yanıta işlenmiş olarak, ya da bir öneri kartı olarak (Evet / Bugün sorma / Artık sorma) görünebilir. *Evet*, öneriyi mesaj kutusuna yazılmış (gönderilmemiş) yeni bir sohbet açar; *Bugün sorma* Memo'yu yarına kadar susturur. Ne sıklıkta sorabileceğini seviye belirler: en çok 4 saatte, saatte ya da yarım saatte bir.
 - Gizli Modda tamamen kapalıdır, Minimal Modda da özellikle yeniden açılmadıkça kapalıdır.
 
 ### Öz-İçgörü (`/insight`)

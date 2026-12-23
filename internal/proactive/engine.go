@@ -163,11 +163,12 @@ func (e *Engine) tickAt(ctx context.Context, now time.Time) {
 	// Don't pile up: one in-flight suggestion at a time, and don't re-consult the
 	// Chief more than once per cooldown — even when it keeps saying "none" — so a
 	// long matching window doesn't trigger an LLM call every tick.
-	if e.pending.HasPending() {
+	if e.pending.HasPending() || e.pending.Snoozed(now) {
 		return
 	}
+	cooldown := e.cfg.Cooldown * time.Duration(e.levelFn().spacing())
 	e.mu.Lock()
-	cooling := !e.lastConsultAt.IsZero() && time.Since(e.lastConsultAt) < e.cfg.Cooldown
+	cooling := !e.lastConsultAt.IsZero() && time.Since(e.lastConsultAt) < cooldown
 	if !cooling {
 		e.lastConsultAt = time.Now()
 	}
@@ -207,6 +208,9 @@ func (e *Engine) askChief(ctx context.Context, matches []MatchResult, now time.T
 func (e *Engine) execute(ctx context.Context, d Decision) {
 	if d.Action == ActionNone || d.Message == "" {
 		return
+	}
+	if d.Action == ActionAuto && e.auto == nil {
+		d.Action = ActionSuggest // nothing could carry it out
 	}
 
 	ps := PendingSuggestion{
@@ -276,6 +280,12 @@ func (e *Engine) HandleOutcome(p PendingSuggestion, outcome Outcome) (accepted b
 	e.recordOutcome(p, outcome)
 	if cerr := e.pending.Clear(); cerr != nil {
 		logx.Printf("PROACTIVE: clear after outcome: %v", cerr)
+	}
+	if outcome == OutcomeRejected {
+		// "Not today" means the whole day, for every suggestion.
+		if serr := e.pending.SnoozeToday(time.Now()); serr != nil {
+			logx.Printf("PROACTIVE: snooze: %v", serr)
+		}
 	}
 	return outcome == OutcomeAccepted, nil
 }

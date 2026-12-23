@@ -601,7 +601,7 @@ func (b *swarmStubBridge) GetProactiveSettings() config.ProactiveConfig {
 }
 func (b *swarmStubBridge) SetProactiveSettings(enabled bool, level string) error { return nil }
 func (b *swarmStubBridge) GetPendingSuggestion() *proactive.PendingSuggestion    { return nil }
-func (b *swarmStubBridge) RespondToSuggestion(id, response string) error         { return nil }
+func (b *swarmStubBridge) RespondToSuggestion(id, response string) (bool, error) { return false, nil }
 func (b *swarmStubBridge) ListLearnedPatterns() []observer.TimePattern           { return nil }
 func (b *swarmStubBridge) ForgetPattern(id string) error                         { return nil }
 func (b *swarmStubBridge) ClearLearningData() error                              { return nil }

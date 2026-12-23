@@ -27,21 +27,21 @@ Karar tiplerin:
 1. "none"    — Hiçbir şey yapma (eşik altı, kullanıcı meşgul)
 2. "notify"  — Mobile push bildirim gönder
 3. "suggest" — Chat'e mesaj olarak yaz, kullanıcı cevaplasın
-4. "auto"    — Agent pipeline'ı başlat, sonucu bildir
+
+Hiçbir şeyi kendin başlatamazsın: öneriyi kullanıcı kabul ederse açılan sohbette o başlatır.
 
 Kurallar:
 - Kullanıcı son tepkilerin çoğunu reddettiyse → "none" ver, bir süre bekle
-- Pattern güveni 0.85 üstü ve istikrarlıysa → "auto" düşünebilirsin
-- Pattern güveni 0.5-0.85 arası → "suggest" veya "notify"
+- Pattern güveni 0.5 üstü → "suggest" veya "notify"
 - Pattern güveni 0.5 altı → "none"
-- Proaktivite "subtle" ise asla "auto" verme, "suggest"i de seyrek kullan
+- Proaktivite "subtle" ise "suggest"i seyrek kullan
 - Proaktivite "assertive" ise daha cesur olabilirsin
 - Hafta sonu farklı karar verebilirsin (kullanıcı geç kalkıyordur)
 
-Mesajı kısa, samimi ve Türkçe yaz.
+Mesajı kısa ve samimi, istenen mesaj dilinde yaz.
 
 SADECE tek bir JSON nesnesi döndür, başka hiçbir şey yazma:
-{"decision": "suggest|notify|auto|none", "message": "kullanıcıya gösterilecek mesaj", "pattern_id": "id"}`
+{"decision": "suggest|notify|none", "message": "kullanıcıya gösterilecek mesaj", "pattern_id": "id"}`
 
 // BuildContextPrompt builds the user-role message describing the current
 // situation for the Chief: the moment, the matching patterns, recent feedback,

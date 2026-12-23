@@ -375,7 +375,7 @@ type FullBridge interface {
 	GetProactiveSettings() config.ProactiveConfig
 	SetProactiveSettings(enabled bool, level string) error
 	GetPendingSuggestion() *proactive.PendingSuggestion
-	RespondToSuggestion(id, response string) error
+	RespondToSuggestion(id, response string) (accepted bool, err error)
 	ListLearnedPatterns() []observer.TimePattern
 	ForgetPattern(id string) error
 	ClearLearningData() error

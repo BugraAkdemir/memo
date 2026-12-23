@@ -322,7 +322,7 @@ Multiple AI models collaborate as a team:
 ### Proactive Learning & Ambient Nudges
 - Memo notices usage patterns (a stated habit, or something you tend to do at a certain time) and can bring it up on its own — on by default at a subtle level.
 - A directly-stated habit ("I code every night around 9") is trusted immediately; a passively-observed pattern needs to show up statistically first.
-- A nudge can appear woven into a normal reply, or as a desktop suggestion banner (Yes / Not now / Stop asking).
+- A nudge can appear woven into a normal reply, or as a suggestion card (Yes / Not today / Stop asking). *Yes* opens a new chat with the suggestion in the message box, not sent; *Not today* keeps Memo quiet until tomorrow. The level sets how often it may ask: every 4 hours, every hour or every half hour at most.
 - Fully disabled in Incognito mode, and under Minimal Mode unless specifically re-enabled.
 
 ### Self-Insight (`/insight`)

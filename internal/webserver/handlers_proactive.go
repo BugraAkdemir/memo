@@ -60,11 +60,12 @@ func (s *Server) handleProactiveRespond(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	if err := s.fullBridge.RespondToSuggestion(req.ID, req.Response); err != nil {
+	accepted, err := s.fullBridge.RespondToSuggestion(req.ID, req.Response)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]string{"ok": "true"})
+	writeJSON(w, map[string]any{"ok": "true", "accepted": accepted})
 }
 
 // handleProactivePatterns lists the learned patterns (Learning Profile view).

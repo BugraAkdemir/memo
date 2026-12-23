@@ -202,7 +202,7 @@ class SettingsCard extends StatelessWidget {
               children: ['subtle', 'normal', 'assertive'].map((l) {
                 final selected = level == l;
                 return ChoiceChip(
-                  label: Text(l, style: TextStyle(fontSize: 11, color: selected ? Colors.white : theme.textDim)),
+                  label: Text(L10n.t('learning_level_$l'), style: TextStyle(fontSize: 11, color: selected ? Colors.white : theme.textDim)),
                   selected: selected,
                   selectedColor: MemoTheme.accent,
                   onSelected: selected ? null : (v) => ref.read(learningSettingsProvider.notifier).update(enabled, l),
@@ -210,6 +210,13 @@ class SettingsCard extends StatelessWidget {
                 );
               }).toList(),
             ),
+            if (const ['subtle', 'normal', 'assertive'].contains(level)) ...[
+              const SizedBox(height: 4),
+              Text(
+                L10n.t('learning_level_${level}_desc'),
+                style: TextStyle(fontSize: 12, height: 1.4, color: theme.textDim),
+              ),
+            ],
           ],
         ],
       ),

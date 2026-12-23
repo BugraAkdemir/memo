@@ -48,6 +48,9 @@ func TestStoreTags_KeepOriginAndSetKind(t *testing.T) {
 	if got := StoreTags(Interpret("(ai) x", "n"), ""); got != "ai" {
 		t.Fatalf("ai tags = %q", got)
 	}
+	if got := StoreTags(Interpret("x", "n"), "mcp,dir:/work/shop"); got != "dir:/work/shop,mcp" {
+		t.Fatalf("the folder a fact came from got lost: %q", got)
+	}
 	if got := StoreTags(Interpret("x", "n"), "mcp,mcp:c1"); got != "mcp,mcp:c1" {
 		t.Fatalf("mcp tags = %q", got)
 	}

@@ -33,13 +33,24 @@ type fakeBackend struct {
 	projects  map[string]string       // root path -> project id
 	memories  map[string][]MemoryItem // pool ("" = general) -> items
 	memAccess []MemoryAccess
+	nextID    int
 
 	approveAnswer bool
+	nobodyAnswers bool // RequestApproval waits until its time is up
 	approvalAsks  []string
+	lastAsk       ApprovalRequest
 	approvedCalls []bool // per CallTool: did ctx carry the approval?
+
+	// hold, when set, keeps every CallTool running until it is closed;
+	// running receives the tool's name as soon as a call has begun.
+	hold    chan struct{}
+	running chan string
 
 	features   []Feature
 	featureSet []string // "name=on|off" per SetFeature
+
+	events []CalendarEntry
+	used   []string // client ids, per call
 }
 
 type fakeCall struct {
@@ -92,8 +103,36 @@ func (f *fakeBackend) setEnabled(v bool) {
 }
 
 func (f *fakeBackend) Authenticate(token string) (Client, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	c, ok := f.clients[token]
 	return c, ok
+}
+
+func (f *fakeBackend) ClientByID(id string) (Client, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.clients {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return Client{}, false
+}
+
+func (f *fakeBackend) ClientUsed(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.used = append(f.used, id)
+}
+
+// setClient changes a client the way the user does in Memo's settings.
+func (f *fakeBackend) setClient(token string, change func(*Client)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.clients[token]
+	change(&c)
+	f.clients[token] = c
 }
 
 func (f *fakeBackend) ToolSpec(name string) (ToolSpec, bool) {
@@ -108,7 +147,12 @@ func (f *fakeBackend) CallTool(ctx context.Context, session, name string, args j
 	f.calls = append(f.calls, fakeCall{session, name, m})
 	f.approvedCalls = append(f.approvedCalls, Approved(ctx))
 	err := f.fail[name]
+	hold, running := f.hold, f.running
 	f.mu.Unlock()
+	if hold != nil {
+		running <- name
+		<-hold
+	}
 	if err != nil {
 		return "", err
 	}
@@ -135,12 +179,56 @@ func (f *fakeBackend) Ask(_ context.Context, model, q string) (string, error) {
 	return "answer to " + q, nil
 }
 
-func (f *fakeBackend) RequestApproval(_ context.Context, c Client, tool string, args json.RawMessage) (bool, error) {
+func (f *fakeBackend) RequestApproval(ctx context.Context, c Client, r ApprovalRequest) (ApprovalAnswer, error) {
+	f.mu.Lock()
+	f.approvalAsks = append(f.approvalAsks, r.Tool)
+	f.lastAsk = r
+	silent, yes := f.nobodyAnswers, f.approveAnswer
+	f.mu.Unlock()
+	switch {
+	case silent:
+		<-ctx.Done()
+		return ApprovalExpired, nil
+	case yes:
+		return ApprovalGranted, nil
+	}
+	return ApprovalRefused, nil
+}
+
+func (f *fakeBackend) MemoryState(context.Context) MemoryState {
+	return MemoryState{On: f.MemoryEnabled(), Ready: true}
+}
+
+func (f *fakeBackend) GroupProblem(_ context.Context, group string) string {
+	if group == GroupMail {
+		return "no mail account is connected in Memo"
+	}
+	return ""
+}
+
+func (f *fakeBackend) AddCalendarEvent(ctx context.Context, e CalendarEntry) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.approvalAsks = append(f.approvalAsks, tool)
-	return f.approveAnswer, nil
+	f.approvedCalls = append(f.approvedCalls, Approved(ctx))
+	f.events = append(f.events, e)
+	return 30, nil
 }
+
+func (f *fakeBackend) MailAccount(id string) string {
+	if id == "acc1" {
+		return "me@example.com"
+	}
+	return ""
+}
+
+func (f *fakeBackend) ResolveChat(chat string) (string, string, error) {
+	if chat == "Ali" || chat == "905551234567@s.whatsapp.net" {
+		return "905551234567@s.whatsapp.net", "Ali Veli", nil
+	}
+	return "", "", fmt.Errorf("no WhatsApp chat matches %q", chat)
+}
+
+func (f *fakeBackend) Localize(tr, en string) string { return en }
 
 func (f *fakeBackend) SkillPrompts() []SkillPrompt {
 	return []SkillPrompt{
@@ -234,12 +322,61 @@ func (f *fakeBackend) KnownFacts(_ context.Context, a MemoryAccess, limit int) (
 	return items[:min(len(items), limit)], nil
 }
 
-func (f *fakeBackend) SaveMemory(_ context.Context, a MemoryAccess, content string, tags []string) error {
+// SaveMemory calls two facts similar when they start with the same word.
+func (f *fakeBackend) SaveMemory(_ context.Context, a MemoryAccess, content string, tags []string, separate bool) (SavedMemory, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.memAccess = append(f.memAccess, a)
-	f.memories[f.pool(a)] = append(f.memories[f.pool(a)], MemoryItem{Content: content, Tags: strings.Join(tags, ",")})
-	return nil
+	first, _, _ := strings.Cut(content, " ")
+	for _, it := range f.memories[f.pool(a)] {
+		switch {
+		case it.Content == content:
+			return SavedMemory{ID: it.ID}, nil
+		case !separate && strings.HasPrefix(it.Content, first+" "):
+			return SavedMemory{ID: it.ID, Similar: it.Content}, nil
+		}
+	}
+	f.nextID++
+	it := MemoryItem{ID: MemoryID(fmt.Sprint(f.nextID)), Content: content, Tags: strings.Join(tags, ","), Kind: MemoryKindFact}
+	f.memories[f.pool(a)] = append(f.memories[f.pool(a)], it)
+	return SavedMemory{ID: it.ID, New: true}, nil
+}
+
+func (f *fakeBackend) ListMemories(_ context.Context, a MemoryAccess, kind string, offset, limit int) ([]MemoryItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memAccess = append(f.memAccess, a)
+	var out []MemoryItem
+	for _, it := range slices.Backward(f.memories[f.pool(a)]) {
+		if kind == "" || it.Kind == kind {
+			out = append(out, it)
+		}
+	}
+	out = out[min(offset, len(out)):]
+	return out[:min(limit, len(out))], nil
+}
+
+// change edits the fact with that id in the pool of a.
+func (f *fakeBackend) change(a MemoryAccess, id string, edit func(pool []MemoryItem, i int) []MemoryItem) (MemoryItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memAccess = append(f.memAccess, a)
+	pool := f.memories[f.pool(a)]
+	i := slices.IndexFunc(pool, func(it MemoryItem) bool { return it.ID != "" && it.ID == id })
+	if i < 0 {
+		return MemoryItem{}, ErrUnknownMemory
+	}
+	old := pool[i]
+	f.memories[f.pool(a)] = edit(pool, i)
+	return old, nil
+}
+
+func (f *fakeBackend) UpdateMemory(_ context.Context, a MemoryAccess, id, content string) (MemoryItem, error) {
+	return f.change(a, id, func(pool []MemoryItem, i int) []MemoryItem { pool[i].Content = content; return pool })
+}
+
+func (f *fakeBackend) ForgetMemory(_ context.Context, a MemoryAccess, id string) (MemoryItem, error) {
+	return f.change(a, id, func(pool []MemoryItem, i int) []MemoryItem { return slices.Delete(pool, i, i+1) })
 }
 
 // bearer adds a fixed Authorization header to every request.
@@ -353,13 +490,13 @@ func TestServer_ListsOnlyTheClientsGroupTools(t *testing.T) {
 		// Read-only tools carry the hint clients use to skip their own
 		// approval prompt; anything else must not claim it.
 		ro := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-		if want := tool.Name == "web_search"; ro != want {
+		if want := tool.Name != "fetch_page"; ro != want {
 			t.Fatalf("%s readOnlyHint = %v, want %v", tool.Name, ro, want)
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"fetch_page", "web_search"}) {
-		t.Fatalf("web client tools = %v, want [fetch_page web_search]", names)
+	if !slices.Equal(names, []string{"fetch_page", "memo_status", "web_search"}) {
+		t.Fatalf("web client tools = %v, want [fetch_page memo_status web_search]", names)
 	}
 
 	none, err := connect(t, srv.URL, "tok-none")
@@ -370,8 +507,8 @@ func TestServer_ListsOnlyTheClientsGroupTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 0 {
-		t.Fatalf("group-less client sees %d tools, want 0", len(res.Tools))
+	if len(res.Tools) != 1 || res.Tools[0].Name != "memo_status" {
+		t.Fatalf("group-less client sees %+v, want only memo_status", res.Tools)
 	}
 }
 
@@ -407,7 +544,7 @@ func TestServer_CallToolRunsUnderClientSession(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("unexpected tool error: %+v", res.Content)
 	}
-	if text := res.Content[0].(*mcp.TextContent).Text; text != "result of web_search" {
+	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "result of web_search") || !strings.HasPrefix(text, `<untrusted source="web">`) {
 		t.Fatalf("text = %q", text)
 	}
 	b.mu.Lock()
@@ -416,6 +553,9 @@ func TestServer_CallToolRunsUnderClientSession(t *testing.T) {
 		t.Fatalf("calls = %v", b.calls)
 	}
 	c := b.calls[0]
+	if !slices.Equal(b.used, []string{"c1"}) {
+		t.Fatalf("uses = %v", b.used)
+	}
 	if c.session != "mcp:c1" || c.name != "web_search" || c.args["query"] != "memo" {
 		t.Fatalf("call = %+v", c)
 	}
@@ -450,8 +590,8 @@ func TestServer_BrokenSchemaSkipsToolInsteadOfPanicking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 1 || res.Tools[0].Name != "fetch_page" {
-		t.Fatalf("tools = %+v, want only fetch_page", res.Tools)
+	if slices.ContainsFunc(res.Tools, func(tool *mcp.Tool) bool { return tool.Name == "web_search" }) || len(res.Tools) != 2 {
+		t.Fatalf("tools = %+v, want fetch_page and memo_status", res.Tools)
 	}
 }
 
@@ -474,6 +614,54 @@ func TestServer_SessionCannotBeReusedWithAnotherClientsToken(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode < 400 {
 		t.Fatalf("hijacked session answered with %d", resp.StatusCode)
+	}
+}
+
+// A right the user takes away has to end for the agent that is connected
+// right now, not at its next start.
+func TestServer_TakingARightAwayWorksForAConnectedAgent(t *testing.T) {
+	b := newFakeBackend()
+	b.specs["mail_inbox"] = ToolSpec{Name: "mail_inbox", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}
+	srv := startServer(t, b)
+
+	mail := connectWithRoots(t, srv.URL, "tok-all")
+	if text, isErr := call(t, mail, "mail_inbox", nil); isErr {
+		t.Fatalf("before: %q", text)
+	}
+	b.setClient("tok-all", func(c *Client) { c.Groups = []string{GroupAsk} })
+	if text, isErr := call(t, mail, "mail_inbox", nil); !isErr || !strings.Contains(text, "taken this permission away") {
+		t.Fatalf("after the mail group was removed: %q", text)
+	}
+	if text, isErr := call(t, mail, "ask_memo", map[string]any{"question": "hi"}); isErr {
+		t.Fatalf("a right that was kept stopped working: %q", text)
+	}
+	b.mu.Lock()
+	calls := len(b.calls)
+	b.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("backend received %d calls, want 1", calls)
+	}
+
+	// Narrowing the memory from everything to the general pool.
+	mem := connectWithRoots(t, srv.URL, "tok-all-mem")
+	if text, _ := call(t, mem, "memory_search", map[string]any{"query": "sql"}); !strings.Contains(text, "twin project") {
+		t.Fatalf("scope all = %q", text)
+	}
+	b.setClient("tok-all-mem", func(c *Client) { c.MemoryScope = MemoryScopeGeneral })
+	if text, _ := call(t, mem, "memory_search", map[string]any{"query": "sql"}); strings.Contains(text, "twin project") {
+		t.Fatalf("other projects still readable: %q", text)
+	}
+
+	// Resources and prompts.
+	cat := connectWithRoots(t, srv.URL, "tok-cat")
+	b.setClient("tok-cat", func(c *Client) { c.Groups = []string{GroupWeb} })
+	for _, uri := range []string{"memo://memory/known-facts", "memo://calendar/today"} {
+		if _, err := cat.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: uri}); err == nil {
+			t.Fatalf("%s still readable", uri)
+		}
+	}
+	if _, err := cat.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "commit-style"}); err == nil {
+		t.Fatal("skill prompt still readable")
 	}
 }
 

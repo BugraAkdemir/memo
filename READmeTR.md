@@ -106,7 +106,7 @@ Tamamen **senin** makinende çalışır. Haftalar önceki konuşmaları hatırla
 <td width="33%" valign="top">
 
 **🔌 Kod ajanların için Memo (MCP)**<br/>
-Claude Code, Codex ve Antigravity Memo'nun hafızasını, takvimini, ücretsiz web aramasını ve skill'lerini kullanır: ajan başına bir token, varsayılan yalnız okuma, gönderme senin onayınla. <code>npx -y memocpp-mcp setup</code><br/>
+Claude Code, Codex, Cursor, VS Code ve diğerleri Memo'nun hafızasını, takvimini, ücretsiz web aramasını ve skill'lerini kullanır. Varsayılan olarak hafızanı okur ve oraya yazarlar (tek tıkla kapanır); göndermek her zaman senin onayınla. Memo'yu kur, sonra <code>memo mcp setup</code> çalıştır<br/>
 <sub><a href="docs/tr/MCP.md">Belgeler →</a></sub>
 
 </td>

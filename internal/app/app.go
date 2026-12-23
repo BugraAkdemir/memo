@@ -315,6 +315,10 @@ type App struct {
 	// mcpApprovals are MCP calls waiting for the user's answer in Memo.
 	mcpApprovalsMu sync.Mutex
 	mcpApprovals   map[string]*MCPApproval
+	// mcpApprovalsEnded are the last ones that no longer wait, and why.
+	mcpApprovalsEnded []mcpEndedApproval
+	mcpInstallMu      sync.Mutex // one agent is connected or disconnected at a time
+	mcpUsed           mcpUsage
 
 	// Markdown notes of the pinned memory (memory_notes.go).
 	memNotesMu     sync.Mutex

@@ -2,12 +2,15 @@
 package webserver
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"memo/internal/config"
+	"memo/internal/mcpserver"
 )
 
 // mcpBridge is the optional slice of the app the MCP endpoints need
@@ -30,6 +33,16 @@ type mcpApprovalBridge interface {
 	ResolveMCPApproval(id string, approve bool) error
 }
 
+// mcpAgentBridge connects the coding agents on this computer
+// (internal/app/mcp_agents.go).
+type mcpAgentBridge interface {
+	MCPAgents(ctx context.Context, port int) (any, error)
+	ConnectMCPAgent(ctx context.Context, name string, port int) (any, error)
+	DisconnectMCPAgent(ctx context.Context, name string, port int) error
+	MCPSnippets(token string, port int) any
+	CheckMCP(ctx context.Context, folder string) any
+}
+
 func (s *Server) mcp() (mcpBridge, bool) {
 	mb, ok := s.bridge.(mcpBridge)
 	return mb, ok
@@ -47,7 +60,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not available", http.StatusServiceUnavailable)
 		return
 	}
-	if !isLoopbackIP(requestIP(r)) || isForwardedRequest(r) {
+	if !fromThisComputer(r) {
 		http.Error(w, "forbidden: Memo's MCP server only accepts connections from this machine", http.StatusForbidden)
 		return
 	}
@@ -116,7 +129,94 @@ func (s *Server) handleMCPClients(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, map[string]any{"client": client, "token": token, "url": s.mcpURL()})
+	out := map[string]any{"client": client, "token": token, "url": s.mcpURL()}
+	if ab, ok := s.bridge.(mcpAgentBridge); ok {
+		out["snippets"] = ab.MCPSnippets(token, s.GetPort())
+	}
+	writeJSON(w, out)
+}
+
+// fromThisComputer: connecting an agent edits files of the person at this
+// computer, so a phone or another PC may neither do nor see it.
+func fromThisComputer(r *http.Request) bool {
+	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r)
+}
+
+// handleMCPAgents: GET lists the coding agents found on this computer or
+// connected, with "local": false and no agents for a caller elsewhere.
+func (s *Server) handleMCPAgents(w http.ResponseWriter, r *http.Request) {
+	ab, ok := s.bridge.(mcpAgentBridge)
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	if !fromThisComputer(r) {
+		writeJSON(w, map[string]any{"local": false, "agents": []any{}})
+		return
+	}
+	agents, err := ab.MCPAgents(r.Context(), s.GetPort())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"local": true, "agents": agents})
+}
+
+// handleMCPAgent: POST /api/mcp/agents/{name} connects an agent (or repairs
+// its connection) and turns the MCP server on, DELETE disconnects it.
+func (s *Server) handleMCPAgent(w http.ResponseWriter, r *http.Request) {
+	ab, ok := s.bridge.(mcpAgentBridge)
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if !fromThisComputer(r) {
+		http.Error(w, "forbidden: agents can only be connected on the computer Memo runs on", http.StatusForbidden)
+		return
+	}
+	// The browser on this computer is local too: a web page the person visits
+	// must not be able to start an agent's command.
+	if origin := r.Header.Get("Origin"); origin != "" && !isLoopbackOrigin(origin) {
+		http.Error(w, "forbidden: not from another website", http.StatusForbidden)
+		return
+	}
+	name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	switch r.Method {
+	case http.MethodPost:
+		res, err := ab.ConnectMCPAgent(r.Context(), name, s.GetPort())
+		if err != nil {
+			// As JSON: the app shows this text and hides any other body.
+			jsonError(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, res)
+	case http.MethodDelete:
+		if err := ab.DisconnectMCPAgent(r.Context(), name, s.GetPort()); err != nil {
+			jsonError(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true})
+	default:
+		http.Error(w, "POST or DELETE only", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleMCPCheck: GET ?folder= is the backend's half of `memo mcp doctor`.
+func (s *Server) handleMCPCheck(w http.ResponseWriter, r *http.Request) {
+	ab, ok := s.bridge.(mcpAgentBridge)
+	if !ok {
+		http.Error(w, "not available", http.StatusServiceUnavailable)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, ab.CheckMCP(r.Context(), r.URL.Query().Get("folder")))
 }
 
 // handleMCPClient: DELETE /api/mcp/clients/{id} revokes a client; PATCH
@@ -179,7 +279,8 @@ func (s *Server) handleMCPApprovals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"approvals": lister.MCPApprovalsJSON()})
 }
 
-// handleMCPApproval: POST /api/mcp/approvals/{id} {"approve": bool}.
+// handleMCPApproval: POST /api/mcp/approvals/{id} {"approve": bool}. 410 when
+// the call has expired, 409 when it was answered already.
 func (s *Server) handleMCPApproval(w http.ResponseWriter, r *http.Request) {
 	ab, ok := s.bridge.(mcpApprovalBridge)
 	if !ok {
@@ -199,7 +300,13 @@ func (s *Server) handleMCPApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	if err := ab.ResolveMCPApproval(id, body.Approve); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		// The answer had no effect; the app tells the person which of the
+		// two it was.
+		status := http.StatusGone // expired
+		if errors.Is(err, mcpserver.ErrApprovalAnswered) {
+			status = http.StatusConflict
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true})

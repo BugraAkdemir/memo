@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -124,6 +125,29 @@ func TestMCPServer_MemoryScopes(t *testing.T) {
 	dpcs := mcpConnectWithRoots(t, mcpURL, deflt, proj)
 	if text, _ := mcpCall(t, dpcs, "memory_search", map[string]any{"query": "pnpmonly"}); !strings.Contains(text, "pnpmonly") {
 		t.Fatalf("default client inside project = %q", text)
+	}
+
+	// Correcting and removing a saved fact by its id, with the memory notes
+	// running next to it as in the real app.
+	text, _ = mcpCall(t, cs, "memory_search", map[string]any{"query": "Helixeditor"})
+	id := regexp.MustCompile(`#[0-9a-f]{8}`).FindString(text)
+	if id == "" || !strings.Contains(text, "saved in this folder") {
+		t.Fatalf("no id or origin in %q", text)
+	}
+	if text, isErr := mcpCall(t, pcs, "memory_forget", map[string]any{"id": id}); !isErr {
+		t.Fatalf("general fact removed from inside a project: %q", text)
+	}
+	if text, isErr := mcpCall(t, cs, "memory_update", map[string]any{"id": id, "content": "The user's favourite editor is Zededitor"}); isErr {
+		t.Fatalf("update: %s", text)
+	}
+	if text, _ := mcpCall(t, cs, "memory_list", nil); !strings.Contains(text, "Zededitor") || strings.Contains(text, "Helixeditor") {
+		t.Fatalf("after the update = %q", text)
+	}
+	if text, isErr := mcpCall(t, cs, "memory_forget", map[string]any{"id": id}); isErr {
+		t.Fatalf("forget: %s", text)
+	}
+	if text, _ := mcpCall(t, cs, "memory_search", map[string]any{"query": "Zededitor"}); strings.Contains(text, "Zededitor") {
+		t.Fatalf("after forgetting = %q", text)
 	}
 
 	// Looking at a plain folder must not turn it into a pending project.
@@ -247,6 +271,17 @@ func TestMCPServer_ActionsWaitForApprovalInMemo(t *testing.T) {
 		t.Fatalf("approved call = %q (err=%v)", text, isErr)
 	}
 	t.Logf("approved call reached the mail tool: %s", text)
+
+	seen = answer(true)
+	text, isErr = mcpCall(t, cs, "add_calendar_event", map[string]any{"title": "Review the PR", "start": "2027-01-08T10:00"})
+	if got := <-seen; isErr || !strings.HasPrefix(got, "add_calendar_event|") || !strings.Contains(got, "2027-01-08 10:00") {
+		t.Fatalf("event = %q, question %q", text, got)
+	}
+	from := time.Date(2027, 1, 8, 0, 0, 0, 0, time.Local)
+	events, err := h.App.ListCalendarEvents(from, from.AddDate(0, 0, 1))
+	if err != nil || len(events) != 1 || events[0].Title != "Review the PR" {
+		t.Fatalf("calendar = %+v, %v", events, err)
+	}
 }
 
 // TestMCPServer_AllScopeLabelsProjectsApart is the "two near-identical
@@ -282,7 +317,7 @@ func TestMCPServer_AllScopeLabelsProjectsApart(t *testing.T) {
 		t.Fatalf("shop save = %q", text)
 	}
 	if text, isErr := mcpCall(t, mcpConnectWithRoots(t, mcpURL, all), "memory_save", map[string]any{"content": "Databasechoice in general: whatever the project uses"}); isErr ||
-		text != "Saved to general memory." {
+		!strings.HasPrefix(text, "Saved to general memory as #") {
 		t.Fatalf("general save = %q", text)
 	}
 

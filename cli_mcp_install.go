@@ -5,330 +5,138 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"memo/internal/config"
-	"memo/internal/fileutil"
-	"memo/internal/mcpserver"
+	"memo/internal/mcpinstall"
 	"memo/internal/replcli"
 )
 
 // `memo mcp install|uninstall|setup` (PLAN_mcp_server.md §10): connect an
-// agent to Memo in one step. Each install creates the agent's own client
-// (token), registers `memo mcp` as a stdio server with the agent's own
-// tooling, optionally writes the "using Memo" skill, and records exactly
-// what it did in <config>/mcp-installs.json so uninstall removes those
-// things and nothing else.
-
-// mcpInstallRecord is one installed agent.
-type mcpInstallRecord struct {
-	Agent      string    `json:"agent"`
-	ClientID   string    `json:"client_id"`
-	ConfigFile string    `json:"config_file,omitempty"` // a file Memo edited (Antigravity)
-	SkillFile  string    `json:"skill_file,omitempty"`  // the SKILL.md Memo wrote
-	At         time.Time `json:"at"`
-}
-
-// runAgentCLI runs an agent's own CLI; a variable so tests never touch the
-// user's real Claude Code or Codex configuration.
-var runAgentCLI = func(name string, args ...string) ([]byte, error) {
-	return exec.Command(name, args...).CombinedOutput()
-}
-
-// mcpHome is where per-user agent configuration lives; a variable for tests.
-var mcpHome = os.UserHomeDir
-
-type agentKind struct {
-	name     string
-	label    string
-	skillDir func(home string) string // "" when the agent has no skills folder
-	detect   func(home string) bool
-}
-
-var mcpAgents = []agentKind{
-	{
-		name:     "claude-code",
-		label:    "Claude Code",
-		skillDir: func(h string) string { return filepath.Join(h, ".claude", "skills") },
-		detect:   func(string) bool { _, err := exec.LookPath("claude"); return err == nil },
-	},
-	{
-		name:  "codex",
-		label: "Codex",
-		// The shared agent-skills folder: newer Codex reads it, and so does pi.
-		skillDir: func(h string) string { return filepath.Join(h, ".agents", "skills") },
-		detect:   func(string) bool { _, err := exec.LookPath("codex"); return err == nil },
-	},
-	{
-		name:     "agy",
-		label:    "Antigravity",
-		skillDir: func(string) string { return "" },
-		detect: func(h string) bool {
-			_, err := os.Stat(filepath.Join(h, ".gemini"))
-			return err == nil
-		},
-	},
-}
-
-func findAgent(name string) (agentKind, bool) {
-	for _, a := range mcpAgents {
-		if a.name == name {
-			return a, true
-		}
-	}
-	return agentKind{}, false
-}
+// agent to Memo in one step. The work is done by internal/mcpinstall, which
+// the desktop app uses too.
 
 func mcpInstallsPath() string { return filepath.Join(config.ConfigDir(), "mcp-installs.json") }
 
-func loadMCPInstalls() ([]mcpInstallRecord, error) {
-	data, err := os.ReadFile(mcpInstallsPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var recs []mcpInstallRecord
-	return recs, json.Unmarshal(data, &recs)
+// newMCPInstaller is a variable so tests never touch the user's real agents.
+var newMCPInstaller = func(c *replcli.Client, port int) (*mcpinstall.Installer, error) {
+	return mcpinstall.New(cliClients{c}, mcpInstallsPath(), config.DataDir(), port)
 }
 
-func saveMCPInstalls(recs []mcpInstallRecord) error {
-	if err := os.MkdirAll(config.ConfigDir(), 0o755); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(recs, "", "  ")
-	if err != nil {
-		return err
-	}
-	return fileutil.AtomicWrite(mcpInstallsPath(), data, 0o600)
+// cliClients manages MCP clients over the backend's API.
+type cliClients struct{ c *replcli.Client }
+
+func (m cliClients) CreateClient(ctx context.Context, name string, groups []string, scope string) (mcpinstall.Client, string, error) {
+	cl, token, _, err := m.c.CreateMCPClient(ctx, name, groups, scope)
+	return mcpinstall.Client{ID: cl.ID, Groups: cl.Groups, Scope: cl.MemoryScope}, token, err
 }
 
-// bridgeCommand is how the agent will start Memo: this very binary.
-func bridgeCommand(port int) (string, []string) {
-	exe, err := os.Executable()
-	if err != nil {
-		exe = "memo"
-	}
-	args := []string{"mcp"}
-	if port != 8090 {
-		args = append(args, "--port", fmt.Sprint(port))
-	}
-	return exe, args
+func (m cliClients) DeleteClient(ctx context.Context, id string) error {
+	return m.c.DeleteMCPClient(ctx, id)
 }
 
-// skillMarker is how uninstall recognises a SKILL.md it wrote.
-const skillMarker = "\nname: memo\n"
-
-// writeSkill writes the embedded skill into dir/memo/SKILL.md, refusing to
-// overwrite a different skill that happens to be called memo.
-func writeSkill(dir string) (string, error) {
-	path := filepath.Join(dir, "memo", "SKILL.md")
-	if old, err := os.ReadFile(path); err == nil && !strings.Contains(string(old), skillMarker) {
-		return "", fmt.Errorf("%s exists and is not Memo's skill; left as it is", path)
+func (m cliClients) ClientByID(ctx context.Context, id string) (mcpinstall.Client, bool, error) {
+	st, err := m.c.GetMCPStatus(ctx)
+	if err != nil {
+		return mcpinstall.Client{}, false, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
+	i := slices.IndexFunc(st.Clients, func(cl replcli.MCPClientInfo) bool { return cl.ID == id })
+	if i < 0 {
+		return mcpinstall.Client{}, false, nil
 	}
-	return path, fileutil.AtomicWrite(path, []byte(mcpserver.AgentSkill), 0o644)
+	return mcpinstall.Client{ID: id, Groups: st.Clients[i].Groups, Scope: st.Clients[i].MemoryScope}, true, nil
 }
 
-// bridgeEnv is the environment the agent starts `memo mcp` with. Besides
-// the token it pins MEMO_DATA_DIR to the data directory this install ran
-// against, as an absolute path: the agent starts the bridge (and the
-// bridge may start the backend) from whatever folder it happens to be in,
-// and on Linux/macOS an unset MEMO_DATA_DIR means "./data" relative to
-// that folder, so every project the agent opened would get an empty
-// Memo data directory of its own. os.Executable() also resolves past the
-// ~/.local/bin/memo wrapper that normally sets the variable.
-func bridgeEnv(token string) map[string]string {
-	env := map[string]string{"MEMO_MCP_TOKEN": token}
-	if dir, err := filepath.Abs(config.DataDir()); err == nil {
-		env["MEMO_DATA_DIR"] = dir
-	}
-	return env
-}
-
-// registerWithAgent adds `memo mcp` to the agent's MCP configuration.
-func registerWithAgent(a agentKind, home, exe string, args []string, token string) (configFile string, err error) {
-	env := bridgeEnv(token)
-	switch a.name {
-	case "claude-code":
-		spec, _ := json.Marshal(map[string]any{"type": "stdio", "command": exe, "args": args, "env": env})
-		out, err := runAgentCLI("claude", "mcp", "add-json", "--scope", "user", "memo", string(spec))
-		if err != nil {
-			return "", fmt.Errorf("claude mcp add-json: %v: %s", err, strings.TrimSpace(string(out)))
-		}
-		return "", nil
-	case "codex":
-		cli := []string{"mcp", "add", "memo"}
-		for _, k := range slices.Sorted(maps.Keys(env)) {
-			cli = append(cli, "--env", k+"="+env[k])
-		}
-		cli = append(append(cli, "--", exe), args...)
-		out, err := runAgentCLI("codex", cli...)
-		if err != nil {
-			return "", fmt.Errorf("codex mcp add: %v: %s", err, strings.TrimSpace(string(out)))
-		}
-		return "", nil
-	case "agy":
-		path := filepath.Join(home, ".gemini", "config", "mcp_config.json")
-		cfg := map[string]any{}
-		if data, err := os.ReadFile(path); err == nil {
-			if err := json.Unmarshal(data, &cfg); err != nil {
-				return "", fmt.Errorf("%s is not valid JSON; not touching it: %v", path, err)
-			}
-		}
-		servers, _ := cfg["mcpServers"].(map[string]any)
-		if servers == nil {
-			servers = map[string]any{}
-		}
-		if _, exists := servers["memo"]; exists {
-			return "", fmt.Errorf("%s already has a \"memo\" server; remove it first", path)
-		}
-		servers["memo"] = map[string]any{"command": exe, "args": args, "env": env}
-		cfg["mcpServers"] = servers
-		data, _ := json.MarshalIndent(cfg, "", "  ")
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
-		}
-		return path, fileutil.AtomicWrite(path, data, 0o600)
-	}
-	return "", fmt.Errorf("unknown agent %q", a.name)
-}
-
-func unregisterFromAgent(rec mcpInstallRecord) error {
-	switch rec.Agent {
-	case "claude-code":
-		out, err := runAgentCLI("claude", "mcp", "remove", "memo", "--scope", "user")
-		if err != nil {
-			return fmt.Errorf("claude mcp remove: %v: %s", err, strings.TrimSpace(string(out)))
-		}
-	case "codex":
-		out, err := runAgentCLI("codex", "mcp", "remove", "memo")
-		if err != nil {
-			return fmt.Errorf("codex mcp remove: %v: %s", err, strings.TrimSpace(string(out)))
-		}
-	case "agy":
-		data, err := os.ReadFile(rec.ConfigFile)
-		if err != nil {
-			return nil // already gone
-		}
-		cfg := map[string]any{}
-		if json.Unmarshal(data, &cfg) != nil {
-			return fmt.Errorf("%s is no longer valid JSON; remove the memo entry by hand", rec.ConfigFile)
-		}
-		if servers, ok := cfg["mcpServers"].(map[string]any); ok {
-			delete(servers, "memo")
-		}
-		out, _ := json.MarshalIndent(cfg, "", "  ")
-		return fileutil.AtomicWrite(rec.ConfigFile, out, 0o600)
-	}
-	return nil
-}
-
-// mcpInstall connects one agent. withSkill also writes the agent skill.
-func mcpInstall(ctx context.Context, c *replcli.Client, agentName string, port int, groups []string, memoryScope string, withSkill bool, out io.Writer) error {
-	a, ok := findAgent(agentName)
-	if !ok {
-		return fmt.Errorf("unknown agent %q (claude-code, codex, agy)", agentName)
-	}
-	recs, err := loadMCPInstalls()
-	if err != nil {
-		return err
-	}
-	if slices.ContainsFunc(recs, func(r mcpInstallRecord) bool { return r.Agent == a.name }) {
-		return fmt.Errorf("%s is already connected; run `memo mcp uninstall %s` first", a.label, a.name)
-	}
-	home, err := mcpHome()
-	if err != nil {
-		return err
-	}
-	client, token, _, err := c.CreateMCPClient(ctx, a.name, groups, memoryScope)
-	if err != nil {
-		return err
-	}
-	exe, args := bridgeCommand(port)
-	rec := mcpInstallRecord{Agent: a.name, ClientID: client.ID, At: time.Now().UTC()}
-	rec.ConfigFile, err = registerWithAgent(a, home, exe, args, token)
-	if err != nil {
-		// Do not leave a client behind whose token was never handed over.
-		_ = c.DeleteMCPClient(ctx, client.ID)
-		return err
-	}
-	if withSkill {
-		if dir := a.skillDir(home); dir != "" {
-			if path, err := writeSkill(dir); err != nil {
-				fmt.Fprintln(out, "  skill:", err)
-			} else {
-				rec.SkillFile = path
-			}
-		}
-	}
-	if err := saveMCPInstalls(append(recs, rec)); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "✓ %s → memo (%s) [%s]", a.label, client.ID, strings.Join(client.Groups, ","))
-	if rec.SkillFile != "" {
-		fmt.Fprintf(out, " + skill %s", rec.SkillFile)
+// printInstalled says what an install did, and what is left to do.
+func printInstalled(out io.Writer, r mcpinstall.Result) {
+	fmt.Fprintf(out, "✓ %s → memo (%s) [%s]", r.Label, r.ClientID, strings.Join(r.Groups, ","))
+	if r.SkillFile != "" {
+		fmt.Fprintf(out, " + skill %s", r.SkillFile)
 	}
 	fmt.Fprintln(out)
-	return nil
+	if r.Note != "" {
+		fmt.Fprintln(out, "  skill:", r.Note)
+	}
+	if m := r.Manual; m != nil {
+		fmt.Fprintf(out, "  ! Memo bu dosyaya yazmadı (%s).\n    Şunu elle ekle / Memo did not write to this file; add this yourself:\n    %s\n\n%s\n\n", m.Reason, m.File, m.Snippet)
+	}
 }
 
-// mcpUninstall disconnects the named agents (all when names is empty).
-func mcpUninstall(ctx context.Context, c *replcli.Client, names []string, out io.Writer) error {
-	recs, err := loadMCPInstalls()
-	if err != nil {
-		return err
-	}
-	var keep []mcpInstallRecord
-	var errs []error
-	for _, r := range recs {
-		if len(names) > 0 && !slices.Contains(names, r.Agent) {
-			keep = append(keep, r)
-			continue
-		}
-		if err := unregisterFromAgent(r); err != nil {
-			errs = append(errs, err)
-			keep = append(keep, r)
-			continue
-		}
-		if r.SkillFile != "" {
-			if data, err := os.ReadFile(r.SkillFile); err == nil && strings.Contains(string(data), skillMarker) {
-				_ = os.Remove(r.SkillFile)
-				_ = os.Remove(filepath.Dir(r.SkillFile)) // only if empty
-			}
-		}
-		if err := c.DeleteMCPClient(ctx, r.ClientID); err != nil {
-			fmt.Fprintf(out, "  %s: client %s: %v\n", r.Agent, r.ClientID, err)
-		}
-		fmt.Fprintf(out, "✓ %s disconnected\n", r.Agent)
-	}
-	if err := saveMCPInstalls(keep); err != nil {
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
-}
-
-// mcpSetup is the terminal wizard for people who use Memo only through
-// their agents (§10.6): turn MCP on, pick agents and memory scope, connect.
-func mcpSetup(port int, assumeYes bool, in io.Reader, out io.Writer) int {
-	home, err := mcpHome()
+// mcpInstallCmd connects the named agents and turns the server on if at least
+// one of them was connected.
+func mcpInstallCmd(ctx context.Context, c *replcli.Client, port int, names []string, o mcpinstall.Options, out io.Writer) int {
+	in, err := newMCPInstaller(c, port)
 	if err != nil {
 		fmt.Fprintln(out, "hata / error:", err)
 		return 1
 	}
+	code, connected := 0, 0
+	for _, name := range names {
+		r, err := in.Install(ctx, name, o)
+		if err != nil {
+			fmt.Fprintf(out, "✗ %s: %v\n", name, err)
+			code = 1
+			continue
+		}
+		connected++
+		printInstalled(out, r)
+	}
+	if connected == 0 {
+		return code
+	}
+	// Connecting an agent to a server that is off would leave it with a
+	// tool list that fails on the first call; install says what it wants.
+	if st, err := c.GetMCPStatus(ctx); err == nil && !st.Enabled {
+		if err := c.SetMCPEnabled(ctx, true); err != nil {
+			fmt.Fprintln(out, "hata / error: MCP sunucusu açılamadı / could not turn the MCP server on:", err)
+			return 1
+		}
+		fmt.Fprintln(out, "MCP sunucusu açıldı / MCP server enabled")
+	}
+	fmt.Fprintln(out, "Açık olan ajanı yeniden başlat / restart the agent if it is running.")
+	return code
+}
+
+// mcpUninstallCmd disconnects the named agents (all when names is empty).
+func mcpUninstallCmd(ctx context.Context, c *replcli.Client, port int, names []string, out io.Writer) int {
+	in, err := newMCPInstaller(c, port)
+	if err != nil {
+		fmt.Fprintln(out, "hata / error:", err)
+		return 1
+	}
+	removed, err := in.Uninstall(ctx, names)
+	code := 0
+	for _, r := range removed {
+		if r.Err != nil {
+			fmt.Fprintf(out, "✗ %s: %v\n", r.Label, r.Err)
+			code = 1
+			continue
+		}
+		fmt.Fprintf(out, "✓ %s: bağlantı kaldırıldı / disconnected\n", r.Label)
+		for _, note := range r.Notes {
+			fmt.Fprintln(out, "  -", note)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(out, "hata / error:", err)
+		return 1
+	}
+	if len(removed) == 0 {
+		fmt.Fprintln(out, "Bağlı ajan yok, kaldırılacak bir şey bulunamadı / no such agent is connected, nothing to remove")
+	}
+	return code
+}
+
+// mcpSetup is the terminal wizard for people who use Memo only through
+// their agents (§10.6): turn MCP on, pick agents, connect.
+func mcpSetup(port int, assumeYes bool, in io.Reader, out io.Writer) int {
 	client, err := ensureBackendRunning(port)
 	if err != nil {
 		fmt.Fprintln(out, "hata / error:", err)
@@ -341,22 +149,27 @@ func mcpSetup(port int, assumeYes bool, in io.Reader, out io.Writer) int {
 	if id, err := client.RegisterClient(ctx); err == nil {
 		defer func() { _ = client.UnregisterClient(context.Background(), id) }()
 	}
+	return mcpSetupWith(ctx, client, port, assumeYes, in, out)
+}
 
+func mcpSetupWith(ctx context.Context, client *replcli.Client, port int, assumeYes bool, in io.Reader, out io.Writer) int {
+	installer, err := newMCPInstaller(client, port)
+	if err != nil {
+		fmt.Fprintln(out, "hata / error:", err)
+		return 1
+	}
 	r := bufio.NewReader(in)
-	ask := func(q string, def bool) bool {
+	ask := func(q string) bool { // Enter means yes
 		if assumeYes {
-			return def
+			return true
 		}
-		hint := "[Y/n]"
-		if !def {
-			hint = "[y/N]"
+		fmt.Fprintf(out, "%s [Y/n] ", q)
+		line, err := r.ReadString('\n')
+		if err != nil && line == "" {
+			return false // no terminal to answer from
 		}
-		fmt.Fprintf(out, "%s %s ", q, hint)
-		line, _ := r.ReadString('\n')
 		switch strings.ToLower(strings.TrimSpace(line)) {
-		case "":
-			return def
-		case "y", "yes", "e", "evet":
+		case "", "y", "yes", "e", "evet":
 			return true
 		}
 		return false
@@ -368,33 +181,55 @@ func mcpSetup(port int, assumeYes bool, in io.Reader, out io.Writer) int {
 		return 1
 	}
 	fmt.Fprintln(out, "✓ MCP sunucusu açık / MCP server on")
+	fmt.Fprintln(out, "  Bağlanan ajan web'de arar, takvimini görür, genel hafızanı okur ve oraya yazar.")
+	fmt.Fprintln(out, "  A connected agent can search the web, see your calendar, and read and add to your general memory.")
+	fmt.Fprintln(out, "  İzinler / permissions: memo mcp client update <id> --groups ...")
 
-	// Memory is read and written without asking (the memory group carries
-	// memory_save), and the general memory is open outside projects.
-	memory := mcpserver.MemoryScopeGeneral
-	var groups []string // nil: DefaultGroups
-	withSkill := ask("Ajanlara 'Memo kullanma' skill'i kurulsun mu? / Install the 'using Memo' skill for agents?", true)
-
-	installed, failed := 0, 0
-	for _, a := range mcpAgents {
-		if !a.detect(home) {
+	states, err := installer.States(ctx)
+	if err != nil {
+		fmt.Fprintln(out, "hata / error:", err)
+		return 1
+	}
+	withSkill, asked := false, false
+	connected, failed := 0, 0
+	for _, st := range states {
+		if st.Connected && st.Problem == "" {
+			fmt.Fprintf(out, "✓ %s: zaten bağlı / already connected\n", st.Label)
+			connected++
 			continue
 		}
-		if !ask(fmt.Sprintf("%s bağlansın mı? / Connect %s?", a.label, a.label), true) {
+		if !ask(fmt.Sprintf("%s bağlansın mı? / Connect %s?", st.Label, st.Label)) {
 			continue
 		}
-		if err := mcpInstall(ctx, client, a.name, port, groups, memory, withSkill, out); err != nil {
-			fmt.Fprintf(out, "✗ %s: %v\n", a.label, err)
+		if a := st.Agent; !asked && (a == "claude-code" || a == "codex") {
+			withSkill, asked = ask("  Ajan Memo'yu ne zaman kullanacağını bilsin diye küçük bir skill kurulsun mu? / Install a small skill that tells the agent when to use Memo?"), true
+		}
+		res, err := installer.Install(ctx, st.Agent, mcpinstall.Options{Skill: withSkill})
+		if err != nil {
+			fmt.Fprintf(out, "✗ %s: %v\n", st.Label, err)
 			failed++
 			continue
 		}
-		installed++
+		printInstalled(out, res)
+		connected++
 	}
-	if installed == 0 && failed == 0 {
-		fmt.Fprintln(out, "Bağlanacak ajan bulunamadı / no agent found. Elle / by hand: memo mcp client create <name>")
-	}
-	if failed > 0 {
+	switch {
+	case failed > 0:
 		return 1
+	case len(states) == 0:
+		fmt.Fprintf(out, "Bağlanacak ajan bulunamadı / no agent found. Tanınanlar / known: %s.\nElle / by hand: memo mcp client create <name>\n", strings.Join(mcpinstall.Names(), ", "))
+	case connected == 0:
+		fmt.Fprintln(out, "Hiçbir ajan bağlanmadı. Soruları terminalde yanıtla ya da --yes ver / no agent was connected. Answer the questions in a terminal, or pass --yes.")
+	default:
+		fmt.Fprintln(out, "\nTamam. Ajanı yeniden başlat ve sor: \"Memo benim hakkımda ne biliyor?\"\nDone. Restart the agent and ask: \"What does Memo know about me?\"")
 	}
 	return 0
+}
+
+// refreshMCPSkills updates the installed skills after an update of Memo. It
+// runs with every bridge an agent starts, so it must stay silent and quick.
+func refreshMCPSkills() {
+	if err := mcpinstall.RefreshSkills(mcpInstallsPath()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintln(os.Stderr, "memo mcp: skill:", err)
+	}
 }

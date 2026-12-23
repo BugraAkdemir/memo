@@ -146,9 +146,18 @@ func TestStepEightCommunicationToolsCommitmentsDevStatusAndAttachments(t *testin
 		From:        "ali@example.com",
 		Subject:     "Davet",
 		Attachments: []mail.AttachmentInfo{{PartID: "2", Filename: "../invite.ics", ContentType: "text/calendar", Size: 24, Data: []byte("BEGIN:VCALENDAR\r\nEND:VCALENDAR")}},
-	})
+	}, 0)
 	if !strings.Contains(readOut, "attachments") || !strings.Contains(readOut, "invite.ics") || strings.Contains(readOut, "BEGIN:VCALENDAR") {
 		t.Fatalf("unexpected mail_read attachment metadata: %s", readOut)
+	}
+	// A mail is read as text, a long one in parts.
+	long := &mail.MessageDetail{SeqNum: 8, From: "news@example.com", TextBody: "Cannot show this mail.",
+		HTMLBody: "<style>p{}</style><p>" + strings.Repeat("a", maxMailPart) + "END</p>"}
+	if first := formatMailReadResult(long, 0); strings.Contains(first, "style") || strings.Contains(first, "END") || !strings.Contains(first, "offset=20000") {
+		t.Fatalf("first part of a long mail: ...%s", first[len(first)-300:])
+	}
+	if rest := formatMailReadResult(long, maxMailPart); !strings.Contains(rest, "END") || strings.Contains(rest, "offset=") {
+		t.Fatalf("rest of a long mail: %s", rest)
 	}
 	attOut, err := saveAndFormatMailAttachment(7, &mail.AttachmentInfo{PartID: "2", Filename: "../invite.ics", ContentType: "text/calendar", Size: 24, Data: []byte("BEGIN:VCALENDAR\nEND:VCALENDAR")})
 	if err != nil || !strings.Contains(attOut, "BEGIN:VCALENDAR") || !strings.Contains(attOut, "untrusted_external_message") {

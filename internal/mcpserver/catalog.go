@@ -5,6 +5,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -60,10 +61,17 @@ func textResource(uri, text string) *mcp.ReadResourceResult {
 
 // addCatalog registers the prompts and resources the client's groups grant.
 func addCatalog(srv *mcp.Server, b Backend, c Client) {
+	seen := map[string]bool{}
+	if hasGroup(c, GroupMemory) {
+		addMemoryPrompts(srv, b, c)
+		seen[promptStart], seen[promptWrapUp] = true, true
+	}
 	if hasGroup(c, GroupSkills) {
-		seen := map[string]bool{}
 		for _, sp := range b.SkillPrompts() {
 			name := promptName(sp.Name)
+			if name == promptStart || name == promptWrapUp {
+				name = "skill-" + name // Memo's own prompts have these names
+			}
 			if name == "" || seen[name] || strings.TrimSpace(sp.Instructions) == "" {
 				continue
 			}
@@ -73,7 +81,7 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 				Title:       sp.Name,
 				Description: sp.Description,
 				Arguments:   []*mcp.PromptArgument{{Name: "request", Description: "What to apply the skill to (optional)"}},
-			}, skillPromptHandler(sp))
+			}, skillPromptHandler(b, c, sp))
 		}
 	}
 	if hasGroup(c, GroupMemory) {
@@ -84,7 +92,11 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 			Description: "Facts the user explicitly asked Memo to remember (scoped like memory_known_facts).",
 			MIMEType:    "text/plain",
 		}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-			a := resolveMemoryAccess(ctx, b, c, req.Session)
+			cur, ok := currentClient(b, c)
+			if !ok || !hasGroup(cur, GroupMemory) {
+				return nil, errors.New(noLongerAllowed)
+			}
+			a := resolveMemoryAccess(ctx, b, cur, req.Session)
 			if r := memoryPrecheck(b, a); r != nil {
 				return textResource(req.Params.URI, r.Content[0].(*mcp.TextContent).Text), nil
 			}
@@ -103,19 +115,25 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 			Description: "The user's calendar events for today.",
 			MIMEType:    "text/plain",
 		}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			if cur, ok := currentClient(b, c); !ok || !hasGroup(cur, GroupCalendar) {
+				return nil, errors.New(noLongerAllowed)
+			}
 			today := time.Now().Format("2006-01-02")
 			args, _ := json.Marshal(map[string]string{"from": today, "to": today})
 			text, err := b.CallTool(ctx, SessionID(c), "get_calendar_events", args)
 			if err != nil {
 				return nil, err
 			}
-			return textResource(req.Params.URI, text), nil
+			return textResource(req.Params.URI, fenceUntrusted(untrustedSource("get_calendar_events"), text)), nil
 		})
 	}
 }
 
-func skillPromptHandler(sp SkillPrompt) mcp.PromptHandler {
+func skillPromptHandler(b Backend, c Client, sp SkillPrompt) mcp.PromptHandler {
 	return func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		if cur, ok := currentClient(b, c); !ok || !hasGroup(cur, GroupSkills) {
+			return nil, errors.New(noLongerAllowed)
+		}
 		text := fmt.Sprintf("Follow the user's Memo skill %q.\n\n%s", sp.Name, strings.TrimSpace(sp.Instructions))
 		if r := strings.TrimSpace(req.Params.Arguments["request"]); r != "" {
 			text += "\n\nApply it to: " + r

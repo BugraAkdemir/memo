@@ -107,6 +107,8 @@ YÖNETİM / MANAGEMENT (SSH-only self-hosted kurulum için / for SSH-only self-h
   memo agent status|enable|disable|...      agent modu / agent (tool-use) mode
   memo telemetry status|preview|on|off|...  isteğe bağlı anonim günlük özet / the optional anonymous daily summary
   memo model list|search|download|start|... yerel/embedding modelleri / local & embedding models
+  memo mcp setup|doctor|install|uninstall   Claude Code, Codex, Cursor… Memo'yu kullansın / let your coding agents use Memo
+  memo project init|status [klasör/folder]  klasöre kendi hafızasını ver / give a folder a memory of its own
                               Her biri için kullanım detayı: argümansız çalıştır, ör. "memo provider"
                               Full usage for any of these: run with no arguments, e.g. "memo provider"
 

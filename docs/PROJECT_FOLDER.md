@@ -14,6 +14,8 @@ memory of its own. Design record: `docs/plans/PLAN_project_folders.md`.
   That file points on to the project's `AGENTS.md`, `handoff.md` and `.memo/notes.md`.
   None of these files is pasted into the prompt; the model reads them with its tools
   when it needs them, so the prompt stays small and cache-friendly.
+- From a terminal `memo project init [folder]` does the same, for people who use Memo
+  only from other agents; `memo project status` says which project a folder belongs to.
 - Project skills are added with `/skill add <source>` (see below).
 
 ## What is created

@@ -17,7 +17,7 @@ import (
 func TestReadingOldMailPreservesSentDateAndDoesNotRebaseTomorrow(t *testing.T) {
 	sent := time.Date(2026, 10, 31, 23, 50, 0, 0, time.FixedZone("TRT", 3*3600))
 	detail := &mail.MessageDetail{From: "friend@example.com", Subject: "Acil toplantı", TextBody: "Yarın saat 12:00", Date: sent.Format(time.RFC1123Z), Timestamp: sent}
-	read := formatMailReadResult(detail)
+	read := formatMailReadResult(detail, 0)
 	memory, _ := mail.FormatMailForMemory(mail.Account{}, detail, mail.TriageDecision{})
 	for _, s := range []string{read, memory} {
 		if !strings.Contains(s, "2026-10-31T23:50:00+03:00") || !strings.Contains(s, "Yarın saat 12:00") {
@@ -26,7 +26,7 @@ func TestReadingOldMailPreservesSentDateAndDoesNotRebaseTomorrow(t *testing.T) {
 	}
 	detail.Timestamp = time.Time{}
 	detail.Date = ""
-	if got := formatMailReadResult(detail); strings.Contains(got, "sent_at") || strings.Contains(got, "0001-") {
+	if got := formatMailReadResult(detail, 0); strings.Contains(got, "sent_at") || strings.Contains(got, "0001-") {
 		t.Fatal("invented mail date", got)
 	}
 	tomorrow := time.Date(2026, 11, 1, 9, 0, 0, 0, sent.Location())

@@ -21,6 +21,9 @@ func TestAgentSkill_NamesOnlyRealTools(t *testing.T) {
 			known[name] = true
 		}
 	}
+	for _, name := range alwaysTools {
+		known[name] = true
+	}
 	re := regexp.MustCompile("`([a-z]+(?:_[a-z]+)+)`")
 	seen := 0
 	for _, m := range re.FindAllStringSubmatch(AgentSkill, -1) {

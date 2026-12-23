@@ -51,10 +51,25 @@ func (b mcpBackend) Authenticate(token string) (mcpserver.Client, bool) {
 	defer b.a.cfgMu.RUnlock()
 	for _, c := range b.a.cfg.MCP.Clients {
 		if remoteauth.VerifyTokenHash(c.TokenHash, token) {
-			return mcpserver.Client{ID: c.ID, Name: c.Name, Groups: slices.Clone(c.Groups), MemoryScope: c.MemoryScope}, true
+			return mcpClient(c), true
 		}
 	}
 	return mcpserver.Client{}, false
+}
+
+func (b mcpBackend) ClientByID(id string) (mcpserver.Client, bool) {
+	b.a.cfgMu.RLock()
+	defer b.a.cfgMu.RUnlock()
+	for _, c := range b.a.cfg.MCP.Clients {
+		if c.ID == id {
+			return mcpClient(c), true
+		}
+	}
+	return mcpserver.Client{}, false
+}
+
+func mcpClient(c config.MCPClient) mcpserver.Client {
+	return mcpserver.Client{ID: c.ID, Name: c.Name, Groups: slices.Clone(c.Groups), MemoryScope: c.MemoryScope}
 }
 
 func (b mcpBackend) ToolSpec(name string) (mcpserver.ToolSpec, bool) {
@@ -77,7 +92,10 @@ func (b mcpBackend) ToolSpec(name string) (mcpserver.ToolSpec, bool) {
 // only with the user's approval for that very call (mcpserver.approve,
 // marked by mcpserver.Approved). A second line of defence behind the
 // mcpserver handler: whatever reaches CallTool without it is refused.
-var errMCPNotApproved = errors.New("this Memo tool runs only with the user's approval for the call")
+var (
+	errMCPNotApproved = errors.New("this Memo tool runs only with the user's approval for the call")
+	errMCPNoCalendar  = errors.New("Memo's calendar is not open; restarting Memo may help")
+)
 
 func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args json.RawMessage) (string, error) {
 	ex := b.a.agentExecutor
@@ -115,23 +133,52 @@ func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args j
 
 // MCPApproval is one MCP call waiting for the user's answer in Memo.
 type MCPApproval struct {
-	ID        string    `json:"id"`
-	Client    string    `json:"client"`
-	Tool      string    `json:"tool"`
-	Message   string    `json:"message"`
-	CreatedAt time.Time `json:"created_at"`
-	answer    chan bool
+	ID     string `json:"id"`
+	Client string `json:"client"`
+	Tool   string `json:"tool"`
+	// Message is the whole question as text in the UI language; Fields are
+	// its parts, for a window that labels them itself.
+	Message   string                    `json:"message"`
+	Fields    []mcpserver.ApprovalField `json:"fields"`
+	CreatedAt time.Time                 `json:"created_at"`
+	// ExpiresIn is how many seconds the call still waits. Seconds and not a
+	// time: the phone's clock may differ from this machine's.
+	ExpiresIn int `json:"expires_in"`
+
+	deadline time.Time
+	answer   chan bool
+}
+
+// view is what leaves the backend, with the time left as of now.
+func (ap *MCPApproval) view() MCPApproval {
+	v := *ap
+	v.answer = nil
+	v.ExpiresIn = max(0, int(time.Until(ap.deadline).Round(time.Second).Seconds()))
+	return v
+}
+
+// mcpEndedApproval remembers why an approval is no longer waiting, so a late
+// answer can be told so.
+type mcpEndedApproval struct {
+	id  string
+	why error
 }
 
 // RequestApproval queues the call, tells the UI ("mcp:approval_request"),
-// and waits for ResolveMCPApproval or ctx's deadline (a refusal).
-func (b mcpBackend) RequestApproval(ctx context.Context, c mcpserver.Client, tool string, args json.RawMessage) (bool, error) {
+// and waits for ResolveMCPApproval or ctx's deadline.
+func (b mcpBackend) RequestApproval(ctx context.Context, c mcpserver.Client, r mcpserver.ApprovalRequest) (mcpserver.ApprovalAnswer, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return mcpserver.ApprovalRefused, errors.New("an approval needs a deadline")
+	}
 	ap := &MCPApproval{
 		ID:        remoteauth.GenerateDeviceID(),
 		Client:    c.Name,
-		Tool:      tool,
-		Message:   mcpserver.ApprovalMessage(c.Name, tool, args),
+		Tool:      r.Tool,
+		Message:   r.Message,
+		Fields:    r.Fields,
 		CreatedAt: time.Now(),
+		deadline:  deadline,
 		answer:    make(chan bool, 1),
 	}
 	b.a.mcpApprovalsMu.Lock()
@@ -140,21 +187,51 @@ func (b mcpBackend) RequestApproval(ctx context.Context, c mcpserver.Client, too
 	}
 	b.a.mcpApprovals[ap.ID] = ap
 	b.a.mcpApprovalsMu.Unlock()
-	defer func() {
-		b.a.mcpApprovalsMu.Lock()
-		delete(b.a.mcpApprovals, ap.ID)
-		b.a.mcpApprovalsMu.Unlock()
-	}()
 
-	if ev, err := json.Marshal(ap); err == nil {
+	// Without the text: events are logged, and a mail does not belong there.
+	if ev, err := json.Marshal(map[string]string{"id": ap.ID, "client": ap.Client, "tool": ap.Tool}); err == nil {
 		b.a.emitEvent("mcp:approval_request", string(ev))
 	}
-	select {
-	case ok := <-ap.answer:
-		return ok, nil
-	case <-ctx.Done():
-		return false, nil
+	answered := func(yes bool) (mcpserver.ApprovalAnswer, error) {
+		if yes {
+			return mcpserver.ApprovalGranted, nil
+		}
+		return mcpserver.ApprovalRefused, nil
 	}
+	select {
+	case yes := <-ap.answer:
+		return answered(yes)
+	case <-ctx.Done():
+		// Whoever takes the call off the list decides how it ended: a person
+		// told "approved" must not meet a call that has just expired.
+		if _, err := b.a.endMCPApproval(ap.ID, mcpserver.ErrApprovalExpired); err != nil {
+			return answered(<-ap.answer)
+		}
+		return mcpserver.ApprovalExpired, nil
+	}
+}
+
+// endMCPApproval takes a waiting call off the list. If it is not waiting any
+// more, the error says why.
+func (a *App) endMCPApproval(id string, why error) (*MCPApproval, error) {
+	a.mcpApprovalsMu.Lock()
+	defer a.mcpApprovalsMu.Unlock()
+	ap, ok := a.mcpApprovals[id]
+	if !ok {
+		for _, e := range a.mcpApprovalsEnded {
+			if e.id == id {
+				return nil, e.why
+			}
+		}
+		// Unknown after a restart: the agent that asked is gone too.
+		return nil, mcpserver.ErrApprovalExpired
+	}
+	delete(a.mcpApprovals, id)
+	a.mcpApprovalsEnded = append(a.mcpApprovalsEnded, mcpEndedApproval{id, why})
+	if extra := len(a.mcpApprovalsEnded) - 50; extra > 0 {
+		a.mcpApprovalsEnded = slices.Delete(a.mcpApprovalsEnded, 0, extra)
+	}
+	return ap, nil
 }
 
 // ListMCPApprovals returns the calls waiting for an answer, oldest first.
@@ -163,7 +240,7 @@ func (a *App) ListMCPApprovals() []MCPApproval {
 	defer a.mcpApprovalsMu.Unlock()
 	out := make([]MCPApproval, 0, len(a.mcpApprovals))
 	for _, ap := range a.mcpApprovals {
-		out = append(out, MCPApproval{ID: ap.ID, Client: ap.Client, Tool: ap.Tool, Message: ap.Message, CreatedAt: ap.CreatedAt})
+		out = append(out, ap.view())
 	}
 	slices.SortFunc(out, func(x, y MCPApproval) int { return x.CreatedAt.Compare(y.CreatedAt) })
 	return out
@@ -173,20 +250,32 @@ func (a *App) ListMCPApprovals() []MCPApproval {
 // import this package.
 func (a *App) MCPApprovalsJSON() any { return a.ListMCPApprovals() }
 
-// ResolveMCPApproval answers a waiting call.
+// ResolveMCPApproval answers a waiting call. The error is
+// mcpserver.ErrApprovalExpired or ErrApprovalAnswered when it no longer
+// waits: the answer had no effect, and the user has to be told.
 func (a *App) ResolveMCPApproval(id string, approve bool) error {
-	a.mcpApprovalsMu.Lock()
-	ap, ok := a.mcpApprovals[id]
-	a.mcpApprovalsMu.Unlock()
-	if !ok {
-		return fmt.Errorf("no pending MCP approval %q (answered already, or timed out)", id)
+	ap, err := a.endMCPApproval(id, mcpserver.ErrApprovalAnswered)
+	if err != nil {
+		return err
 	}
-	select {
-	case ap.answer <- approve:
-	default: // answered twice; the first answer stands
-	}
+	ap.answer <- approve // buffered, and only the one who ended it sends
 	return nil
 }
+
+func (b mcpBackend) MailAccount(id string) string {
+	for _, acct := range b.a.MailListAccounts() {
+		if acct.ID == id {
+			return acct.Email
+		}
+	}
+	return ""
+}
+
+func (b mcpBackend) ResolveChat(chat string) (string, string, error) {
+	return tools.FindWhatsAppChat(chat)
+}
+
+func (b mcpBackend) Localize(tr, en string) string { return b.a.t(tr, en) }
 
 // SkillPrompts offers the user's installed Memo skills as MCP prompts.
 func (b mcpBackend) SkillPrompts() []mcpserver.SkillPrompt {
@@ -214,6 +303,14 @@ func (a *App) GetMCPStatus() (enabled bool, clients []config.MCPClient, groups [
 	if clients == nil {
 		clients = []config.MCPClient{}
 	}
+	for i := range clients {
+		// Older clients are stored with "none" or nothing, which has meant
+		// the general memory since December 2026. Say what they really get.
+		if s := clients[i].MemoryScope; s == "" || s == mcpserver.MemoryScopeNone {
+			clients[i].MemoryScope = mcpserver.MemoryScopeGeneral
+		}
+		clients[i].LastUsedAt = a.mcpUsed.last(clients[i].ID)
+	}
 	return a.cfg.MCP.Enabled, clients, mcpserver.KnownGroups()
 }
 
@@ -230,28 +327,52 @@ func (a *App) SetMCPEnabled(enabled bool) error {
 	return config.Save(a.cfg)
 }
 
+// checkMCPMemoryScope accepts the scopes a client can be given now. "none" is
+// refused although stored clients may carry it: it no longer keeps anybody
+// away from the memory, and whoever asks for it wants exactly that.
+func checkMCPMemoryScope(scope string) error {
+	if scope == mcpserver.MemoryScopeNone {
+		return errors.New("memory scope \"none\" does not exist any more; to keep the agent away from your memory, leave out the memory group")
+	}
+	if !mcpserver.ValidMemoryScope(scope) {
+		return fmt.Errorf("unknown memory scope %q (general or all)", scope)
+	}
+	return nil
+}
+
+func checkMCPGroups(groups []string) error {
+	if len(groups) == 0 {
+		return errors.New("a client needs at least one tool group")
+	}
+	for _, g := range groups {
+		if !mcpserver.KnownGroup(g) {
+			return fmt.Errorf("unknown tool group %q", g)
+		}
+	}
+	return nil
+}
+
 // CreateMCPClient registers a new MCP client and returns its token. The
-// token is shown this once; only its hash is persisted. An empty groups
-// list means mcpserver.DefaultGroups; an empty memoryScope means
+// token is shown this once; only its hash is persisted. nil groups mean
+// mcpserver.DefaultGroups, an empty list is an error: somebody who ticked
+// nothing must not get the defaults. An empty memoryScope means
 // mcpserver.MemoryScopeGeneral.
 func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) (config.MCPClient, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return config.MCPClient{}, "", errors.New("client name is required")
 	}
-	if !mcpserver.ValidMemoryScope(memoryScope) {
-		return config.MCPClient{}, "", fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)
+	if err := checkMCPMemoryScope(memoryScope); err != nil {
+		return config.MCPClient{}, "", err
 	}
 	if memoryScope == "" {
 		memoryScope = mcpserver.MemoryScopeGeneral
 	}
-	if len(groups) == 0 {
+	if groups == nil {
 		groups = slices.Clone(mcpserver.DefaultGroups)
 	}
-	for _, g := range groups {
-		if !mcpserver.KnownGroup(g) {
-			return config.MCPClient{}, "", fmt.Errorf("unknown tool group %q", g)
-		}
+	if err := checkMCPGroups(groups); err != nil {
+		return config.MCPClient{}, "", err
 	}
 	token := "memo-mcp-" + strings.TrimPrefix(remoteauth.GenerateDeviceToken(), "memo-")
 	client := config.MCPClient{
@@ -275,20 +396,16 @@ func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) 
 // UpdateMCPClient changes what an existing client may use, keeping its id
 // and token, so granting e.g. memory_write does not mean re-installing the
 // agent. A nil groups keeps the current groups; an empty memoryScope keeps
-// the current scope. The change applies from the agent's next MCP session
-// (Authenticate reads the config on every request).
+// the current scope. What is taken away stops working at once, also for a
+// connected agent (every call looks its rights up, see ClientByID); a new
+// tool shows up when the agent opens its next MCP session.
 func (a *App) UpdateMCPClient(id string, groups []string, memoryScope string) (config.MCPClient, error) {
-	if !mcpserver.ValidMemoryScope(memoryScope) {
-		return config.MCPClient{}, fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)
+	if err := checkMCPMemoryScope(memoryScope); err != nil {
+		return config.MCPClient{}, err
 	}
 	if groups != nil {
-		if len(groups) == 0 {
-			return config.MCPClient{}, errors.New("a client needs at least one tool group")
-		}
-		for _, g := range groups {
-			if !mcpserver.KnownGroup(g) {
-				return config.MCPClient{}, fmt.Errorf("unknown tool group %q", g)
-			}
+		if err := checkMCPGroups(groups); err != nil {
+			return config.MCPClient{}, err
 		}
 	}
 	a.cfgMu.Lock()
@@ -371,24 +488,31 @@ func toMCPItems(rs []memory.MemoryResult, limit int) []mcpserver.MemoryItem {
 		if len(out) == limit {
 			break
 		}
-		out = append(out, mcpserver.MemoryItem{Content: r.Content, Date: r.Timestamp, Tags: r.Tags})
+		it := mcpserver.MemoryItem{Content: r.Content, Date: r.Timestamp, Tags: r.Tags, Kind: mcpMemoryKind(r), Match: mcpMemoryMatch(r)}
+		if r.Source == "explicit" && r.Importance == 5 {
+			it.ID = mcpserver.MemoryID(r.ID) // pinned: what ListPinned lists
+		}
+		out = append(out, it)
 	}
 	return out
 }
 
 func (b mcpBackend) SearchMemory(ctx context.Context, acc mcpserver.MemoryAccess, query string, limit int) ([]mcpserver.MemoryItem, error) {
+	search := &mcpSearch{a: b.a, query: query, limit: limit}
 	if acc.All {
 		return b.searchPools(acc, limit, func(sc memory.Scope) ([]memory.MemoryResult, error) {
-			return b.a.retrieveMemory(ctx, sc, query), nil
+			return search.in(ctx, sc)
 		})
 	}
 	sc, err := mcpMemoryScope(acc)
 	if err != nil {
 		return nil, err
 	}
-	// The same retrieval a chat turn uses: semantic search with the FTS5
-	// fallback when no embedding backend is up, pinned facts merged first.
-	return toMCPItems(b.a.retrieveMemory(ctx, sc, query), limit), nil
+	rs, err := search.in(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	return toMCPItems(rs, limit), nil
 }
 
 func (b mcpBackend) KnownFacts(ctx context.Context, acc mcpserver.MemoryAccess, limit int) ([]mcpserver.MemoryItem, error) {
@@ -412,30 +536,11 @@ func (b mcpBackend) pinnedFacts(ctx context.Context, sc memory.Scope) ([]memory.
 	b.a.storeMu.RLock()
 	defer b.a.storeMu.RUnlock()
 	if b.a.store == nil {
-		return nil, errors.New("memory store not initialized")
+		return nil, errMCPMemoryNotReady
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return b.a.store.GetPinnedFacts(ctx, sc)
-}
-
-func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, content string, tags []string) error {
-	sc, err := mcpMemoryScope(acc)
-	if err != nil {
-		return err
-	}
-	b.a.storeMu.Lock()
-	defer b.a.storeMu.Unlock()
-	if b.a.store == nil {
-		return errors.New("memory store not initialized")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if err := b.a.store.SaveExplicit(ctx, sc, content, strings.Join(tags, ",")); err != nil {
-		return err
-	}
-	b.a.notifyMemoryNotes()
-	return nil
 }
 
 // ── media and ask_memo (mcpserver.MediaBackend) ──────────────────────────

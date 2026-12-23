@@ -23,6 +23,9 @@ type Page struct {
 	URL     string
 	Title   string
 	Content string
+	// Full is the whole page, Content its first maxFetchContentRunes: the
+	// fetch_page tool hands a long page out in parts.
+	Full string
 	// UsedBrowser, bu içeriğin hızlı statik istekle mi yoksa headless
 	// tarayıcı fallback'iyle mi geldiğini belirtir — çağıran taraf (örn.
 	// fetchpage.go) bunu modele iletip modelin "SSR mi JS mi" diye tahmin
@@ -100,5 +103,5 @@ func Fetch(ctx context.Context, url string) (*Page, error) {
 	// growing it quickly and keeping copies of whatever the pages contained.
 	logx.Info("WEBSEARCH: fetch content preview", "url", url, "preview", truncate.Text(content, maxFetchLogPreviewRunes))
 
-	return &Page{URL: page.URL, Title: page.Title, Content: content, UsedBrowser: usedBrowser}, nil
+	return &Page{URL: page.URL, Title: page.Title, Content: content, Full: page.Content, UsedBrowser: usedBrowser}, nil
 }

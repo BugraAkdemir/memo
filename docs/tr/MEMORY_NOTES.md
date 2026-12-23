@@ -49,7 +49,7 @@ Klasöre istediğin kadar not ekleyebilirsin; Memo içindeki her `.md`'yi okur v
 # MCP sunucusu
 Dış ajanlar Memo'yu MCP ile kullanır. Ayrıntı: docs/MCP.md
 
-- MCP araçları gruplara ayrılır, varsayılanlar yalnız okur #karar ^m-2b91c0
+- MCP araçları gruplara ayrılır, gönderme varsayılan olarak hiç açık değil #karar ^m-2b91c0
 - Güvenlik ayarları MCP'den hiçbir zaman değiştirilemez #kural ^m-7ad4e3
 - (ai: claude-code · 2026-12-03) [[Codex]] MCP roots göndermiyor; çalışma klasörünü köprü bildirir ^m-c03f11
 ```

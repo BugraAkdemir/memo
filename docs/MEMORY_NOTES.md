@@ -49,7 +49,7 @@ parent: "[[memo]]"
 # MCP server
 Other agents use Memo over MCP. Details: docs/MCP.md
 
-- MCP tools come in groups; the default ones only read #decision ^m-2b91c0
+- MCP tools come in groups; sending is never on by default #decision ^m-2b91c0
 - Security settings can never be switched over MCP #rule ^m-7ad4e3
 - (ai: claude-code · 2026-12-03) [[Codex]] sends no MCP roots; the bridge reports the workdir ^m-c03f11
 ```

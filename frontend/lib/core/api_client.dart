@@ -1182,7 +1182,7 @@ class MemoApiClient {
     );
   }
 
-  // ── MCP server (Settings › Developer › MCP) ─────────────────────────────
+  // ── MCP server (Developer › Connect your agents) ────────────────────────
 
   Future<McpStatus> getMcpStatus() async {
     final res = await _dio.get('/api/mcp/config');
@@ -1206,8 +1206,33 @@ class MemoApiClient {
     return McpCreatedClient.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
+  /// Changes what a client may do; its token stays the same.
+  Future<void> updateMcpClient(String id, {required List<String> groups, required String memoryScope}) async {
+    await _dio.patch(
+      '/api/mcp/clients/${Uri.encodeComponent(id)}',
+      data: {'groups': groups, 'memory_scope': memoryScope},
+    );
+  }
+
   Future<void> deleteMcpClient(String id) async {
     await _dio.delete('/api/mcp/clients/${Uri.encodeComponent(id)}');
+  }
+
+  /// The coding agents on the computer Memo runs on.
+  Future<McpAgents> getMcpAgents() async {
+    final res = await _dio.get('/api/mcp/agents');
+    return McpAgents.fromJson(_guard<Map<String, dynamic>>(res.data));
+  }
+
+  /// Connects an agent, or repairs its connection, and turns the MCP server
+  /// on. Runs the agent's own command, which can take a while.
+  Future<McpConnected> connectMcpAgent(String agent) async {
+    final res = await _dio.post('/api/mcp/agents/${Uri.encodeComponent(agent)}');
+    return McpConnected.fromJson(_guard<Map<String, dynamic>>(res.data));
+  }
+
+  Future<void> disconnectMcpAgent(String agent) async {
+    await _dio.delete('/api/mcp/agents/${Uri.encodeComponent(agent)}');
   }
 
   /// Memory notes: the folders holding Memo's important memory as

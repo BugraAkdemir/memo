@@ -11,12 +11,14 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"memo/internal/logx"
+	"memo/internal/mcpinstall"
 	"memo/internal/mcpserver"
 	"memo/internal/replcli"
 )
@@ -25,6 +27,8 @@ import (
 //
 //	memo mcp [serve]                 stdio bridge an agent spawns (Codex, agy…)
 //	memo mcp status|enable|disable   the server switch
+//	memo mcp setup|install|uninstall connect agents (cli_mcp_install.go)
+//	memo mcp doctor                  what is wrong and how to fix it
 //	memo mcp client create <name> [--groups web]
 //	memo mcp client list
 //	memo mcp client delete <id>
@@ -59,15 +63,24 @@ func runMCPCommand(args []string) int {
 	if err := fs.Parse(flagArgs); err != nil {
 		return 1
 	}
+	emptyGroups := false
+	fs.Visit(func(f *flag.Flag) { emptyGroups = emptyGroups || f.Name == "groups" && len(splitCSV(*groups)) == 0 })
+	if emptyGroups {
+		// Not the same as leaving it out, which gives the default groups.
+		fmt.Fprintln(os.Stderr, "--groups en az bir grup ister / --groups needs at least one group")
+		return 1
+	}
 
 	switch verb {
 	case "serve":
 		return mcpServeCmd(*port, firstNonEmpty(*token, os.Getenv("MEMO_MCP_TOKEN")), !*noStart)
 	case "setup":
 		return mcpSetup(*port, *yes, os.Stdin, os.Stdout)
+	case "doctor":
+		return mcpDoctorCmd(*port)
 	case "install", "uninstall":
 		if verb == "install" && len(positional) == 0 {
-			fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general|all] [--no-skill]")
+			fmt.Fprintf(os.Stderr, "kullanım / usage: memo mcp install <%s>... [--groups ...] [--memory general|all] [--no-skill]\n", strings.Join(mcpinstall.Names(), "|"))
 			return 1
 		}
 		c, err := ensureBackendRunning(*port)
@@ -78,31 +91,9 @@ func runMCPCommand(args []string) int {
 		ictx, icancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer icancel()
 		if verb == "uninstall" {
-			if err := mcpUninstall(ictx, c, positional, os.Stdout); err != nil {
-				fmt.Fprintln(os.Stderr, "hata / error:", err)
-				return 1
-			}
-			return 0
+			return mcpUninstallCmd(ictx, c, *port, positional, os.Stdout)
 		}
-		code := 0
-		for _, agent := range positional {
-			if err := mcpInstall(ictx, c, agent, *port, splitCSV(*groups), *memScope, !*noSkill, os.Stdout); err != nil {
-				fmt.Fprintf(os.Stderr, "✗ %s: %v\n", agent, err)
-				code = 1
-			}
-		}
-		// Connecting an agent to a server that is off would leave it with a
-		// tool list that fails on the first call; install says what it wants.
-		if code == 0 {
-			if st, err := c.GetMCPStatus(ictx); err == nil && !st.Enabled {
-				if err := c.SetMCPEnabled(ictx, true); err != nil {
-					fmt.Fprintln(os.Stderr, "hata / error: MCP sunucusu açılamadı / could not turn the MCP server on:", err)
-					return 1
-				}
-				fmt.Println("MCP sunucusu açıldı / MCP server enabled")
-			}
-		}
-		return code
+		return mcpInstallCmd(ictx, c, *port, positional, mcpinstall.Options{Groups: splitCSV(*groups), Scope: *memScope, Skill: !*noSkill}, os.Stdout)
 	}
 
 	// Pending approvals live only in a running backend, so those verbs never
@@ -142,7 +133,7 @@ func runMCPCommand(args []string) int {
 			fmt.Println("bekleyen onay yok / no pending approvals")
 		}
 		for _, ap := range list {
-			fmt.Printf("── %s  (%s)\n%s\n\n", ap.ID, ap.CreatedAt.Local().Format("15:04:05"), ap.Message)
+			fmt.Printf("── %s  (%s, %d sn kaldı / %d s left)\n%s\n\n", ap.ID, ap.CreatedAt.Local().Format("15:04:05"), ap.ExpiresIn, ap.ExpiresIn, ap.Message)
 		}
 		return 0
 	case "approve", "deny":
@@ -160,15 +151,15 @@ func runMCPCommand(args []string) int {
 		switch sub {
 		case "create":
 			if len(positional) != 1 {
-				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory none|general|all]")
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory general|all]")
 				return 1
 			}
-			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups), *memScope)
+			return mcpClientCreateCmd(ctx, client, *port, positional[0], splitCSV(*groups), *memScope)
 		case "list":
 			return mcpStatusCmd(ctx, client)
 		case "update":
 			if len(positional) == 0 || (*groups == "" && *addGroups == "" && *memScope == "") {
-				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client update <id|ad/name>... [--groups ...] [--add-groups memory_write] [--memory none|general|all]")
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client update <id|ad/name>... [--groups ...] [--add-groups memory_write] [--memory general|all]")
 				return 1
 			}
 			return mcpClientUpdateCmd(ctx, client, positional, splitCSV(*groups), splitCSV(*addGroups), *memScope)
@@ -195,21 +186,41 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory none|general|all]
+  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory general|all]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
+      hafızaya hiç erişmesin / no memory at all: --groups web,calendar,skills
   memo mcp client list
-  memo mcp client update <id|name>... [--groups ...] [--add-groups memory_write] [--memory none|general|all]
+  memo mcp client update <id|name>... [--groups ...] [--add-groups memory_write] [--memory general|all]
       var olan istemcinin izinlerini değiştirir, token aynı kalır / changes an existing client's access, same token
-      (ajanı yeniden başlatınca geçerli / applies once the agent restarts)
+      (kaldırılan izin hemen biter; yeni araçlar ajan yeniden başlayınca gelir /
+       a removed right ends at once; new tools appear once the agent restarts)
   memo mcp client delete <id>
   memo mcp setup [--yes]
       ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
-  memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general|all] [--no-skill]
+  memo mcp doctor
+      ajan ile Memo arasında ne çalışmıyor, nasıl düzelir / what does not work between an agent and Memo, and the fix
+  memo mcp install <claude-code|codex|antigravity|cursor|vscode|gemini|windsurf|opencode|zed>... [--groups ...] [--memory general|all] [--no-skill]
+      bağlı ajanda yeniden çalıştırmak bağlantıyı onarır / run it again to repair a connection
   memo mcp uninstall [agent...]
       yalnız install'un yazdıklarını geri alır / undoes only what install wrote
   memo mcp approvals | approve <id> | deny <id>
       actions grubundaki çağrılar için onay / approve calls from the actions group
 `)
+}
+
+func mcpDoctorCmd(port int) int {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	sctx, scancel := context.WithTimeout(ctx, time.Second)
+	wasRunning := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port)).Status(sctx) == nil
+	scancel()
+	c, err := ensureBackendRunning(port)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hata / error:", err)
+		return 1
+	}
+	folder, _ := os.Getwd()
+	return mcpDoctor(ctx, c, port, folder, wasRunning, os.Stdout)
 }
 
 // mcpServeCmd is the stdio bridge. Everything it prints goes to stderr:
@@ -221,16 +232,10 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 		return 2
 	}
 
-	var client *replcli.Client
-	if autoStart {
-		c, err := ensureBackendRunning(port)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "memo mcp:", err)
-			return 1
-		}
-		client = c
-	} else {
-		client = replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port))
+	refreshMCPSkills()
+
+	client := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port))
+	if !autoStart {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		err := client.Status(ctx)
 		cancel()
@@ -244,41 +249,140 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 	defer stop()
 
 	// Attach as a client so a backend started with --auto-shutdown (the
-	// one ensureBackendRunning spawns) stays up exactly while an agent is
-	// connected, and goes away on its own afterwards.
-	if id, err := client.RegisterClient(ctx); err == nil {
-		go func() {
-			t := time.NewTicker(30 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-					hctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					_ = client.HeartbeatClient(hctx, id)
-					cancel()
-				}
+	// one bridgeStarter spawns) stays up exactly while an agent is
+	// connected, and goes away on its own afterwards. The bridge attaches
+	// again whenever it opens a session with a restarted backend; the ticker
+	// is the heartbeat.
+	attached := &bridgeAttachment{client: client}
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				attached.refresh(ctx)
 			}
-		}()
-		defer func() {
-			uctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = client.UnregisterClient(uctx, id)
-		}()
-	}
+		}
+	}()
+	defer attached.release()
 
 	endpoint := fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
 	// An agent starts its stdio servers in its workspace; passing that on
 	// lets Memo keep a Memo project's memory isolated even for clients
 	// without MCP roots support (Codex).
 	workdir, _ := os.Getwd()
-	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.RemoteTransport(endpoint, token, workdir))
+	starter := &bridgeStarter{
+		autoStart: autoStart,
+		running:   func(ctx context.Context) bool { return client.Status(ctx) == nil },
+		spawn:     func() error { return spawnDetachedBackend(port) },
+		now:       time.Now,
+	}
+	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.BridgeConfig{
+		Remote:    mcpserver.RemoteTransport(endpoint, token, workdir),
+		Ensure:    starter.ensure,
+		OnSession: attached.refresh,
+		Version:   strings.TrimSpace(versionFile),
+	})
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "memo mcp:", explainMCPError(err))
 		return 1
 	}
 	return 0
+}
+
+// bridgeStarter gets a backend running for the bridge without ever waiting:
+// the bridge keeps answering its agent and asks again.
+type bridgeStarter struct {
+	autoStart bool
+	running   func(context.Context) bool
+	spawn     func() error
+	now       func() time.Time
+
+	seen      bool // a backend has answered before
+	downSince time.Time
+	spawned   time.Time
+}
+
+const (
+	// bridgeRestartGrace is how long a backend that went away may come back
+	// on its own: an update or the desktop app restarts its own backend, and
+	// one started here would take its port.
+	bridgeRestartGrace = 6 * time.Second
+	// bridgeSpawnAgain is when a backend that was started but never answered
+	// is given up on. A slow computer needs its time, and a second process
+	// next to a starting one only makes it slower.
+	bridgeSpawnAgain = 90 * time.Second
+)
+
+// ensure is mcpserver.BridgeConfig.Ensure (called one at a time).
+func (s *bridgeStarter) ensure(ctx context.Context) error {
+	sctx, cancel := context.WithTimeout(ctx, time.Second)
+	up := s.running(sctx)
+	cancel()
+	if up {
+		s.seen = true
+		s.downSince, s.spawned = time.Time{}, time.Time{}
+		return nil
+	}
+	if !s.autoStart {
+		return errors.New("Memo is not running")
+	}
+	now := s.now()
+	if s.downSince.IsZero() {
+		s.downSince = now
+	}
+	if s.seen && now.Sub(s.downSince) < bridgeRestartGrace {
+		return errors.New("Memo is restarting")
+	}
+	if s.spawned.IsZero() || now.Sub(s.spawned) >= bridgeSpawnAgain {
+		s.spawned = now
+		if err := s.spawn(); err != nil {
+			fmt.Fprintln(os.Stderr, "memo mcp:", err)
+			return err
+		}
+	}
+	return errors.New("Memo is starting")
+}
+
+// bridgeAttachment keeps the bridge registered with whichever backend is
+// running.
+type bridgeAttachment struct {
+	client *replcli.Client
+	mu     sync.Mutex
+	id     string
+	done   bool
+}
+
+// refresh sends a heartbeat, or registers when the backend does not know
+// the bridge (first contact, or a restarted backend).
+func (r *bridgeAttachment) refresh(ctx context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return
+	}
+	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if r.id != "" && r.client.HeartbeatClient(hctx, r.id) == nil {
+		return
+	}
+	if id, err := r.client.RegisterClient(hctx); err == nil {
+		r.id = id
+	}
+}
+
+func (r *bridgeAttachment) release() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.done = true
+	if r.id == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = r.client.UnregisterClient(ctx, r.id)
 }
 
 // explainMCPError turns the two failures a user can fix into a sentence
@@ -306,7 +410,11 @@ func mcpStatusCmd(ctx context.Context, c *replcli.Client) int {
 		fmt.Println("istemci yok / no clients")
 	}
 	for _, cl := range st.Clients {
-		fmt.Printf("  %s  %-20s  [%s]  memory:%s  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.MemoryScope, cl.CreatedAt.Local().Format("2006-01-02 15:04"))
+		used := "hiç kullanılmadı / never used"
+		if cl.LastUsedAt != nil {
+			used = "son kullanım / last used " + cl.LastUsedAt.Local().Format("2006-01-02 15:04")
+		}
+		fmt.Printf("  %s  %-20s  [%s]  memory:%s  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.MemoryScope, used)
 	}
 	return 0
 }
@@ -314,7 +422,8 @@ func mcpStatusCmd(ctx context.Context, c *replcli.Client) int {
 // mcpClientUpdateCmd changes the groups and/or memory scope of existing
 // clients, named by id or by name. groups replaces the current groups;
 // add is merged into them. Tokens stay the same, so the agents' configs
-// need no change — only a restart, for the new tool list.
+// need no change. A removed right ends at once; new tools need a restart of
+// the agent, which lists tools only when it connects.
 func mcpClientUpdateCmd(ctx context.Context, c *replcli.Client, targets, groups, add []string, memoryScope string) int {
 	st, err := c.GetMCPStatus(ctx)
 	if err != nil {
@@ -352,42 +461,42 @@ func mcpClientUpdateCmd(ctx context.Context, c *replcli.Client, targets, groups,
 		fmt.Printf("✓ %s (%s) [%s] hafıza / memory: %s\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","), cl.MemoryScope)
 	}
 	if code == 0 {
-		fmt.Println("Ajanı yeniden başlat, yeni araç listesi o zaman gelir / restart the agent to get the new tool list")
+		fmt.Println("Kaldırılan izinler hemen geçerli; yeni araçlar için ajanı yeniden başlat / removed rights apply at once; restart the agent to get new tools")
 	}
 	return code
 }
 
-func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, groups []string, memoryScope string) int {
+func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, port int, name string, groups []string, memoryScope string) int {
 	cl, token, url, err := c.CreateMCPClient(ctx, name, groups, memoryScope)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hata / error:", err)
 		return 1
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		exe = "memo"
-	}
 	fmt.Printf("İstemci / client: %s (%s) [%s] hafıza / memory: %s\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","), cl.MemoryScope)
 	fmt.Println("Token yalnız bu kez gösterilir / the token is shown only this once:")
 	fmt.Println("  " + token)
 	fmt.Println()
-	fmt.Print(mcpConfigSnippets(exe, url, token))
+	if in, err := newMCPInstaller(c, port); err == nil {
+		fmt.Print(formatSnippets(in.Snippets(token), url, token))
+	}
 	if st, err := c.GetMCPStatus(ctx); err == nil && !st.Enabled {
 		fmt.Println("\nNot: MCP sunucusu kapalı, açmak için / the MCP server is off, turn it on with: memo mcp enable")
 	}
 	return 0
 }
 
-// mcpConfigSnippets is the copy-paste setup for each agent
-// (PLAN_mcp_server.md §6, formats checked against each client's docs).
-func mcpConfigSnippets(exe, url, token string) string {
+// formatSnippets is the copy-paste setup for each agent, for a client that was
+// created by hand.
+func formatSnippets(all []mcpinstall.Snippet, url, token string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Claude Code:\n  claude mcp add --transport http memo %s --header \"Authorization: Bearer %s\"\n\n", url, token)
-	// The stdio form also pins the data directory, like install does
-	// (bridgeEnv): the agent may start the bridge from any folder.
-	env := bridgeEnv(token)
-	fmt.Fprintf(&b, "Codex (~/.codex/config.toml):\n  [mcp_servers.memo]\n  command = %q\n  args = [\"mcp\"]\n  env = { MEMO_DATA_DIR = %q, MEMO_MCP_TOKEN = %q }\n\n", exe, env["MEMO_DATA_DIR"], token)
-	fmt.Fprintf(&b, "Antigravity (~/.gemini/config/mcp_config.json):\n  {\"mcpServers\": {\"memo\": {\"serverUrl\": %q, \"headers\": {\"Authorization\": \"Bearer %s\"}}}}\n", url, token)
+	for _, s := range all {
+		b.WriteString(s.Label)
+		if s.File != "" {
+			fmt.Fprintf(&b, " (%s)", s.File)
+		}
+		fmt.Fprintf(&b, ":\n  %s\n\n", strings.ReplaceAll(s.Text, "\n", "\n  "))
+	}
+	fmt.Fprintf(&b, "Diğer ajanlar / any other agent (HTTP): %s, Authorization: Bearer %s\n", url, token)
 	return b.String()
 }
 

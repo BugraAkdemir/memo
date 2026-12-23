@@ -4,15 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n.dart';
-import '../../core/theme.dart';
 import '../../models/mcp.dart';
 import '../../providers/chat_provider.dart';
+import 'mcp_approval_dialog.dart';
 
 /// Shows the user MCP calls that wait for their answer in Memo — the
 /// "actions" group (send mail, send a message) from clients that cannot ask
 /// in their own UI. The backend has no push channel to the app, so this
 /// polls: the switch every 30 s, the queue every 3 s only while MCP is on.
-/// A call nobody answers is refused by the backend after two minutes.
+/// A call nobody answers expires on the backend after a little under a minute;
+/// the dialog counts down and says so.
 class McpApprovalWatcher extends ConsumerStatefulWidget {
   final Widget child;
   const McpApprovalWatcher({super.key, required this.child});
@@ -59,27 +60,15 @@ class _McpApprovalWatcherState extends ConsumerState<McpApprovalWatcher> {
   Future<void> _ask(McpApproval ap) async {
     _dialogOpen = true;
     try {
-      final approve = await showDialog<bool>(
+      final approved = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          icon: const Icon(Icons.shield_outlined),
-          title: Text(L10n.t('mcp_approval_title', {'client': ap.client})),
-          content: SizedBox(
-            width: 560,
-            child: SingleChildScrollView(
-              child: SelectableText(ap.message, style: const TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12)),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(L10n.t('mcp_approval_deny'))),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(L10n.t('mcp_approval_allow'))),
-          ],
-        ),
+        builder: (_) => McpApprovalDialog(approval: ap, api: ref.read(apiClientProvider)),
       );
-      await ref.read(apiClientProvider).resolveMcpApproval(ap.id, approve: approve ?? false);
-    } catch (_) {
-      // Already timed out on the backend: nothing left to answer.
+      if (approved != true || !mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(L10n.t('mcp_approval_done', {'client': ap.client}))));
     } finally {
       _dialogOpen = false;
     }

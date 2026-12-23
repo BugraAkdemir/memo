@@ -3,31 +3,33 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"memo/internal/mcpinstall"
+	"memo/internal/replcli"
 )
 
-func TestMCPConfigSnippets_UseEachClientsOwnFormat(t *testing.T) {
-	s := mcpConfigSnippets("/opt/memo/memo", "http://127.0.0.1:8090/mcp", "memo-mcp-abc")
+func TestFormatSnippets_NamesFileAndHTTPAddress(t *testing.T) {
+	s := formatSnippets([]mcpinstall.Snippet{
+		{Label: "Claude Code", Text: "claude mcp add memo"},
+		{Label: "Codex", File: "/home/u/.codex/config.toml", Text: "[mcp_servers.memo]\ncommand = \"memo\""},
+	}, "http://127.0.0.1:8090/mcp", "memo-mcp-abc")
 	for _, want := range []string{
-		// Claude Code: HTTP transport with the bearer header.
-		`claude mcp add --transport http memo http://127.0.0.1:8090/mcp --header "Authorization: Bearer memo-mcp-abc"`,
-		// Codex: stdio via this binary, token through the environment.
-		`command = "/opt/memo/memo"`, `args = ["mcp"]`, `MEMO_MCP_TOKEN = "memo-mcp-abc" }`, `env = { MEMO_DATA_DIR = "/`,
-		// Antigravity only accepts serverUrl for remote servers.
-		`"serverUrl": "http://127.0.0.1:8090/mcp"`,
+		"Claude Code:\n  claude mcp add memo\n", "Codex (/home/u/.codex/config.toml):\n  [mcp_servers.memo]\n  command",
+		"http://127.0.0.1:8090/mcp, Authorization: Bearer memo-mcp-abc",
 	} {
 		if !strings.Contains(s, want) {
-			t.Errorf("snippets missing %q:\n%s", want, s)
+			t.Errorf("missing %q:\n%s", want, s)
 		}
-	}
-	if strings.Contains(s, `"url":`) || strings.Contains(s, "httpUrl") {
-		t.Errorf("Antigravity snippet uses a field it rejects:\n%s", s)
 	}
 }
 
@@ -40,6 +42,98 @@ func TestExplainMCPError_NamesTheFix(t *testing.T) {
 	}
 	if got := explainMCPError(errors.New("boom")); got != "boom" {
 		t.Errorf("other -> %q", got)
+	}
+}
+
+// The bridge starts a backend once and then waits for it; a backend that
+// went away gets the chance to come back on its own first.
+func TestBridgeStarter_StartsMemoOnceAndLeavesARestartAlone(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	up, spawns := false, 0
+	s := &bridgeStarter{
+		autoStart: true,
+		running:   func(context.Context) bool { return up },
+		spawn:     func() error { spawns++; return nil },
+		now:       func() time.Time { return now },
+	}
+	ctx := context.Background()
+	for range 3 {
+		if s.ensure(ctx) == nil {
+			t.Fatal("reported a backend that is not up")
+		}
+		now = now.Add(5 * time.Second)
+	}
+	if spawns != 1 {
+		t.Fatalf("started %d backends, want 1", spawns)
+	}
+	up = true
+	if err := s.ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	up = false
+	_ = s.ensure(ctx)
+	now = now.Add(2 * time.Second)
+	_ = s.ensure(ctx)
+	if spawns != 1 {
+		t.Fatal("started a backend while Memo was restarting")
+	}
+	now = now.Add(bridgeRestartGrace)
+	_ = s.ensure(ctx)
+	if spawns != 2 {
+		t.Fatalf("Memo stayed away but was started %d times in all, want 2", spawns)
+	}
+
+	never := &bridgeStarter{running: func(context.Context) bool { return false }, spawn: func() error { t.Fatal("--no-start started a backend"); return nil }, now: time.Now}
+	if never.ensure(ctx) == nil {
+		t.Fatal("--no-start without a backend must fail")
+	}
+}
+
+// A restarted backend does not know the bridge; without registering again it
+// would shut itself down under a connected agent.
+func TestBridgeAttachment_RegistersAgainWithARestartedBackend(t *testing.T) {
+	var known string
+	registered := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ClientID string `json:"client_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch r.URL.Path {
+		case "/api/clients/register":
+			registered++
+			known = fmt.Sprintf("client-%d", registered)
+			_, _ = fmt.Fprintf(w, `{"client_id":%q}`, known)
+		case "/api/clients/heartbeat":
+			if body.ClientID != known {
+				http.Error(w, "unknown client", http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/clients/unregister":
+			if body.ClientID == known {
+				known = ""
+			}
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+	a := &bridgeAttachment{client: replcli.NewClient(srv.URL)}
+	a.refresh(context.Background())
+	a.refresh(context.Background())
+	if registered != 1 {
+		t.Fatalf("registered %d times with the same backend", registered)
+	}
+	known = "" // restarted
+	a.refresh(context.Background())
+	if registered != 2 || a.id != "client-2" {
+		t.Fatalf("after a restart: registered %d times, id %q", registered, a.id)
+	}
+	a.release()
+	a.refresh(context.Background())
+	if known != "" || registered != 2 {
+		t.Fatalf("after release: known %q, registered %d", known, registered)
 	}
 }
 
@@ -137,6 +231,10 @@ func TestMCPClientUpdate_AddsAGroupToAClientNamedByName(t *testing.T) {
 func TestMCPCommand_UnknownVerbPrintsUsage(t *testing.T) {
 	if code := runMCPCommand([]string{"client"}); code != 1 {
 		t.Fatalf("bare client: %d", code)
+	}
+	// An empty --groups is a mistake, not a request for the defaults.
+	if code := runMCPCommand([]string{"client", "create", "x", "--groups", ",", "--port", "1"}); code != 1 {
+		t.Fatalf("empty groups: %d", code)
 	}
 	if code := runMCPCommand([]string{"frobnicate"}); code != 1 {
 		t.Fatalf("unknown verb: %d", code)

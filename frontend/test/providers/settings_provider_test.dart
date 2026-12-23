@@ -109,6 +109,21 @@ void main() {
       await container.read(setupCompleteProvider.notifier).completeSetup();
       expect(prefs.getBool('memo_setup_rerun') ?? false, false);
     });
+
+    test('a finished setup leaves no half-done answers, and a new run starts '
+        'at its first page', () async {
+      final container = await _containerWith({'memo_setup_draft': '{}'});
+      addTearDown(container.dispose);
+      final prefs = container.read(prefsProvider);
+      final setup = container.read(setupCompleteProvider.notifier);
+
+      await setup.completeSetup();
+      expect(prefs.getString('memo_setup_draft'), isNull);
+
+      await prefs.setString('memo_setup_draft', '{}');
+      await setup.resetSetup();
+      expect(prefs.getString('memo_setup_draft'), isNull);
+    });
   });
 
   group('BackendUrlNotifier', () {

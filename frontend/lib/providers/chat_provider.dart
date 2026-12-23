@@ -1445,6 +1445,9 @@ final errorMessageProvider = StateProvider<String>((ref) => '');
 /// to null.
 final composerDraftProvider = StateProvider<String?>((ref) => null);
 
+/// Raised to put the cursor into the chat input.
+final composerFocusRequestProvider = StateProvider<int>((ref) => 0);
+
 // ─── Incognito Mode ─────────────────────────────────────────────
 
 final incognitoProvider = StateNotifierProvider<IncognitoNotifier, bool>(

@@ -1,9 +1,12 @@
 /// Pure rules for the setup wizard: which steps exist, which are required and
 /// which are done. Everything is computed from a [SetupSnapshot] of the real
 /// application state (active provider, local models, mail accounts, the twin
-/// reply model), never from a separate "progress" record, so the wizard picks
-/// up where it was left, and stays right when something is changed elsewhere.
+/// reply model), never from a separate "progress" record, so it stays right when
+/// something is changed elsewhere. Only what the application cannot know is kept
+/// in between: the open page and the unfinished answers ([SetupDraft]).
 library;
+
+import 'dart:convert';
 
 /// Every step, in the order the wizard shows them.
 enum SetupStepId {
@@ -50,6 +53,9 @@ class SetupSnapshot {
   /// is no reason to hold the person on that page meanwhile.
   final bool chatModelDownloading;
 
+  /// The small memory model is on its way.
+  final bool embeddingDownloading;
+
   /// The morning briefing is switched on.
   final bool briefingOn;
 
@@ -61,6 +67,7 @@ class SetupSnapshot {
     this.mailReplyModelSet = false,
     this.briefingOn = false,
     this.chatModelDownloading = false,
+    this.embeddingDownloading = false,
   });
 
   bool get hasModel => hasActiveProvider || localChatModels > 0;
@@ -133,3 +140,103 @@ List<SetupStepId> visibleSteps(SetupSnapshot s) => [
   for (final id in setupStepOrder)
     if (stepState(id, s) != SetupStepState.notApplicable) id,
 ];
+
+/// What the summary says about a step.
+enum SetupSummaryState {
+  missing,
+  downloading,
+  done,
+
+  /// Opened, but the app cannot tell what was decided there.
+  reviewed,
+  skipped,
+}
+
+/// Steps whose result the app can look up, so that opening the page alone never
+/// counts as having done it.
+const _knownResult = {
+  SetupStepId.model,
+  SetupStepId.embedding,
+  SetupStepId.mail,
+  SetupStepId.mailModel,
+  SetupStepId.briefing,
+};
+
+SetupSummaryState summaryStateOf(
+  SetupStepId id,
+  SetupSnapshot s,
+  Set<SetupStepId> visited,
+) {
+  final state = stepState(id, s);
+  if (state == SetupStepState.done || id == SetupStepId.languageTheme) {
+    return SetupSummaryState.done;
+  }
+  if ((id == SetupStepId.model && s.chatModelDownloading) ||
+      (id == SetupStepId.embedding && s.embeddingDownloading)) {
+    return SetupSummaryState.downloading;
+  }
+  if (state == SetupStepState.requiredTodo) return SetupSummaryState.missing;
+  return visited.contains(id) && !_knownResult.contains(id)
+      ? SetupSummaryState.reviewed
+      : SetupSummaryState.skipped;
+}
+
+/// The part of a setup in progress that exists nowhere else: which page is open,
+/// which ones were looked at and the answers that are only written at the end.
+/// Kept on this device, so closing Memo in the middle loses nothing.
+class SetupDraft {
+  final SetupStepId step;
+  final Set<SetupStepId> visited;
+  final String name;
+
+  /// The chosen persona's key, 'custom' for the person's own words, null while
+  /// that page is untouched.
+  final String? persona;
+  final String customPersona;
+
+  const SetupDraft({
+    this.step = SetupStepId.languageTheme,
+    this.visited = const {SetupStepId.languageTheme},
+    this.name = '',
+    this.persona,
+    this.customPersona = '',
+  });
+
+  /// Steps by name, not by number: an update may add or move a page.
+  String encode() => jsonEncode({
+    'step': step.name,
+    'visited': [for (final id in visited) id.name],
+    'name': name,
+    'persona': persona,
+    'custom_persona': customPersona,
+  });
+
+  /// Anything unreadable starts the setup at its first page.
+  factory SetupDraft.decode(String? raw) {
+    Object? data;
+    try {
+      data = jsonDecode(raw ?? '');
+    } on FormatException {
+      return const SetupDraft();
+    }
+    if (data is! Map) return const SetupDraft();
+    final map = data;
+    String? text(String key) {
+      final value = map[key];
+      return value is String ? value : null;
+    }
+
+    final ids = SetupStepId.values.asNameMap();
+    final visited = map['visited'];
+    return SetupDraft(
+      step: ids[text('step')] ?? SetupStepId.languageTheme,
+      visited: {
+        SetupStepId.languageTheme,
+        if (visited is List) ...visited.map((v) => ids[v]).nonNulls,
+      },
+      name: text('name') ?? '',
+      persona: text('persona'),
+      customPersona: text('custom_persona') ?? '',
+    );
+  }
+}

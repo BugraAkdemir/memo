@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// forever while every API call 401'd, and a hard reload could not fix it
 /// because Ctrl+Shift+R only bypasses the HTTP cache.
 const serverCoupledPrefsKeys = <String>[
+  // A setup that was started against that install.
+  setupDraftPrefsKey,
   // "I already answered the first-run question" — the one that suppressed
   // the setup gate against a freshly reinstalled backend.
   'memo_auth_setup_done',
@@ -42,6 +44,9 @@ const serverCoupledPrefsKeys = <String>[
   // backend only, meaningless (and a lead to the wrong disk) on another.
   'memo_recent_server_dirs',
 ];
+
+/// The open page and the unfinished answers of the setup wizard (SetupDraft).
+const setupDraftPrefsKey = 'memo_setup_draft';
 
 /// The install id (see SetupStatus.installId) this client last saw. Held
 /// separately from [serverCoupledPrefsKeys] because the automatic reset

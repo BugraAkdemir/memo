@@ -188,7 +188,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           _showTour = false;
         });
       } else if (prev == false && next == true) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _checkOnboarding());
+        WidgetsBinding.instance.addPostFrameCallback((_) => _afterSetup());
       }
     });
 
@@ -501,6 +501,36 @@ class _AppShellState extends ConsumerState<AppShell> {
         ],
       ),
     );
+  }
+
+  void _afterSetup() {
+    if (!mounted) return;
+    final next = ref.read(afterSetupProvider);
+    ref.read(afterSetupProvider.notifier).state = AfterSetup.launchpad;
+    switch (next) {
+      case AfterSetup.launchpad:
+        _checkOnboarding();
+      case AfterSetup.chat:
+        ref.read(launchpadSeenProvider.notifier).markSeen();
+        _openNewChat();
+    }
+  }
+
+  /// An empty chat with the cursor in it, null when the backend refuses one. The
+  /// tour waits for the next start: it must not cover the first message.
+  Future<String?> _openNewChat() async {
+    _handleTabChange(0);
+    try {
+      final id = await ref.read(chatListProvider.notifier).createNew();
+      if (!mounted) return null;
+      await ref.read(activeChatIdProvider.notifier).switchTo(id);
+      if (!mounted) return null;
+      ref.read(composerFocusRequestProvider.notifier).state++;
+      return id;
+    } catch (e) {
+      debugPrint('app_shell: could not open a new chat: $e');
+      return null;
+    }
   }
 
   void _checkOnboarding() {

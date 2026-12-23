@@ -1277,6 +1277,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         ref.read(composerDraftProvider.notifier).state = null;
       }
     });
+    ref.listen(composerFocusRequestProvider, (_, _) {
+      // A phone would open its keyboard over the page.
+      if (!isMobilePlatform) _focusNode.requestFocus();
+    });
 
     if (_showTemplates && !_isCLIChat) {
       ref.watch(skillListProvider);

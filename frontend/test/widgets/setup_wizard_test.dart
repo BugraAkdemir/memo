@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/core/local_session_state.dart';
 import 'package:memo_flutter/models/local_model.dart';
 import 'package:memo_flutter/models/mail.dart';
 import 'package:memo_flutter/models/twin.dart';
@@ -20,6 +21,7 @@ import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
 import 'package:memo_flutter/providers/provider_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
+import 'package:memo_flutter/widgets/setup/setup_progress.dart';
 import 'package:memo_flutter/widgets/setup_wizard_view.dart';
 
 class _Api extends MemoApiClient {
@@ -275,11 +277,13 @@ void main() {
     List<MailAccount> mail = const [],
     List<ProviderConfig> providers = const [],
     Stream<List<DownloadProgress>>? downloads,
+    Map<String, Object> saved = const {},
+    Size size = const Size(1100, 900),
   }) async {
-    tester.view.physicalSize = const Size(1100, 900);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(saved);
     final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
@@ -468,13 +472,23 @@ void main() {
         ),
         findsOneWidget,
       );
-      // The summary row of a step that was visited reads as done.
+      expect(find.text(L10n.t('setup_summary_no_memory')), findsOneWidget);
+      // Opening a page is not doing it: known results stay "skipped", the rest
+      // was only looked at.
+      await tapStep(tester, L10n.t('setup_step_embedding'));
       await tapStep(tester, L10n.t('setup_step_decision'));
       await tapStep(tester, L10n.t('setup_step_check'));
       expect(
         find.descendant(
           of: find.byKey(const Key('setup_summary_decision')),
-          matching: find.text(L10n.t('setup_summary_done')),
+          matching: find.text(L10n.t('setup_summary_reviewed')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('setup_summary_embedding')),
+          matching: find.text(L10n.t('setup_summary_skipped')),
         ),
         findsOneWidget,
       );
@@ -691,6 +705,154 @@ void main() {
       await tapStep(tester, L10n.t('setup_step_check'));
       expect(find.byKey(const Key('setup_missing_required')), findsNothing);
       expect(nextButton(tester).onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  ProviderContainer containerOf(WidgetTester tester) =>
+      ProviderScope.containerOf(
+        tester.element(find.byType(SetupWizardOverlay)),
+      );
+
+  testWidgets(
+    'as soon as a model can answer, the setup can be left for a chat',
+    (tester) async {
+      final api = _Api();
+      await pumpDesktopWizard(tester, api);
+      expect(find.byKey(const Key('setup_finish_now')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      api.localModels = chatModel;
+      await pumpDesktopWizard(tester, api);
+      final container = containerOf(tester);
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_finish_now')));
+      await tester.pumpAndSettle();
+      expect(api.completed, true);
+      expect(api.activated, ['']);
+      expect(api.prompt, isNotEmpty);
+      // The memory page was never opened, so nobody declined its model.
+      expect(api.memoryDeclined, false);
+      expect(container.read(afterSetupProvider), AfterSetup.chat);
+      expect(find.byKey(const Key('setup_next')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'passing the memory page without its model is an answer',
+    (tester) async {
+      final api = _Api(localModels: chatModel);
+      await pumpDesktopWizard(tester, api);
+      await tapStep(tester, L10n.t('setup_step_embedding'));
+      await tester.tap(find.byKey(const Key('setup_finish_now')));
+      await tester.pumpAndSettle();
+      expect(api.completed, true);
+      expect(api.memoryDeclined, true);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'a setup that was closed half way goes on at its page with its answers',
+    (tester) async {
+      final api = _Api(localModels: chatModel);
+      await pumpDesktopWizard(tester, api);
+      await tapStep(tester, L10n.t('theme_dark'));
+      await tapStep(tester, L10n.t('setup_step_persona'));
+      await tester.enterText(find.byType(TextField).first, 'Ada');
+      await tester.pumpAndSettle();
+      final prefs = containerOf(tester).read(prefsProvider);
+      expect(prefs.getString('memo_theme_mode'), 'dark');
+      final draft = prefs.getString(setupDraftPrefsKey)!;
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      await pumpDesktopWizard(
+        tester,
+        api,
+        saved: {setupDraftPrefsKey: draft},
+      );
+      expect(find.text('Ada'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('setup_finish_now')));
+      await tester.pumpAndSettle();
+      expect(api.prompt, contains('Ada'));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'the reply-model page is found again once the mail account is known',
+    (tester) async {
+      final draft = const SetupDraft(step: SetupStepId.mailModel).encode();
+      final api = _Api(localModels: chatModel);
+      await pumpDesktopWizard(
+        tester,
+        api,
+        saved: {setupDraftPrefsKey: draft},
+      );
+      expect(find.byKey(const Key('setup_mail_gmail')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      await pumpDesktopWizard(
+        tester,
+        api,
+        mail: const [account],
+        saved: {setupDraftPrefsKey: draft},
+      );
+      expect(
+        find.byKey(const Key('setup_mail_model_required')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'a setup started again can be cancelled, even without a model',
+    (tester) async {
+      final api = _Api()..prompt = 'my own prompt';
+      await pumpDesktopWizard(tester, api, saved: {'memo_setup_rerun': true});
+      await tester.tap(find.byKey(const Key('setup_cancel')));
+      await tester.pumpAndSettle();
+      expect(api.completed, true);
+      expect(api.prompt, 'my own prompt');
+      expect(api.memoryDeclined, false);
+      expect(find.byKey(const Key('setup_next')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      // A first setup has nothing to go back to.
+      await pumpDesktopWizard(tester, _Api());
+      expect(find.byKey(const Key('setup_cancel')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'on a phone-sized window the step counter opens the list of steps',
+    (tester) async {
+      await pumpDesktopWizard(
+        tester,
+        _Api(localModels: chatModel),
+        size: const Size(360, 900),
+      );
+      expect(find.byType(ListTile), findsNothing);
+      await tester.tap(find.byKey(const Key('setup_step_list')));
+      await tester.pumpAndSettle();
+      final tile = find.byKey(const ValueKey('setup_step_persona'));
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text(L10n.t('setup_step_persona_desc')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

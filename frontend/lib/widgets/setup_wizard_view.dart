@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api_client.dart';
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
+import '../core/local_session_state.dart';
 import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
 import '../core/theme.dart';
@@ -83,7 +84,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   bool _notifPermissionGranted = false;
   bool _notifPermissionAsking = false;
 
-  String _selectedTheme = 'light';
+  late String _selectedTheme;
 
   /// True when this run was started again from Settings. The persona is then
   /// only written if the user touched it here, so a custom prompt survives.
@@ -144,9 +145,51 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   void initState() {
     super.initState();
     _isRerun = ref.read(prefsProvider).getBool('memo_setup_rerun') ?? false;
-    // A re-run starts from the theme in use, not from the first-run default.
-    if (_isRerun) _selectedTheme = ref.read(themeModeProvider);
+    _selectedTheme = ref.read(themeModeProvider);
+    _restoreDraft();
     _checkDiagnostics();
+  }
+
+  /// Goes on where a setup was left that Memo was closed in.
+  void _restoreDraft() {
+    final draft = SetupDraft.decode(
+      ref.read(prefsProvider).getString(setupDraftPrefsKey),
+    );
+    _step = draft.step;
+    _visited.addAll(draft.visited);
+    _nameController.text = draft.name;
+    _customPromptController.text = draft.customPersona;
+    final persona = draft.persona;
+    if (persona == null) return;
+    _personaTouched = true;
+    _customPrompt = persona == 'custom';
+    if (!_customPrompt) _selectedPrompt = persona;
+  }
+
+  void _saveDraft() {
+    final draft = SetupDraft(
+      step: _step,
+      visited: _visited,
+      name: _nameController.text,
+      persona: !_personaTouched
+          ? null
+          : _customPrompt
+          ? 'custom'
+          : _selectedPrompt,
+      customPersona: _customPromptController.text,
+    );
+    ref.read(prefsProvider).setString(setupDraftPrefsKey, draft.encode());
+  }
+
+  void _touchPersona() {
+    _personaTouched = true;
+    _saveDraft();
+  }
+
+  /// Applied at once, like the language: closing Memo half way keeps it.
+  void _pickTheme(String mode) {
+    setState(() => _selectedTheme = mode);
+    ref.read(themeModeProvider.notifier).setMode(mode);
   }
 
   @override
@@ -293,15 +336,17 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     }
   }
 
-  /// The row of the running memory-model download, null while there is none.
-  DownloadProgress? _memoryModelProgress() {
-    if (!_memoryModelDownloading) return null;
-    final downloads = ref.watch(downloadProgressProvider).valueOrNull ?? const [];
-    for (final d in downloads) {
-      if (d.running && d.repoId == recommendedMemoryModel.repoId) return d;
-    }
-    return null;
-  }
+  List<DownloadProgress> get _downloads =>
+      ref.read(downloadProgressProvider).valueOrNull ?? const [];
+
+  /// The row of the running memory-model download, null while there is none. It
+  /// can have been started before Memo was closed, or on the Models screen.
+  DownloadProgress? get _memoryModelProgress => _downloads
+      .where((d) => d.running && d.repoId == recommendedMemoryModel.repoId)
+      .firstOrNull;
+
+  bool get _fetchingMemoryModel =>
+      _memoryModelDownloading || _memoryModelProgress != null;
 
   Future<void> _downloadCurated(CuratedModel model) async {
     final api = ref.read(apiClientProvider);
@@ -319,9 +364,9 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
 
   /// The chat model that is being downloaded, else one whose download stopped.
   DownloadProgress? get _chatDownload {
-    final chat = (ref.read(downloadProgressProvider).valueOrNull ??
-            const <DownloadProgress>[])
-        .where((d) => d.isChatModel && (d.running || d.failed));
+    final chat = _downloads.where(
+      (d) => d.isChatModel && (d.running || d.failed),
+    );
     return chat.where((d) => d.running).firstOrNull ?? chat.firstOrNull;
   }
 
@@ -373,7 +418,16 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     }
   }
 
-  Future<void> _saveSetup() async {
+  /// Leaves a re-run without finishing it. What was changed on its pages stays,
+  /// as it would in Settings; the persona is only written at the end.
+  Future<void> _cancelRerun() async {
+    setState(() => _saving = true);
+    await ref.read(setupCompleteProvider.notifier).completeSetup();
+    if (mounted) setState(() => _saving = false);
+  }
+
+  /// Ends the setup. [early] is the way out before the last page.
+  Future<void> _saveSetup({bool early = false}) async {
     setState(() => _saving = true);
     try {
       if (!_isRerun || _personaTouched) {
@@ -390,14 +444,20 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
           debugPrint('setup: could not start the local model: $e');
         }
       }
-      if (!_hasEmbeddingModel && !_memoryModelDownloading) {
+      if (!_hasEmbeddingModel &&
+          !_fetchingMemoryModel &&
+          (!early || _visited.contains(SetupStepId.embedding))) {
         // The memory step was left without a model: that is the answer. Without
-        // this Memo would fetch it in the background all the same.
+        // this Memo would fetch it in the background all the same, which is what
+        // should happen for somebody who never got to that page.
         try {
           await ref.read(apiClientProvider).stopEmbeddingModel();
         } catch (e) {
           debugPrint('setup: could not save that memory has no model: $e');
         }
+      }
+      if (early && !_isRerun) {
+        ref.read(afterSetupProvider.notifier).state = AfterSetup.chat;
       }
       await ref.read(setupCompleteProvider.notifier).completeSetup();
     } catch (e) {
@@ -422,6 +482,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     mailReplyModelSet: _replyModelSet,
     briefingOn: _briefingOn,
     chatModelDownloading: _chatDownload?.running ?? false,
+    embeddingDownloading: _fetchingMemoryModel,
   );
 
   SetupSnapshot get _snapshot =>
@@ -452,10 +513,11 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
       if (_implemented.contains(id)) id,
   ];
 
-  /// Steps the user has opened; the summary counts a reviewed optional step.
+  /// Steps the user has opened.
   final Set<SetupStepId> _visited = {SetupStepId.languageTheme};
 
-  int _page = 0;
+  /// The open step. Not a page number: pages come and go with a mail account.
+  SetupStepId _step = SetupStepId.languageTheme;
   String _connection = 'local';
   bool _connectingSubscription = false;
   String? _subscriptionError;
@@ -466,14 +528,52 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   bool _checkingProvider = false;
   final _pageScroll = ScrollController();
 
-  void _goTo(int page) {
-    setState(() => _page = page);
-    if (_pageScroll.hasClients) _pageScroll.jumpTo(0);
-    final steps = _stepsFor(_snapshot);
-    if (page >= 0 && page < steps.length) _visited.add(steps[page]);
-    if (page < steps.length && steps[page] == SetupStepId.summary) {
-      _checkDiagnostics();
+  /// Which of [steps] is open. A step without a page at the moment (the reply
+  /// model, while no mail account is known) falls back to the one before it.
+  int _pageOf(List<SetupStepId> steps) {
+    for (var i = setupStepOrder.indexOf(_step); i >= 0; i--) {
+      final page = steps.indexOf(setupStepOrder[i]);
+      if (page >= 0) return page;
     }
+    return 0;
+  }
+
+  void _goTo(SetupStepId step) {
+    setState(() {
+      _step = step;
+      _visited.add(step);
+    });
+    _saveDraft();
+    if (_pageScroll.hasClients) _pageScroll.jumpTo(0);
+    if (step == SetupStepId.summary) _checkDiagnostics();
+  }
+
+  /// The list of steps for windows without room for it at the side.
+  Future<void> _showSteps(
+    BuildContext context,
+    List<SetupStepId> steps,
+    Widget Function(int page, VoidCallback onTap) tileOf,
+  ) async {
+    final step = await showModalBottomSheet<SetupStepId>(
+      context: context,
+      backgroundColor: _colors.bgPanel,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
+        ),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(12),
+          children: [
+            for (var i = 0; i < steps.length; i++)
+              tileOf(i, () => Navigator.of(sheet).pop(steps[i])),
+          ],
+        ),
+      ),
+    );
+    if (step != null && mounted) _goTo(step);
   }
 
   @override
@@ -486,12 +586,14 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
       before,
       now,
     ) {
-      bool chatRunning(AsyncValue<List<DownloadProgress>>? v) =>
-          (v?.valueOrNull ?? const <DownloadProgress>[]).any(
-            (d) => d.running && d.isChatModel,
-          );
+      Set<String> running(AsyncValue<List<DownloadProgress>>? v) => {
+        for (final d in v?.valueOrNull ?? const <DownloadProgress>[])
+          if (d.running) '${d.repoId}/${d.filename}',
+      };
       // Finished or cancelled: only the installed files say which.
-      if (chatRunning(before) && !chatRunning(now)) _checkDiagnostics();
+      if (running(before).difference(running(now)).isNotEmpty) {
+        _checkDiagnostics();
+      }
     });
     return Theme(
       data: Theme.of(context).copyWith(
@@ -517,16 +619,21 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
             ref.watch(mailAccountsProvider).valueOrNull?.length ?? 0,
           );
           final pageSteps = _stepsFor(snapshot);
+          final page = _pageOf(pageSteps);
+          final lastPage = page == pageSteps.length - 1;
           final missing = missingRequiredSteps(snapshot);
           final canFinish = canFinishSetup(snapshot);
+          // As soon as something can answer, nobody has to read the other pages.
+          final offerFinish =
+              !lastPage &&
+              canFinish &&
+              (!_providerConfigured || (_providerProblem ?? '').isEmpty);
           // A required step must be done before moving past it.
-          final blocksNext =
-              _page < pageSteps.length &&
-              blocksNextStep(pageSteps[_page], snapshot);
+          final blocksNext = blocksNextStep(pageSteps[page], snapshot);
           // Warn about a required step only once the user has reached it, so the
           // list does not open with an alarm; before that the * is enough.
           bool needsAttention(int i) =>
-              i <= _page && blocksNextStep(pageSteps[i], snapshot);
+              i <= page && blocksNextStep(pageSteps[i], snapshot);
           String labelOf(SetupStepId id) => L10n.t(switch (id) {
             SetupStepId.languageTheme => 'setup_step_language_theme',
             SetupStepId.model => 'setup_step_model',
@@ -550,6 +657,50 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                   ? '${baseLabels[i]} *'
                   : baseLabels[i],
           ];
+          Widget stepTile(int i, VoidCallback onTap) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              key: ValueKey('setup_step_${pageSteps[i].name}'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              selected: i == page,
+              selectedTileColor: MemoTheme.accent.withValues(alpha: .12),
+              leading: Icon(
+                needsAttention(i)
+                    ? Icons.error_outline
+                    : switch (summaryStateOf(
+                        pageSteps[i],
+                        snapshot,
+                        _visited,
+                      )) {
+                        SetupSummaryState.done ||
+                        SetupSummaryState.reviewed => Icons.check_circle_outline,
+                        SetupSummaryState.downloading =>
+                          Icons.downloading_rounded,
+                        SetupSummaryState.skipped when i < page =>
+                          Icons.remove_circle_outline,
+                        _ => Icons.circle_outlined,
+                      },
+                color: needsAttention(i)
+                    ? MemoTheme.warningOrange
+                    : i == page
+                    ? MemoTheme.accent
+                    : c.textDim,
+                size: 20,
+              ),
+              title: Text(
+                labels[i],
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: i == page ? FontWeight.w600 : FontWeight.w400,
+                  color: i == page ? c.textMain : c.textDim,
+                ),
+              ),
+              onTap: _saving ? null : onTap,
+            ),
+          );
           final builders = <SetupStepId, Widget Function()>{
             SetupStepId.languageTheme: () => SetupPage(
               title: L10n.t('setup_step_language_theme'),
@@ -601,7 +752,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                           selected: _selectedTheme == 'dark',
                           accent: MemoTheme.accent,
                           color: c,
-                          onTap: () => setState(() => _selectedTheme = 'dark'),
+                          onTap: () => _pickTheme('dark'),
                         ),
                         SizedBox(height: 6),
                         SetupPill(
@@ -609,7 +760,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                           selected: _selectedTheme == 'light',
                           accent: MemoTheme.accent,
                           color: c,
-                          onTap: () => setState(() => _selectedTheme = 'light'),
+                          onTap: () => _pickTheme('light'),
                         ),
                         SizedBox(height: 6),
                         SetupPill(
@@ -617,8 +768,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                           selected: _selectedTheme == 'system',
                           accent: MemoTheme.accent,
                           color: c,
-                          onTap: () =>
-                              setState(() => _selectedTheme = 'system'),
+                          onTap: () => _pickTheme('system'),
                         ),
                       ],
                     ),
@@ -676,8 +826,8 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
               child: SetupEmbeddingStep(
                 color: c,
                 hasModel: _hasEmbeddingModel,
-                downloading: _memoryModelDownloading,
-                progress: _memoryModelProgress(),
+                downloading: _fetchingMemoryModel,
+                progress: _memoryModelProgress,
                 error: _memoryModelDownloadError,
                 onDownloadRecommended: _downloadMemoryModel,
                 onOpenStore: _openStore,
@@ -692,16 +842,16 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                 nameController: _nameController,
                 customController: _customPromptController,
                 onSelect: (key) => setState(() {
-                  _personaTouched = true;
                   if (key == 'custom') {
                     _customPrompt = true;
                   } else {
                     _customPrompt = false;
                     _selectedPrompt = key;
                   }
+                  _touchPersona();
                 }),
-                onNameChanged: (_) => _personaTouched = true,
-                onCustomTextChanged: (_) => _personaTouched = true,
+                onNameChanged: (_) => _touchPersona(),
+                onCustomTextChanged: (_) => _touchPersona(),
               ),
             ),
             SetupStepId.mail: () => SetupPage(
@@ -788,7 +938,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                     snapshot: snapshot,
                     visited: _visited,
                     labelOf: labelOf,
-                    onGoTo: (id) => _goTo(pageSteps.indexOf(id)),
+                    onGoTo: _goTo,
                   ),
                   const SizedBox(height: 12),
                   SetupCard(
@@ -1018,64 +1168,9 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                                                 i < labels.length;
                                                 i++
                                               )
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        bottom: 8,
-                                                      ),
-                                                  child: ListTile(
-                                                    contentPadding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 8,
-                                                        ),
-                                                    shape: RoundedRectangleBorder(
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            10,
-                                                          ),
-                                                    ),
-                                                    selected: i == _page,
-                                                    selectedTileColor: MemoTheme
-                                                        .accent
-                                                        .withValues(alpha: .12),
-                                                    leading: Icon(
-                                                      needsAttention(i)
-                                                          ? Icons.error_outline
-                                                          : (i < _page ||
-                                                                stepState(
-                                                                      pageSteps[i],
-                                                                      snapshot,
-                                                                    ) ==
-                                                                    SetupStepState
-                                                                        .done)
-                                                          ? Icons
-                                                                .check_circle_outline
-                                                          : Icons
-                                                                .circle_outlined,
-                                                      color: needsAttention(i)
-                                                          ? MemoTheme
-                                                                .warningOrange
-                                                          : i == _page
-                                                          ? MemoTheme.accent
-                                                          : c.textDim,
-                                                      size: 20,
-                                                    ),
-                                                    title: Text(
-                                                      labels[i],
-                                                      style: TextStyle(
-                                                        fontSize: 13,
-                                                        fontWeight: i == _page
-                                                            ? FontWeight.w600
-                                                            : FontWeight.w400,
-                                                        color: i == _page
-                                                            ? c.textMain
-                                                            : c.textDim,
-                                                      ),
-                                                    ),
-                                                    onTap: _saving
-                                                        ? null
-                                                        : () => _goTo(i),
-                                                  ),
+                                                stepTile(
+                                                  i,
+                                                  () => _goTo(pageSteps[i]),
                                                 ),
                                             ],
                                           ),
@@ -1111,31 +1206,35 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                                     children: [
                                       Row(
                                         children: [
-                                          Icon(
-                                            Icons.auto_awesome_outlined,
-                                            color: MemoTheme.accent,
-                                            size: 18,
-                                          ),
-                                          const SizedBox(width: 8),
                                           Expanded(
-                                            child: Text(
-                                              L10n.t('setup_progress', {
-                                                'current': '${_page + 1}',
-                                                'total': '${pages.length}',
-                                              }),
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: c.textDim,
-                                              ),
+                                            child: _buildPosition(
+                                              c,
+                                              page + 1,
+                                              pages.length,
+                                              onTap: wide || _saving
+                                                  ? null
+                                                  : () => _showSteps(
+                                                      context,
+                                                      pageSteps,
+                                                      stepTile,
+                                                    ),
                                             ),
                                           ),
+                                          if (_isRerun)
+                                            TextButton(
+                                              key: const Key('setup_cancel'),
+                                              onPressed: _saving
+                                                  ? null
+                                                  : _cancelRerun,
+                                              child: Text(L10n.t('cancel')),
+                                            ),
                                         ],
                                       ),
                                       const SizedBox(height: 12),
                                       ClipRRect(
                                         borderRadius: BorderRadius.circular(4),
                                         child: LinearProgressIndicator(
-                                          value: (_page + 1) / pages.length,
+                                          value: (page + 1) / pages.length,
                                           minHeight: 3,
                                           color: MemoTheme.accent,
                                           backgroundColor: c.borderSoft,
@@ -1154,8 +1253,8 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                                       24,
                                     ),
                                     child: KeyedSubtree(
-                                      key: ValueKey(_page),
-                                      child: pages[_page](),
+                                      key: ValueKey(pageSteps[page]),
+                                      child: pages[page](),
                                     ),
                                   ),
                                 ),
@@ -1165,50 +1264,64 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                                     horizontal: wide ? 32 : 20,
                                     vertical: 16,
                                   ),
-                                  child: Row(
+                                  child: Column(
                                     children: [
-                                      if (_page > 0)
-                                        TextButton.icon(
-                                          key: const Key('setup_back'),
-                                          onPressed: _saving
-                                              ? null
-                                              : () => _goTo(_page - 1),
-                                          icon: const Icon(
-                                            Icons.arrow_back,
-                                            size: 16,
-                                          ),
-                                          label: Text(L10n.t('back')),
-                                        ),
-                                      const Spacer(),
-                                      FilledButton.icon(
-                                        key: const Key('setup_next'),
-                                        onPressed: _saving || blocksNext
-                                            ? null
-                                            : _page == pages.length - 1
-                                            ? (canFinish ? _saveSetup : null)
-                                            : () => _goTo(_page + 1),
-                                        icon: _saving
-                                            ? const SizedBox(
-                                                width: 16,
-                                                height: 16,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
+                                      if (offerFinish) ...[
+                                        _buildFinishNow(c, snapshot),
+                                        const SizedBox(height: 12),
+                                      ],
+                                      Row(
+                                        children: [
+                                          if (page > 0)
+                                            TextButton.icon(
+                                              key: const Key('setup_back'),
+                                              onPressed: _saving
+                                                  ? null
+                                                  : () => _goTo(
+                                                      pageSteps[page - 1],
                                                     ),
-                                              )
-                                            : Icon(
-                                                _page == pages.length - 1
-                                                    ? Icons.check
-                                                    : Icons.arrow_forward,
-                                                size: 18,
+                                              icon: const Icon(
+                                                Icons.arrow_back,
+                                                size: 16,
                                               ),
-                                        label: Text(
-                                          L10n.t(
-                                            _page == pages.length - 1
-                                                ? 'start_button'
-                                                : 'next',
+                                              label: Text(L10n.t('back')),
+                                            ),
+                                          const Spacer(),
+                                          FilledButton.icon(
+                                            key: const Key('setup_next'),
+                                            onPressed: _saving || blocksNext
+                                                ? null
+                                                : lastPage
+                                                ? (canFinish
+                                                      ? () => _saveSetup()
+                                                      : null)
+                                                : () => _goTo(
+                                                    pageSteps[page + 1],
+                                                  ),
+                                            icon: _saving
+                                                ? const SizedBox(
+                                                    width: 16,
+                                                    height: 16,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                        ),
+                                                  )
+                                                : Icon(
+                                                    lastPage
+                                                        ? Icons.check
+                                                        : Icons.arrow_forward,
+                                                    size: 18,
+                                                  ),
+                                            label: Text(
+                                              L10n.t(
+                                                lastPage
+                                                    ? 'start_button'
+                                                    : 'next',
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -1226,6 +1339,78 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
           );
         },
       ),
+    );
+  }
+
+  /// "Step 2 / 12". With [onTap] it opens the list of steps.
+  Widget _buildPosition(
+    ThemeColors c,
+    int current,
+    int total, {
+    VoidCallback? onTap,
+  }) {
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.auto_awesome_outlined, color: MemoTheme.accent, size: 18),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            L10n.t('setup_progress', {
+              'current': '$current',
+              'total': '$total',
+            }),
+            style: TextStyle(fontSize: 12, color: c.textDim),
+          ),
+        ),
+        if (onTap != null) Icon(Icons.expand_more, size: 18, color: c.textDim),
+      ],
+    );
+    if (onTap == null) return row;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Tooltip(
+        message: L10n.t('setup_all_steps'),
+        child: InkWell(
+          key: const Key('setup_step_list'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: row,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The way out before the last page, with what is left undone.
+  Widget _buildFinishNow(ThemeColors c, SetupSnapshot snapshot) {
+    // Memo then fetches its memory model by itself, see _saveSetup.
+    final fetchesMemory =
+        !_isRerun &&
+        !_hasEmbeddingModel &&
+        !_visited.contains(SetupStepId.embedding);
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            L10n.t(
+              fetchesMemory ? 'setup_finish_note_memory' : 'setup_finish_note',
+              {'size': recommendedMemoryModel.sizeFormatted},
+            ),
+            style: TextStyle(fontSize: 12, height: 1.4, color: c.textDim),
+          ),
+        ),
+        const SizedBox(width: 12),
+        OutlinedButton(
+          key: const Key('setup_finish_now'),
+          onPressed: _saving ? null : () => _saveSetup(early: true),
+          child: Text(
+            L10n.t(_isRerun ? 'setup_finish' : 'setup_start_chatting'),
+          ),
+        ),
+      ],
     );
   }
 

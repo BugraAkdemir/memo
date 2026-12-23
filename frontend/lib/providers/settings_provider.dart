@@ -10,6 +10,7 @@ import '../core/api_client.dart';
 import '../core/appearance.dart';
 import '../core/backend_url.dart';
 import '../core/l10n.dart';
+import '../core/local_session_state.dart';
 import '../core/platform_capabilities.dart';
 import '../models/browser_install_progress.dart';
 import '../models/dev_gateway.dart';
@@ -245,6 +246,7 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
     await _prefs.setBool('memo_setup_complete', true);
     // A finished re-run is no longer a re-run.
     await _prefs.remove('memo_setup_rerun');
+    await _prefs.remove(setupDraftPrefsKey);
     if (_prefs.getString('memo_locale') == null) {
       // The whole setup was read in this language, so it is the chosen one. Saved
       // like a choice, it also reaches the backend, which writes in it too.
@@ -264,6 +266,7 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
     // Remembered so the wizard can tell a re-run from a first run and not
     // overwrite the persona and theme the user already chose.
     await _prefs.setBool('memo_setup_rerun', true);
+    await _prefs.remove(setupDraftPrefsKey); // from its first page
     state = false;
     try {
       await _ref.read(apiClientProvider).setOnboardingComplete(false);
@@ -272,6 +275,19 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
     }
   }
 }
+
+/// Where the app goes when the setup closes.
+enum AfterSetup {
+  /// The overview of what Memo can do, on the first run.
+  launchpad,
+
+  /// Straight into a chat.
+  chat,
+}
+
+final afterSetupProvider = StateProvider<AfterSetup>(
+  (ref) => AfterSetup.launchpad,
+);
 
 // ─── Launchpad Seen ─────────────────────────────────────────────
 

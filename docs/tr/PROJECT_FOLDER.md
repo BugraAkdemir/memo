@@ -14,6 +14,8 @@ verir. Tasarım kaydı: `docs/plans/PLAN_project_folders.md`.
   dosya projenin `AGENTS.md`'sine, `handoff.md`'sine ve `.memo/notes.md`'sine yönlendirir.
   Bu dosyaların hiçbiri isteme yapıştırılmaz; model gerektiğinde araçlarıyla okur, böylece
   istem küçük ve önbellek dostu kalır.
+- Terminalde aynısını `memo project init [klasör]` yapar; Memo'yu yalnız başka ajanlardan
+  kullananlar için. `memo project status` klasörün hangi projeye ait olduğunu söyler.
 - Proje skill'leri `/skill add <kaynak>` ile eklenir (aşağıya bakın).
 
 ## Ne oluşturulur

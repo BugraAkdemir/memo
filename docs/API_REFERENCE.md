@@ -266,10 +266,14 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST`/`GET`/`DELETE` | `/mcp` | MCP Streamable HTTP. Loopback and non-forwarded only; `Authorization: Bearer <client token>` on every request; 503 while the server is off |
-| `GET`/`PUT` | `/api/mcp/config` | `{enabled, clients, groups, url}` / `{enabled}`. Clients never include tokens or their hashes. PUT is admin-only |
-| `POST` | `/api/mcp/clients` | `{name, groups?, memory_scope?}` → `{client, token, url}`. Without `groups` the client gets the defaults, an empty list is refused; `memory_scope` is `general` (default) or `all`. The token is returned only here. Admin-only |
+| `GET`/`PUT` | `/api/mcp/config` | `{enabled, clients, groups, url}` / `{enabled}`. Clients never include tokens or their hashes; `last_used_at` is missing for one that never called a tool. PUT is admin-only |
+| `POST` | `/api/mcp/clients` | `{name, groups?, memory_scope?}` → `{client, token, url, snippets: [{label, file?, text}]}` (ready-to-paste setup per agent). Without `groups` the client gets the defaults, an empty list is refused; `memory_scope` is `general` (default) or `all`. The token is returned only here. Admin-only |
 | `PATCH` | `/api/mcp/clients/{id}` | `{groups?, memory_scope?}` → `{client}`. Same token; a removed right ends at once, also for a connected agent. Admin-only |
 | `DELETE` | `/api/mcp/clients/{id}` | Revoke a client; its token stops working at once. Admin-only |
+| `GET` | `/api/mcp/agents` | Coding agents found on this computer or connected: `{local, agents: [{agent, label, found, connected, manual?, client_id?, config_file?, problem?}]}`. For a caller on another device `local` is false and the list empty. Admin-only |
+| `POST` | `/api/mcp/agents/{name}` | Connect an agent, or repair its connection, and turn the server on → `{agent, label, client_id, groups, config_file?, skill_file?, note?, manual?: {file, snippet, reason}}`; `manual` means the user has to add the snippet. Only from this computer (403 otherwise). Admin-only |
+| `DELETE` | `/api/mcp/agents/{name}` | Disconnect an agent: undoes what connecting did. Only from this computer. Admin-only |
+| `GET` | `/api/mcp/check?folder=` | What `memo mcp doctor` asks: `{version, enabled, memory: {on, ready, by_meaning}, project_root?, cannot_be_project?}`. Writes nothing. Admin-only |
 | `GET` | `/api/mcp/approvals` | Calls from the `actions` group waiting for the user (clients without elicitation): `{approvals: [{id, client, tool, message, fields: [{name, value, cut?}], created_at, expires_in}]}`; `fields` start with the recipient, `expires_in` is in seconds. Admin-only |
 | `POST` | `/api/mcp/approvals/{id}` | `{approve}` — answer one waiting call. A call waits 55 seconds. `410`: it has expired and nothing was sent; `409`: it was answered already. Admin-only |
 

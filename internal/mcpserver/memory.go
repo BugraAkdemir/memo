@@ -29,8 +29,8 @@ const (
 
 // Per-client memory scope (MCPClient.MemoryScope).
 //
-// With none and general, a folder set up as a Memo project sees its own
-// memory only — the general memory is never visible there, the same
+// With general, a folder set up as a Memo project sees its own memory
+// only — the general memory is never visible there, the same
 // isolation Memo's own project chats have.
 //
 // all is the user's explicit choice to let the agent read everything:
@@ -45,8 +45,8 @@ const (
 	MemoryScopeAll     = "all"     // every pool, each result labelled
 )
 
-// ValidMemoryScope reports whether s is a scope a client may be given; ""
-// means the default (none).
+// ValidMemoryScope reports whether s is a scope a stored client may have; ""
+// means the default (general).
 func ValidMemoryScope(s string) bool {
 	return s == "" || s == MemoryScopeNone || s == MemoryScopeGeneral || s == MemoryScopeAll
 }
@@ -297,7 +297,7 @@ func fileURIPath(uri string) (string, bool) {
 // memoryPrecheck answers the cases where no memory may be read at all.
 func memoryPrecheck(b Backend, a MemoryAccess) *mcp.CallToolResult {
 	if !b.MemoryEnabled() {
-		return textResult(true, "Memory is turned off in Memo.")
+		return textResult(true, "Memory is turned off in Memo. The user can turn it on in Memo's settings.")
 	}
 	if !a.Allowed() {
 		return textResult(true, "This client may not use Memo's general memory, and the workspace is not a Memo project. "+

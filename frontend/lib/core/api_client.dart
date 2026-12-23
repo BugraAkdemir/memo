@@ -1182,7 +1182,7 @@ class MemoApiClient {
     );
   }
 
-  // ── MCP server (Settings › Developer › MCP) ─────────────────────────────
+  // ── MCP server (Developer › Connect your agents) ────────────────────────
 
   Future<McpStatus> getMcpStatus() async {
     final res = await _dio.get('/api/mcp/config');

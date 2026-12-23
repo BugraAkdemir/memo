@@ -99,7 +99,7 @@ func statusText(ctx context.Context, b Backend, c Client, a MemoryAccess) string
 		fmt.Fprintf(&sb, "- %s (%s): %s\n", g, what, state)
 	}
 	if len(missing) > 0 {
-		fmt.Fprintf(&sb, "Not allowed: %s. Only the user can change that, in Memo (Developer > MCP server) or with `memo mcp client update %s --add-groups <name>`; new tools appear when you connect again.\n", strings.Join(missing, ", "), c.ID)
+		fmt.Fprintf(&sb, "Not allowed: %s. Only the user can change that, in Memo (Developer > Connect your agents) or with `memo mcp client update %s --add-groups <name>`; new tools appear when you connect again.\n", strings.Join(missing, ", "), c.ID)
 	}
 	return sb.String()
 }

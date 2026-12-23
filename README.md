@@ -105,7 +105,7 @@ It runs entirely on **your** machine. It remembers conversations from weeks ago.
 <td width="33%" valign="top">
 
 **🔌 Memo for your coding agents (MCP)**<br/>
-Claude Code, Codex and Antigravity use Memo's memory, calendar, free web search and skills: one token per agent, read-only by default, sending needs your approval. <code>npx -y memocpp-mcp setup</code><br/>
+Claude Code, Codex, Cursor, VS Code and more use Memo's memory, calendar, free web search and skills. They read and save memory by default (one tick blocks it); sending always needs your approval. Install Memo, then run <code>memo mcp setup</code><br/>
 <sub><a href="docs/MCP.md">Docs →</a></sub>
 
 </td>

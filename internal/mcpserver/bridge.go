@@ -813,9 +813,9 @@ func explainBridgeError(err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, http.StatusText(http.StatusServiceUnavailable)):
-		return "Memo's MCP server is turned off. The user can turn it on in Memo (Settings > Developer > MCP server) or with `memo mcp enable`; then call again."
+		return "Memo's MCP server is turned off. The user can turn it on in Memo (Developer > Connect your agents) or with `memo mcp enable`; then call again."
 	case strings.Contains(msg, http.StatusText(http.StatusUnauthorized)), strings.Contains(msg, http.StatusText(http.StatusForbidden)):
-		return "Memo does not accept this connection: its client was deleted in Memo or the token is wrong. The user can connect this agent again in Memo (Settings > Developer > MCP server) or with `memo mcp install`."
+		return "Memo does not accept this connection: its client was deleted in Memo or the token is wrong. The user can connect this agent again in Memo (Developer > Connect your agents) or with `memo mcp install`."
 	}
 	return "Memo is not reachable yet (" + msg + "). Try again in a few seconds; if it stays like this, ask the user to open Memo."
 }

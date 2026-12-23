@@ -41,9 +41,9 @@ var groupTools = map[string][]string{
 }
 
 // DefaultGroups is what a newly created client gets when it does not ask
-// for anything specific: read-only. Memory reading is in, but with the
-// default memory scope (none) it only ever reaches the memory of a Memo
-// project the agent is working in — never the general, personal pool.
+// for anything specific. It reads the web, the calendar and the memory, and
+// it writes to the memory: the project's in a Memo project, the general one
+// everywhere else. Nothing here sends anything or reads mail and messages.
 var DefaultGroups = []string{GroupWeb, GroupMemory, GroupCalendar, GroupSkills}
 
 // KnownGroup reports whether g is a group this build knows about.
@@ -86,9 +86,9 @@ type Client struct {
 	ID     string
 	Name   string
 	Groups []string
-	// MemoryScope: MemoryScopeNone ("" too) or MemoryScopeGeneral, which
-	// apply outside Memo projects, or MemoryScopeAll (every pool, labelled
-	// by project; see memory.go).
+	// MemoryScope: MemoryScopeGeneral ("" and the old MemoryScopeNone too),
+	// the general memory outside Memo projects, or MemoryScopeAll (every
+	// pool, labelled by project; see memory.go).
 	MemoryScope string
 	// Workdir is the agent's working directory as the stdio bridge reported
 	// it (WorkdirHeader) when the session opened; used as the workspace when
@@ -171,7 +171,7 @@ func NewHandler(b Backend) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !b.Enabled() {
-			http.Error(w, "Memo's MCP server is turned off (Settings > Developer)", http.StatusServiceUnavailable)
+			http.Error(w, "Memo's MCP server is turned off. The user can turn it on in Memo (Developer > Connect your agents) or with `memo mcp enable`", http.StatusServiceUnavailable)
 			return
 		}
 		protected.ServeHTTP(w, r)
@@ -217,7 +217,7 @@ func NewServer(b Backend, c Client) *mcp.Server {
 
 // noLongerAllowed is what an agent reads when it uses a right it had when it
 // connected.
-const noLongerAllowed = "The user has taken this permission away in Memo (Settings > Developer > MCP server). Do not call it again; tell the user if you need it."
+const noLongerAllowed = "The user has taken this permission away in Memo (Developer > Connect your agents). Do not call it again; tell the user if you need it."
 
 // currentClient is c with the rights it has now; false if it was deleted.
 // The working directory belongs to the session and stays.

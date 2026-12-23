@@ -343,9 +343,10 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - **"API Anahtarı Gerektir" artık her iki gateway'de de loopback-olmayan her çağıran için zorunlu** (v4.5.0 güvenlik düzeltmesi) — önceden, uzaktan erişim açıkken ve anahtar gereksinimi kapalı bırakıldığında, OpenAI-uyumlu çift, portla erişebilen herhangi bir şey tarafından, hiçbir kimlik bilgisi olmadan erişilebilirdi.
 - Opsiyonel hafıza entegrasyonu, canlı istek günlüğü.
 
-### MCP Sunucusu (Kenar Çubuğu → Developer → MCP sunucusu, geliştiriliyor)
-- Claude Code, Codex, Antigravity ve diğer MCP istemcileri Memo'nun hafızasını (proje izolasyonlu), takvimini, ücretsiz web aramasını, skill'lerini (prompt olarak) ve — açarsan — mail, mesaj, medya ve `ask_memo`'yu kullanabilir. Ajan başına bir token, yalnız bu bilgisayar, varsayılan kapalı.
-- Mail veya mesaj göndermek her çağrıda kullanıcının onayını ister. Kurulum ve grupların tamamı: [MCP.md](MCP.md).
+### Ajanlarını bağla: MCP sunucusu (Kenar Çubuğu → Developer → Ajanlarını bağla)
+- Tek basışla (ya da `memo mcp setup` ile) Claude Code, Codex, Antigravity, Cursor, VS Code, Gemini CLI, Windsurf, opencode ve Zed bağlanır; diğer MCP istemcileri elle eklenir. Memo'nun hafızasını (proje izolasyonlu), takvimini, ücretsiz web aramasını, skill'lerini (prompt olarak) ve — açarsan — mail, mesaj, medya ve `ask_memo`'yu kullanırlar. Ajan başına bir token, yalnız bu bilgisayar, sen bir ajan bağlayana kadar kapalı.
+- Ajanlar varsayılan olarak hafızandaki bilgileri okur, yenisini kaydeder, düzeltir ve siler; istemezsen Hafıza iznini kaldır. İzinler yerinde değiştirilir, her ajanın Memo'yu en son ne zaman kullandığı görünür.
+- Mail veya mesaj göndermek ve takvime eklemek her çağrıda kullanıcının onayını ister. Neyin çalışmadığını `memo mcp doctor` bulur. Kurulum ve grupların tamamı: [MCP.md](MCP.md).
 
 ### Memo Swarm (Beta)
 - Tek bir makinenin RAM/VRAM'ine sığmayacak kadar büyük bir GGUF modelini çalıştırmak için birden fazla PC'nin işlem gücünü havuzlayın (Ayarlar → Beta Özellikler → Swarm) — bir Host model dosyasını tutar, diğerleri bir oda koduyla Katılır ve llama.cpp'nin `rpc-server`'ı üzerinden işlem gücü ödünç verir.

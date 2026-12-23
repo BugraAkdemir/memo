@@ -59,6 +59,7 @@ var subcommandDispatch = map[string]func([]string) int{
 	"update":  wordCommand(runUpdate),
 	"gui":     wordCommand(runGUI),
 	"docs":    wordCommand(func() int { return runOpenURL("Kılavuz / guide", guideURL) }),
+	"doctor":  runDoctorCommand, // is everything there, and what to do if not (cli_doctor.go)
 	// Capability probe for the memo-mcp npm launcher: a flag-shaped token on
 	// purpose, because a Memo without MCP support stops at flag parsing
 	// ("flag provided but not defined", exit 2) instead of starting its

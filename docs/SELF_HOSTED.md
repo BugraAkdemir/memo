@@ -167,6 +167,7 @@ memo config get llama.port           # read any config.yaml key
 memo config set llama.ctx_size 8192  # write one, also while Memo is running
 memo remote status                   # auth mode, addresses, warnings
 memo service status                  # is it running?
+memo doctor                          # is everything there, and what to do if not
 ```
 
 `memo config set` hands the change to the running Memo (another port:

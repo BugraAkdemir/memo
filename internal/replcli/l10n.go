@@ -51,6 +51,15 @@ func SetLanguage(lang string) {
 	activeLang = "en"
 }
 
+// Pick returns the text in the active language, for the few places outside
+// this package's table (memo doctor).
+func Pick(turkish, english string) string {
+	if activeLang == "tr" {
+		return turkish
+	}
+	return english
+}
+
 // langOverride is what `memo --lang` asked for, "" without the flag. It wins
 // over the language recorded in Memo, for this process only.
 var langOverride string

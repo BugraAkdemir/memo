@@ -94,6 +94,7 @@ KOMUTLAR / COMMANDS
   memo help                   Bu yardımı göster / show this help
   memo version                Sürümü göster / show the version
   memo status [--port n]      Backend çalışıyor mu, hangi portta / backend status
+  memo doctor [--port n]      Her şey yerinde mi, değilse ne yapmalı / is everything there, and what to do if not
   memo kill [--port n]        Memo'ya ait her şeyi durdur / stop everything Memo owns
   memo update                 En son sürüme güncelle / update to the latest release
   memo gui                    Masaüstü uygulamasını aç / open the desktop app

@@ -155,6 +155,7 @@ memo config get llama.port           # herhangi bir config.yaml anahtarını oku
 memo config set llama.ctx_size 8192  # birini yaz, Memo çalışırken de olur
 memo remote status                   # auth modu, adresler, uyarılar
 memo service status                  # çalışıyor mu?
+memo doctor                          # her şey yerinde mi, değilse ne yapmalı
 ```
 
 `memo config set` değişikliği çalışan Memo'ya yaptırır (başka port için

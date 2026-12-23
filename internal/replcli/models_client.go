@@ -25,6 +25,25 @@ type ModelStatus struct {
 	Port      int    `json:"port"`
 }
 
+// EngineInstalled reports whether the backend has the program that runs local
+// models (llama-server).
+func (c *Client) EngineInstalled(ctx context.Context) (bool, error) {
+	var resp struct {
+		Installed bool `json:"installed"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/api/models/llama/check", nil, &resp)
+	return resp.Installed, err
+}
+
+// MemoryEnabled reports whether Memo's memory is switched on.
+func (c *Client) MemoryEnabled(ctx context.Context) (bool, error) {
+	var resp struct {
+		Enabled bool `json:"enabled"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/api/memory/enabled", nil, &resp)
+	return resp.Enabled, err
+}
+
 // ProviderConfig mirrors the fields of provider.ProviderConfig the REPL's
 // /connect command and `memo provider` (cli_provider.go) need to configure
 // an external, OpenAI-compatible endpoint (custom base URL + API key +

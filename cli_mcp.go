@@ -201,7 +201,8 @@ func printMCPUsage() {
   memo mcp client list
   memo mcp client update <id|name>... [--groups ...] [--add-groups memory_write] [--memory none|general|all]
       var olan istemcinin izinlerini değiştirir, token aynı kalır / changes an existing client's access, same token
-      (ajanı yeniden başlatınca geçerli / applies once the agent restarts)
+      (kaldırılan izin hemen biter; yeni araçlar ajan yeniden başlayınca gelir /
+       a removed right ends at once; new tools appear once the agent restarts)
   memo mcp client delete <id>
   memo mcp setup [--yes]
       ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
@@ -406,7 +407,8 @@ func mcpStatusCmd(ctx context.Context, c *replcli.Client) int {
 // mcpClientUpdateCmd changes the groups and/or memory scope of existing
 // clients, named by id or by name. groups replaces the current groups;
 // add is merged into them. Tokens stay the same, so the agents' configs
-// need no change — only a restart, for the new tool list.
+// need no change. A removed right ends at once; new tools need a restart of
+// the agent, which lists tools only when it connects.
 func mcpClientUpdateCmd(ctx context.Context, c *replcli.Client, targets, groups, add []string, memoryScope string) int {
 	st, err := c.GetMCPStatus(ctx)
 	if err != nil {
@@ -444,7 +446,7 @@ func mcpClientUpdateCmd(ctx context.Context, c *replcli.Client, targets, groups,
 		fmt.Printf("✓ %s (%s) [%s] hafıza / memory: %s\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","), cl.MemoryScope)
 	}
 	if code == 0 {
-		fmt.Println("Ajanı yeniden başlat, yeni araç listesi o zaman gelir / restart the agent to get the new tool list")
+		fmt.Println("Kaldırılan izinler hemen geçerli; yeni araçlar için ajanı yeniden başlat / removed rights apply at once; restart the agent to get new tools")
 	}
 	return code
 }

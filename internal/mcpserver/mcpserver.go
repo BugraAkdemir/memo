@@ -114,6 +114,10 @@ type Backend interface {
 	Enabled() bool
 	// Authenticate maps a bearer token to its client.
 	Authenticate(token string) (Client, bool)
+	// ClientByID returns a client's rights as they are now. A session keeps
+	// the tool list it was opened with, so every call looks them up again:
+	// taking a right away has to work for an agent that is already connected.
+	ClientByID(id string) (Client, bool)
 	// ToolSpec looks a tool up in Memo's registry.
 	ToolSpec(name string) (ToolSpec, bool)
 	// CallTool runs a tool on behalf of sessionID and returns its text
@@ -187,7 +191,7 @@ func NewServer(b Backend, c Client) *mcp.Server {
 	for _, name := range ToolsFor(c.Groups) {
 		if nt, ok := nativeTools[name]; ok {
 			tool := nt.tool
-			srv.AddTool(&tool, nt.handler(b, c))
+			srv.AddTool(&tool, withCurrentRights(b, c, name, nt.handler))
 			continue
 		}
 		spec, ok := b.ToolSpec(name)
@@ -208,10 +212,42 @@ func NewServer(b Backend, c Client) *mcp.Server {
 			notDestructive := false
 			tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &notDestructive}
 		}
-		srv.AddTool(tool, toolHandler(b, c, spec.Name))
+		srv.AddTool(tool, withCurrentRights(b, c, spec.Name, func(b Backend, c Client) mcp.ToolHandler {
+			return toolHandler(b, c, spec.Name)
+		}))
 	}
 	addCatalog(srv, b, c)
 	return srv
+}
+
+// noLongerAllowed is what an agent reads when it uses a right it had when it
+// connected.
+const noLongerAllowed = "The user has taken this permission away in Memo (Settings > Developer > MCP server). Do not call it again; tell the user if you need it."
+
+// currentClient is c with the rights it has now; false if it was deleted.
+// The working directory belongs to the session and stays.
+func currentClient(b Backend, c Client) (Client, bool) {
+	cur, ok := b.ClientByID(c.ID)
+	cur.Workdir = c.Workdir
+	return cur, ok
+}
+
+// mayUse reports whether c is still allowed to call tool.
+func mayUse(b Backend, c Client, tool string) (Client, bool) {
+	cur, ok := currentClient(b, c)
+	return cur, ok && slices.Contains(ToolsFor(cur.Groups), tool)
+}
+
+// withCurrentRights runs a tool with the client's rights of this moment
+// instead of those the session was opened with.
+func withCurrentRights(b Backend, c Client, tool string, handler func(Backend, Client) mcp.ToolHandler) mcp.ToolHandler {
+	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		cur, ok := mayUse(b, c, tool)
+		if !ok {
+			return textResult(true, "%s", noLongerAllowed), nil
+		}
+		return handler(b, cur)(ctx, req)
+	}
 }
 
 func toolHandler(b Backend, c Client, name string) mcp.ToolHandler {

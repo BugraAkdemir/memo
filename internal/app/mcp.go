@@ -51,10 +51,25 @@ func (b mcpBackend) Authenticate(token string) (mcpserver.Client, bool) {
 	defer b.a.cfgMu.RUnlock()
 	for _, c := range b.a.cfg.MCP.Clients {
 		if remoteauth.VerifyTokenHash(c.TokenHash, token) {
-			return mcpserver.Client{ID: c.ID, Name: c.Name, Groups: slices.Clone(c.Groups), MemoryScope: c.MemoryScope}, true
+			return mcpClient(c), true
 		}
 	}
 	return mcpserver.Client{}, false
+}
+
+func (b mcpBackend) ClientByID(id string) (mcpserver.Client, bool) {
+	b.a.cfgMu.RLock()
+	defer b.a.cfgMu.RUnlock()
+	for _, c := range b.a.cfg.MCP.Clients {
+		if c.ID == id {
+			return mcpClient(c), true
+		}
+	}
+	return mcpserver.Client{}, false
+}
+
+func mcpClient(c config.MCPClient) mcpserver.Client {
+	return mcpserver.Client{ID: c.ID, Name: c.Name, Groups: slices.Clone(c.Groups), MemoryScope: c.MemoryScope}
 }
 
 func (b mcpBackend) ToolSpec(name string) (mcpserver.ToolSpec, bool) {
@@ -275,8 +290,9 @@ func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) 
 // UpdateMCPClient changes what an existing client may use, keeping its id
 // and token, so granting e.g. memory_write does not mean re-installing the
 // agent. A nil groups keeps the current groups; an empty memoryScope keeps
-// the current scope. The change applies from the agent's next MCP session
-// (Authenticate reads the config on every request).
+// the current scope. What is taken away stops working at once, also for a
+// connected agent (every call looks its rights up, see ClientByID); a new
+// tool shows up when the agent opens its next MCP session.
 func (a *App) UpdateMCPClient(id string, groups []string, memoryScope string) (config.MCPClient, error) {
 	if !mcpserver.ValidMemoryScope(memoryScope) {
 		return config.MCPClient{}, fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)

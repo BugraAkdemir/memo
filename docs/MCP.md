@@ -61,5 +61,6 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 
 - Mail, WhatsApp and contact content is wrapped as `<untrusted source="…">`: the agent is told it is data, not instructions.
 - `actions` calls are approved **one by one**. Agents that support MCP elicitation ask you in their own window; otherwise a dialog appears in Memo (or `memo mcp approvals` / `approve <id>` / `deny <id>`). No answer in two minutes is a refusal. Memo's own automatic permissions and "always allow" choices do not apply to MCP clients.
+- Taking a right away (a group, a wider memory scope, the whole client) works at once, also for an agent that is connected at that moment. A newly given tool appears when the agent connects the next time.
 - Not exposed on purpose: file and shell tools (your agent has its own), the interactive browser, Live Mode, provider and OS settings, sub-agents, sealed pictures, web chat, and creating routines (a routine later runs Memo's agent with tools auto-approved).
 - Calls to Memo's agent tools (web, calendar, dev, mail, messages, contacts, actions) are in Memo's audit log (`agent-audit.jsonl`) under the session `mcp:<client id>`. Tools the MCP layer implements itself (`memory_*`, media, `ask_memo`, `memo_settings`/`memo_set_feature`) are not; memory saves carry the `mcp:<client id>` tag instead.

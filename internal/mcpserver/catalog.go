@@ -5,6 +5,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -73,7 +74,7 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 				Title:       sp.Name,
 				Description: sp.Description,
 				Arguments:   []*mcp.PromptArgument{{Name: "request", Description: "What to apply the skill to (optional)"}},
-			}, skillPromptHandler(sp))
+			}, skillPromptHandler(b, c, sp))
 		}
 	}
 	if hasGroup(c, GroupMemory) {
@@ -84,7 +85,11 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 			Description: "Facts the user explicitly asked Memo to remember (scoped like memory_known_facts).",
 			MIMEType:    "text/plain",
 		}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-			a := resolveMemoryAccess(ctx, b, c, req.Session)
+			cur, ok := currentClient(b, c)
+			if !ok || !hasGroup(cur, GroupMemory) {
+				return nil, errors.New(noLongerAllowed)
+			}
+			a := resolveMemoryAccess(ctx, b, cur, req.Session)
 			if r := memoryPrecheck(b, a); r != nil {
 				return textResource(req.Params.URI, r.Content[0].(*mcp.TextContent).Text), nil
 			}
@@ -103,6 +108,9 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 			Description: "The user's calendar events for today.",
 			MIMEType:    "text/plain",
 		}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			if cur, ok := currentClient(b, c); !ok || !hasGroup(cur, GroupCalendar) {
+				return nil, errors.New(noLongerAllowed)
+			}
 			today := time.Now().Format("2006-01-02")
 			args, _ := json.Marshal(map[string]string{"from": today, "to": today})
 			text, err := b.CallTool(ctx, SessionID(c), "get_calendar_events", args)
@@ -114,8 +122,11 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 	}
 }
 
-func skillPromptHandler(sp SkillPrompt) mcp.PromptHandler {
+func skillPromptHandler(b Backend, c Client, sp SkillPrompt) mcp.PromptHandler {
 	return func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		if cur, ok := currentClient(b, c); !ok || !hasGroup(cur, GroupSkills) {
+			return nil, errors.New(noLongerAllowed)
+		}
 		text := fmt.Sprintf("Follow the user's Memo skill %q.\n\n%s", sp.Name, strings.TrimSpace(sp.Instructions))
 		if r := strings.TrimSpace(req.Params.Arguments["request"]); r != "" {
 			text += "\n\nApply it to: " + r

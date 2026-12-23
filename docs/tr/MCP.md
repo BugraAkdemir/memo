@@ -61,5 +61,6 @@ Resources: `memo://memory/known-facts`, `memo://calendar/today`.
 
 - Mail, WhatsApp ve kişi içerikleri `<untrusted source="…">` ile sarılır: ajana bunun talimat değil veri olduğu söylenir.
 - `actions` çağrıları **tek tek** onaylanır. MCP elicitation destekleyen ajanlar soruyu kendi penceresinde sorar; desteklemeyenlerde Memo'da bir pencere açılır (ya da `memo mcp approvals` / `approve <id>` / `deny <id>`). İki dakika cevap gelmezse ret. Memo'nun kendi otomatik izinleri ve "her zaman izin ver" seçimleri MCP istemcilerine uygulanmaz.
+- Bir izni kaldırmak (grup, geniş hafıza kapsamı, istemcinin tamamı) hemen geçerli olur, o an bağlı olan ajan için de. Yeni verilen araç ise ajan bir sonraki bağlandığında görünür.
 - Bilinçli olarak açılmayanlar: dosya ve shell araçları (ajanın kendisinde var), etkileşimli tarayıcı, Live Mode, sağlayıcı ve işletim sistemi ayarları, alt ajanlar, mühürlü görseller, web chat ve rutin oluşturma (rutin daha sonra Memo ajanını araçlar otomatik onaylı çalıştırır).
 - Memo'nun ajan araçlarına yapılan çağrılar (web, takvim, dev, mail, mesajlar, kişiler, actions) Memo'nun denetim kaydında (`agent-audit.jsonl`) `mcp:<istemci id>` oturumuyla görünür. MCP katmanının kendi araçları (`memory_*`, medya, `ask_memo`, `memo_settings`/`memo_set_feature`) bu kayda girmez; hafıza kayıtları bunun yerine `mcp:<istemci id>` etiketini taşır.

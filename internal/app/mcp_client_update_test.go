@@ -71,6 +71,16 @@ func TestUpdateMCPClient_NilGroupsKeepsThemAndScopeChanges(t *testing.T) {
 	if !slices.Equal(updated.Groups, []string{"web"}) || updated.MemoryScope != mcpserver.MemoryScopeAll {
 		t.Fatalf("updated = %+v", updated)
 	}
+	// What a connected session looks up before every call.
+	if c, ok := (mcpBackend{a}).ClientByID(created.ID); !ok || !slices.Equal(c.Groups, []string{"web"}) || c.MemoryScope != mcpserver.MemoryScopeAll {
+		t.Fatalf("ClientByID = %+v, %v", c, ok)
+	}
+	if err := a.DeleteMCPClient(created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := (mcpBackend{a}).ClientByID(created.ID); ok {
+		t.Fatal("a deleted client still has rights")
+	}
 }
 
 func TestUpdateMCPClient_RejectsBadInputWithoutChangingAnything(t *testing.T) {

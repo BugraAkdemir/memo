@@ -97,8 +97,30 @@ func (f *fakeBackend) setEnabled(v bool) {
 }
 
 func (f *fakeBackend) Authenticate(token string) (Client, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	c, ok := f.clients[token]
 	return c, ok
+}
+
+func (f *fakeBackend) ClientByID(id string) (Client, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.clients {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return Client{}, false
+}
+
+// setClient changes a client the way the user does in Memo's settings.
+func (f *fakeBackend) setClient(token string, change func(*Client)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.clients[token]
+	change(&c)
+	f.clients[token] = c
 }
 
 func (f *fakeBackend) ToolSpec(name string) (ToolSpec, bool) {
@@ -484,6 +506,54 @@ func TestServer_SessionCannotBeReusedWithAnotherClientsToken(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode < 400 {
 		t.Fatalf("hijacked session answered with %d", resp.StatusCode)
+	}
+}
+
+// A right the user takes away has to end for the agent that is connected
+// right now, not at its next start.
+func TestServer_TakingARightAwayWorksForAConnectedAgent(t *testing.T) {
+	b := newFakeBackend()
+	b.specs["mail_inbox"] = ToolSpec{Name: "mail_inbox", InputSchema: json.RawMessage(`{"type":"object"}`), ReadOnly: true}
+	srv := startServer(t, b)
+
+	mail := connectWithRoots(t, srv.URL, "tok-all")
+	if text, isErr := call(t, mail, "mail_inbox", nil); isErr {
+		t.Fatalf("before: %q", text)
+	}
+	b.setClient("tok-all", func(c *Client) { c.Groups = []string{GroupAsk} })
+	if text, isErr := call(t, mail, "mail_inbox", nil); !isErr || !strings.Contains(text, "taken this permission away") {
+		t.Fatalf("after the mail group was removed: %q", text)
+	}
+	if text, isErr := call(t, mail, "ask_memo", map[string]any{"question": "hi"}); isErr {
+		t.Fatalf("a right that was kept stopped working: %q", text)
+	}
+	b.mu.Lock()
+	calls := len(b.calls)
+	b.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("backend received %d calls, want 1", calls)
+	}
+
+	// Narrowing the memory from everything to the general pool.
+	mem := connectWithRoots(t, srv.URL, "tok-all-mem")
+	if text, _ := call(t, mem, "memory_search", map[string]any{"query": "sql"}); !strings.Contains(text, "twin project") {
+		t.Fatalf("scope all = %q", text)
+	}
+	b.setClient("tok-all-mem", func(c *Client) { c.MemoryScope = MemoryScopeGeneral })
+	if text, _ := call(t, mem, "memory_search", map[string]any{"query": "sql"}); strings.Contains(text, "twin project") {
+		t.Fatalf("other projects still readable: %q", text)
+	}
+
+	// Resources and prompts.
+	cat := connectWithRoots(t, srv.URL, "tok-cat")
+	b.setClient("tok-cat", func(c *Client) { c.Groups = []string{GroupWeb} })
+	for _, uri := range []string{"memo://memory/known-facts", "memo://calendar/today"} {
+		if _, err := cat.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: uri}); err == nil {
+			t.Fatalf("%s still readable", uri)
+		}
+	}
+	if _, err := cat.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "commit-style"}); err == nil {
+		t.Fatal("skill prompt still readable")
 	}
 }
 

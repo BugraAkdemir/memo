@@ -656,8 +656,41 @@ func TestWelcome_HintDoesNotCallMemoryOff(tt *testing.T) {
 			tt.Errorf("%s: want %q while only the memory model is down, got:\n%s", lang, on, got)
 		}
 		// Switched off in Settings it is really off, and the model would not help.
-		if got := runWelcome(tt, false, false); strings.Contains(got, "/embedding") {
+		// Not just "/embedding": the boxed welcome has that among its random tips.
+		if got := runWelcome(tt, false, false); strings.Contains(got, t("memory_off_hint")) {
 			tt.Errorf("%s: memory is switched off, still asked for /embedding:\n%s", lang, got)
+		}
+	}
+}
+
+// The dot beside "memory", in the first line and in the status bar, is empty only
+// when memory is switched off.
+func TestMemoryDot_IsNotEmptyWhileMemoRemembers(tt *testing.T) {
+	for _, c := range []struct {
+		modelRuns, memoryOn bool
+		want                string
+	}{
+		{true, true, green("●")},
+		{false, true, yellow("●")},
+		{false, false, dim("○")},
+	} {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/api/memory/enabled", func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]bool{"enabled": c.memoryOn})
+		})
+		mux.HandleFunc("/api/models/embedding/status", func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]bool{"running": c.modelRuns})
+		})
+		srv := httptest.NewServer(mux)
+		s, out := newTestSession(tt, srv)
+		s.theme = themeDefault
+		s.ed, _ = newTestEditor("")
+		s.printWelcome()
+		srv.Close()
+		for where, got := range map[string]string{"first line": out.String(), "status bar": s.ed.liveStatusPrefix} {
+			if !strings.Contains(got, c.want) {
+				tt.Errorf("model runs %v, memory on %v: want %q in the %s, got:\n%q", c.modelRuns, c.memoryOn, c.want, where, got)
+			}
 		}
 	}
 }

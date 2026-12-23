@@ -56,7 +56,6 @@ import (
 	"memo/internal/telegram"
 	"memo/internal/telemetry"
 	"memo/internal/tts"
-	"memo/internal/tunnel"
 	"memo/internal/twin"
 	"memo/internal/websearch"
 	"memo/internal/webserver"
@@ -368,7 +367,13 @@ type App struct {
 
 	remoteAccessEnabled bool
 	ngrokServer         *ngrok.Manager
-	tailscaleTunnel     *tunnel.Tailscale
+	tailscaleTunnel     remoteTunnel
+	// tunnelMu guards the two pointers above and tunnelOpenedLAN: every
+	// request that came through a proxy asks TunnelUp.
+	tunnelMu sync.Mutex
+	// tunnelOpenedLAN is true while the web server listens on the network only
+	// because a tunnel was switched on, so stopping that tunnel closes it again.
+	tunnelOpenedLAN bool
 
 	// subs is the CLIProxyAPI sidecar manager (see subs.go), created lazily.
 	subs                *cliproxy.Manager
@@ -719,17 +724,8 @@ func (a *App) Startup(ctx context.Context) {
 
 	if cfg.RemoteAccess.Enabled && cfg.RemoteAccess.NgrokMode && cfg.RemoteAccess.NgrokToken != "" {
 		a.remoteAccessEnabled = true
-		binPath, err := ngrok.Install(config.DataDir())
-		if err != nil {
-			logx.Printf("[ngrok] Install error: %v", err)
-		} else {
-			mgr := ngrok.NewManager(binPath)
-			if err := mgr.Start(cfg.RemoteAccess.Port, cfg.RemoteAccess.NgrokToken); err != nil {
-				logx.Printf("[ngrok] Start error: %v", err)
-			} else {
-				a.ngrokServer = mgr
-			}
-		}
+		a.setTunnelOpenedLAN(true)
+		a.startNgrok(cfg.RemoteAccess.Port, cfg.RemoteAccess.NgrokToken)
 	}
 
 	goRecover("startSTTServer", a.startSTTServer)
@@ -1166,15 +1162,9 @@ func (a *App) shutdownSync(ctx context.Context) {
 	if a.swarmWorker != nil {
 		stop("swarm worker", a.swarmWorker.Stop)
 	}
-	if a.ngrokServer != nil {
-		ngrokServer := a.ngrokServer
-		a.ngrokServer = nil
-		stop("ngrok", ngrokServer.Stop)
-	}
+	stop("ngrok", func() error { a.stopNgrok(); return nil })
 	stop("subscriptions sidecar", func() error { a.stopSubscriptions(); return nil })
-	if a.tailscaleTunnel != nil {
-		stop("tailscale", func() error { a.tailscaleTunnel.Stop(); return nil })
-	}
+	stop("tailscale", func() error { a.stopTailscale(); return nil })
 	if a.observerStore != nil {
 		stop("observer", a.observerStore.Close)
 	}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"memo/internal/browseropen"
 	"memo/internal/logx"
+	"memo/internal/remoteauth"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -334,15 +335,31 @@ func (t *Tailscale) applyConn(conn *tailscaleConn, cfg TailscaleConfig) {
 	t.lastErr = ""
 }
 
+// newLocalProxy forwards tunnel traffic to the local web server and labels
+// every request as coming through a tunnel. The proxied connection reaches the
+// web server from 127.0.0.1, exactly like the desktop app does, so without the
+// label a visitor from the internet would look like the person sitting at this
+// computer. Rewrite (not Director) because its headers are set last: with
+// Director a client can have a header removed again by naming it in its own
+// "Connection" header.
+func newLocalProxy(port int) http.Handler {
+	target := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)}
+	return &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.Host = pr.In.Host // the web app compares its origin with it
+			pr.SetXForwarded()
+			pr.Out.Header.Set(remoteauth.TunnelHeader, "tailscale")
+		},
+	}
+}
+
 // serveAndSupervise proxies over ln until it fails, then — unless the tunnel
 // was intentionally stopped or superseded by a newer Start() in the
 // meantime — hands off to reconnectLoop instead of leaving the tunnel dead.
 func (t *Tailscale) serveAndSupervise(ln net.Listener, cfg TailscaleConfig, gen int) {
 	defer logx.Recover("tunnel.Tailscale serve")
-	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", cfg.LocalPort))
-	proxy := httputil.NewSingleHostReverseProxy(target)
-
-	err := http.Serve(ln, proxy)
+	err := http.Serve(ln, newLocalProxy(cfg.LocalPort))
 
 	t.mu.Lock()
 	if t.stopped || t.generation != gen {

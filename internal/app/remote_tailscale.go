@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"memo/internal/logx"
 	"time"
@@ -12,6 +13,36 @@ import (
 	"memo/internal/webchat"
 )
 
+// remoteTunnel is what App needs from the embedded Tailscale tunnel
+// (*tunnel.Tailscale); an interface so a test can stand in for a live tunnel.
+type remoteTunnel interface {
+	Start(cfg tunnel.TailscaleConfig) error
+	Stop()
+	IsRunning() bool
+	PublicURL() string
+	IPURL() string
+	LastError() string
+	AuthURL() string
+}
+
+// currentTailscale returns the tunnel, or nil when none was ever started.
+func (a *App) currentTailscale() remoteTunnel {
+	a.tunnelMu.Lock()
+	defer a.tunnelMu.Unlock()
+	return a.tailscaleTunnel
+}
+
+// tailscaleWanted reports whether the settings still ask for the tunnel. A
+// login that waits for the browser and the retries at start-up both run in
+// the background for minutes, and remote access can be turned off meanwhile.
+func (a *App) tailscaleWanted() bool {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg != nil && a.cfg.RemoteAccess.Enabled && a.cfg.RemoteAccess.TunnelMode == "tailscale"
+}
+
+var errTailscaleTurnedOff = errors.New("tailscale tunnel was turned off")
+
 // startTailscale brings up the embedded Tailscale tunnel that reverse-proxies to
 // the local web server. The web server must already be running on the given
 // port. rc.TailscaleKey may be empty — Start() then triggers interactive
@@ -20,12 +51,20 @@ import (
 // see TailscaleConfig.Interactive's doc comment for why the boot-time
 // auto-start path (startupTailscale) must always pass false.
 func (a *App) startTailscale(port int, interactive bool) error {
+	if !a.tailscaleWanted() {
+		return errTailscaleTurnedOff
+	}
+	a.cfgMu.RLock()
 	rc := a.cfg.RemoteAccess
+	a.cfgMu.RUnlock()
+	a.tunnelMu.Lock()
 	if a.tailscaleTunnel == nil {
 		a.tailscaleTunnel = tunnel.NewTailscale()
 	}
-	if a.tailscaleTunnel.IsRunning() {
-		a.tailscaleTunnel.Stop()
+	ts := a.tailscaleTunnel
+	a.tunnelMu.Unlock()
+	if ts.IsRunning() {
+		ts.Stop()
 	}
 
 	hostname := rc.TailscaleHostname
@@ -42,20 +81,27 @@ func (a *App) startTailscale(port int, interactive bool) error {
 		}
 	}
 
-	return a.tailscaleTunnel.Start(tunnel.TailscaleConfig{
+	if err := ts.Start(tunnel.TailscaleConfig{
 		Hostname:    hostname,
 		AuthKey:     rc.TailscaleKey,
 		Funnel:      rc.TailscaleFunnel,
 		LocalPort:   target,
 		StateDir:    config.DataPath("tailscale"),
 		Interactive: interactive,
-	})
+	}); err != nil {
+		return err
+	}
+	if !a.tailscaleWanted() {
+		ts.Stop()
+		return errTailscaleTurnedOff
+	}
+	return nil
 }
 
 // stopTailscale tears the tunnel down if running.
 func (a *App) stopTailscale() {
-	if a.tailscaleTunnel != nil {
-		a.tailscaleTunnel.Stop()
+	if ts := a.currentTailscale(); ts != nil {
+		ts.Stop()
 	}
 }
 
@@ -63,13 +109,11 @@ func (a *App) stopTailscale() {
 // Tailscale tunnel reverse-proxies to is actually bound to 0.0.0.0,
 // restarting it if necessary. This must run before the tunnel is (re)started
 // whenever Tailscale is being enabled: tsnet forwards every inbound tailnet
-// (and, with Funnel on, public-internet) request to this same local port,
-// but remoteAuthOK (server.go) skips its auth check entirely whenever the
-// listener isn't bound to 0.0.0.0 — SetTailscaleMode/startupTailscale used
-// to only ever bind (or leave bound) to 127.0.0.1, so every request
-// arriving through Tailscale/Funnel bypassed auth completely regardless of
-// AuthMode, even with a password configured. A nil web server is tolerated
-// as a no-op, matching the callers' pre-existing nil handling.
+// (and, with Funnel on, public-internet) request to this same local port, and
+// remoteAuthOK (server.go) once skipped its auth check entirely whenever the
+// listener wasn't bound to 0.0.0.0. It now checks forwarded requests on every
+// listener, so this is the second lock on the same door. A nil web server is
+// tolerated as a no-op, matching the callers' pre-existing nil handling.
 func (a *App) ensureTailscaleWebServerBind(port int) error {
 	ws := a.getWebServer()
 	if ws == nil {
@@ -83,13 +127,23 @@ func (a *App) ensureTailscaleWebServerBind(port int) error {
 			logx.Printf("[tailscale] error stopping server for rebind: %v", err)
 		}
 	}
+	a.setTunnelOpenedLAN(true)
 	return ws.StartHTTPWithAddr(port, "0.0.0.0")
 }
 
 // SetTailscaleMode configures and (re)starts the Tailscale tunnel. Passing an
 // empty authKey keeps the previously stored key. No longer Beta-gated — see
-// SetBeta's doc comment for why Tailscale and Beta were decoupled.
+// SetBeta's doc comment for why Tailscale and Beta were decoupled. Turning it
+// off also closes the network listener that was opened for it.
 func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bool, port int) error {
+	if enabled {
+		if err := a.requireLoginForTunnel(); err != nil {
+			return err
+		}
+	}
+	if ws := a.getWebServer(); port <= 0 && ws != nil {
+		port = ws.GetPort()
+	}
 	if err := a.updateConfig(func(cfg *config.AppConfig) {
 		if authKey != "" {
 			cfg.RemoteAccess.TailscaleKey = authKey
@@ -97,9 +151,8 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 		if hostname != "" {
 			cfg.RemoteAccess.TailscaleHostname = hostname
 		}
-		cfg.RemoteAccess.TailscaleFunnel = funnel
-
 		if enabled {
+			cfg.RemoteAccess.TailscaleFunnel = funnel
 			cfg.RemoteAccess.TunnelMode = "tailscale"
 			cfg.RemoteAccess.Enabled = true
 		} else if cfg.RemoteAccess.TunnelMode == "tailscale" {
@@ -116,8 +169,8 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 			return fmt.Errorf("start web server: %w", err)
 		}
 	} else if ws := a.getWebServer(); ws != nil && !ws.IsRunning() {
-		// Ensure the local web server is up (loopback bind) so the tunnel
-		// has a target — unchanged from before, only reachable on disable.
+		// Ensure the local web server is up (loopback bind) — unchanged from
+		// before, only reachable on disable.
 		if err := ws.StartHTTPWithAddr(port, "127.0.0.1"); err != nil {
 			return fmt.Errorf("start web server: %w", err)
 		}
@@ -151,7 +204,7 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 				}); err != nil {
 					logx.Printf("WARN: save config: %v", err)
 				}
-				logx.Printf("[tailscale] tunnel started: %s", a.tailscaleTunnel.PublicURL())
+				logx.Printf("[tailscale] tunnel started: %s", a.currentTailscale().PublicURL())
 			}()
 		} else {
 			if err := a.startTailscale(port, true); err != nil {
@@ -162,10 +215,10 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 			}); err != nil {
 				logx.Printf("WARN: save config: %v", err)
 			}
-			logx.Printf("[tailscale] tunnel started: %s", a.tailscaleTunnel.PublicURL())
+			logx.Printf("[tailscale] tunnel started: %s", a.currentTailscale().PublicURL())
 		}
 	} else {
-		a.stopTailscale()
+		return a.closeAfterTunnel(a.stopTailscale, port)
 	}
 	return nil
 }
@@ -251,7 +304,7 @@ func (a *App) startupTailscale() {
 
 	var err error
 	for attempt := 1; attempt <= startupTailscaleRetries; attempt++ {
-		if err = a.startTailscale(port, false); err == nil {
+		if err = a.startTailscale(port, false); err == nil || errors.Is(err, errTailscaleTurnedOff) {
 			return
 		}
 		logx.Printf("[tailscale] auto-start attempt %d/%d failed: %v", attempt, startupTailscaleRetries, err)

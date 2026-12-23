@@ -74,13 +74,16 @@ volume yapısı ve CasaOS'a özgü notlar için
 ## 2. Güvenli hale getirmek: auth modları
 
 Sadece `127.0.0.1`'e bağlı bir sunucu (masaüstü uygulamasının kendi yerel
-backend'i) hiçbir zaman kimlik bilgisi istemez — bu değişmedi. Ağdan
+backend'i) o bilgisayardaki programlardan kimlik bilgisi istemez. Bir tünelin
+ya da kendi ters proxy'nin aktardığı istek bunlardan sayılmaz: 5.3.0'dan beri
+Memo yalnızca `127.0.0.1`'i dinlese bile kimlik bilgisi ister (proxy'n zaten
+giriş soruyorsa aşağıdaki `none` modunu seç). Ağdan
 erişilebilir hale geldiği an (`--lan`, Docker'ın port yönlendirmesi,
 Tailscale, ngrok), dört auth modundan biri devreye giriyor:
 
 | Mod | Ne kontrol eder | Ne zaman kullanılır |
 |---|---|---|
-| `none` | Hiçbir şey — portu erişebilen herkes girer | Gerçek bir ağda asla. Bu mod açık bir dinleyicide aktifken her yerde (Settings, `--lan` başlangıç logu, `memo remote status`) göz ardı edilemeyecek bir uyarı gösteriliyor. |
+| `none` | Hiçbir şey — portu erişebilen herkes girer | Gerçek bir ağda asla. Bu mod açık bir dinleyicide aktifken her yerde (Settings, `--lan` başlangıç logu, `memo remote status`) göz ardı edilemeyecek bir uyarı gösteriliyor. Memo'nun kendi Tailscale ve ngrok tünelleri bu modda açılmaz. |
 | `token` (varsayılan) | Cihaz bazlı bir token | Varsayılan ve en basit seçenek — her cihazı bir kez eşleştir, biri kaybolursa tek tek iptal et. |
 | `password` | Kullanıcı adı + şifre (argon2id ile hash'lenmiş), giriş başına kısa ömürlü imzalı bir oturum token'ı | Her cihaza token kopyalamak yerine şifre yazmayı tercih edersen. |
 | `token_password` | Ya geçerli bir cihaz token'ı **ya da** geçerli bir oturum — ikisinden biri yeterli | İkisini de aynı anda istiyorsan (ör. kendi cihazların için token'lar, başka bir yerden ara sıra erişim için şifre). |

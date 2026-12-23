@@ -71,13 +71,16 @@ layout, and CasaOS-specific notes.
 ## 2. Securing it: auth modes
 
 A server bound only to `127.0.0.1` (the desktop app's own local backend)
-never requires a credential — that's unchanged. The moment it's reachable
+never requires a credential from programs on that computer. A request passed
+on by a tunnel or your own reverse proxy is not one of those: since 5.3.0 it
+needs a credential even when Memo listens on `127.0.0.1` only (if your proxy
+already asks for a login, choose `none` below). The moment it's reachable
 from the network (`--lan`, Docker's port mapping, Tailscale, ngrok), one of
 four auth modes applies:
 
 | Mode | What it checks | When to use it |
 |---|---|---|
-| `none` | Nothing — anyone who can reach the port gets in | Never on a real network. A visible warning is shown everywhere (Settings, `--lan` startup log, `memo remote status`) whenever this is active on an exposed listener. |
+| `none` | Nothing — anyone who can reach the port gets in | Never on a real network. A visible warning is shown everywhere (Settings, `--lan` startup log, `memo remote status`) whenever this is active on an exposed listener. Memo's own Tailscale and ngrok tunnels refuse to start in this mode. |
 | `token` (default) | A per-device token | The default and simplest option — pair each device once, revoke individually if one is lost. |
 | `password` | Username + password (argon2id-hashed), a short-lived signed session token per login | When you'd rather type a password than copy a token to each device. |
 | `token_password` | Either a valid device token **or** a valid session — either satisfies | Want both options available at once (e.g. tokens for your own devices, a password for occasional access from somewhere else). |

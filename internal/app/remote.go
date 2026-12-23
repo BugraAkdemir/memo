@@ -1,11 +1,13 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"memo/internal/logx"
 
 	"memo/internal/config"
 	"memo/internal/ngrok"
+	"memo/internal/webserver"
 )
 
 // RemoteAccessStatus holds the current remote access configuration and state.
@@ -95,31 +97,31 @@ func (a *App) remoteAccessStatus(takePending bool) RemoteAccessStatus {
 		status.Running = ws.IsRunning()
 		status.Addresses = ws.GetAddresses()
 	}
-	if a.ngrokServer != nil {
-		if a.ngrokServer.IsRunning() {
-			if url := a.ngrokServer.PublicURL(); url != "" {
+	if mgr := a.currentNgrok(); mgr != nil {
+		if mgr.IsRunning() {
+			if url := mgr.PublicURL(); url != "" {
 				status.NgrokURL = url
 				status.Addresses = append(status.Addresses, url)
 			}
 		}
-		if err := a.ngrokServer.LastError(); err != "" {
+		if err := mgr.LastError(); err != "" {
 			status.NgrokError = err
 		}
 	}
-	if a.tailscaleTunnel != nil {
-		status.TailscaleRunning = a.tailscaleTunnel.IsRunning()
-		if url := a.tailscaleTunnel.PublicURL(); url != "" {
+	if ts := a.currentTailscale(); ts != nil {
+		status.TailscaleRunning = ts.IsRunning()
+		if url := ts.PublicURL(); url != "" {
 			status.TailscaleURL = url
 			status.Addresses = append(status.Addresses, url)
 		}
-		if ip := a.tailscaleTunnel.IPURL(); ip != "" {
+		if ip := ts.IPURL(); ip != "" {
 			status.TailscaleIP = ip
 			status.Addresses = append(status.Addresses, ip)
 		}
-		if err := a.tailscaleTunnel.LastError(); err != "" {
+		if err := ts.LastError(); err != "" {
 			status.TailscaleError = err
 		}
-		status.TailscaleAuthURL = a.tailscaleTunnel.AuthURL()
+		status.TailscaleAuthURL = ts.AuthURL()
 	}
 	if status.Enabled && status.AuthMode == "none" {
 		// Surfaced here (not just the --lan CLI startup log) so any
@@ -138,83 +140,115 @@ func (a *App) remoteAccessStatus(takePending bool) RemoteAccessStatus {
 	return status
 }
 
-// SetRemoteAccess enables or disables remote access and restarts the web server.
+// SetRemoteAccess opens Memo to the network or closes it again. Closing means
+// every way in: the tunnels go down first (a tunnel left running keeps its
+// public address and forwards to whatever the web server listens on), then the
+// web server goes back to this computer only.
 func (a *App) SetRemoteAccess(enabled bool, port int) error {
 	ws := a.getWebServer()
 	if ws == nil {
 		return fmt.Errorf("server not initialized")
 	}
+	if port <= 0 {
+		// A client that only wants the switch flipped need not know the port;
+		// 0 would move the server to a random one.
+		port = ws.GetPort()
+	}
+	if !enabled {
+		return a.closeRemoteAccess(ws, port)
+	}
+	// Whoever calls this wants the network itself, not just a tunnel.
+	a.setTunnelOpenedLAN(false)
 
 	// Skip no-op only when listen state already matches the request. If remote
 	// is "enabled" but still bound to 127.0.0.1 (failed rebind, race with
 	// Shutdown), fall through and try again — Swarm LAN join depends on this.
-	if enabled == a.remoteAccessEnabled && ws.GetPort() == port && a.cfg.RemoteAccess.NgrokMode == (a.ngrokServer != nil) {
-		if !enabled || ws.GetListenAddr() == "0.0.0.0" {
-			return nil
-		}
+	if a.remoteAccessEnabled && ws.GetPort() == port &&
+		a.cfg.RemoteAccess.NgrokMode == (a.currentNgrok() != nil) && ws.GetListenAddr() == "0.0.0.0" {
+		return nil
 	}
 
-	a.remoteAccessEnabled = enabled
+	a.remoteAccessEnabled = true
 	a.cfgMu.Lock()
-	a.cfg.RemoteAccess.Enabled = enabled
+	a.cfg.RemoteAccess.Enabled = true
 	a.cfg.RemoteAccess.Port = port
 	a.cfgMu.Unlock()
 
-	// Auto-provision a first device the same way the old single shared
-	// token used to be generated on first enable — but only when the
-	// configured mode actually checks device tokens; auto-minting one
-	// under "password" mode (where it's never even checked) would be
-	// misleading. CreateRemoteDevice persists its own save; the plaintext
-	// is stashed for GetRemoteAccessStatus's next call to surface exactly
-	// once (see RemoteAccessStatus.Token's doc comment), matching the
-	// pre-Faz-2 "PUT is the caller's one chance to learn the token" flow.
-	mode := a.cfg.RemoteAccess.AuthMode
-	if enabled && len(a.cfg.RemoteAccess.Devices) == 0 && (mode == "token" || mode == "token_password") {
-		if tok, err := a.CreateRemoteDevice("Varsayılan"); err != nil {
-			logx.Printf("remote_auth: failed to auto-provision default device: %v", err)
-		} else {
-			a.remoteDevicesMu.Lock()
-			a.pendingDeviceToken = tok
-			a.remoteDevicesMu.Unlock()
-		}
-	}
+	a.provisionFirstDevice()
 
-	if enabled && a.cfg.RemoteAccess.NgrokMode && a.cfg.RemoteAccess.NgrokToken != "" {
-		if a.ngrokServer != nil {
-			a.ngrokServer.Stop()
-		}
-		binPath, err := ngrok.Install(config.DataDir())
-		if err != nil {
-			logx.Printf("[ngrok] Install error: %v", err)
-		} else {
-			mgr := ngrok.NewManager(binPath)
-			if err := mgr.Start(port, a.cfg.RemoteAccess.NgrokToken); err != nil {
-				logx.Printf("[ngrok] Start error: %v", err)
-			} else {
-				a.ngrokServer = mgr
-			}
-		}
-	} else if !enabled && a.ngrokServer != nil {
-		a.ngrokServer.Stop()
-		a.ngrokServer = nil
+	if a.cfg.RemoteAccess.NgrokMode && a.cfg.RemoteAccess.NgrokToken != "" {
+		a.startNgrok(port, a.cfg.RemoteAccess.NgrokToken)
 	}
 
 	if err := a.saveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
+	return rebindWebServer(ws, port, "0.0.0.0")
+}
 
+// closeRemoteAccess is SetRemoteAccess(false). A failed config save is
+// reported, but only after the doors are shut.
+func (a *App) closeRemoteAccess(ws *webserver.Server, port int) error {
+	a.stopTailscale()
+	a.stopNgrok()
+	a.setTunnelOpenedLAN(false)
+	a.remoteAccessEnabled = false
+	saveErr := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.Enabled = false
+		cfg.RemoteAccess.Port = port
+		// Otherwise the next "open to my network" would silently bring a
+		// public address back with it, now or at the next start.
+		cfg.RemoteAccess.NgrokMode = false
+		cfg.RemoteAccess.TunnelMode = "lan"
+	})
+	if !ws.IsRunning() || ws.GetPort() != port || ws.GetListenAddr() != "127.0.0.1" {
+		if err := rebindWebServer(ws, port, "127.0.0.1"); err != nil {
+			return err
+		}
+	}
+	if saveErr != nil {
+		return fmt.Errorf("save config: %w", saveErr)
+	}
+	return nil
+}
+
+func rebindWebServer(ws *webserver.Server, port int, addr string) error {
 	if err := ws.Stop(); err != nil {
 		logx.Printf("Error stopping server: %v", err)
-	}
-	addr := "127.0.0.1"
-	if enabled {
-		addr = "0.0.0.0"
 	}
 	return ws.StartHTTPWithAddr(port, addr)
 }
 
-// SetNgrokMode configures ngrok tunnelling and optionally restarts remote access.
+// provisionFirstDevice creates a first device token when remote access opens
+// and nobody could sign in otherwise — but only when the configured mode
+// actually checks device tokens; minting one under "password" mode (where it
+// is never even checked) would be misleading. CreateRemoteDevice persists its
+// own save; the plaintext is stashed for GetRemoteAccessStatus's next call to
+// surface exactly once (see RemoteAccessStatus.Token's doc comment).
+func (a *App) provisionFirstDevice() {
+	mode := a.cfg.RemoteAccess.AuthMode
+	if len(a.cfg.RemoteAccess.Devices) > 0 || (mode != "token" && mode != "token_password") {
+		return
+	}
+	tok, err := a.CreateRemoteDevice("Varsayılan")
+	if err != nil {
+		logx.Printf("remote_auth: failed to auto-provision default device: %v", err)
+		return
+	}
+	a.remoteDevicesMu.Lock()
+	a.pendingDeviceToken = tok
+	a.remoteDevicesMu.Unlock()
+}
+
+// SetNgrokMode turns the ngrok tunnel on or off. Turning it off closes the
+// network listener too, unless another tunnel or the person's own choice of
+// network access still needs it.
 func (a *App) SetNgrokMode(enabled bool, port int, ngrokToken string) error {
+	if enabled {
+		if err := a.requireLoginForTunnel(); err != nil {
+			return err
+		}
+	}
 	a.cfgMu.Lock()
 	a.cfg.RemoteAccess.NgrokMode = enabled
 	if ngrokToken != "" {
@@ -222,12 +256,110 @@ func (a *App) SetNgrokMode(enabled bool, port int, ngrokToken string) error {
 	}
 	a.cfgMu.Unlock()
 
-	if !enabled && a.ngrokServer != nil {
-		a.ngrokServer.Stop()
-		a.ngrokServer = nil
+	if !enabled {
+		return a.closeAfterTunnel(a.stopNgrok, port)
 	}
+	openedLAN := a.networkClosed() || a.isTunnelOpenedLAN()
+	if err := a.SetRemoteAccess(true, port); err != nil {
+		return err
+	}
+	a.setTunnelOpenedLAN(openedLAN)
+	return nil
+}
 
-	return a.SetRemoteAccess(enabled, port)
+// closeAfterTunnel stops one tunnel and returns the network listener to what
+// it was before a tunnel was switched on.
+func (a *App) closeAfterTunnel(stop func(), port int) error {
+	stop()
+	if a.isTunnelOpenedLAN() && !a.TunnelUp() {
+		return a.SetRemoteAccess(false, port)
+	}
+	if err := a.saveConfig(); err != nil {
+		return fmt.Errorf("save config: %w", err)
+	}
+	return nil
+}
+
+// requireLoginForTunnel refuses to publish Memo while signing in is switched
+// off. The web server would not honour that mode for tunnel visitors anyway
+// (webserver.authModeFor); saying so here beats a public address on which
+// nobody, the owner included, gets in.
+func (a *App) requireLoginForTunnel() error {
+	if a.GetRemoteAuthMode() != "none" {
+		return nil
+	}
+	return errors.New(a.t(
+		"Memo internete şifresiz açılmaz. Önce Uzaktan Erişim'de giriş yöntemi olarak cihaz anahtarı veya şifre seç.",
+		"Memo is not opened to the internet without a login. First choose device token or password as the sign-in method in Remote Access.",
+	))
+}
+
+// networkClosed reports whether the web server can only be reached from this
+// computer right now.
+func (a *App) networkClosed() bool {
+	ws := a.getWebServer()
+	return ws == nil || !ws.IsRunning() || ws.GetListenAddr() == "127.0.0.1"
+}
+
+func (a *App) setTunnelOpenedLAN(v bool) {
+	a.tunnelMu.Lock()
+	a.tunnelOpenedLAN = v
+	a.tunnelMu.Unlock()
+}
+
+func (a *App) isTunnelOpenedLAN() bool {
+	a.tunnelMu.Lock()
+	defer a.tunnelMu.Unlock()
+	return a.tunnelOpenedLAN
+}
+
+// startNgrok replaces a running ngrok tunnel with a new one. Failures are
+// logged; the status shows that no ngrok address exists.
+func (a *App) startNgrok(port int, token string) {
+	a.stopNgrok()
+	binPath, err := ngrok.Install(config.DataDir())
+	if err != nil {
+		logx.Printf("[ngrok] Install error: %v", err)
+		return
+	}
+	mgr := ngrok.NewManager(binPath)
+	if err := mgr.Start(port, token); err != nil {
+		logx.Printf("[ngrok] Start error: %v", err)
+		return
+	}
+	a.tunnelMu.Lock()
+	a.ngrokServer = mgr
+	a.tunnelMu.Unlock()
+}
+
+// stopNgrok tears the ngrok tunnel down if there is one.
+func (a *App) stopNgrok() {
+	a.tunnelMu.Lock()
+	mgr := a.ngrokServer
+	a.ngrokServer = nil
+	a.tunnelMu.Unlock()
+	if mgr == nil {
+		return
+	}
+	if err := mgr.Stop(); err != nil {
+		logx.Printf("[ngrok] Stop error: %v", err)
+	}
+}
+
+func (a *App) currentNgrok() *ngrok.Manager {
+	a.tunnelMu.Lock()
+	defer a.tunnelMu.Unlock()
+	return a.ngrokServer
+}
+
+// TunnelUp reports whether Memo itself keeps a tunnel open right now. The web
+// server asks it for every request that a proxy relayed (viaMemoTunnel).
+func (a *App) TunnelUp() bool {
+	if mgr := a.currentNgrok(); mgr != nil && mgr.IsRunning() {
+		return true
+	}
+	ts := a.currentTailscale()
+	return ts != nil && ts.IsRunning()
 }
 
 // GetListenAddr returns the current listen address of the web server.

@@ -35,6 +35,8 @@ type swarmStubBridge struct {
 	mockBridge
 	token      string
 	uiLanguage string
+	authMode   string // "" = "token"
+	tunnelUp   bool
 
 	// quota awareness for the chat stream
 	quotaForError func(errText string) *models.QuotaSignal
@@ -397,7 +399,7 @@ func (b *swarmStubBridge) SetBeta(enabled bool) error                           
 func (b *swarmStubBridge) SetNgrokAutoStart(autoStart bool)                          {}
 func (b *swarmStubBridge) GetListenAddr() string                                     { return "127.0.0.1" }
 func (b *swarmStubBridge) SetListenAddr(addr string)                                 {}
-func (b *swarmStubBridge) GetRemoteAuthMode() string                                 { return "token" }
+func (b *swarmStubBridge) GetRemoteAuthMode() string                                 { return b.configuredAuthMode() }
 func (b *swarmStubBridge) SetRemoteAuthConfig(mode, username, password string) error { return nil }
 func (b *swarmStubBridge) VerifyRemoteDeviceToken(token string) bool {
 	return token != "" && token == b.token
@@ -738,3 +740,13 @@ func (b *swarmStubBridge) MailSyncNow(ctx context.Context) error          { retu
 func (b *swarmStubBridge) MailGetWatcherStats() mail.WatcherStats         { return mail.WatcherStats{} }
 func (b *swarmStubBridge) GetMailConfig() config.MailConfig               { return config.MailConfig{} }
 func (b *swarmStubBridge) UpdateMailConfig(cfg config.MailConfig) error   { return nil }
+
+// TunnelUp is the optional method viaMemoTunnel looks for.
+func (b *swarmStubBridge) TunnelUp() bool { return b.tunnelUp }
+
+func (b *swarmStubBridge) configuredAuthMode() string {
+	if b.authMode != "" {
+		return b.authMode
+	}
+	return "token"
+}

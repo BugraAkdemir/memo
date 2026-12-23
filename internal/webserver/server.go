@@ -1222,18 +1222,30 @@ func remoteCredential(r *http.Request) string {
 	return got
 }
 
+// isLoopbackListen reports whether a listener on addr can only be reached from
+// this computer. Everything else — 0.0.0.0, one network interface's own
+// address, an empty address (all interfaces) — is reachable from outside.
+func isLoopbackListen(addr string) bool {
+	return addr == "localhost" || isLoopbackIP(addr)
+}
+
 // remoteAuthOK reports whether a request may proceed given the server's
 // current listen address and configured auth mode (Faz 2, yapacam.md).
 // Pulled out as a pure function (verifyDevice/validateSession passed in as
 // closures rather than a *Server/FullBridge dependency) so the mode-gating
 // logic is directly unit-testable without a full FullBridge mock.
 //
-// listenAddr != "0.0.0.0" (local-only mode) always passes — every request is
-// let through exactly as before BUG-C1 was fixed, regardless of mode.
+// A listener on this computer only (local-only mode) passes every request
+// regardless of mode — unless something relayed it here: a tunnel or reverse
+// proxy also connects from 127.0.0.1, so a forwarded request always goes on to
+// the mode check. Turning remote access off once left Memo's own public
+// tunnel running, and this shortcut then let the internet in with no
+// credential at all.
 //
-//   - "none":  always passes (once bound to 0.0.0.0) — the deliberately
-//     insecure opt-in; callers must surface a loud warning elsewhere
-//     (see warnAuthDisabled), this function only implements the gate.
+//   - "none":  always passes — the deliberately insecure opt-in; callers must
+//     surface a loud warning elsewhere (see warnAuthDisabled), this function
+//     only implements the gate. authModeFor never hands it over for a visitor
+//     who came through Memo's own tunnel.
 //   - "token": verifyDevice only — a device token from CreateRemoteDevice.
 //   - "password": validateSession only — a session token from
 //     POST /api/auth/login. A device token, even a genuinely valid one,
@@ -1244,7 +1256,8 @@ func remoteCredential(r *http.Request) string {
 //   - anything else (shouldn't happen — validate() defaults empty to
 //     "token"): fails closed.
 func remoteAuthOK(listenAddr, mode string, r *http.Request, verifyDevice, validateSession func(string) bool) bool {
-	if listenAddr != "0.0.0.0" {
+	forwarded := isForwardedRequest(r)
+	if isLoopbackListen(listenAddr) && !forwarded {
 		return true
 	}
 	if mode == "none" {
@@ -1268,7 +1281,7 @@ func remoteAuthOK(listenAddr, mode string, r *http.Request, verifyDevice, valida
 	// completely bypassing password/token auth. isForwardedRequest's
 	// comment explains why checking for proxy-forwarding headers here is
 	// safe to use as a "don't trust this" signal.
-	if isLoopbackIP(requestIP(r)) && !isForwardedRequest(r) {
+	if isLoopbackIP(requestIP(r)) && !forwarded {
 		return true
 	}
 	cred := remoteCredential(r)
@@ -1287,10 +1300,9 @@ func remoteAuthOK(listenAddr, mode string, r *http.Request, verifyDevice, valida
 	}
 }
 
-// remoteAuthMiddleware wires remoteAuthOK into the request chain.
-// SetRemoteAccess/SetNgrokMode/SetTailscaleMode all rebind the listener to
-// "0.0.0.0" when enabling, and back to "127.0.0.1" when disabling, so a
-// single listenAddr check covers LAN mode and ngrok alike.
+// remoteAuthMiddleware wires remoteAuthOK into the request chain. The listen
+// address alone does not decide: a request relayed by a tunnel or proxy is
+// checked on a 127.0.0.1 listener too.
 func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.fullBridge == nil {
@@ -1334,7 +1346,7 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 		s.mu.Lock()
 		listenAddr := s.listenAddr
 		s.mu.Unlock()
-		mode := s.fullBridge.GetRemoteAuthMode()
+		mode := s.authModeFor(r)
 		if !remoteAuthOK(listenAddr, mode, r, s.fullBridge.VerifyRemoteDeviceToken, s.fullBridge.ValidateRemoteSession) {
 			http.Error(w, "unauthorized: missing or invalid credential", http.StatusUnauthorized)
 			return

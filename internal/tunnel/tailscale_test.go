@@ -1,8 +1,63 @@
 package tunnel
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"testing"
+
+	"memo/internal/remoteauth"
 )
+
+// TestLocalProxy_LabelsEveryRequest: behind the tunnel every request comes from
+// 127.0.0.1, so the label is what keeps a visitor from passing for the person
+// at this computer. It must survive a client that tries to have it dropped by
+// naming it in its Connection header.
+func TestLocalProxy_LabelsEveryRequest(t *testing.T) {
+	var got http.Header
+	var gotHost string
+	backend := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got, gotHost = r.Header.Clone(), r.Host
+	}))
+	defer backend.Close()
+	u, err := url.Parse(backend.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, headers := range map[string]map[string]string{
+		"ordinary visitor": {},
+		"tries to strip it": {
+			"Connection":            remoteauth.TunnelHeader + ", X-Forwarded-For",
+			remoteauth.TunnelHeader: "",
+			"X-Forwarded-For":       "127.0.0.1",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got = nil
+			r := httptest.NewRequest(http.MethodGet, "http://memo.example.ts.net/api/chats", nil)
+			r.RemoteAddr = "203.0.113.7:4444"
+			for k, v := range headers {
+				r.Header.Set(k, v)
+			}
+			newLocalProxy(port).ServeHTTP(httptest.NewRecorder(), r)
+			if v := got.Get(remoteauth.TunnelHeader); v != "tailscale" {
+				t.Errorf("%s = %q, want the tunnel's label", remoteauth.TunnelHeader, v)
+			}
+			if v := got.Get("X-Forwarded-For"); v != "203.0.113.7" {
+				t.Errorf("X-Forwarded-For = %q, want only the visitor's address", v)
+			}
+			if gotHost != "memo.example.ts.net" {
+				t.Errorf("Host = %q, want the address the visitor used", gotHost)
+			}
+		})
+	}
+}
 
 func TestNewTailscale(t *testing.T) {
 	ts := NewTailscale()

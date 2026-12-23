@@ -3,7 +3,7 @@
 Memo Backend, varsayılan olarak `localhost:8090` üzerinde bir REST API çalıştırır.
 
 ## Kimlik Doğrulama
-Yerel (`localhost`) bağlantılar token gerektirmeden açıktır. **Uzaktan erişim (LAN, ngrok veya Tailscale) her istekte Settings'te gösterilen erişim token'ını zorunlu kılar.**
+Yerel (`localhost`) bağlantılar token gerektirmeden açıktır. **Uzaktan erişim (LAN, ngrok veya Tailscale) her istekte Settings'te gösterilen erişim token'ını zorunlu kılar.** Bir tünelin ya da ters proxy'nin aktardığı istek (`X-Forwarded-For` veya benzeri bir başlık taşır), Memo yalnızca `localhost`'u dinlerken bile uzak sayılır.
 
 ## Proje klasörleri (`.memo/`) — bkz. [`PROJECT_FOLDER.md`](PROJECT_FOLDER.md)
 | Yöntem | Uç nokta | Açıklama |

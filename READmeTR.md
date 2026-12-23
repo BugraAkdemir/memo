@@ -269,7 +269,7 @@ Her araç çağrısı önce sorar. **Bir kez, oturum boyunca ya da sonsuza dek**
 - **Hiçbir sır dışarı çıkmaz.** Her gönderim ya da taslaktan önce konu, gövde ve alıcılar API anahtarları, özel anahtarlar, `ANAHTAR=değer` satırları ve yakın zamanda görülen tek kullanımlık kodlar için taranır.
 - **Senin üslubunla yanıtlar.** Memo, son gönderdiğin mesajlardan nasıl yazdığını öğrenir, salt-okunur araştırma yapar (örneğin bir projenin gerçek git durumu), yanıtı yazar ve incelemen için Taslaklar klasörüne yükler.
 - **Kontrol sende.** Uygulamadan ya da WhatsApp ve Telegram'dan `#onay N` / `#iptal N` / `#asla N` ile onayla. *Tam otomatik* kişi başınadır; 60 saniyelik geri alma süresi, bağımsız bir güven puanı ve hız sınırları vardır.
-- **Takvimden haberdar.** Davetler takvimine çakışmalar işaretlenerek ve alternatifler sunularak düşer; diğer etkinliklerini açığa vurmaz.
+- **Takvimden haberdar.** Bir davet uygulamada soruya dönüşür ("ekleyeyim mi?"); çakışmalar işaretlenir, yanıtta alternatifler sunulur, diğer etkinliklerin açığa çıkmaz.
 - Beklediğin yanıtlar ve verdiğin sözler için **takip radarı**.
 
 </td>
@@ -316,7 +316,7 @@ flowchart TD
 <tr>
 <td width="58%">
 
-**📅 Kendi kendine planlayan takvim.** İki aşamalı bir hat, mesajlarda zaman kalıplarını ("yarın", "haftaya salı", "saat 15'te") tarar ve yalnız eşleşenler yapılandırılmış bir etkinlik çıkaran LLM'e ulaşır. Belirsiz planlar, tek dokunuşla onayladığın belirsizlik etkinliklerine dönüşür. Hatırlatmalar asla iki kez çalmaz.
+**📅 Kendi kendine planlayan takvim.** İki aşamalı bir hat, mesajlarda zaman kalıplarını ("yarın", "haftaya salı", "saat 15'te") tarar ve yalnız eşleşenler yapılandırılmış bir etkinlik çıkaran LLM'e ulaşır. Memo'ya söylediğin plan eklenir, iptal ettiğini söylediğin kaldırılır; ikisi de bir bildirim ve **Geri al** ile. Başkasının yazdığı bir şey takvimini kendiliğinden asla değiştirmez: Memo sorar. Hatırlatmalar asla iki kez çalmaz.
 
 </td>
 <td align="center" width="42%">

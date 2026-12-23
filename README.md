@@ -264,7 +264,7 @@ Every tool call asks first. Allow or deny **once, for the session, or forever**.
 - **Nothing secret leaves.** Subject, body and recipients are scanned for API keys, private keys, `KEY=value` lines and recent one-time codes before any send or draft.
 - **Replies in your style.** From your last sent messages Memo learns how you write, researches read-only (for example a project's real git state), drafts the reply and uploads it to your Drafts folder for review.
 - **You stay in charge.** Approve from the app, or from WhatsApp and Telegram with `#onay N` / `#iptal N` / `#asla N`. *Full auto* is per person, with a 60-second undo window, an independent confidence score and rate limits.
-- **Calendar-aware.** Invitations land on your calendar with conflicts flagged and alternatives offered, without revealing your other events.
+- **Calendar-aware.** An invitation becomes a question in the app ("add it?"), with conflicts flagged and alternatives offered in the reply, without revealing your other events.
 - **Follow-up radar** for answers you're waiting on and promises you made.
 
 </td>
@@ -310,7 +310,7 @@ flowchart TD
 <tr>
 <td width="58%">
 
-**📅 A calendar that schedules itself.** A two-stage pipeline scans messages for time patterns ("tomorrow", "next Tuesday", "at 3pm"), and only matches reach an LLM that extracts a structured event. Vague plans become ambiguity events you confirm with one tap. Reminders never fire twice.
+**📅 A calendar that schedules itself.** A two-stage pipeline scans messages for time patterns ("tomorrow", "next Tuesday", "at 3pm"), and only matches reach an LLM that extracts a structured event. What you tell Memo is added, or taken off when you call it off, with a notice and **Undo**. What somebody else writes never changes your calendar by itself: Memo asks. Reminders never fire twice.
 
 </td>
 <td align="center" width="42%">

@@ -14,6 +14,15 @@ import (
 // Returns the new event so the caller can emit a "calendar:added" notification.
 // Returns an error (without persisting) when the result has no usable event time.
 func AddFromIntent(ctx context.Context, store *Store, r intent.IntentResult) (Event, error) {
+	e, err := FromIntent(r)
+	if err != nil {
+		return Event{}, err
+	}
+	return store.Add(ctx, e)
+}
+
+// FromIntent describes the event an IntentResult is about, without storing it.
+func FromIntent(r intent.IntentResult) (Event, error) {
 	if r.EventTime == nil {
 		return Event{}, fmt.Errorf("calendar: intent has no event time")
 	}
@@ -31,14 +40,12 @@ func AddFromIntent(ctx context.Context, store *Store, r intent.IntentResult) (Ev
 		src = SourceManual
 	}
 
-	e := Event{
+	return Event{
 		Title:       title,
 		StartTime:   *r.EventTime,
 		Description: r.Summary,
 		Source:      src,
 		ContactName: r.ContactName,
 		CreatedAt:   time.Now(),
-	}
-
-	return store.Add(ctx, e)
+	}, nil
 }

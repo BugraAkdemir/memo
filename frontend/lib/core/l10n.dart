@@ -2548,6 +2548,19 @@ class L10n {
     'calendar_load_error': 'Yüklenemedi: \${e}',
     'calendar_add_error': 'Eklenemedi: \${e}',
     'calendar_delete_confirm': 'Bu etkinlik silinecek. Emin misiniz?',
+    'calendar_notice_added': 'Söylediğin plan takvimine eklendi',
+    'calendar_notice_removed': 'İptal ettiğini söylediğin plan takviminden kaldırıldı',
+    'calendar_notice_suggest_add': '\${who} bir plandan söz ediyor. Takvimine ekleyeyim mi?',
+    'calendar_notice_suggest_remove': '\${who} bunun iptal olduğunu yazdı. Takviminden kaldırayım mı?',
+    'calendar_notice_confirm_remove': 'İptal olan bu mu? Takviminden kaldırayım mı?',
+    'calendar_notice_which': 'Hangisi iptal oldu? Dokunduğun takviminden kaldırılır.',
+    'calendar_notice_conflict': 'Bu saatte takviminde başka bir etkinlik var.',
+    'calendar_notice_undo': 'Geri al',
+    'calendar_notice_no': 'Hayır',
+    'calendar_notice_keep': 'Kalsın',
+    'calendar_notice_remove': 'Kaldır',
+    'calendar_notice_none': 'Hiçbiri',
+    'calendar_notice_failed': 'Takvim değiştirilemedi: \${e}',
 
     // Agent empty / chat
     // Permission
@@ -5796,6 +5809,19 @@ class L10n {
     'calendar_load_error': 'Could not load: \${e}',
     'calendar_add_error': 'Could not add: \${e}',
     'calendar_delete_confirm': 'This event will be deleted. Are you sure?',
+    'calendar_notice_added': 'The plan you mentioned is on your calendar',
+    'calendar_notice_removed': 'The plan you called off was taken off your calendar',
+    'calendar_notice_suggest_add': '\${who} mentions a plan. Shall I put it on your calendar?',
+    'calendar_notice_suggest_remove': '\${who} wrote that this is cancelled. Shall I take it off your calendar?',
+    'calendar_notice_confirm_remove': 'Is this the one that is cancelled? Shall I take it off your calendar?',
+    'calendar_notice_which': 'Which one is cancelled? The one you tap is taken off your calendar.',
+    'calendar_notice_conflict': 'You already have something at that time.',
+    'calendar_notice_undo': 'Undo',
+    'calendar_notice_no': 'No',
+    'calendar_notice_keep': 'Keep it',
+    'calendar_notice_remove': 'Remove',
+    'calendar_notice_none': 'None of them',
+    'calendar_notice_failed': 'The calendar could not be changed: \${e}',
 
     // Agent empty / chat
     // Permission

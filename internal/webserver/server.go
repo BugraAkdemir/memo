@@ -497,6 +497,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/calendar/changes", s.requirePermissionStrict(s.handleCalendarChanges, hasCalendarPerm))
 	route("/api/calendar/events/", s.requirePermission(s.handleCalendarEvent, hasCalendarPerm))
 	route("/api/calendar/settings", s.requirePermission(s.handleCalendarSettings, hasCalendarPerm))
+	// Strict (GET too): a suggestion names who wrote what in a private message.
+	route("/api/calendar/notices", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
+	route("/api/calendar/notices/", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
 
 	// Learning settings
 	route("/api/learning/settings", s.adminWrites(s.handleLearningSettings))

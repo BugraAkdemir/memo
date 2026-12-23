@@ -387,7 +387,7 @@ Everything in this section is **off by default**; nothing is read, drafted or se
 - **Per-person policy** `never` / `draft_only` (default) / `full_auto`.
 - **Approval from anywhere.** In the app, or on WhatsApp and Telegram with `#onay N`, `#iptal N`, `#asla N` (only your own chat is accepted).
 - **Automatic sending with an undo window.** For a *full auto* person, a reply waits a **60-second** window (adjustable); at the moment of sending every rule is re-checked, plus an independent confidence score of at least 0.95. Groups and CC are never answered automatically, nothing is sent twice, mail older than six hours is never answered on its own, one automatic reply per person per hour at most, and after a restart whatever still waits returns to you.
-- **Calendar-aware.** An `.ics` invitation is added with a note to review, conflicts are flagged, up to two alternatives are offered, and the reply never reveals other events.
+- **Calendar-aware.** An `.ics` invitation is suggested for your calendar and added only when you say yes, conflicts are flagged, up to two alternatives are offered, and the reply never reveals other events.
 - **Follow-up radar and promises.** A review-only reminder draft for answers you are waiting on (one per person, groups never nagged), and tracking of your own dated promises.
 - **Chat tools.** Pending drafts, open commitments, a contact's timeline and the unfinished work of your projects; `/mail` and `/twin` in the terminal; a message can become an idle Self-Driving task, only on your say-so.
 

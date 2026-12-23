@@ -3250,6 +3250,21 @@ class MemoApiClient {
     await _dio.delete('/api/calendar/events/$id');
   }
 
+  /// What messages changed on the calendar, and what Memo asks first.
+  Future<List<Map<String, dynamic>>> getCalendarNotices() async {
+    final res = await _dio.get('/api/calendar/notices');
+    if (res.data is! List) return [];
+    return _guardList<Map<String, dynamic>>(res.data);
+  }
+
+  /// [action]: accept, undo or dismiss. [eventId] picks one of several events.
+  Future<void> answerCalendarNotice(String id, String action, {String eventId = ''}) async {
+    await _dio.post(
+      '/api/calendar/notices/$id',
+      data: {'action': action, 'event_id': eventId},
+    );
+  }
+
   /// Get calendar settings (reminder lead minutes).
   Future<Map<String, dynamic>> getCalendarSettings() async {
     final res = await _dio.get('/api/calendar/settings');

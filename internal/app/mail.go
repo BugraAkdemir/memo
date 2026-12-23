@@ -191,12 +191,23 @@ func (a *App) onIncomingMailEvent(ctx context.Context, account mail.Account, det
 	return ctx.Err()
 }
 
+// extractMailStructuredToCalendar turns what a mail says about dates into
+// suggestions. Somebody else wrote the mail, so nothing reaches the calendar
+// before the person says yes.
 func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.MessageDetail) {
 	if a.calendarStore == nil || detail == nil {
 		return
 	}
 
-	addedStructured := false
+	foundStructured := false
+	suggest := func(e calendar.Event) {
+		e.Source = calendar.SourceMail
+		e.ContactName = detail.From
+		foundStructured = true
+		if err := a.suggestCalendarEvent(ctx, e); err != nil {
+			logx.Printf("mail: calendar suggestion: %v", err)
+		}
+	}
 	for _, inv := range detail.Structured.CalendarInvites {
 		if inv.StartTime.IsZero() {
 			continue
@@ -204,6 +215,15 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 		title := strings.TrimSpace(inv.Summary)
 		if title == "" {
 			title = strings.TrimSpace(detail.Subject)
+		}
+		if strings.EqualFold(inv.Method, "REPLY") {
+			foundStructured = true // somebody's answer to an invitation is no new plan
+			continue
+		}
+		if strings.EqualFold(inv.Method, "CANCEL") {
+			foundStructured = true
+			a.askAboutCancelledInvitation(title, inv.StartTime, detail.From)
+			continue
 		}
 		var endPtr *time.Time
 		if !inv.EndTime.IsZero() {
@@ -217,20 +237,12 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			}
 			desc += "Konum: " + inv.Location
 		}
-		ev, err := a.calendarStore.Add(ctx, calendar.Event{
+		suggest(calendar.Event{
 			Title:       title,
 			StartTime:   inv.StartTime,
 			EndTime:     endPtr,
 			Description: desc,
-			Source:      calendar.SourceMail,
-			ContactName: detail.From,
 		})
-		if err == nil {
-			addedStructured = true
-			a.recordMailCalendarAdded()
-			p, _ := json.Marshal(calendar.AddedPayload{ID: ev.ID, Title: ev.Title})
-			a.emitEvent("calendar:added", string(p))
-		}
 	}
 
 	for _, fl := range detail.Structured.Flights {
@@ -246,20 +258,12 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			t := fl.ArrivalTime
 			endPtr = &t
 		}
-		ev, err := a.calendarStore.Add(ctx, calendar.Event{
+		suggest(calendar.Event{
 			Title:       title,
 			StartTime:   fl.DepartureTime,
 			EndTime:     endPtr,
 			Description: detail.Subject,
-			Source:      calendar.SourceMail,
-			ContactName: detail.From,
 		})
-		if err == nil {
-			addedStructured = true
-			a.recordMailCalendarAdded()
-			p, _ := json.Marshal(calendar.AddedPayload{ID: ev.ID, Title: ev.Title})
-			a.emitEvent("calendar:added", string(p))
-		}
 	}
 
 	for _, inv := range detail.Structured.Invoices {
@@ -271,22 +275,14 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			prov = detail.From
 		}
 		title := fmt.Sprintf("💳 Fatura Son Ödeme: %s (%s %s)", prov, inv.TotalAmount, inv.Currency)
-		ev, err := a.calendarStore.Add(ctx, calendar.Event{
+		suggest(calendar.Event{
 			Title:       strings.TrimSpace(title),
 			StartTime:   inv.DueDate,
 			Description: detail.Subject,
-			Source:      calendar.SourceMail,
-			ContactName: detail.From,
 		})
-		if err == nil {
-			addedStructured = true
-			a.recordMailCalendarAdded()
-			p, _ := json.Marshal(calendar.AddedPayload{ID: ev.ID, Title: ev.Title})
-			a.emitEvent("calendar:added", string(p))
-		}
 	}
 
-	if !addedStructured {
+	if !foundStructured {
 		text := strings.TrimSpace(detail.Subject + "\n" + detail.TextBody)
 		ts := detail.Timestamp
 		if ts.IsZero() {
@@ -295,7 +291,7 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			logx.Printf("mail: skipped natural-language calendar extraction without valid Date")
 			return
 		}
-		a.processMessageIntent(text, intent.Source("mail"), detail.From, ts)
+		a.processIntent(intentMessage{Text: text, Source: intent.Source("mail"), Contact: detail.From, At: ts})
 	}
 }
 

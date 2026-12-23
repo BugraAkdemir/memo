@@ -36,6 +36,7 @@ import '../widgets/setup_wizard_view.dart';
 import '../widgets/update_prompt.dart';
 import '../widgets/version_banner.dart';
 import '../providers/update_provider.dart';
+import '../widgets/calendar_notice_card.dart';
 import '../widgets/proactive_suggestion_banner.dart';
 import '../widgets/engine_strip.dart';
 import '../widgets/launchpad_view.dart';
@@ -459,6 +460,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 const UpdatePrompt(),
                 const VersionBanner(),
                 const ProactiveSuggestionBanner(),
+                const CalendarNoticeCard(),
                 // Phone-only first screen; renders nothing on desktop/web and
                 // once an address has been saved. Last so it covers everything.
                 const MobileConnectOverlay(),

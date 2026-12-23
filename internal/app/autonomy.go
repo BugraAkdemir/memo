@@ -42,7 +42,7 @@ func (a *App) autonomyEngine(store *twin.Store, selection twin.ReplyModel) auton
 			a.emitEvent("autonomy:action_pending", string(raw))
 		}}
 	if a.calendarStore != nil {
-		engine.Calendar = a.calendarStore
+		engine.Calendar = suggestionCalendar{a}
 	}
 	return engine
 }
@@ -99,6 +99,9 @@ func (a *App) autonomyMail(ctx context.Context, account mail.Account, d *mail.Me
 	for _, v := range d.Structured.CalendarInvites {
 		if strings.EqualFold(v.Method, "CANCEL") || strings.EqualFold(v.Method, "REPLY") {
 			in.NoReply = true
+			if strings.EqualFold(v.Method, "CANCEL") {
+				a.askAboutCancelledInvitation(v.Summary, v.StartTime, d.From)
+			}
 			continue
 		}
 		end := v.EndTime

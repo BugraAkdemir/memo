@@ -189,6 +189,15 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/models/embedding/start` | Start embedding server |
 | `POST` | `/api/models/embedding/stop` | Stop embedding server |
 
+### 📅 Calendar
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET`/`POST` | `/api/calendar/events` | List events in `from`..`to` / add one |
+| `DELETE` | `/api/calendar/events/{id}` | Take an event off the calendar (kept for 30 days, see notices) |
+| `GET`/`PUT` | `/api/calendar/settings` | Reminder lead time, time guessing |
+| `GET` | `/api/calendar/notices` | What messages did to the calendar and what Memo asks first: `kind` is `added`, `removed`, `suggest_add` or `suggest_remove`, with `who` wrote it, `conflict` and the `events` (calendar permission also for reading) |
+| `POST` | `/api/calendar/notices/{id}` | `{action, event_id}` with `accept`, `undo` or `dismiss`; `event_id` picks one of several events |
+
 ### ⏰ Routines
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |

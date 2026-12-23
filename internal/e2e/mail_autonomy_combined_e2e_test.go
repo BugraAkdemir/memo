@@ -112,6 +112,9 @@ func TestMailAutonomyWholePlanFeaturesTogether(t *testing.T) {
 	if !cc.Group {
 		t.Errorf("CC mail must be marked as group: %+v", cc)
 	}
+	// The invitation only counts as a meeting once the owner takes it over; the
+	// pre-meeting briefing below depends on it.
+	acceptCalendarSuggestion(t, h, "Hazirlik toplantisi")
 	// Owner interferes while the 10 s undo windows run.
 	r := h.postJSON("/api/v1/twin/cancel_action", map[string]string{"id": deniz.ID})
 	r.Body.Close()

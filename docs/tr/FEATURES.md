@@ -387,7 +387,7 @@ Bu bölümdeki her şey **varsayılan olarak kapalıdır**; sen açana kadar hi�
 - **Kişi başı politika** `never` / `draft_only` (varsayılan) / `full_auto`.
 - **Her yerden onay.** Uygulamada ya da WhatsApp ve Telegram'da `#onay N`, `#iptal N`, `#asla N` ile (yalnız kendi sohbetin kabul edilir).
 - **Geri alma süreli otomatik gönderim.** *Tam otomatik* bir kişi için yanıt **60 saniyelik** bir pencere bekler (ayarlanabilir); gönderim anında her kural yeniden denetlenir, ayrıca en az 0,95'lik bağımsız bir güven puanı aranır. Gruplara ve CC'ye asla otomatik yanıt verilmez, hiçbir şey iki kez gitmez, altı saatten eski maile kendiliğinden yanıt verilmez, kişi başına saatte en çok bir otomatik yanıt gider ve yeniden başlatmadan sonra bekleyen her şey sana döner.
-- **Takvimden haberdar.** Bir `.ics` daveti incelemen için bir notla eklenir, çakışmalar işaretlenir, en çok iki alternatif sunulur ve yanıt diğer etkinlikleri asla açığa vurmaz.
+- **Takvimden haberdar.** Bir `.ics` daveti takvimin için önerilir ve ancak sen onaylayınca eklenir, çakışmalar işaretlenir, en çok iki alternatif sunulur ve yanıt diğer etkinlikleri asla açığa vurmaz.
 - **Takip radarı ve sözler.** Beklediğin yanıtlar için yalnız incelemeye açık bir hatırlatma taslağı (kişi başına bir tane, gruplara hatırlatma yapılmaz) ve tarihli kendi sözlerinin takibi.
 - **Sohbet araçları.** Bekleyen taslaklar, açık taahhütler, bir kişinin zaman çizelgesi ve projelerinin yarım işleri; terminalde `/mail` ve `/twin`; bir mesaj yalnız sen istersen boşta bir Self-Driving görevine dönüşebilir.
 

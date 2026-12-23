@@ -100,6 +100,12 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 
 **Kapılama.** Her yeni rotanın açık bir kararı olmalı: yıkıcı eylemler (dışa/içe aktarma, silme, kaldırma, kapatma) yalnızca yöneticiye açıktır; GET'i arka planda okunan, durum değiştiren yönetici ayarları yönetici-yazma + sansürlü GET olur; bir kimlik bilgisi taşıyan GET, izni olmayan çağıranlar için sansürlenir. Kimlik bilgisiz tek kullanıcılı masaüstü bundan asla etkilenmez.
 
+### 📅 Takvim bildirimleri
+| Endpoint | Metod | Açıklama |
+|---|---|---|
+| `/api/calendar/notices` | `GET` | Mesajların takvimde ne değiştirdiği ve Memo'nun önce ne sorduğu: `kind` = `added`, `removed`, `suggest_add`, `suggest_remove`; yazan kişi (`who`), çakışma (`conflict`) ve etkinliklerle (okumak da takvim izni ister) |
+| `/api/calendar/notices/{id}` | `POST` | `{action, event_id}`: `accept`, `undo` ya da `dismiss`; `event_id` birkaç etkinlikten birini seçer |
+
 ### ☁️ Senkronizasyon (Sync)
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |

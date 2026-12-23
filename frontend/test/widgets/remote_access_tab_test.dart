@@ -16,6 +16,9 @@ import 'package:memo_flutter/widgets/settings/tabs/remote_access_tab.dart';
 class _Backend implements HttpClientAdapter {
   final requests = <RequestOptions>[];
 
+  /// What everything but the device list answers.
+  Map<String, dynamic> answer = {'port': 8090};
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -25,7 +28,7 @@ class _Backend implements HttpClientAdapter {
     requests.add(options);
     final Object body = options.path == '/api/remote-access/devices'
         ? const <Object>[]
-        : const {'port': 8090};
+        : answer;
     return ResponseBody.fromString(
       jsonEncode(body),
       200,
@@ -152,6 +155,35 @@ void main() {
     await tester.tap(find.text(L10n.t('remote_ts_public_warning_confirm')));
     await tester.pumpAndSettle();
     expect(choice().groupValue, isTrue);
+  });
+
+  testWidgets('everything can be turned off while Tailscale waits for its login',
+      (tester) async {
+    final backend = await pump(tester, {
+      'enabled': true,
+      'reach': 'network',
+      'network_open': true,
+      'can_sign_in': true,
+      'auth_mode': 'token',
+      'addresses': ['http://192.168.1.5:8090'],
+    });
+    await tester.ensureVisible(find.text(L10n.t('remote_ts_start_btn')));
+    await tester.tap(find.text(L10n.t('remote_ts_start_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text(L10n.t('remote_ts_starting')), findsOneWidget);
+
+    backend.answer = {'enabled': false};
+    await tester.ensureVisible(find.text(L10n.t('remote_turn_off_btn')));
+    await tester.tap(find.text(L10n.t('remote_turn_off_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(puts(backend)['enabled'], isFalse);
+
+    // The wait for the login ends with it.
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('remote_ts_start_btn')), findsOneWidget);
   });
 
   testWidgets('what somebody chose before stays chosen', (tester) async {

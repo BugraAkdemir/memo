@@ -2751,7 +2751,7 @@ class L10n {
     'backup_restore_confirm_what':
         'Yedekte ne varsa buradakinin yerine geçer: sohbetler, hafıza, takvim, rutinler, görevler, WhatsApp mesajları, API anahtarları, hesaplar ve ayarlar. Yalnızca burada olan sohbetler kalır.',
     'backup_restore_confirm_copy':
-        'Önce şu anki verinin bir kopyası alınır. Bu sayfada "Geri yüklemeyi geri al" altından ona dönebilirsin.',
+        'Önce şu anki verinin bir kopyası alınır. Bu sayfada "Bu bilgisayardaki kopyalar" altından ona dönebilirsin.',
     'backup_restore_confirm_btn': 'Geri yükle ve yeniden başlat',
     'backup_no_copy_title': 'Kopya alınamadı',
     'backup_no_copy_body':
@@ -6203,7 +6203,7 @@ class L10n {
     'backup_restore_confirm_what':
         'What is in the backup takes the place of what is here: chats, memory, calendar, routines, tasks, WhatsApp messages, API keys, accounts and settings. Chats that exist only here stay.',
     'backup_restore_confirm_copy':
-        'A copy of your current data is made first. You can go back to it on this page under "Undo a restore".',
+        'A copy of your current data is made first. You can go back to it on this page under "Copies on this computer".',
     'backup_restore_confirm_btn': 'Restore and restart',
     'backup_no_copy_title': 'No copy could be made',
     'backup_no_copy_body':

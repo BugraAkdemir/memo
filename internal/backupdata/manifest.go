@@ -15,14 +15,20 @@ import (
 	"memo/internal/apierr"
 	"memo/internal/imgvault"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 type Source struct{ Entry, Path string }
 
 const MaxFileBytes int64 = 200 << 20
 const MaxTotalBytes int64 = 500 << 20
+
+// settingsEntry is where Sources puts config.yaml.
+const settingsEntry = "config/config.yaml"
 
 // agentBackupsEntry is where Sources puts what the agent's undo keeps.
 const agentBackupsEntry = "data/agent-backups/"
@@ -53,7 +59,7 @@ var RootFiles = []string{"providers.json", "orchestra.json", "permissions.json",
 var DataDirectories = []string{"twin", "memory", "whatsapp", "mood", "calendar", "profile", "routines", "tasklists", "stats", "agent-backups", "skills"}
 
 func Sources(dataDir, memoryDir, configFile string, cloudLayout, models bool) []Source {
-	out := []Source{{"sessions/", filepath.Join(dataDir, "sessions")}, {"config/config.yaml", configFile}}
+	out := []Source{{"sessions/", filepath.Join(dataDir, "sessions")}, {settingsEntry, configFile}}
 	for _, name := range RootFiles {
 		out = append(out, Source{"data/" + name, filepath.Join(dataDir, name)})
 	}
@@ -285,7 +291,13 @@ func Fingerprint(sources []Source, dataDir string) (sum string, size int64, err 
 func IsImageEntry(name string) bool {
 	return strings.HasPrefix(name, "data/images/") || strings.HasPrefix(name, "data/generated-images/")
 }
-func RestoreContent(name string, blob []byte, dataDir string) ([]byte, error) {
+
+// RestoreContent is what a restore writes for one entry of a backup. target is
+// the file it is about to replace.
+func RestoreContent(name string, blob []byte, dataDir, target string) ([]byte, error) {
+	if path.Clean(name) == settingsEntry {
+		return keepNetworkClosed(blob, target), nil
+	}
 	if IsImageEntry(name) {
 		v, err := imgvault.Default()
 		if err != nil {
@@ -336,4 +348,56 @@ func RestoreContent(name string, blob []byte, dataDir string) ([]byte, error) {
 		return json.Marshal(doc)
 	}
 	return blob, nil
+}
+
+// closedNetwork names what opens Memo to other devices in the section
+// remote_access of the settings, with the value that keeps it closed.
+var closedNetwork = map[string]string{"enabled": "false", "keep_open": "false", "ngrok_mode": "false", "tunnel_mode": "lan"}
+
+// keepNetworkClosed takes remote access out of the settings of a backup, except
+// for what is switched on in the settings they replace as well. Who reaches Memo
+// is decided on the computer it runs on: a backup restored on another one, or
+// after remote access was turned off, must not open it at the next start.
+func keepNetworkClosed(blob []byte, target string) []byte {
+	var doc, current yaml.Node
+	if err := yaml.Unmarshal(blob, &doc); err != nil {
+		return blob // not settings Memo could read
+	}
+	if b, err := os.ReadFile(target); err == nil {
+		_ = yaml.Unmarshal(b, &current) // unreadable: nothing counts as switched on
+	}
+	now, changed := remoteAccessValues(&current), false
+	for key, value := range remoteAccessValues(&doc) {
+		closed, opens := closedNetwork[key]
+		if !opens || value.Value == closed || (now[key] != nil && now[key].Value == value.Value) {
+			continue
+		}
+		*value = yaml.Node{Kind: yaml.ScalarNode, Value: closed}
+		changed = true
+	}
+	if !changed {
+		return blob
+	}
+	out, err := yaml.Marshal(&doc)
+	if err != nil {
+		return blob
+	}
+	return out
+}
+
+// remoteAccessValues returns the values in the section remote_access by name.
+func remoteAccessValues(settings *yaml.Node) map[string]*yaml.Node {
+	section := func(m *yaml.Node) map[string]*yaml.Node {
+		values := map[string]*yaml.Node{}
+		if m != nil && m.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(m.Content); i += 2 {
+				values[m.Content[i].Value] = m.Content[i+1]
+			}
+		}
+		return values
+	}
+	if len(settings.Content) == 0 {
+		return nil
+	}
+	return section(section(settings.Content[0])["remote_access"])
 }

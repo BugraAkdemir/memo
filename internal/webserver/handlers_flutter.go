@@ -1741,6 +1741,7 @@ func (s *Server) handleRemoteAccess(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
+		answerFirst(w, r)
 		if req.AuthMode != "" {
 			if err := s.fullBridge.SetRemoteAuthConfig(req.AuthMode, req.Username, req.Password); err != nil {
 				writeAPIError(w, http.StatusBadRequest, err)

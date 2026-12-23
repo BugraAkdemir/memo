@@ -56,6 +56,28 @@ func TestArchiveRestoresCompleteInventoryAndProviderKey(t *testing.T) {
 		t.Fatal("cross-device provider key not usable")
 	}
 }
+
+// The settings of another computer must not make this one reachable.
+func TestRestoreFromDriveDoesNotOpenTheNetwork(t *testing.T) {
+	source := t.TempDir()
+	configPath := filepath.Join(source, "config", "config.yaml")
+	writeBackupFixture(t, configPath, []byte("remote_access:\n    enabled: true\n    keep_open: true\n    port: 8090\n"))
+	m := &Manager{ctx: context.Background(), dataDir: filepath.Join(source, "data"), persistDir: filepath.Join(source, "memory"), configFile: configPath}
+	archive, err := m.archive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	restored := filepath.Join(target, "config", "config.yaml")
+	destination := &Manager{dataDir: filepath.Join(target, "data"), persistDir: filepath.Join(target, "memory"), configFile: restored}
+	if err := destination.restoreZip(archive); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(restored); err != nil || string(b) != "remote_access:\n    enabled: false\n    keep_open: false\n    port: 8090\n" {
+		t.Errorf("restored settings (%v):\n%s", err, b)
+	}
+}
+
 func TestCloudArchiveDoesNotHideUnreadableSource(t *testing.T) {
 	dir := t.TempDir()
 	writeBackupFixture(t, filepath.Join(dir, "sessions", "one.json"), []byte("{}"))

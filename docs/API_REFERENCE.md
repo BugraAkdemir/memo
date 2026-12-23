@@ -468,7 +468,7 @@ Needs the agent (tool-execution) permission.
 ### 🌐 Remote Access
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET`/`PUT` | `/api/remote-access` | LAN/ngrok/Tailscale config, requires the access token on remote requests. `reach` (`local`, `network`, `tailnet`, `internet`) says who can reach Memo right now; `{"enabled": false}` stops every tunnel and closes the network, with `"ngrok_mode": true` or `"tunnel_mode": "tailscale"` only that tunnel |
+| `GET`/`PUT` | `/api/remote-access` | LAN/ngrok/Tailscale config, requires the access token on remote requests. `reach` (`local`, `network`, `tailnet`, `internet`) says who can reach Memo right now; `{"enabled": true}` opens it to the network until it is turned off, also after a restart, `{"enabled": false}` stops every tunnel and closes the network, with `"ngrok_mode": true` or `"tunnel_mode": "tailscale"` only that tunnel |
 
 ---
 

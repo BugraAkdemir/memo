@@ -234,7 +234,7 @@ func (a *App) importData(data []byte, withoutCopy bool) error {
 			err = fmt.Errorf("entry exceeds 200 MB")
 		}
 		if err == nil {
-			blob, err = backupdata.RestoreContent(f.Name, blob, config.DataDir())
+			blob, err = backupdata.RestoreContent(f.Name, blob, config.DataDir(), target)
 		}
 		if err == nil {
 			_, err = out.Write(blob)

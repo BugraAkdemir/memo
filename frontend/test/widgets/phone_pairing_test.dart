@@ -14,6 +14,7 @@ import 'package:memo_flutter/widgets/settings/phone_pairing.dart';
 
 class _Backend implements HttpClientAdapter {
   List<String> addresses = ['http://192.168.1.5:8090'];
+  int putStatus = 200;
   final List<String> calls = [];
 
   @override
@@ -28,7 +29,7 @@ class _Backend implements HttpClientAdapter {
         : {'enabled': true, 'network_open': true, 'addresses': addresses};
     return ResponseBody.fromString(
       jsonEncode(body),
-      200,
+      options.method == 'PUT' ? putStatus : 200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },
@@ -79,6 +80,7 @@ void main() {
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.text('http://192.168.1.5:8090/#pair=memo-0a1b2c'), findsOneWidget);
     expect(find.text(L10n.t('phone_pair_secret_note')), findsOneWidget);
+    expect(find.text(L10n.t('phone_pair_stays_open')), findsNothing, reason: 'the question said it');
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text(L10n.t('close')));
@@ -101,9 +103,34 @@ void main() {
         await pump(tester, {'network_open': true, 'auth_mode': 'password'});
     await tester.tap(find.text(L10n.t('phone_pair_btn')));
     await tester.pumpAndSettle();
-    expect(backend.calls, ['GET /api/remote-access']);
+    // Open already, perhaps only for a tunnel: the backend has to know that a
+    // phone needs it now, or it closes the network together with the tunnel.
+    expect(backend.calls, ['PUT /api/remote-access', 'GET /api/remote-access']);
     expect(find.text('http://192.168.1.5:8090'), findsOneWidget);
     expect(find.text(L10n.t('phone_pair_password_note')), findsOneWidget);
+    expect(find.text(L10n.t('phone_pair_stays_open')), findsOneWidget);
+  });
+
+  testWidgets('a restricted account still gets the address', (tester) async {
+    final backend =
+        await pump(tester, {'network_open': true, 'auth_mode': 'password'});
+    backend.putStatus = 403;
+    await tester.tap(find.text(L10n.t('phone_pair_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('http://192.168.1.5:8090'), findsOneWidget);
+    expect(find.text(L10n.t('phone_pair_stays_open')), findsNothing);
+  });
+
+  testWidgets('a network that could not be opened shows no code', (tester) async {
+    final backend =
+        await pump(tester, {'network_open': false, 'auth_mode': 'password'});
+    backend.putStatus = 403;
+    await tester.tap(find.text(L10n.t('phone_pair_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('phone_pair_ask_yes')));
+    await tester.pumpAndSettle();
+    expect(backend.calls, ['PUT /api/remote-access']);
+    expect(find.byType(QrImageView), findsNothing);
   });
 
   testWidgets('a computer without a network says so', (tester) async {

@@ -709,7 +709,7 @@ func (a *App) ensureSwarmLANListen() error {
 		port = 8090
 	}
 	logx.Printf("swarm: rebinding webserver 127.0.0.1 → 0.0.0.0 for LAN join (port %d)", port)
-	// SetRemoteAccess(true) rebinds 0.0.0.0 and generates a token if needed.
+	// openSwarmLAN rebinds 0.0.0.0 and generates a token if needed.
 	// Token-gated LAN is correct: workers/add is already exempt from that
 	// middleware; other routes stay protected.
 	if err := a.openSwarmLAN(port); err != nil {

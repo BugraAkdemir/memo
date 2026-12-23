@@ -3,6 +3,7 @@ package webserver
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -850,6 +851,26 @@ func TestHandleWebUIAssets_NoStore(t *testing.T) {
 	s.handleWebUIAssets(w, req)
 	if got := w.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("/index.html (redirect): Cache-Control = %q, want %q", got, "no-store")
+	}
+}
+
+// TestGetAddresses_OfTheNetworkOfNow: Memo can be listening since before the
+// Wi-Fi was there, and a laptop is taken into other networks. The code that a
+// phone scans has to lead to the address of now.
+func TestGetAddresses_OfTheNetworkOfNow(t *testing.T) {
+	var now []string
+	lanIPs = func() []string { return now }
+	t.Cleanup(func() { lanIPs = getLocalIPs })
+	s := New(nil)
+	if err := s.StartHTTPWithAddr(0, "0.0.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Stop() })
+	for _, ip := range []string{"192.168.1.20", "10.0.0.7"} {
+		now = []string{ip}
+		if got, want := s.GetAddresses(), fmt.Sprintf("http://%s:%d", ip, s.GetPort()); len(got) != 1 || got[0] != want {
+			t.Errorf("addresses %v, want %s", got, want)
+		}
 	}
 }
 

@@ -2304,7 +2304,7 @@ class L10n {
     'remote_turn_off_btn': 'Uzaktan erişimi kapat',
     'phone_pair_btn': 'Memo\'yu telefonunda kullan',
     'phone_pair_ask_title': 'Memo ev ağına açılsın mı?',
-    'phone_pair_ask_body': 'Bu Wi-Fi\'daki cihazlar Memo\'nun adresine ulaşabilir; içeri yalnızca giriş bilgisi olan girer. İnternetten ulaşılamaz ve istediğin zaman buradan kapatabilirsin.',
+    'phone_pair_ask_body': 'Bu Wi-Fi\'daki cihazlar Memo\'nun adresine ulaşabilir; içeri yalnızca giriş bilgisi olan girer. İnternetten ulaşılamaz. Buradan kapatana kadar açık kalır: yeniden başlatınca da, başka bir ağa bağlanınca da.',
     'phone_pair_ask_yes': 'Aç ve kodu göster',
     'phone_pair_device_name': 'Telefon',
     'phone_pair_title': 'Telefonunla tara',
@@ -2314,6 +2314,7 @@ class L10n {
     'phone_pair_copied': 'Kopyalandı',
     'phone_pair_secret_note': 'Bu kod telefonunu doğrudan içeri alır. Kimseye gösterme; cihazı aşağıdaki listeden istediğin zaman kaldırabilirsin.',
     'phone_pair_password_note': 'Telefonda kullanıcı adın ve şifrenle giriş yaparsın.',
+    'phone_pair_stays_open': 'Sen uzaktan erişimi kapatana kadar Memo bu ağdaki cihazlara açık kalır; yeniden başlatınca da.',
     'phone_pair_trouble': 'Sayfa açılmıyorsa bilgisayarının güvenlik duvarı Memo\'yu engelliyor olabilir.',
     'phone_pair_no_address': 'Bu bilgisayar bir ağa bağlı görünmüyor. Wi-Fi\'a bağlanıp yeniden dene.',
     'remote_turn_off_note':
@@ -6452,7 +6453,7 @@ class L10n {
     'remote_turn_off_btn': 'Turn remote access off',
     'phone_pair_btn': 'Use Memo on your phone',
     'phone_pair_ask_title': 'Open Memo to your home network?',
-    'phone_pair_ask_body': 'Devices on this Wi-Fi can then reach Memo\'s address; only somebody with the sign-in gets in. It is not reachable from the internet, and you can turn it off here at any time.',
+    'phone_pair_ask_body': 'Devices on this Wi-Fi can then reach Memo\'s address; only somebody with the sign-in gets in. It is not reachable from the internet. It stays open until you turn it off here, also after a restart and on other networks you join.',
     'phone_pair_ask_yes': 'Open it and show the code',
     'phone_pair_device_name': 'Phone',
     'phone_pair_title': 'Scan this with your phone',
@@ -6462,6 +6463,7 @@ class L10n {
     'phone_pair_copied': 'Copied',
     'phone_pair_secret_note': 'This code lets your phone straight in. Show it to nobody; you can remove the device from the list below at any time.',
     'phone_pair_password_note': 'On the phone you sign in with your user name and password.',
+    'phone_pair_stays_open': 'Memo stays open to devices on your network until you turn remote access off, also after a restart.',
     'phone_pair_trouble': 'If the page does not open, the firewall of this computer may be blocking Memo.',
     'phone_pair_no_address': 'This computer does not seem to be on a network. Connect it to Wi-Fi and try again.',
     'remote_turn_off_note':

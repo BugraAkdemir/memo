@@ -160,6 +160,7 @@ func (s *Server) handleSwarmClose(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not available", http.StatusNotImplemented)
 		return
 	}
+	answerFirst(w, r)
 	if err := s.fullBridge.HostSwarmClose(); err != nil {
 		http.Error(w, err.Error(), swarmHTTPStatus(err))
 		return

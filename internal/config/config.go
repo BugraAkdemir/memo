@@ -599,14 +599,14 @@ type AutonomyBriefingConfig struct {
 // AutonomyConfig controls the Digital Twin autonomous communication and
 // decision engine (see PLAN_mail_and_autonomous_system.md).
 type AutonomyConfig struct {
-	Enabled                     bool                   `yaml:"enabled" json:"enabled"`
-	Mode                        string                 `yaml:"mode" json:"mode"` // "full_auto" | "draft_only"
-	GracePeriodSeconds          int                    `yaml:"grace_period_seconds" json:"grace_period_seconds"`
-	AllowProjectInspection      bool                   `yaml:"allow_project_inspection" json:"allow_project_inspection"`
-	IgnoreGroupsAndCC           bool                   `yaml:"ignore_groups_and_cc" json:"ignore_groups_and_cc"`
-	MaxAutoRepliesPerContactHr  int                    `yaml:"max_auto_replies_per_contact_hour" json:"max_auto_replies_per_contact_hour"`
-	Channels                    AutonomyChannelsConfig `yaml:"channels" json:"channels"`
-	Briefing                    AutonomyBriefingConfig `yaml:"briefing" json:"briefing"`
+	Enabled                    bool                   `yaml:"enabled" json:"enabled"`
+	Mode                       string                 `yaml:"mode" json:"mode"` // "full_auto" | "draft_only"
+	GracePeriodSeconds         int                    `yaml:"grace_period_seconds" json:"grace_period_seconds"`
+	AllowProjectInspection     bool                   `yaml:"allow_project_inspection" json:"allow_project_inspection"`
+	IgnoreGroupsAndCC          bool                   `yaml:"ignore_groups_and_cc" json:"ignore_groups_and_cc"`
+	MaxAutoRepliesPerContactHr int                    `yaml:"max_auto_replies_per_contact_hour" json:"max_auto_replies_per_contact_hour"`
+	Channels                   AutonomyChannelsConfig `yaml:"channels" json:"channels"`
+	Briefing                   AutonomyBriefingConfig `yaml:"briefing" json:"briefing"`
 }
 
 // DevGatewayConfig controls the OpenAI/Anthropic-compatible local API
@@ -715,6 +715,7 @@ type ClaudeCodeCLIState struct {
 
 type RemoteAccessConfig struct {
 	Enabled        bool   `yaml:"enabled" json:"enabled"`
+	KeepOpen       bool   `yaml:"keep_open" json:"keep_open"` // a person opened the network: open again after a restart (never set for a room, a tunnel or --lan)
 	Port           int    `yaml:"port" json:"port"`
 	NgrokMode      bool   `yaml:"ngrok_mode" json:"ngrok_mode"`
 	NgrokToken     string `yaml:"ngrok_token" json:"ngrok_token"`

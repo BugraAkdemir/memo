@@ -3,13 +3,24 @@
 package app
 
 import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"memo/internal/config"
+	"memo/internal/ngrok"
 	"memo/internal/tunnel"
 	"memo/internal/webserver"
 )
@@ -21,6 +32,7 @@ type fakeTunnel struct {
 	starts  int
 	url     string // "" = a public (Funnel) address
 	onStart func()
+	onStop  func()
 }
 
 func (f *fakeTunnel) Start(tunnel.TailscaleConfig) error {
@@ -38,6 +50,10 @@ func (f *fakeTunnel) Stop() {
 	f.mu.Lock()
 	f.running = false
 	f.mu.Unlock()
+	if do := f.onStop; do != nil {
+		f.onStop = nil
+		do()
+	}
 }
 
 func (f *fakeTunnel) IsRunning() bool {
@@ -63,10 +79,10 @@ func (f *fakeTunnel) AuthURL() string   { return "" }
 // server on this computer only, and a stand-in for the tunnel.
 func newRemoteSwitchTestApp(t *testing.T) (*App, *fakeTunnel) {
 	t.Helper()
-	t.Setenv("MEMO_DATA_DIR", t.TempDir())
+	t.Setenv("MEMO_DATA_DIR", filepath.Join(t.TempDir(), "data"))
 	config.ResetForTests()
 	t.Cleanup(config.ResetForTests)
-	cfg, err := config.Load(filepath.Join(t.TempDir(), "config.yaml"))
+	cfg, err := config.Load(config.ConfigFilePath())
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
@@ -80,6 +96,378 @@ func newRemoteSwitchTestApp(t *testing.T) (*App, *fakeTunnel) {
 	}
 	t.Cleanup(func() { _ = ws.Stop() })
 	return a, ft
+}
+
+// startAgain is Memo after a restart: a new App with the saved settings.
+func startAgain(t *testing.T, a *App) *App {
+	t.Helper()
+	a.stopNgrok()
+	_ = a.getWebServer().Stop()
+	cfg, err := config.Load(config.ConfigFilePath())
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	next := &App{cfg: cfg, events: &eventRing{}, tailscaleTunnel: &fakeTunnel{}}
+	next.initSwarm()
+	next.resumeRemoteAccess()
+	t.Cleanup(next.stopNgrok)
+	if err := next.StartWebServerHTTP(0); err != nil {
+		t.Fatalf("StartWebServerHTTP: %v", err)
+	}
+	t.Cleanup(func() { _ = next.getWebServer().Stop() })
+	return next
+}
+
+// fakeNgrok puts a program that only waits in the place of ngrok, at bin. running
+// tells how many of them there are.
+func fakeNgrok(t *testing.T) (bin string, running func() int) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	bin = config.DataPath("binaries", runtime.GOOS, "ngrok")
+	if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The first call only stores the key; it waits while there is a file ".wait".
+	script := `#!/bin/sh
+: > "$0.called"
+if [ "$1" = http ]; then echo $$ >> "$0.pids"; exec sleep 60; fi
+while [ -e "$0.wait" ]; do sleep 0.02; done
+`
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return bin, func() int {
+		n := 0
+		pids, _ := os.ReadFile(bin + ".pids")
+		for _, line := range strings.Fields(string(pids)) {
+			pid, _ := strconv.Atoi(line)
+			if p, err := os.FindProcess(pid); err == nil && p.Signal(syscall.Signal(0)) == nil {
+				n++
+			}
+		}
+		return n
+	}
+}
+
+// What opens and closes the network, for the tables below.
+type netStep func(a *App) error
+
+func byPerson(on bool) netStep { return func(a *App) error { return a.SetRemoteAccess(on, 0) } }
+
+// Without a key no tunnel program starts, the network is opened all the same.
+func byNgrok(on bool) netStep { return func(a *App) error { return a.SetNgrokMode(on, 0, "") } }
+
+func byTailscale(on bool) netStep {
+	return func(a *App) error { return a.SetTailscaleMode(on, "", "", false, 0) }
+}
+
+func byRoom(a *App) error { return a.openSwarmLAN(a.getWebServer().GetPort()) }
+
+// TestRestart_OnlyThePersonsChoiceStaysOpen: a paired phone used to lose Memo at
+// every restart, although nobody had turned remote access off.
+func TestRestart_OnlyThePersonsChoiceStaysOpen(t *testing.T) {
+	const closed, open = "127.0.0.1", "0.0.0.0"
+	flag := func(a *App) error { return a.OpenNetwork(0) } // --lan
+	left := func(a *App) error {
+		return a.updateConfig(func(cfg *config.AppConfig) { cfg.RemoteAccess.Enabled = true })
+	}
+
+	for _, c := range []struct {
+		name  string
+		steps []netStep
+		now   string
+		after string
+	}{
+		{"the person opened it", []netStep{byPerson(true)}, open, open},
+		{"the person turned it off again", []netStep{byPerson(true), byPerson(false)}, closed, closed},
+		{"ngrok on and off, the person's network stays", []netStep{byPerson(true), byNgrok(true), byNgrok(false)}, open, open},
+		{"Tailscale on and off, the person's network stays", []netStep{byPerson(true), byTailscale(true), byTailscale(false)}, open, open},
+		{"a room beside the person's network", []netStep{byPerson(true), byRoom, (*App).closeSwarmLAN}, open, open},
+		{"--lan for one run", []netStep{flag}, open, closed},
+		{"a room", []netStep{byRoom}, open, closed},
+		{"ngrok without a key", []netStep{byNgrok(true)}, open, closed},
+		{"everything off closes the person's network too", []netStep{byPerson(true), byNgrok(true), byPerson(false)}, closed, closed},
+		{"turned off, and later a tunnel", []netStep{byPerson(true), byPerson(false), byNgrok(true)}, open, closed},
+		{"5.2 left it on after Tailscale was turned off", []netStep{left}, closed, closed},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			for i, do := range c.steps {
+				if err := do(a); err != nil {
+					t.Fatalf("step %d: %v", i+1, err)
+				}
+			}
+			if got := a.getWebServer().GetListenAddr(); got != c.now {
+				t.Fatalf("before the restart: listening on %s, want %s", got, c.now)
+			}
+			next := startAgain(t, a)
+			if got := next.getWebServer().GetListenAddr(); got != c.after {
+				t.Errorf("after the restart: listening on %s, want %s; settings %+v", got, c.after, next.cfg.RemoteAccess)
+			}
+		})
+	}
+}
+
+// TestSetRemoteAccess_OpenAlready: a phone is paired while a tunnel or a room has
+// the network open. It must stay open for the phone when that ends, and nobody
+// who is connected may notice the change.
+func TestSetRemoteAccess_OpenAlready(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		open, close netStep
+	}{
+		{"Tailscale", byTailscale(true), byTailscale(false)},
+		{"Tailscale since the start", func(a *App) error {
+			defer a.startupTailscale()
+			return a.updateConfig(func(cfg *config.AppConfig) {
+				cfg.RemoteAccess.Enabled, cfg.RemoteAccess.TunnelMode = true, "tailscale"
+			})
+		}, byTailscale(false)},
+		{"a room", byRoom, (*App).closeSwarmLAN},
+		{"ngrok that is not running", byNgrok(true), byNgrok(false)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			if err := c.open(a); err != nil {
+				t.Fatal(err)
+			}
+			ws := a.getWebServer()
+			if got := ws.GetListenAddr(); got != "0.0.0.0" {
+				t.Fatalf("setup: listening on %s", got)
+			}
+			conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(ws.GetPort()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			answers := bufio.NewReader(conn)
+			ask := func() error {
+				if _, err := conn.Write([]byte("GET /api/version HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")); err != nil {
+					return err
+				}
+				resp, err := http.ReadResponse(answers, nil)
+				if err != nil {
+					return err
+				}
+				_, err = io.Copy(io.Discard, resp.Body)
+				return err
+			}
+			if err := ask(); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := a.SetRemoteAccess(true, 0); err != nil {
+				t.Fatal(err)
+			}
+			if err := ask(); err != nil {
+				t.Errorf("the connection was lost: %v", err)
+			}
+			if err := c.close(a); err != nil {
+				t.Fatal(err)
+			}
+			if got := ws.GetListenAddr(); got != "0.0.0.0" || !a.cfg.RemoteAccess.KeepOpen {
+				t.Errorf("listening on %s, kept open %v: the phone is locked out", got, a.cfg.RemoteAccess.KeepOpen)
+			}
+		})
+	}
+}
+
+// TestRestart_NgrokTurnedOffAfterwards: ngrok comes back after a restart. When it
+// is turned off then, only a network that the person opened stays open.
+func TestRestart_NgrokTurnedOffAfterwards(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		own  bool
+		want string
+	}{{"opened for ngrok", false, "127.0.0.1"}, {"the person's own network", true, "0.0.0.0"}} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			fakeNgrok(t)
+			if c.own {
+				if err := a.SetRemoteAccess(true, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+				t.Fatal(err)
+			}
+			a = startAgain(t, a)
+			if got := a.getWebServer().GetListenAddr(); !a.TunnelUp() || got != "0.0.0.0" {
+				t.Fatalf("after the restart: tunnel up %v, listening on %s", a.TunnelUp(), got)
+			}
+			if err := a.SetNgrokMode(false, 0, ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := a.getWebServer().GetListenAddr(); a.TunnelUp() || got != c.want {
+				t.Errorf("tunnel up %v, listening on %s, want %s", a.TunnelUp(), got, c.want)
+			}
+		})
+	}
+}
+
+// duringDownload runs do once while ngrok is downloaded.
+func duringDownload(t *testing.T, do func()) {
+	t.Helper()
+	t.Cleanup(func() { installNgrok = ngrok.Install })
+	installNgrok = func(dir string) (string, error) {
+		installNgrok = ngrok.Install
+		do()
+		return ngrok.Install(dir)
+	}
+}
+
+// TestNgrok_TurnedOffDuringTheDownload: the first start downloads ngrok, which
+// can take minutes. What was turned off meanwhile must not come up at the end.
+func TestNgrok_TurnedOffDuringTheDownload(t *testing.T) {
+	const closed, open = "127.0.0.1", "0.0.0.0"
+	for _, c := range []struct {
+		name string
+		own  bool // the person had opened the network before
+		off  netStep
+		want string
+	}{
+		{"remote access", false, byPerson(false), closed},
+		{"only ngrok", false, byNgrok(false), closed},
+		{"remote access, with the person's own network", true, byPerson(false), closed},
+		{"only ngrok, with the person's own network", true, byNgrok(false), open},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := newRemoteSwitchTestApp(t)
+			bin, _ := fakeNgrok(t)
+			t.Cleanup(a.stopNgrok)
+			if c.own {
+				if err := a.SetRemoteAccess(true, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			duringDownload(t, func() {
+				if err := c.off(a); err != nil {
+					t.Errorf("turning off: %v", err)
+				}
+			})
+			if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(bin + ".called"); a.TunnelUp() || err == nil {
+				t.Error("ngrok was started after it was turned off")
+			}
+			if got := a.getWebServer().GetListenAddr(); got != c.want {
+				t.Errorf("listening on %s, want %s", got, c.want)
+			}
+			if ra := a.cfg.RemoteAccess; ra.Enabled != (c.want == open) || ra.NgrokMode {
+				t.Errorf("settings: enabled %v, ngrok %v", ra.Enabled, ra.NgrokMode)
+			}
+		})
+	}
+
+	t.Run("at the start of Memo", func(t *testing.T) {
+		a, _ := newRemoteSwitchTestApp(t)
+		fakeNgrok(t)
+		t.Cleanup(a.stopNgrok)
+		set := func(on bool) {
+			if err := a.updateConfig(func(cfg *config.AppConfig) {
+				ra := &cfg.RemoteAccess
+				ra.Enabled, ra.KeepOpen, ra.NgrokMode, ra.NgrokToken = on, on, on, "token"
+			}); err != nil {
+				t.Error(err)
+			}
+		}
+		set(true)
+		duringDownload(t, func() { set(false) })
+		a.resumeRemoteAccess()
+		if a.TunnelUp() || a.remoteAccessEnabled {
+			t.Errorf("tunnel up %v, network opened %v", a.TunnelUp(), a.remoteAccessEnabled)
+		}
+	})
+}
+
+func TestNgrok_TurnedOffWhileItStarts(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	bin, _ := fakeNgrok(t)
+	t.Cleanup(a.stopNgrok)
+	if err := os.WriteFile(bin+".wait", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.SetNgrokMode(true, 0, "token") }()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(bin + ".called"); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("ngrok was not started")
+		}
+	}
+	if err := a.SetRemoteAccess(false, 0); err != nil {
+		t.Error(err)
+	}
+	if err := os.Remove(bin + ".wait"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if got := a.getWebServer().GetListenAddr(); a.TunnelUp() || got != "127.0.0.1" {
+		t.Errorf("tunnel up %v, listening on %s, want everything closed", a.TunnelUp(), got)
+	}
+}
+
+// TestNgrok_TwoStartsAtOnce: the app gives up waiting after two minutes, and the
+// person presses "start" again. Turning off must end both tunnels.
+func TestNgrok_TwoStartsAtOnce(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	_, running := fakeNgrok(t)
+	t.Cleanup(a.stopNgrok)
+	duringDownload(t, func() {
+		if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+			t.Errorf("second start: %v", err)
+		}
+	})
+	if err := a.SetNgrokMode(true, 0, "token"); err != nil {
+		t.Fatal(err)
+	}
+	if !a.TunnelUp() {
+		t.Fatal("setup: no tunnel")
+	}
+	if err := a.SetRemoteAccess(false, 0); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); running() > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d ngrok still running after remote access was turned off", running())
+		}
+	}
+}
+
+// TestOpenNetwork_BringsNoOldTunnelBack: 5.2 left the tunnels switched on in the
+// settings when remote access was turned off. Somebody who pairs a phone later is
+// told that Memo is not reachable from the internet.
+func TestOpenNetwork_BringsNoOldTunnelBack(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	fakeNgrok(t)
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		ra := &cfg.RemoteAccess
+		ra.NgrokMode, ra.NgrokToken = true, "token"
+		ra.TunnelMode, ra.TailscaleFunnel, ra.TailscaleConnectedOnce = "tailscale", true, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a = startAgain(t, a)
+	if err := a.SetRemoteAccess(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	if a.TunnelUp() {
+		t.Error("opening the network started a tunnel")
+	}
+	a = startAgain(t, a)
+	if a.TunnelUp() || a.tailscaleWanted() {
+		t.Errorf("after the restart: tunnel up %v, Tailscale wanted %v", a.TunnelUp(), a.tailscaleWanted())
+	}
+	if got := a.getWebServer().GetListenAddr(); got != "0.0.0.0" {
+		t.Errorf("after the restart: listening on %s, want the network", got)
+	}
 }
 
 // TestTurnOff_StopsTheTunnelFirst: pressing "turn off" once left the public
@@ -114,6 +502,71 @@ func TestTurnOff_StopsTheTunnelFirst(t *testing.T) {
 	}
 	if ft.starts != 1 {
 		t.Errorf("the tunnel was started %d times, want 1", ft.starts)
+	}
+}
+
+// TestTurnOff_EndsWhatOtherDevicesHaveOpen: a phone kept receiving what it had
+// opened before remote access was turned off. Somebody who does that from another
+// device is still told that it worked.
+func TestTurnOff_EndsWhatOtherDevicesHaveOpen(t *testing.T) {
+	var phone atomic.Bool // whether a new connection counts as one of a phone
+	real := webserver.ConnFromThisComputer
+	webserver.ConnFromThisComputer = func(net.Conn) bool { return !phone.Load() }
+	t.Cleanup(func() { webserver.ConnFromThisComputer = real })
+	a, _ := newRemoteSwitchTestApp(t)
+	if err := a.SetRemoteAccess(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	// A request that is running: the server waits for the end of its body.
+	running := func(body string) (net.Conn, *bufio.Reader) {
+		t.Helper()
+		conn, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(a.getWebServer().GetPort()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		if _, err := fmt.Fprintf(conn, "PUT /api/remote-access HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: %d\r\nExpect: 100-continue\r\n\r\n", len(body)); err != nil {
+			t.Fatal(err)
+		}
+		answers := bufio.NewReader(conn)
+		if resp, err := http.ReadResponse(answers, nil); err != nil || resp.StatusCode != http.StatusContinue {
+			t.Fatalf("setup: %v, %v", resp, err)
+		}
+		return conn, answers
+	}
+	const turnOff = `{"enabled":false}`
+	phone.Store(true)
+	onPhone, _ := running("{}")
+	tablet, toTablet := running(turnOff)
+	phone.Store(false)
+	here, answers := running("{}")
+
+	if _, err := tablet.Write([]byte(turnOff)); err != nil {
+		t.Fatal(err)
+	}
+	// At once, and not only when the web server has been restarted.
+	_ = onPhone.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, err := onPhone.Read(make([]byte, 1))
+	if timeout, ok := err.(net.Error); err == nil || ok && timeout.Timeout() {
+		t.Errorf("the connection of the phone is still open: %v", err)
+	}
+	if resp, err := http.ReadResponse(toTablet, nil); err != nil || resp.StatusCode != http.StatusOK {
+		t.Errorf("no answer for the device that turned it off: %v, %v", resp, err)
+	} else if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Errorf("its answer broke off: %v", err)
+	}
+	if _, err := toTablet.ReadByte(); err != io.EOF {
+		t.Errorf("its connection goes on after the answer: %v", err)
+	}
+	if a.getWebServer().GetListenAddr() != "127.0.0.1" {
+		t.Error("the network is still open")
+	}
+
+	if _, err := here.Write([]byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if resp, err := http.ReadResponse(answers, nil); err != nil || resp.StatusCode != http.StatusOK {
+		t.Errorf("a request of this computer was cut off: %v, %v", resp, err)
 	}
 }
 
@@ -206,6 +659,26 @@ func TestStartTailscale_TurnedOffMeanwhile(t *testing.T) {
 	}
 	if ft.IsRunning() {
 		t.Error("the tunnel came up after remote access was turned off")
+	}
+}
+
+// TestTurnOff_AStartEndsAtThatMoment: the start of a tunnel runs in the
+// background for minutes and can end while remote access is being turned off.
+func TestTurnOff_AStartEndsAtThatMoment(t *testing.T) {
+	a, ft := newRemoteSwitchTestApp(t)
+	if err := a.SetTailscaleMode(true, "", "", false, 0); err != nil {
+		t.Fatal(err)
+	}
+	ft.onStop = func() {
+		if err := a.startTailscale(0, false); err == nil {
+			t.Error("the tunnel was started again while it was being turned off")
+		}
+	}
+	if err := a.SetRemoteAccess(false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if ft.IsRunning() {
+		t.Error("the tunnel stayed up after remote access was turned off")
 	}
 }
 

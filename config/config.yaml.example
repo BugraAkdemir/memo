@@ -33,6 +33,7 @@ memory:
 
 remote_access:
     enabled: false
+    keep_open: false       # open to the network again after a restart
     port: 8090
     token: ""              # SECRET: optional access token for remote/LAN
     ngrok_mode: false

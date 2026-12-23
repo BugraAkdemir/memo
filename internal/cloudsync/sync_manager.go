@@ -505,6 +505,9 @@ func (m *Manager) restoreZip(zipData []byte) error {
 		case strings.HasPrefix(name, "memory/") && strings.HasSuffix(name, ".gob"):
 			rel := strings.TrimPrefix(name, "memory/")
 			return filepath.Join(m.persistDir, filepath.FromSlash(rel))
+		// The text of documents attached to a chat.
+		case strings.HasPrefix(name, "sessions/files/") && strings.HasSuffix(name, ".txt"):
+			return filepath.Join(m.dataDir, filepath.FromSlash(name))
 		case strings.HasPrefix(name, "sessions/") && strings.HasSuffix(name, ".json"):
 			base := filepath.Base(filepath.FromSlash(name))
 			return filepath.Join(m.dataDir, "sessions", base)

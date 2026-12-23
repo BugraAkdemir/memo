@@ -21,7 +21,7 @@ func TestArchiveRestoresCompleteInventoryAndProviderKey(t *testing.T) {
 	if err := cm.Set(provider.ProviderConfig{Type: provider.ProviderCustom, Name: "fixture", Model: "chat", APIKey: "fixture-secret", BaseURL: "http://localhost:1", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	files := map[string]string{"machine.key": string(key), "telegram.json": "telegram settings", "calendar/events.db": "calendar", "routines/list.json": "routines", "tasklists/list.json": "tasks", "stats/usage.db": "usage", "profile/patterns.json": "patterns", "skills/test/SKILL.md": "skill"}
+	files := map[string]string{"machine.key": string(key), "telegram.json": "telegram settings", "calendar/events.db": "calendar", "routines/list.json": "routines", "tasklists/list.json": "tasks", "stats/usage.db": "usage", "profile/patterns.json": "patterns", "skills/test/SKILL.md": "skill", "sessions/files/one/a.txt": "text of an attached document"}
 	for name, body := range files {
 		writeBackupFixture(t, filepath.Join(dataDir, name), []byte(body))
 	}

@@ -2144,20 +2144,22 @@ func (a *App) finishStream(ctx context.Context, start time.Time, tokenCount int,
 		sm := a.getSessionManager()
 		if sm != nil {
 			if sessionID != "" {
-				sm.AddMessageToSession(sessionID, "assistant", reply, genImage, "", agentEvents...)
-				if r := subscriptionTextRouteFromCtx(ctx); r != nil && r.auto && genImage == "" {
-					sm.SetLastMessageModelRoute(sessionID, routeProvider(r), routeModel(r))
-				}
-				if target, ok := ctx.Value(autoImageRouteKey{}).(imageTarget); ok {
-					sm.SetLastMessageModelRoute(sessionID, target.Provider, target.Model)
-				}
-				if memUsed, ok := ctx.Value(memoryUsedCtxKey{}).(int); ok && memUsed > 0 {
-					sm.SetLastMessageMemoryUsed(sessionID, memUsed)
-				}
-				if thinking, ok := ctx.Value(thinkingCtxKey{}).(string); ok && thinking != "" {
-					sm.SetLastMessageThinking(sessionID, thinking)
-				}
-				sm.SetLastMessageStats(sessionID, completionTokens, duration, tps)
+				sm.SaveOnce(sessionID, func() {
+					sm.AddMessageToSession(sessionID, "assistant", reply, genImage, "", agentEvents...)
+					if r := subscriptionTextRouteFromCtx(ctx); r != nil && r.auto && genImage == "" {
+						sm.SetLastMessageModelRoute(sessionID, routeProvider(r), routeModel(r))
+					}
+					if target, ok := ctx.Value(autoImageRouteKey{}).(imageTarget); ok {
+						sm.SetLastMessageModelRoute(sessionID, target.Provider, target.Model)
+					}
+					if memUsed, ok := ctx.Value(memoryUsedCtxKey{}).(int); ok && memUsed > 0 {
+						sm.SetLastMessageMemoryUsed(sessionID, memUsed)
+					}
+					if thinking, ok := ctx.Value(thinkingCtxKey{}).(string); ok && thinking != "" {
+						sm.SetLastMessageThinking(sessionID, thinking)
+					}
+					sm.SetLastMessageStats(sessionID, completionTokens, duration, tps)
+				})
 				if !code && !minimal && len(sm.GetActiveMessagesForSession(sessionID)) == 2 {
 					a.goBackground("generateChatTitleForSession", func() { a.generateChatTitleForSession(sessionID) })
 				} else if (code || minimal) && len(sm.GetActiveMessagesForSession(sessionID)) == 2 {

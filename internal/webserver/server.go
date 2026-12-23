@@ -309,6 +309,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/sync/now", s.adminOnly(s.handleSyncNow))
 	route("/api/sync/disconnect", s.adminOnly(s.handleSyncDisconnect))
 	route("/api/events", s.handleEvents)
+	// Trouble with the settings file or the chat files. Everybody who can chat may
+	// read it; dismissing is written to the settings: admin-only.
+	route("/api/notices", s.handleNotices)
+	route("/api/notices/dismiss", s.adminOnly(s.handleDismissNotice))
 
 	// Shutdown via HTTP
 	route("/api/shutdown", s.adminOnly(s.handleShutdown))

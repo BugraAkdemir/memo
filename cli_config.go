@@ -42,6 +42,9 @@ func runConfigCommand(args []string) int {
 		fmt.Fprintf(os.Stderr, "config yüklenemedi / failed to load config: %v\n", err)
 		return 1
 	}
+	if cfg.Recovery != nil {
+		fmt.Fprintf(os.Stderr, "config.yaml okunamadı, hasarlı dosya burada / config.yaml could not be read, the damaged file is here: %s\n", cfg.Recovery.File)
+	}
 	m, err := configToMap(cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "config okunamadı / failed to read config: %v\n", err)

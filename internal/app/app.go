@@ -583,7 +583,9 @@ func (a *App) Startup(ctx context.Context) {
 	if err != nil {
 		logx.Printf("WARN: config: %v", err)
 		a.emitEvent("config_load_error", err.Error())
-		cfg = config.Default()
+		if cfg == nil {
+			cfg = config.Default()
+		}
 	}
 	a.cfg = cfg
 	a.originalBaseURL = cfg.API.BaseURL

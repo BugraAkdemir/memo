@@ -29,6 +29,8 @@ Aşağıdaki liste kapsayıcı değildir — v4.6.0 itibarıyla 180+ kayıtlı e
 | `/api/chats/streaming` | `GET` | `{"chat_ids": [...]}` — şu anda cevap üreten her sohbet (kenar çubuğundaki "hâlâ çalışıyor" göstergesi; arka plan görevlerini, WhatsApp/Telegram cevaplarını ve başka tarayıcı sekmelerini kapsar). |
 | `/api/chats/stop` | `POST` | `{chat_id}` → `{stopped}` — o sohbette ne çalışıyorsa bitirir (cevap, ajan, sırada bekleyen mesaj, Claude Code/Codex işi). Akışı kapatmak bitirmez: istemci ayrılınca tur sürer ve cevabı kaydedilir. Gizli Mod turları istisnadır, bağlantılarıyla birlikte biterler. |
 | `/api/chats/turn?chat_id=` | `GET` | `{running, permission?}` — bu sohbet hâlâ bir cevap üzerinde çalışıyor mu ve beklediği izin sorusu (kalan süresi `wait_secs` olan bir `agent_event`). |
+| `/api/notices` | `GET` | Kendi verinle ilgili, hâlâ çözülmemiş ya da okunmamış sorunlar: `[{id, kind, path?, count?, detail?}]`. `kind`: `config_reset` (config.yaml okunamadı; `path` konumunda saklandı, tüm ayarlar varsayılana döndü), `config_partial` (yalnızca okunamayan değerler döndü), `chats_damaged` (`count` sohbet dosyası okunamadı, saklandı) ya da `chats_not_saved` (bir sohbetin son kaydı başarısız oldu). |
+| `/api/notices/dismiss` | `POST` | `{id}` — bu bildirimi bir daha gösterme. Yalnız yönetici. |
 | `/api/chats` | `GET` | Mevcut tüm oturumları listele. |
 | `/api/chats/new` | `POST` | Yeni bir oturum oluştur. |
 

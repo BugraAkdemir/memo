@@ -126,9 +126,100 @@ func TestLoadInvalidYAML(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("Load() expected error for invalid YAML")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v, want defaults and a kept copy", err)
+	}
+	if cfg.Recovery == nil || cfg.Recovery.Partial {
+		t.Fatalf("Recovery = %+v, want the name of the damaged file", cfg.Recovery)
+	}
+	if cfg.Memory.TopK != 8 {
+		t.Errorf("Memory.TopK = %d, want the default", cfg.Memory.TopK)
+	}
+	cfg.Beta = true
+	if err := Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(cfg.Recovery.File)
+	if err != nil || string(kept) != "{invalid: " {
+		t.Fatalf("the damaged file was not kept: %q, %v", kept, err)
+	}
+
+	// The next start knows what happened, and goes on with the new file.
+	again, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Beta || again.Recovery == nil || again.Recovery.File != cfg.Recovery.File {
+		t.Errorf("after a restart: Beta=%v Recovery=%+v", again.Beta, again.Recovery)
+	}
+}
+
+// One value of the wrong type must not cost the settings next to it.
+func TestLoadKeepsTheOtherSettingsWhenOneValueIsWrong(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := "llama:\n  port: abc\n  ctx_size: 16384\nidentity:\n  assistant_name: Ada\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Recovery == nil || !cfg.Recovery.Partial {
+		t.Fatalf("Recovery = %+v, want a partial one", cfg.Recovery)
+	}
+	if cfg.Identity.AssistantName != "Ada" || cfg.Llama.CtxSize != 16384 {
+		t.Errorf("readable settings were lost: name=%q ctx=%d", cfg.Identity.AssistantName, cfg.Llama.CtxSize)
+	}
+	if want := Default().Llama.Port; cfg.Llama.Port != want {
+		t.Errorf("Llama.Port = %d, want the default %d", cfg.Llama.Port, want)
+	}
+	if kept, err := os.ReadFile(cfg.Recovery.File); err != nil || string(kept) != content {
+		t.Errorf("the original was not kept: %q, %v", kept, err)
+	}
+}
+
+// A power cut leaves an empty file behind. That is not a first start.
+func TestLoadEmptyFileIsReported(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Recovery == nil {
+		t.Fatalf("Load() = %+v, %v; want defaults and a notice", cfg, err)
+	}
+}
+
+// Where the damaged file cannot be moved, nothing may be saved over it.
+func TestSaveNeverReplacesADamagedFileThatIsStillInPlace(t *testing.T) {
+	ResetForTests()
+	t.Cleanup(ResetForTests)
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("{invalid: "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A directory that is not empty at the new name makes the rename fail, also
+	// for root.
+	blocked := filepath.Join(filepath.Dir(path), "blocked")
+	if err := os.MkdirAll(filepath.Join(blocked, "x"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	damaged = &damagedConfig{path: path, keepAs: blocked}
+	cfgPath = path
+	if err := Save(Default()); err == nil {
+		t.Fatal("Save() replaced the damaged file")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "{invalid: " {
+		t.Fatalf("the damaged file is gone: %q, %v", data, err)
+	}
+	damaged.keepAs = path + ".broken"
+	if err := Save(Default()); err != nil {
+		t.Fatalf("Save() once the file can be moved: %v", err)
+	}
+	if data, _ := os.ReadFile(path + ".broken"); string(data) != "{invalid: " {
+		t.Errorf("kept file = %q", data)
 	}
 }
 

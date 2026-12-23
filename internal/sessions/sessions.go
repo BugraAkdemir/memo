@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +21,9 @@ type ChatMessage struct {
 	Content     string        `json:"content"`
 	ImagePath   string        `json:"image_path,omitempty"`
 	FilePath    string        `json:"file_path,omitempty"`
+	FileName    string        `json:"file_name,omitempty"`     // attached document, as the person called it
+	FileText    string        `json:"file_text,omitempty"`     // where its text is kept, see files.go
+	FileReadPct int           `json:"file_read_pct,omitempty"` // how much of it the model read, 0 = all
 	Timestamp   string        `json:"timestamp"`
 	SentAt      string        `json:"sent_at,omitempty"` // RFC3339 source time; legacy HH:MM is not a date.
 	AgentEvents []interface{} `json:"agent_events,omitempty"`
@@ -131,6 +135,14 @@ type Manager struct {
 	mu       sync.RWMutex
 	// seqCounter feeds Session.seq; guarded by mu.
 	seqCounter int64
+
+	// held counts the SaveOnce calls open per chat, unsaved marks the chats that
+	// changed meanwhile, saveErr is why the last save failed (nil when it did
+	// not), damaged are the chat files that could not be read. Guarded by mu.
+	held    map[string]int
+	unsaved map[string]bool
+	saveErr error
+	damaged []string
 }
 
 func NewManager(dir string) (*Manager, error) {
@@ -141,6 +153,8 @@ func NewManager(dir string) (*Manager, error) {
 	m := &Manager{
 		dir:      dir,
 		sessions: make(map[string]*Session),
+		held:     make(map[string]int),
+		unsaved:  make(map[string]bool),
 	}
 
 	if err := m.loadAll(); err != nil {
@@ -530,8 +544,16 @@ func (m *Manager) DeleteChat(id string) error {
 	if _, ok := m.sessions[id]; !ok {
 		return fmt.Errorf("session not found: %s", id)
 	}
+	// The file first: a chat that only left the list came back with the next
+	// start, although the app had said it was deleted.
+	if err := os.Remove(filepath.Join(m.dir, id+".json")); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("sessions: delete %s: %w", id, err)
+	}
+	if err := os.RemoveAll(m.filesDir(id)); err != nil {
+		logx.Printf("sessions: delete the attached files of %s: %v", id, err)
+	}
 	delete(m.sessions, id)
-	os.Remove(filepath.Join(m.dir, id+".json"))
+	delete(m.unsaved, id)
 
 	if m.active == id {
 		if len(m.sessions) == 0 {
@@ -603,12 +625,20 @@ func (m *Manager) AddMessage(role, content, imagePath, filePath string, agentEve
 	if len(agentEvents) > 0 && len(agentEvents[0]) > 0 {
 		msg.AgentEvents = agentEvents[0]
 	}
+	m.appendMessage(s, msg)
+}
+
+// appendMessage adds msg to s and saves it. Caller holds m.mu for writing.
+func (m *Manager) appendMessage(s *Session, msg ChatMessage) {
 	s.Messages = append(s.Messages, msg)
 	m.touch(s)
 
-	// Auto-title from first user message
-	if s.Title == "New Chat" && role == "user" && len(content) > 0 {
-		title := content
+	// Auto-title from first user message, or from the document it came with.
+	title := msg.Content
+	if title == "" {
+		title = msg.FileName
+	}
+	if s.Title == "New Chat" && msg.Role == "user" && title != "" {
 		// Truncate by rune, not byte: a byte slice can split a multi-byte UTF-8
 		// rune (e.g. Turkish ç/ş/ğ/ı), persisting a corrupted title.
 		if r := []rune(title); len(r) > 40 {
@@ -672,9 +702,14 @@ func (m *Manager) deleteMessageLocked(s *Session, index int) error {
 	if index < 0 || index >= len(s.Messages) {
 		return fmt.Errorf("message index %d out of range", index)
 	}
+	gone := s.Messages[index]
 	s.Messages = append(s.Messages[:index], s.Messages[index+1:]...)
 	m.touch(s)
-	return m.save(s)
+	if err := m.save(s); err != nil {
+		return err
+	}
+	m.removeFileText(s.ID, gone)
+	return nil
 }
 
 func (m *Manager) GetActiveMessages() []ChatMessage {
@@ -715,20 +750,7 @@ func (m *Manager) AddMessageToSession(sessionID, role, content, imagePath, fileP
 	if len(agentEvents) > 0 && len(agentEvents[0]) > 0 {
 		msg.AgentEvents = agentEvents[0]
 	}
-	s.Messages = append(s.Messages, msg)
-	m.touch(s)
-
-	if s.Title == "New Chat" && role == "user" && len(content) > 0 {
-		title := content
-		if r := []rune(title); len(r) > 40 {
-			title = string(r[:40]) + "..."
-		}
-		s.Title = title
-	}
-
-	if err := m.save(s); err != nil {
-		logx.Printf("sessions: save message %s: %v", s.ID, err)
-	}
+	m.appendMessage(s, msg)
 }
 
 // SetLastMessageMemoryUsed sets MemoryUsed on the most recently added
@@ -1058,9 +1080,10 @@ func (m *Manager) GetHistoryForAPITokenAwareForSession(sessionID string, maxToke
 		return nil
 	}
 
+	contents := m.withFileTexts(s.ID, msgs, maxTokens)
 	truncMsgs := make([]truncate.Message, len(msgs))
 	for i, msg := range msgs {
-		truncMsgs[i] = truncate.Message{Role: msg.Role, Content: msg.Content}
+		truncMsgs[i] = truncate.Message{Role: msg.Role, Content: contents[i]}
 	}
 
 	truncMsgs = truncate.TruncateMessages(truncMsgs, maxTokens)
@@ -1073,16 +1096,73 @@ func (m *Manager) GetHistoryForAPITokenAwareForSession(sessionID string, maxToke
 }
 
 func (m *Manager) save(s *Session) error {
+	if m.held[s.ID] > 0 {
+		m.unsaved[s.ID] = true
+		return nil
+	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(m.dir, s.ID+".json")
 	if err := fileutil.AtomicWrite(path, data, 0600); err != nil {
+		m.saveErr = err
 		return fmt.Errorf("sessions: save %s: %w", s.ID, err)
 	}
+	m.saveErr = nil
 	return nil
 }
+
+// SaveOnce runs change and writes chat id to disk once afterwards, however many
+// setters change calls on it. A finished answer is saved together with its
+// reasoning, its figures and its model instead of the whole file being written
+// (and synced) for each of them.
+func (m *Manager) SaveOnce(id string, change func()) {
+	m.mu.Lock()
+	m.held[id]++
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.held[id]--; m.held[id] > 0 {
+			return
+		}
+		delete(m.held, id)
+		if !m.unsaved[id] {
+			return
+		}
+		delete(m.unsaved, id)
+		if s := m.sessions[id]; s != nil {
+			if err := m.save(s); err != nil {
+				logx.Printf("sessions: %v", err)
+			}
+		}
+	}()
+	change()
+}
+
+// SaveError is why the last attempt to write a chat to disk failed, or nil when
+// it worked. The chat in memory looks normal then, and is gone after a restart.
+func (m *Manager) SaveError() error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.saveErr
+}
+
+// damagedSuffix ends the name of a chat file that could not be read. It is kept,
+// so that somebody can look at it, and no longer counts as a chat.
+const damagedSuffix = ".broken"
+
+// DamagedChats are the names of the chat files that could not be read, now or at
+// an earlier start.
+func (m *Manager) DamagedChats() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return append([]string(nil), m.damaged...)
+}
+
+// Dir is the directory the chats are stored in.
+func (m *Manager) Dir() string { return m.dir }
 
 func (m *Manager) loadAll() error {
 	entries, err := os.ReadDir(m.dir)
@@ -1093,7 +1173,11 @@ func (m *Manager) loadAll() error {
 		return err
 	}
 	for _, e := range entries {
-		if filepath.Ext(e.Name()) != ".json" {
+		if strings.HasSuffix(e.Name(), ".json"+damagedSuffix) {
+			m.damaged = append(m.damaged, e.Name())
+			continue
+		}
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(m.dir, e.Name()))
@@ -1104,6 +1188,14 @@ func (m *Manager) loadAll() error {
 		var s Session
 		if err := json.Unmarshal(data, &s); err != nil {
 			logx.Printf("sessions: decode %s: %v", e.Name(), err)
+			// Left in place it would look like a chat that vanished for no reason,
+			// at every start.
+			kept := e.Name() + damagedSuffix
+			if err := os.Rename(filepath.Join(m.dir, e.Name()), filepath.Join(m.dir, kept)); err != nil {
+				logx.Printf("sessions: keep damaged %s: %v", e.Name(), err)
+				kept = e.Name()
+			}
+			m.damaged = append(m.damaged, kept)
 			continue
 		}
 		m.sessions[s.ID] = &s
@@ -1149,13 +1241,14 @@ func (m *Manager) GetDatedHistoryForAPIForSession(sessionID string, maxTokens, m
 	if len(reference) > 0 {
 		now = reference[0]
 	}
+	contents := m.withFileTexts(s.ID, msgs, maxTokens)
 	dated := make([]truncate.Message, len(msgs))
 	for i, msg := range msgs {
 		stamp := "unknown"
 		if sent, err := time.Parse(time.RFC3339, msg.SentAt); err == nil {
 			stamp = sent.Format(time.RFC3339)
 		}
-		content := msg.Content
+		content := contents[i]
 		// The current day's date is already in the volatile clock block. Only
 		// past/other-zone/unknown sources need an anchor; don't bloat each fresh
 		// turn or continually invalidate long-history compaction caches.

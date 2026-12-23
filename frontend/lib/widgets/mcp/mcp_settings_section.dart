@@ -558,7 +558,15 @@ class _ClientDialogState extends ConsumerState<_ClientDialog> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   value: _groups.contains(g),
-                  onChanged: (v) => setState(() => v == true ? _groups.add(g) : _groups.remove(g)),
+                  onChanged: (v) => setState(() {
+                    if (v == true) {
+                      _groups.add(g);
+                    } else {
+                      _groups.remove(g);
+                      // An older client's separate write permission goes with it.
+                      if (g == 'memory') _groups.remove('memory_write');
+                    }
+                  }),
                   title: Text(L10n.t('mcp_group_${g}_title')),
                   subtitle: Text(
                     L10n.t('mcp_group_${g}_desc'),

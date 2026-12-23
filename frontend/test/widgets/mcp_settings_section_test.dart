@@ -282,6 +282,24 @@ void main() {
     });
   });
 
+  // Up to 5.2 writing was a permission of its own. It is not in the list any more,
+  // so it has to go together with Memory: nothing else could take it away.
+  testWidgets('unticking Memory also takes the old write permission away', (tester) async {
+    final api = _Api()
+      ..clients.add(
+        const McpClientInfo(id: 'c8', name: 'codex', groups: ['web', 'memory', 'memory_write'], memoryScope: 'general'),
+      );
+    await pump(tester, given: api);
+    await tester.tap(find.byTooltip(L10n.t('mcp_edit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(CheckboxListTile, L10n.t('mcp_group_memory_title')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('mcp_reach_none')), findsOneWidget);
+    await tester.tap(find.text(L10n.t('save')));
+    await tester.pumpAndSettle();
+    expect(api.updated?['groups'], ['web']);
+  });
+
   testWidgets('an app on another device says where to connect agents', (tester) async {
     final api = _Api()..agents = const McpAgents(local: false, agents: []);
     await pump(tester, given: api);

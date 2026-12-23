@@ -464,6 +464,8 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 			// An interactive turn shows the model's text as it is written.
 			turnCtx = agent.WithLiveNarration(turnCtx)
 		}
+		// The system tools quote the person on the approval screen.
+		turnCtx = agent.WithAskedFor(turnCtx, userMsg)
 		// Hide built-in integration tools whose backing service is inactive or
 		// unconfigured, and load tool groups on demand when active.
 		if excluded := a.excludedAgentTools(ctx); len(excluded) > 0 {

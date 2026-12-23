@@ -84,7 +84,8 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 		return "", err
 	}
 
-	permRes := e.permissions.Check(toolName, args, toolDef.DangerLevel, effectiveBase)
+	danger := toolDef.Danger(args)
+	permRes := e.permissions.Check(toolName, args, danger, effectiveBase)
 	explicitlyDenied := !permRes.Allowed && !permRes.NeedPrompt
 	risk := commandRisk(toolName, args, effectiveBase)
 	if permRes.Allowed && !permRes.Exact && risk.Kind != "" {
@@ -152,7 +153,7 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 	// Args, like every other event here: the live task card renders this one
 	// as the "starting" line for slow tools, and without them it could only
 	// print a bare verb ("Komut …") with no hint of which command.
-	e.emitToolCallEvent(sessionID, onEvent, AgentEvent{Type: EventToolExecuting, ToolName: toolName, Args: args, DangerLevel: toolDef.DangerLevel})
+	e.emitToolCallEvent(sessionID, onEvent, AgentEvent{Type: EventToolExecuting, ToolName: toolName, Args: args, DangerLevel: danger})
 
 	start := time.Now()
 	backups := e.backup.Begin(sessionID, "", toolName, effectiveBase)

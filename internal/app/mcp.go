@@ -107,7 +107,7 @@ func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args j
 		return "", fmt.Errorf("unknown tool: %s", name)
 	}
 	approved := mcpserver.Approved(ctx)
-	if def.DangerLevel != agent.Safe && !approved {
+	if def.Danger(args) != agent.Safe && !approved {
 		return "", errMCPNotApproved
 	}
 	b.a.noteFeature("mcp_server")

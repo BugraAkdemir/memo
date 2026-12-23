@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,18 +13,39 @@ import (
 	"time"
 )
 
-const DefaultSocketPath = "/run/korteksos/sysd.sock"
+// DefaultSocketPath is where Hale's system service listens. KORTEKS_SYSD_SOCKET
+// overrides it (tests, and memo.service names it explicitly).
+const DefaultSocketPath = "/run/hale/sysd.sock"
 
-// ActionRequest mirrors memo-sysd's guarded execution payload.
+// What the service answers to an action. Every decision comes back with HTTP 200;
+// 4xx only means the request itself was malformed.
+const (
+	StatusOK              = "ok"
+	StatusFailed          = "failed"
+	StatusDenied          = "denied"           // refused by the person or by the rules of the computer
+	StatusPendingApproval = "pending_approval" // nobody has decided yet; the same request again waits on
+	StatusRunning         = "running"          // approved, not finished; the same request again waits on
+)
+
+// ErrUnreachable means the service is not there, so nothing was done.
+var ErrUnreachable = errors.New("the system service does not answer")
+
+// maxAnswer bounds what is read from the socket (service logs can be long).
+const maxAnswer = 4 << 20
+
+// ActionRequest is the body of POST /v1/execute. There is no way to approve an
+// action from here: only the approval screen can.
 type ActionRequest struct {
 	Tool         string            `json:"tool"`
 	Action       string            `json:"action"`
 	TargetSubvol string            `json:"target_subvol,omitempty"`
 	Args         map[string]string `json:"args,omitempty"`
-	Approved     bool              `json:"approved,omitempty"`
+	// Reason is what the person asked for, in their own words. The approval
+	// screen shows it as a quote.
+	Reason string `json:"reason,omitempty"`
 }
 
-// ActionResult captures the pre-snapshot-guarded result returned by memo-sysd.
+// ActionResult is what the service answered.
 type ActionResult struct {
 	Status        string `json:"status"`
 	Ring          int    `json:"ring"`
@@ -31,9 +53,11 @@ type ActionResult struct {
 	Output        string `json:"output,omitempty"`
 	Reason        string `json:"reason,omitempty"`
 	UndoAvailable bool   `json:"undo_available"`
+	// Text says it in words for the person, by language ("tr", "en").
+	Text map[string]string `json:"text,omitempty"`
 }
 
-// Client communicates with the Ring-1 memo-sysd root daemon over Unix Domain Socket.
+// Client talks to the system service over its Unix socket.
 type Client struct {
 	SocketPath string
 	HTTP       *http.Client
@@ -51,6 +75,7 @@ func NewClient(socketPath string) *Client {
 	return &Client{
 		SocketPath: socketPath,
 		HTTP: &http.Client{
+			// A request that needs approval is held for up to 45 seconds.
 			Timeout: 60 * time.Second,
 			Transport: &http.Transport{
 				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -61,7 +86,7 @@ func NewClient(socketPath string) *Client {
 	}
 }
 
-// Execute sends an OS-level action to memo-sysd.
+// Execute asks the service for one action and returns its decision.
 func (c *Client) Execute(ctx context.Context, req ActionRequest) (*ActionResult, error) {
 	raw, err := json.Marshal(req)
 	if err != nil {
@@ -74,22 +99,22 @@ func (c *Client) Execute(ctx context.Context, req ActionRequest) (*ActionResult,
 	httpReq.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("memo-sysd unreachable at %s: %w", c.SocketPath, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("memo-sysd error (%d): %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("the system service did not understand the request (%d): %s", resp.StatusCode, string(body))
 	}
 	var out ActionResult
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("decode memo-sysd response: %w", err)
+		return nil, fmt.Errorf("unreadable answer from the system service: %w", err)
 	}
 	return &out, nil
 }
 
-// Health returns memo-sysd health and detected APU/GPU boost telemetry.
+// Health returns what the service says about itself.
 func (c *Client) Health(ctx context.Context) (string, error) {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/v1/health", nil)
 	if err != nil {
@@ -100,14 +125,14 @@ func (c *Client) Health(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("memo-sysd health failed (%d): %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("system service health check failed (%d): %s", resp.StatusCode, string(body))
 	}
 	return string(body), nil
 }
 
-// Rollback requests an immediate Btrfs rollback via memo-sysd.
+// Rollback undoes an earlier action by its event id.
 func (c *Client) Rollback(ctx context.Context, snapshotID string) (string, error) {
 	raw, _ := json.Marshal(map[string]string{"snapshot_id": snapshotID})
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/v1/rollback", bytes.NewReader(raw))
@@ -120,14 +145,15 @@ func (c *Client) Rollback(ctx context.Context, snapshotID string) (string, error
 		return "", err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("memo-sysd rollback failed (%d): %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("undo failed (%d): %s", resp.StatusCode, string(body))
 	}
 	return string(body), nil
 }
 
-// SetMode switches the active KorteksOS authority mode ("locked", "hybrid", "autonomous") via memo-sysd.
+// SetMode changes how much the assistant may do alone ("locked", "hybrid",
+// "autonomous"). Raising it needs approval like any other action.
 func (c *Client) SetMode(ctx context.Context, mode string) (string, error) {
 	raw, _ := json.Marshal(map[string]string{"mode": mode})
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/v1/mode", bytes.NewReader(raw))
@@ -140,9 +166,9 @@ func (c *Client) SetMode(ctx context.Context, mode string) (string, error) {
 		return "", err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("memo-sysd set mode failed (%d): %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("changing the mode failed (%d): %s", resp.StatusCode, string(body))
 	}
 	return string(body), nil
 }

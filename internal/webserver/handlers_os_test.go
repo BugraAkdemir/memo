@@ -45,7 +45,7 @@ func startMockSysdSocket(t *testing.T) (string, *[]string, *sync.Mutex) {
 		mu.Lock()
 		calls = append(calls, "exec:"+req["tool"].(string)+":"+req["action"].(string))
 		mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "executed", "ring": 1})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "ring": 1})
 	})
 
 	srv := &http.Server{Handler: mux}
@@ -125,6 +125,9 @@ func TestOSHandlers_DoctorStatusAndOOBE(t *testing.T) {
 	}
 	if oobeResp["sysd_synced"] != true {
 		t.Fatalf("expected sysd_synced=true, got %+v", oobeResp)
+	}
+	if stacks, _ := oobeResp["provisioned_stacks"].([]any); len(stacks) != 2 {
+		t.Fatalf("expected both stacks provisioned, got %+v", oobeResp)
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("expected oobe marker file created: %v", err)

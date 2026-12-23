@@ -43,8 +43,11 @@ type ToolDef struct {
 	Description string
 	Parameters  json.RawMessage // JSON Schema describing the arguments
 	DangerLevel DangerLevel
-	ExecuteFn   func(ctx context.Context, args json.RawMessage, basePath string, createBackup func(string) error) (string, error)
-	PreviewFn   func(args json.RawMessage, basePath string) (string, error)
+	// DangerFn, when set, rates one call by its arguments instead of
+	// DangerLevel, for a tool whose actions differ widely.
+	DangerFn  func(args json.RawMessage) DangerLevel
+	ExecuteFn func(ctx context.Context, args json.RawMessage, basePath string, createBackup func(string) error) (string, error)
+	PreviewFn func(args json.RawMessage, basePath string) (string, error)
 	// SkillOwner is the name of the skill that contributed this tool, or ""
 	// for a built-in tool. Tools are registered unconditionally (at skill
 	// install/discover time, not at "activate" time) — SkillOwner is what
@@ -60,6 +63,14 @@ type ToolDef struct {
 	Beta bool
 }
 
+// Danger is the level of this one call.
+func (d ToolDef) Danger(args json.RawMessage) DangerLevel {
+	if d.DangerFn != nil {
+		return d.DangerFn(args)
+	}
+	return d.DangerLevel
+}
+
 // ToolRegistry manages all available tools.
 type ToolRegistry struct {
 	mu    sync.RWMutex
@@ -73,7 +84,7 @@ func NewRegistry() *ToolRegistry {
 	}
 	r.registerBuiltins()
 	r.registerChatSubAgentTools()
-	if isKorteksOSModeEnabled() {
+	if OSMode() {
 		r.RegisterOSTools("")
 	}
 	return r

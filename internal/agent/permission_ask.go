@@ -59,7 +59,7 @@ func permissionEvent(ctx context.Context, reqID string, def ToolDef, args json.R
 		RequestID:   reqID,
 		ToolName:    def.Name,
 		Args:        args,
-		DangerLevel: def.DangerLevel,
+		DangerLevel: def.Danger(args),
 		Preview:     preview,
 		Cwd:         basePath,
 		Risk:        risk.Kind,

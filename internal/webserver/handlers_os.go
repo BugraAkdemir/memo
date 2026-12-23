@@ -147,12 +147,11 @@ func (s *Server) handleOSOOBEComplete(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			res, err := client.Execute(ctx, osbridge.ActionRequest{
-				Tool:     "sys_package_env",
-				Action:   "distrobox_create",
-				Args:     map[string]string{"name": "korteks-" + stack, "template": stack},
-				Approved: true,
+				Tool:   "sys_package_env",
+				Action: "distrobox_create",
+				Args:   map[string]string{"name": "korteks-" + stack, "template": stack},
 			})
-			if err == nil && res != nil && res.Status == "executed" {
+			if err == nil && res != nil && res.Status == osbridge.StatusOK {
 				provisioned = append(provisioned, stack)
 			}
 		}

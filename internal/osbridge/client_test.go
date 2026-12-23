@@ -3,6 +3,7 @@ package osbridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -19,13 +20,13 @@ func TestClientExecuteAndRollback(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"status":"ok","service":"memo-sysd"}`))
+		_, _ = w.Write([]byte(`{"status":"ok","mode":"hybrid"}`))
 	})
 	mux.HandleFunc("/v1/execute", func(w http.ResponseWriter, r *http.Request) {
 		var req ActionRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		_ = json.NewEncoder(w).Encode(ActionResult{
-			Status:        "executed",
+			Status:        StatusOK,
 			Ring:          1,
 			SnapshotID:    "pre-memo-20261114-164000-test",
 			Output:        "ran " + req.Tool + "." + req.Action,
@@ -47,10 +48,9 @@ func TestClientExecuteAndRollback(t *testing.T) {
 	}
 
 	res, err := client.Execute(context.Background(), ActionRequest{
-		Tool:     "sys_systemd_manage",
-		Action:   "restart",
-		Args:     map[string]string{"unit": "pipewire.service"},
-		Approved: true,
+		Tool:   "sys_systemd_manage",
+		Action: "restart",
+		Args:   map[string]string{"unit": "pipewire.service"},
 	})
 	if err != nil || res.SnapshotID == "" || !res.UndoAvailable {
 		t.Fatalf("Execute failed: res=%+v err=%v", res, err)
@@ -59,5 +59,12 @@ func TestClientExecuteAndRollback(t *testing.T) {
 	rb, err := client.Rollback(context.Background(), res.SnapshotID)
 	if err != nil || rb == "" {
 		t.Fatalf("Rollback failed: rb=%s err=%v", rb, err)
+	}
+}
+
+func TestExecuteWithoutService(t *testing.T) {
+	_, err := NewClient(filepath.Join(t.TempDir(), "missing.sock")).Execute(context.Background(), ActionRequest{Tool: "sys_systemd_manage", Action: "status"})
+	if !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("err = %v, want ErrUnreachable", err)
 	}
 }

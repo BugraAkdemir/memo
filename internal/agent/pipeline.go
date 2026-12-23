@@ -598,7 +598,8 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 				}
 
 				// Check Permission
-				permRes := p.permissions.Check(toolName, args, toolDef.DangerLevel, basePath)
+				danger := toolDef.Danger(args)
+				permRes := p.permissions.Check(toolName, args, danger, basePath)
 				explicitlyDenied := !permRes.Allowed && !permRes.NeedPrompt
 				risk := commandRisk(toolName, args, basePath)
 				if permRes.Allowed && !permRes.Exact && risk.Kind != "" {
@@ -755,7 +756,7 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 				// tools and printed a bare "Komut …" while it was empty. (This is
 				// the emission the agent loop actually uses; ExecuteToolCall has
 				// its own, fixed the same way.)
-				onEvent(AgentEvent{Type: EventToolExecuting, ToolName: toolName, Args: args, DangerLevel: toolDef.DangerLevel})
+				onEvent(AgentEvent{Type: EventToolExecuting, ToolName: toolName, Args: args, DangerLevel: danger})
 
 				start := time.Now()
 				toolCtx := ctx

@@ -15,6 +15,7 @@ import '../providers/learning_provider.dart';
 import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
 import '../core/friendly_error.dart';
+import 'model_sources_card.dart';
 
 /// Adds or edits an API provider. Closes with the saved provider's name, or with
 /// null when nothing was saved. A new provider is the one chats use from then on
@@ -22,7 +23,15 @@ import '../core/friendly_error.dart';
 class ProviderConfigDialog extends ConsumerStatefulWidget {
   final ProviderConfig? existing;
 
-  const ProviderConfigDialog({super.key, this.existing});
+  /// Shows the other ways to get a model above the form. Off where they are on
+  /// the page behind the dialog anyway.
+  final bool showSources;
+
+  const ProviderConfigDialog({
+    super.key,
+    this.existing,
+    this.showSources = false,
+  });
 
   @override
   ConsumerState<ProviderConfigDialog> createState() =>
@@ -63,6 +72,12 @@ class _ProviderConfigDialogState
   bool _showAdvanced = false;
   bool _obscureKey = true;
   String? _saveError;
+
+  /// What became of the last press on "Select" or "Pick a free model", shown
+  /// under the model field. Not a SnackBar: that one appears behind this dialog.
+  String? _notice;
+  bool _noticeGood = false;
+  String? _linkError;
   String _effortLevel = '';
   List<ConfiguredModel> _models = [];
   List<String> _availableEffortLevels = [];
@@ -97,6 +112,8 @@ class _ProviderConfigDialogState
   /// The type was picked from the look of the key.
   bool _recognisedKey = false;
 
+  // Claude Code and Codex are switched on in Settings › CLI Connections, where
+  // it is said what they may do.
   final _types = [
     'openai',
     'gemini',
@@ -108,8 +125,6 @@ class _ProviderConfigDialogState
     'opencode-go',
     'kilo',
     'cline',
-    'claude-code-cli',
-    'codex-cli',
     'ollama',
     'custom',
     'custom-anthropic',
@@ -171,6 +186,11 @@ class _ProviderConfigDialogState
     }
   }
 
+  void _showNotice(String text, {bool good = false}) => setState(() {
+        _notice = text;
+        _noticeGood = good;
+      });
+
   String get _input => '$_type\n${_apiKeyCtrl.text.trim()}\n${_baseUrlCtrl.text.trim()}';
 
   void _onKeyOrAddressEdited() {
@@ -210,6 +230,8 @@ class _ProviderConfigDialogState
       _checkingKey = false;
       _keyCheck = null;
       _saveError = null;
+      _notice = null;
+      _linkError = null;
     });
     if (_canListModels) _keyTimer = Timer(const Duration(milliseconds: 600), _checkKey);
   }
@@ -356,20 +378,17 @@ class _ProviderConfigDialogState
   static const _keylessBrowserTypes = {'kilo', 'opencode-zen', 'cline'};
 
   Future<void> _openModelBrowser() async {
+    if (_notice != null) setState(() => _notice = null);
     final baseUrl = _baseUrlCtrl.text.trim();
     if (ProviderDefaults.needsBaseUrl(_type) && baseUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(L10n.t('custom_base_url_required'))),
-      );
+      _showNotice(L10n.t('custom_base_url_required'));
       return;
     }
     final apiKey = _apiKeyCtrl.text.trim();
     if (apiKey.isEmpty &&
         !_keylessBrowserTypes.contains(_type) &&
         ProviderDefaults.needsApiKey(_type)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(L10n.t('enter_api_key_first'))),
-      );
+      _showNotice(L10n.t('enter_api_key_first'));
       return;
     }
 
@@ -401,13 +420,14 @@ class _ProviderConfigDialogState
   Future<void> _pickFreeModelAutomatically() async {
     final apiKey = _apiKeyCtrl.text.trim();
     if (apiKey.isEmpty && !_keylessBrowserTypes.contains(_type)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(L10n.t('enter_api_key_first'))),
-      );
+      _showNotice(L10n.t('enter_api_key_first'));
       return;
     }
 
-    setState(() => _pickingFreeModel = true);
+    setState(() {
+      _pickingFreeModel = true;
+      _notice = null;
+    });
     List<Map<String, dynamic>>? models;
     try {
       final api = ref.read(apiClientProvider);
@@ -421,15 +441,11 @@ class _ProviderConfigDialogState
         final raw = result['models'];
         models = (raw is List) ? raw.cast<Map<String, dynamic>>() : <Map<String, dynamic>>[];
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ ${result['error'] ?? L10n.t('models_fetch_error_short')}')),
-        );
+        _showNotice('${result['error'] ?? L10n.t('models_fetch_error_short')}');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
+        _showNotice(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}));
       }
     } finally {
       if (mounted) setState(() => _pickingFreeModel = false);
@@ -439,17 +455,13 @@ class _ProviderConfigDialogState
     final free = models.where((m) => (m['is_free'] as bool?) ?? false).toList()
       ..sort((a, b) => ((a['id'] as String?) ?? '').compareTo((b['id'] as String?) ?? ''));
     if (free.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(L10n.t('pick_free_model_none_found'))),
-      );
+      _showNotice(L10n.t('pick_free_model_none_found'));
       return;
     }
 
     final pickedId = free.first['id'] as String;
     setState(() => _modelCtrl.text = pickedId);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(L10n.t('pick_free_model_success', {'model': pickedId}))),
-    );
+    _showNotice(L10n.t('pick_free_model_success', {'model': pickedId}), good: true);
   }
 
   Future<String?> _browseOpenRouterModels(String apiKey) async {
@@ -460,18 +472,14 @@ class _ProviderConfigDialogState
       result = await api.fetchOpenRouterModels(apiKey);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
+        _showNotice(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}));
       }
       return null;
     }
 
     if (result['status'] != 'ok') {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ ${result['error'] ?? L10n.t('models_fetch_error_short')}')),
-        );
+        _showNotice('${result['error'] ?? L10n.t('models_fetch_error_short')}');
       }
       return null;
     }
@@ -504,18 +512,14 @@ class _ProviderConfigDialogState
       result = await api.fetchKiloModels();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
+        _showNotice(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}));
       }
       return null;
     }
 
     if (result['status'] != 'ok') {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ ${result['error'] ?? L10n.t('models_fetch_error_short')}')),
-        );
+        _showNotice('${result['error'] ?? L10n.t('models_fetch_error_short')}');
       }
       return null;
     }
@@ -547,18 +551,14 @@ class _ProviderConfigDialogState
       result = await api.fetchOpenCodeZenModels();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
+        _showNotice(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}));
       }
       return null;
     }
 
     if (result['status'] != 'ok') {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ ${result['error'] ?? L10n.t('models_fetch_error_short')}')),
-        );
+        _showNotice('${result['error'] ?? L10n.t('models_fetch_error_short')}');
       }
       return null;
     }
@@ -590,18 +590,14 @@ class _ProviderConfigDialogState
       result = await api.fetchClineModels();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
+        _showNotice(L10n.t('models_fetch_error', {'e': FriendlyError.describeGeneric(e)}));
       }
       return null;
     }
 
     if (result['status'] != 'ok') {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ ${result['error'] ?? L10n.t('models_fetch_error_short')}')),
-        );
+        _showNotice('${result['error'] ?? L10n.t('models_fetch_error_short')}');
       }
       return null;
     }
@@ -691,9 +687,7 @@ class _ProviderConfigDialogState
     final uri = Uri.parse(url);
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('link_open_failed', {'url': url}))),
-        );
+        setState(() => _linkError = L10n.t('link_open_failed', {'url': url}));
       }
     }
   }
@@ -857,7 +851,7 @@ class _ProviderConfigDialogState
     final c = MemoTheme.of(context);
     final isEditing = widget.existing != null;
     final needsKey = ProviderDefaults.needsApiKey(_type);
-    final hint = ProviderDefaults.hints[_type];
+    final hint = ProviderDefaults.hint(_type);
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
@@ -908,6 +902,18 @@ class _ProviderConfigDialogState
                 ),
                 const SizedBox(height: 24),
 
+                if (widget.showSources && !isEditing) ...[
+                  ModelSourcesCard(
+                    current: ModelSource.apiKey,
+                    onOpen: (source) {
+                      final navigator = Navigator.of(context);
+                      navigator.pop();
+                      openModelSource(navigator.context, source);
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                ],
+
                 // ── Step 1: provider picker ──
                 // A custom rounded, height-constrained, scrollable dialog
                 // (_ProviderTypePickerDialog) instead of a native
@@ -957,7 +963,8 @@ class _ProviderConfigDialogState
                   TextField(
                     controller: _apiKeyCtrl,
                     obscureText: _obscureKey,
-                    autofocus: !isEditing && needsKey,
+                    // Not over the comparison above it, which it would scroll away.
+                    autofocus: !isEditing && needsKey && !widget.showSources,
                     decoration: InputDecoration(
                       labelText: ProviderDefaults.needsBaseUrl(_type)
                           ? L10n.t('api_key_optional')
@@ -992,6 +999,7 @@ class _ProviderConfigDialogState
                         ),
                       ),
                     ),
+                  if (_linkError != null) _NoticeBox(_linkError!),
                   const SizedBox(height: 12),
                 ] else ...[
                   Container(
@@ -1086,6 +1094,10 @@ class _ProviderConfigDialogState
                     ],
                   ],
                 ),
+                if (_notice != null) ...[
+                  const SizedBox(height: 8),
+                  _NoticeBox(_notice!, good: _noticeGood),
+                ],
                 if (!ProviderDefaults.isCLIType(_type)) ...[
                   const SizedBox(height: 16),
                   Row(
@@ -1210,7 +1222,7 @@ class _ProviderConfigDialogState
                 ),
                 if (_testError != null) ...[
                   const SizedBox(height: 8),
-                  _ErrorBox(_testError!),
+                  _NoticeBox(_testError!),
                 ],
                 const SizedBox(height: 8),
 
@@ -1345,7 +1357,7 @@ class _ProviderConfigDialogState
                 const SizedBox(height: 12),
 
                 if (_saveError != null) ...[
-                  _ErrorBox(_saveError!),
+                  _NoticeBox(_saveError!),
                   const SizedBox(height: 12),
                 ],
 
@@ -1429,25 +1441,31 @@ class _ProviderConfigDialogState
   }
 }
 
-class _ErrorBox extends StatelessWidget {
+class _NoticeBox extends StatelessWidget {
   final String text;
-  const _ErrorBox(this.text);
+  final bool good;
+  const _NoticeBox(this.text, {this.good = false});
 
   @override
   Widget build(BuildContext context) {
+    final color = good ? MemoTheme.green : MemoTheme.red;
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: MemoTheme.red.withValues(alpha: 0.08),
+        color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 16, color: MemoTheme.red),
+          Icon(
+            good ? Icons.check_circle_outline : Icons.error_outline,
+            size: 16,
+            color: color,
+          ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(text, style: TextStyle(fontSize: 12, color: MemoTheme.red)),
+            child: Text(text, style: TextStyle(fontSize: 12, color: color)),
           ),
         ],
       ),

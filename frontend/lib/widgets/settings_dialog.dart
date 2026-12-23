@@ -8,6 +8,8 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../providers/permissions_provider.dart';
 import '../providers/settings_provider.dart';
+import 'model_sources_card.dart';
+import 'setup/model_store_dialog.dart';
 import 'settings/tabs/appearance_tab.dart';
 import 'settings/tabs/general_tab.dart';
 import 'settings/tabs/system_prompt_tab.dart';
@@ -75,6 +77,15 @@ class SettingsDialog extends ConsumerStatefulWidget {
   /// Index of the Live Mode tab — graduated out of Beta Features (16) into
   /// its own standalone tab, see docs/plans/PLAN_live_mode_v2.md.
   static const liveModeTabIndex = 24;
+
+  /// Index of the tab where a kind of model is set up. The local ones have no
+  /// tab of their own (they are in the model store): this is the engine's.
+  static int tabOf(ModelSource source) => switch (source) {
+    ModelSource.apiKey => 5,
+    ModelSource.subscription => 25,
+    ModelSource.cliAgent => 6,
+    ModelSource.local => 12,
+  };
 
   @override
   ConsumerState<SettingsDialog> createState() => _SettingsDialogState();
@@ -380,6 +391,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     );
   }
 
+  void _openSource(ModelSource source) {
+    if (source == ModelSource.local) {
+      showSetupModelStore(context);
+    } else {
+      setState(() => _activeTab = SettingsDialog.tabOf(source));
+    }
+  }
+
   Widget _buildTabContent(int index) {
     switch (index) {
       case 0: return GeneralTab();
@@ -387,8 +406,8 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       case 2: return IncognitoPromptTab();
       case 3: return MemoryTab();
       case 4: return MemoryImportTab();
-      case 5: return ProvidersTab();
-      case 6: return CLIConnectionsTab();
+      case 5: return ProvidersTab(onOpenSource: _openSource);
+      case 6: return CLIConnectionsTab(onOpenSource: _openSource);
       case 7: return OrchestraTab();
       case 8: return AgentPermissionsTab();
       case 9: return LearningTab();
@@ -407,7 +426,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
       case 22: return const WhatsAppTab();
       case 23: return const TelegramTab();
       case 24: return const LiveModeTab();
-      case 25: return const SubscriptionsTab();
+      case 25: return SubscriptionsTab(onOpenSource: _openSource);
       case 26: return const CodeSubModePromptsTab();
       case 27: return const WebChatTab();
       case 28: return const PrivacyTab();

@@ -230,7 +230,7 @@
 - Reorganized (v3.3.4) into a **searchable, grouped rail** with a search box up top, replacing the old flat row of ~20 tabs
 - Left panel: grouped tab rail
 - Right panel: content area
-- Includes (non-exhaustive): General (incl. Minimal Mode, per-sub-feature overrides, mascot toggle + skin picker), Providers, CLI Connections (Claude Code/Codex install check), Llama, Memory, Cloud Sync, Identity, Orchestra, Agent Permissions, **Code Sub-Mode Prompts** (edit the Plan/Auto/Build system prompts), Skills, Learning (Proactive), Live Mode (engine + voice config), Stats (Usage), Beta Features, Remote Access, Accounts (self-hosted multi-user), Backup/Restore, Report Bug, About
+- Includes (non-exhaustive): General (incl. Minimal Mode, per-sub-feature overrides, mascot toggle + skin picker), Providers, CLI Connections (Claude Code/Codex install check, with a switch per agent that shows it in the chats' model list; opening the page adds nothing), Llama, Memory, Cloud Sync, Identity, Orchestra, Agent Permissions, **Code Sub-Mode Prompts** (edit the Plan/Auto/Build system prompts), Skills, Learning (Proactive), Live Mode (engine + voice config), Stats (Usage), Beta Features, Remote Access, Accounts (self-hosted multi-user), Backup/Restore, Report Bug, About
 - Tabs (original set, still present in some form):
 
 ### General
@@ -242,6 +242,7 @@
 - Desktop mascot toggle + skin picker (live preview), v4.5.0
 
 ### Providers
+- **What should answer you?** (`model_sources_card.dart`): the four ways to get a model side by side — local, API key, subscription, CLI agent — each with one sentence, where the words go and its button. At the top of Providers, Subscriptions, CLI Connections and of "Add provider" in the chat
 - Provider cards: name, active status
 - Configure, Test, Delete buttons
 - Add Provider button — providers with a genuine free tier carry a green badge and sit in their own group ("Have a free model"); OpenRouter, Kilo Code and Cline offer a **Pick a free model** button that selects a working $0 model in one click (v4.6.0). Cline is new in v4.6.0. A pasted key is recognised and tried right away, the result stands under the field, every API provider has a model list ("Select"), and saving switches the chats to the new provider. Provider cards have a **Use in chat** button

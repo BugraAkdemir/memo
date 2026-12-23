@@ -743,7 +743,7 @@ class QuickModelDropdown extends ConsumerWidget {
     if (selected == '__add_provider__') {
       final added = await showDialog<String>(
         context: context,
-        builder: (_) => const ProviderConfigDialog(),
+        builder: (_) => const ProviderConfigDialog(showSources: true),
       );
       if (added == null || !context.mounted) return;
       final ProviderConfig? provider;

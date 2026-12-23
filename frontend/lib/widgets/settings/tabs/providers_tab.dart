@@ -4,6 +4,7 @@ import '../../../core/theme.dart';
 import '../../../core/l10n.dart';
 import '../../../models/provider_config.dart';
 import '../../../providers/provider_provider.dart';
+import '../../model_sources_card.dart';
 import '../../provider_config_dialog.dart';
 import '../image_model_section.dart';
 import '../decision_model_section.dart';
@@ -32,7 +33,9 @@ List<ProviderConfig> visibleProviders(List<ProviderConfig> all) {
 }
 
 class ProvidersTab extends ConsumerStatefulWidget {
-  const ProvidersTab({super.key});
+  /// Opens another way to get a model; without it the comparison is not shown.
+  final ValueChanged<ModelSource>? onOpenSource;
+  const ProvidersTab({super.key, this.onOpenSource});
 
   @override
   ConsumerState<ProvidersTab> createState() => _ProvidersTabState();
@@ -100,6 +103,13 @@ class _ProvidersTabState extends ConsumerState<ProvidersTab> {
                   ListView(
                     padding: padding,
                     children: [
+                      if (widget.onOpenSource != null) ...[
+                        ModelSourcesCard(
+                          current: ModelSource.apiKey,
+                          onOpen: widget.onOpenSource!,
+                        ),
+                        const SizedBox(height: 24),
+                      ],
                       Wrap(
                         spacing: 16,
                         runSpacing: 12,

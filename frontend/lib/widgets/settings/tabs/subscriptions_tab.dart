@@ -9,6 +9,7 @@ import '../../../core/l10n.dart';
 import '../../../core/theme.dart';
 import '../../../models/provider_models.dart';
 import '../../../models/subscriptions.dart';
+import '../../model_sources_card.dart';
 import '../../quota_badge.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../providers/provider_provider.dart';
@@ -24,7 +25,10 @@ import '../../../providers/settings_provider.dart';
 /// `/model`, which is where the choice is made.
 class SubscriptionsTab extends ConsumerStatefulWidget {
   final bool embedded;
-  const SubscriptionsTab({super.key, this.embedded = false});
+
+  /// Opens another way to get a model; without it the comparison is not shown.
+  final ValueChanged<ModelSource>? onOpenSource;
+  const SubscriptionsTab({super.key, this.embedded = false, this.onOpenSource});
 
   @override
   ConsumerState<SubscriptionsTab> createState() => _SubscriptionsTabState();
@@ -253,6 +257,13 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
         ),
       ),
       const SizedBox(height: 24),
+      if (widget.onOpenSource != null) ...[
+        ModelSourcesCard(
+          current: ModelSource.subscription,
+          onOpen: widget.onOpenSource!,
+        ),
+        const SizedBox(height: 24),
+      ],
       stateAsync.when(
         loading: () => const Center(
           child: Padding(

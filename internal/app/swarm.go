@@ -148,9 +148,10 @@ func (a *App) HostSwarmCreate(modelPath string) (roomCode string, err error) {
 	a.swarmJoinConnected = false
 
 	// Persist last room code / role as a UX convenience (no auto-rehost).
-	a.cfg.Swarm.LastRoomCode = code
-	a.cfg.Swarm.Role = "host"
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Swarm.LastRoomCode = code
+		cfg.Swarm.Role = "host"
+	}); err != nil {
 		logx.Printf("swarm: save config after HostSwarmCreate: %v", err)
 	}
 
@@ -449,10 +450,11 @@ func (a *App) HostSwarmClose() error {
 	if a.swarmCoordinator != nil {
 		a.swarmCoordinator.Close()
 	}
-	a.cfg.Swarm.Role = "none"
-	a.cfg.Swarm.LastRoomCode = ""
-	a.cfg.Swarm.Workers = nil
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Swarm.Role = "none"
+		cfg.Swarm.LastRoomCode = ""
+		cfg.Swarm.Workers = nil
+	}); err != nil {
 		logx.Printf("swarm: save config after HostSwarmClose: %v", err)
 	}
 	return nil
@@ -556,9 +558,10 @@ func (a *App) JoinSwarm(code string) error {
 	a.swarmJoinCode = strings.TrimSpace(code)
 	a.swarmJoinHost = hostAddr
 	a.swarmJoinConnected = true
-	a.cfg.Swarm.LastRoomCode = a.swarmJoinCode
-	a.cfg.Swarm.Role = "worker"
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Swarm.LastRoomCode = a.swarmJoinCode
+		cfg.Swarm.Role = "worker"
+	}); err != nil {
 		logx.Printf("swarm: save config after JoinSwarm: %v", err)
 	}
 	a.swarmMu.Unlock()
@@ -584,8 +587,7 @@ func (a *App) LeaveSwarm() error {
 	a.swarmJoinCode = ""
 	a.swarmJoinHost = ""
 	a.swarmJoinConnected = false
-	a.cfg.Swarm.Role = "none"
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) { cfg.Swarm.Role = "none" }); err != nil {
 		logx.Printf("swarm: save config after LeaveSwarm: %v", err)
 	}
 	return nil
@@ -939,8 +941,7 @@ func (a *App) persistSwarmWorkersLocked() {
 			SharePercent: w.SharePercent,
 		}
 	}
-	a.cfg.Swarm.Workers = out
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) { cfg.Swarm.Workers = out }); err != nil {
 		logx.Printf("swarm: persist workers: %v", err)
 	}
 }
@@ -965,10 +966,12 @@ func (a *App) stopSwarmForBetaOff() {
 	a.swarmJoinHost = ""
 	a.swarmJoinConnected = false
 	a.restoreChatClientAfterSwarm()
+	a.cfgMu.Lock()
 	if a.cfg != nil {
 		a.cfg.Swarm.Role = "none"
 		a.cfg.Swarm.LastRoomCode = ""
 		a.cfg.Swarm.Workers = nil
 	}
+	a.cfgMu.Unlock()
 	logx.Printf("swarm: stopped because Beta was disabled")
 }

@@ -158,8 +158,9 @@ func (a *App) ImportMemoryFromText(ctx context.Context, rawText string) (factsSa
 
 	if style := strings.TrimSpace(parsed.StyleSummary); style != "" {
 		a.identity.SetLearnedStyleNotes(style)
-		a.cfg.Identity.LearnedStyleNotes = style
-		if saveErr := config.Save(a.cfg); saveErr != nil {
+		if saveErr := a.updateConfig(func(cfg *config.AppConfig) {
+			cfg.Identity.LearnedStyleNotes = style
+		}); saveErr != nil {
 			logx.Printf("WARN: ImportMemoryFromText: save style config: %v", saveErr)
 		} else {
 			styleUpdated = true

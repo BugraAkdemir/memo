@@ -563,13 +563,12 @@ func (a *App) GetWhatsAppSelfChatAssistant() bool {
 // regular, user-visible global toggle underneath — /web on|off from the
 // self-chat itself, or the app's own switch, both work normally otherwise.
 func (a *App) SetWhatsAppSelfChatAssistant(enabled bool) error {
-	a.cfgMu.Lock()
-	a.cfg.WhatsApp.SelfChatAssistant = enabled
-	if enabled {
-		a.cfg.WebSearch.Enabled = true
-	}
-	a.cfgMu.Unlock()
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.WhatsApp.SelfChatAssistant = enabled
+		if enabled {
+			cfg.WebSearch.Enabled = true
+		}
+	}); err != nil {
 		return err
 	}
 	logx.Printf("WhatsApp self-chat assistant: enabled=%v", enabled)
@@ -587,10 +586,9 @@ func (a *App) GetWhatsAppAutoApprovePermissions() bool {
 
 // SetWhatsAppAutoApprovePermissions toggles it, persisting to config.yaml.
 func (a *App) SetWhatsAppAutoApprovePermissions(enabled bool) error {
-	a.cfgMu.Lock()
-	a.cfg.WhatsApp.AutoApprovePermissions = enabled
-	a.cfgMu.Unlock()
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.WhatsApp.AutoApprovePermissions = enabled
+	}); err != nil {
 		return err
 	}
 	logx.Printf("WhatsApp self-chat auto-approve permissions: enabled=%v", enabled)

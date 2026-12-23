@@ -221,6 +221,8 @@ func (a *App) GetSyncAccount() interface{} {
 
 // GetSyncSettings returns the current sync configuration.
 func (a *App) GetSyncSettings() interface{} {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
 	return a.cfg.Sync
 }
 
@@ -233,14 +235,14 @@ func (a *App) UpdateSyncSettings(enabled bool, clientID, clientSecret, passphras
 		intervalMessages = 50
 	}
 
-	a.cfg.Sync.Enabled = enabled
-	a.cfg.Sync.ClientID = strings.TrimSpace(clientID)
-	a.cfg.Sync.ClientSecret = strings.TrimSpace(clientSecret)
-	a.cfg.Sync.Passphrase = passphrase
-	a.cfg.Sync.TokenPath = strings.TrimSpace(tokenPath)
-	a.cfg.Sync.IntervalMessages = intervalMessages
-
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Sync.Enabled = enabled
+		cfg.Sync.ClientID = strings.TrimSpace(clientID)
+		cfg.Sync.ClientSecret = strings.TrimSpace(clientSecret)
+		cfg.Sync.Passphrase = passphrase
+		cfg.Sync.TokenPath = strings.TrimSpace(tokenPath)
+		cfg.Sync.IntervalMessages = intervalMessages
+	}); err != nil {
 		return err
 	}
 

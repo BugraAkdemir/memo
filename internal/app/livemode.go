@@ -60,8 +60,7 @@ func (a *App) UpdateLiveModeConfig(cfg config.LiveModeConfig) error {
 	if !liveModeValidBargeInLevels[cfg.BargeInSensitivity] {
 		return fmt.Errorf("invalid barge_in_sensitivity: %q", cfg.BargeInSensitivity)
 	}
-	a.cfg.LiveMode = cfg
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(c *config.AppConfig) { c.LiveMode = cfg }); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 	return nil

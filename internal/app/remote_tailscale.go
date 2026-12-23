@@ -90,22 +90,22 @@ func (a *App) ensureTailscaleWebServerBind(port int) error {
 // empty authKey keeps the previously stored key. No longer Beta-gated — see
 // SetBeta's doc comment for why Tailscale and Beta were decoupled.
 func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bool, port int) error {
-	if authKey != "" {
-		a.cfg.RemoteAccess.TailscaleKey = authKey
-	}
-	if hostname != "" {
-		a.cfg.RemoteAccess.TailscaleHostname = hostname
-	}
-	a.cfg.RemoteAccess.TailscaleFunnel = funnel
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		if authKey != "" {
+			cfg.RemoteAccess.TailscaleKey = authKey
+		}
+		if hostname != "" {
+			cfg.RemoteAccess.TailscaleHostname = hostname
+		}
+		cfg.RemoteAccess.TailscaleFunnel = funnel
 
-	if enabled {
-		a.cfg.RemoteAccess.TunnelMode = "tailscale"
-		a.cfg.RemoteAccess.Enabled = true
-	} else if a.cfg.RemoteAccess.TunnelMode == "tailscale" {
-		a.cfg.RemoteAccess.TunnelMode = "lan"
-	}
-
-	if err := config.Save(a.cfg); err != nil {
+		if enabled {
+			cfg.RemoteAccess.TunnelMode = "tailscale"
+			cfg.RemoteAccess.Enabled = true
+		} else if cfg.RemoteAccess.TunnelMode == "tailscale" {
+			cfg.RemoteAccess.TunnelMode = "lan"
+		}
+	}); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 
@@ -146,8 +146,9 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 					logx.Printf("[tailscale] interactive login failed: %v", err)
 					return
 				}
-				a.cfg.RemoteAccess.TailscaleConnectedOnce = true
-				if err := config.Save(a.cfg); err != nil {
+				if err := a.updateConfig(func(cfg *config.AppConfig) {
+					cfg.RemoteAccess.TailscaleConnectedOnce = true
+				}); err != nil {
 					logx.Printf("WARN: save config: %v", err)
 				}
 				logx.Printf("[tailscale] tunnel started: %s", a.tailscaleTunnel.PublicURL())
@@ -156,8 +157,9 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 			if err := a.startTailscale(port, true); err != nil {
 				return fmt.Errorf("start tailscale: %w", err)
 			}
-			a.cfg.RemoteAccess.TailscaleConnectedOnce = true
-			if err := config.Save(a.cfg); err != nil {
+			if err := a.updateConfig(func(cfg *config.AppConfig) {
+				cfg.RemoteAccess.TailscaleConnectedOnce = true
+			}); err != nil {
 				logx.Printf("WARN: save config: %v", err)
 			}
 			logx.Printf("[tailscale] tunnel started: %s", a.tailscaleTunnel.PublicURL())
@@ -191,7 +193,7 @@ func (a *App) SetBeta(enabled bool) error {
 		// The web chats (ChatGPT / claude.ai) are beta too; close their windows.
 		webchat.CloseAll()
 	}
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.saveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 	return nil

@@ -321,9 +321,10 @@ func (a *App) UpdateCalendarSettings(leadMinutes int, disableTimeGuess bool) err
 	if leadMinutes <= 0 {
 		leadMinutes = 30
 	}
-	a.cfg.Calendar.ReminderLeadMinutes = leadMinutes
-	a.cfg.Calendar.DisableTimeGuess = disableTimeGuess
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Calendar.ReminderLeadMinutes = leadMinutes
+		cfg.Calendar.DisableTimeGuess = disableTimeGuess
+	}); err != nil {
 		return err
 	}
 	if a.calendarStore != nil {

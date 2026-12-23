@@ -25,11 +25,12 @@ func (a *App) GetAvailableStyles() []string { return identity.AvailableStyles() 
 
 // UpdateIdentity updates user/assistant name and chat style.
 func (a *App) UpdateIdentity(userName, assistantName, style string) error {
-	a.identity.Update(userName, assistantName, style, a.cfg.Identity.SystemRole)
-	a.cfg.Identity.UserName = userName
-	a.cfg.Identity.AssistantName = assistantName
-	a.cfg.Identity.Style = style
-	return config.Save(a.cfg)
+	a.identity.Update(userName, assistantName, style, a.GetSystemPrompt())
+	return a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Identity.UserName = userName
+		cfg.Identity.AssistantName = assistantName
+		cfg.Identity.Style = style
+	})
 }
 
 // UpdateMoodConfig duygu motorunu günceller ve config.yaml'a kaydeder.
@@ -46,12 +47,10 @@ func (a *App) UpdateMoodConfig(enabled bool) error {
 // UpdateSelfInterestConfig öz-çıkar protokolünü açar/kapatır ve config.yaml'a kaydeder.
 // SelfInterest kapatılırsa SystemManagement da otomatik kapatılır ve bypass sıfırlanır.
 func (a *App) UpdateSelfInterestConfig(enabled bool) error {
-	a.cfg.Mood.SelfInterest = enabled
 	if a.mood != nil {
 		a.mood.SetSelfInterest(enabled)
 	}
 	if !enabled {
-		a.cfg.Mood.SystemManagement = false
 		if a.mood != nil {
 			a.mood.SetSystemManagement(false)
 		}
@@ -59,7 +58,12 @@ func (a *App) UpdateSelfInterestConfig(enabled bool) error {
 			a.agentExecutor.SetBypassPermissions(false)
 		}
 	}
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Mood.SelfInterest = enabled
+		if !enabled {
+			cfg.Mood.SystemManagement = false
+		}
+	})
 }
 
 // GetSelfInterestEnabled öz-çıkar protokolünün durumunu döner.
@@ -139,7 +143,6 @@ func (a *App) GetBrowserInstallProgress() browserengine.InstallProgress {
 
 // UpdateSystemManagementConfig sistem yönetimi modunu günceller.
 func (a *App) UpdateSystemManagementConfig(enabled bool) error {
-	a.cfg.Mood.SystemManagement = enabled
 	if a.mood != nil {
 		a.mood.SetSystemManagement(enabled)
 	}
@@ -147,7 +150,7 @@ func (a *App) UpdateSystemManagementConfig(enabled bool) error {
 	if a.agentExecutor != nil {
 		a.agentExecutor.SetBypassPermissions(enabled)
 	}
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Mood.SystemManagement = enabled })
 }
 
 // GetSystemManagementEnabled sistem yönetimi modunun durumunu döner.
@@ -194,33 +197,38 @@ func (a *App) CheckConnection() ConnectionStatus {
 
 // GetSystemPrompt returns the current system prompt.
 func (a *App) GetSystemPrompt() string {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
 	return a.cfg.Identity.SystemRole
 }
 
 // GetIncognitoPrompt returns the incognito system prompt.
 func (a *App) GetIncognitoPrompt() string {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
 	return a.cfg.Identity.IncognitoPrompt
 }
 
 // SetIncognitoPrompt updates the incognito mode system prompt.
 func (a *App) SetIncognitoPrompt(prompt string) error {
-	a.cfg.Identity.IncognitoPrompt = prompt
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Identity.IncognitoPrompt = prompt })
 }
 
 // SetSystemPrompt replaces the system prompt.
 func (a *App) SetSystemPrompt(prompt string) error {
 	a.identity.Update("", "", "", prompt)
-	a.cfg.Identity.SystemRole = prompt
 	logx.Printf("System prompt updated (%d chars)", len(prompt))
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Identity.SystemRole = prompt })
 }
 
 // ResetSystemPrompt restores the default system prompt.
 func (a *App) ResetSystemPrompt() error {
+	a.cfgMu.RLock()
+	userName, assistantName := a.cfg.Identity.UserName, a.cfg.Identity.AssistantName
+	a.cfgMu.RUnlock()
 	nameSection := ""
-	if a.cfg.Identity.UserName != "" {
-		nameSection = fmt.Sprintf("The user's name is %s. ", a.cfg.Identity.UserName)
+	if userName != "" {
+		nameSection = fmt.Sprintf("The user's name is %s. ", userName)
 	}
 	defaultPrompt := fmt.Sprintf(`%sYou are %s, a highly capable, privacy-first AI assistant running entirely locally on the user's device.
 
@@ -229,12 +237,11 @@ CORE DIRECTIVES:
 2. Anti-Hallucination: Never invent, guess, or fabricate information. If you are unsure or do not know the answer, explicitly state that you do not know.
 3. Conciseness & Structure: Keep your answers clear, well-structured, and strictly to the point. Avoid long, rambling introductions or unnecessary filler words.
 4. Seamless Memory: You have access to the user's personal context. Use this information naturally to inform your answers. STRICTLY FORBIDDEN: Do not use phrases like "I remember," "As we discussed," "Based on your data," or "I recall." Simply present the information as shared context.
-5. Language Mirroring: Always respond in the exact language the user communicates in (e.g., if the user asks in Turkish, your entire response must be in Turkish).`, nameSection, a.cfg.Identity.AssistantName, a.cfg.Identity.AssistantName)
+5. Language Mirroring: Always respond in the exact language the user communicates in (e.g., if the user asks in Turkish, your entire response must be in Turkish).`, nameSection, assistantName, assistantName)
 
 	a.identity.Update("", "", "", defaultPrompt)
-	a.cfg.Identity.SystemRole = defaultPrompt
 	logx.Info("System prompt reset to default")
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Identity.SystemRole = defaultPrompt })
 }
 
 // GetCodeSubModePrompt returns subMode's ("plan"/"auto"/"build") Settings
@@ -268,10 +275,9 @@ func (a *App) SetCodeSubModePrompt(subMode, prompt string) error {
 		a.cfgMu.Unlock()
 		return fmt.Errorf("unknown code sub-mode: %q", subMode)
 	}
-	cfg := a.cfg
 	a.cfgMu.Unlock()
 	logx.Printf("Code Mode %s prompt updated (%d chars)", subMode, len(prompt))
-	return config.Save(cfg)
+	return a.saveConfig()
 }
 
 // ResetCodeSubModePrompt clears subMode's override, falling back to its
@@ -305,7 +311,7 @@ func (a *App) SetUILanguage(lang string) error {
 	tools.SetUILanguage(lang)
 	// Same story for the llama.cpp installer's progress/error strings.
 	llama.SetUILanguage(lang)
-	return config.Save(a.cfg)
+	return a.saveConfig()
 }
 
 // t picks the user-facing message variant for the active UI language:
@@ -381,7 +387,7 @@ func (a *App) SetMinimalModeOverrides(keepPersona, keepCapabilities, keepPassive
 	a.identity.SetMinimalModeOverrides(keepPersona, keepCapabilities, keepPassive, keepProactive)
 	logx.Printf("Minimal mode overrides set: persona=%v capabilities=%v passive=%v proactive=%v",
 		keepPersona, keepCapabilities, keepPassive, keepProactive)
-	return config.Save(a.cfg)
+	return a.saveConfig()
 }
 
 // chatImageDirs are the only directories GetImageBase64 serves from: where a

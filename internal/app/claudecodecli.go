@@ -228,14 +228,13 @@ func (a *App) ConnectClaudeCodeCLI(baseURL, model string) error {
 	modelState := applyConnectModel(doc, prev, model)
 	next.Model, next.PrevModelSet, next.PrevModel = modelState.Model, modelState.PrevModelSet, modelState.PrevModel
 	a.cfg.DevGateway.ClaudeCodeCLI = next
-	cfg := a.cfg
 	a.cfgMu.Unlock()
 
 	doc["env"] = env
 	if err := writeJSONObject(path, doc); err != nil {
 		return err
 	}
-	return config.Save(cfg)
+	return a.saveConfig()
 }
 
 // DisconnectClaudeCodeCLI restores whatever ConnectClaudeCodeCLI backed up
@@ -251,7 +250,6 @@ func (a *App) DisconnectClaudeCodeCLI() error {
 		return nil
 	}
 	a.cfg.DevGateway.ClaudeCodeCLI = config.ClaudeCodeCLIState{}
-	cfg := a.cfg
 	a.cfgMu.Unlock()
 
 	path, err := claudeCodeSettingsPath()
@@ -274,5 +272,5 @@ func (a *App) DisconnectClaudeCodeCLI() error {
 	if err := writeJSONObject(path, doc); err != nil {
 		return err
 	}
-	return config.Save(cfg)
+	return a.saveConfig()
 }

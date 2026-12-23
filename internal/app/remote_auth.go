@@ -133,22 +133,30 @@ func (a *App) SetRemoteAuthConfig(mode, username, password string) error {
 		if username == "" {
 			return fmt.Errorf("username is required for %q mode", mode)
 		}
-		if password == "" && a.cfg.RemoteAccess.PasswordHash == "" {
+		a.cfgMu.RLock()
+		havePassword := a.cfg.RemoteAccess.PasswordHash != ""
+		a.cfgMu.RUnlock()
+		if password == "" && !havePassword {
 			return fmt.Errorf("password is required to enable %q mode", mode)
 		}
 	}
+	var hash string
 	if password != "" {
-		hash, err := remoteauth.HashPassword(password)
+		var err error
+		hash, err = remoteauth.HashPassword(password)
 		if err != nil {
 			return fmt.Errorf("hash password: %w", err)
 		}
-		a.cfg.RemoteAccess.PasswordHash = hash
 	}
-	a.cfg.RemoteAccess.AuthMode = mode
-	if username != "" {
-		a.cfg.RemoteAccess.Username = username
-	}
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		if hash != "" {
+			cfg.RemoteAccess.PasswordHash = hash
+		}
+		cfg.RemoteAccess.AuthMode = mode
+		if username != "" {
+			cfg.RemoteAccess.Username = username
+		}
+	}); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 	return nil
@@ -189,13 +197,14 @@ func (a *App) CreateRemoteDevice(name string) (string, error) {
 	}
 	plain := remoteauth.GenerateDeviceToken()
 	a.remoteDevicesMu.Lock()
-	a.cfg.RemoteAccess.Devices = append(a.cfg.RemoteAccess.Devices, config.RemoteDevice{
-		ID:        remoteauth.GenerateDeviceID(),
-		Name:      name,
-		TokenHash: remoteauth.HashToken(plain),
-		CreatedAt: time.Now(),
+	err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.Devices = append(cfg.RemoteAccess.Devices, config.RemoteDevice{
+			ID:        remoteauth.GenerateDeviceID(),
+			Name:      name,
+			TokenHash: remoteauth.HashToken(plain),
+			CreatedAt: time.Now(),
+		})
 	})
-	err := config.Save(a.cfg)
 	a.remoteDevicesMu.Unlock()
 	if err != nil {
 		return "", fmt.Errorf("save config: %w", err)
@@ -220,8 +229,9 @@ func (a *App) RevokeRemoteDevice(id string) error {
 		return fmt.Errorf("device not found: %s", id)
 	}
 	name := devices[idx].Name
-	a.cfg.RemoteAccess.Devices = append(devices[:idx], devices[idx+1:]...)
-	err := config.Save(a.cfg)
+	err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.Devices = append(devices[:idx], devices[idx+1:]...)
+	})
 	a.remoteDevicesMu.Unlock()
 
 	if err != nil {
@@ -257,7 +267,10 @@ func (a *App) VerifyRemoteDeviceToken(token string) bool {
 	}
 	now := time.Now()
 	stale := now.Sub(devices[matched].LastSeenAt) > deviceLastSeenSaveThreshold
+	// cfgMu as well: a save running right now marshals this same entry.
+	a.cfgMu.Lock()
 	devices[matched].LastSeenAt = now
+	a.cfgMu.Unlock()
 	a.remoteDevicesMu.Unlock()
 
 	if stale {
@@ -269,7 +282,7 @@ func (a *App) VerifyRemoteDeviceToken(token string) bool {
 		// blocking the request that triggered it on disk I/O.
 		go func() {
 			a.remoteDevicesMu.Lock()
-			err := config.Save(a.cfg)
+			err := a.saveConfig()
 			a.remoteDevicesMu.Unlock()
 			if err != nil {
 				logx.Printf("remote_auth: failed to persist device last-seen: %v", err)
@@ -519,17 +532,18 @@ func (a *App) CreateAdminAccount(username, password string) (string, error) {
 		a.remoteAccountsMu.Unlock()
 		return "", fmt.Errorf("setup already completed")
 	}
-	a.cfg.RemoteAccess.Accounts = append(a.cfg.RemoteAccess.Accounts, config.Account{
-		ID:           remoteauth.GenerateDeviceID(),
-		Username:     username,
-		PasswordHash: hash,
-		Role:         "admin",
-		CreatedAt:    time.Now(),
+	err = a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.Accounts = append(cfg.RemoteAccess.Accounts, config.Account{
+			ID:           remoteauth.GenerateDeviceID(),
+			Username:     username,
+			PasswordHash: hash,
+			Role:         "admin",
+			CreatedAt:    time.Now(),
+		})
+		if cfg.RemoteAccess.AuthMode == "none" || cfg.RemoteAccess.AuthMode == "token" || cfg.RemoteAccess.AuthMode == "" {
+			cfg.RemoteAccess.AuthMode = "password"
+		}
 	})
-	if a.cfg.RemoteAccess.AuthMode == "none" || a.cfg.RemoteAccess.AuthMode == "token" || a.cfg.RemoteAccess.AuthMode == "" {
-		a.cfg.RemoteAccess.AuthMode = "password"
-	}
-	err = config.Save(a.cfg)
 	a.remoteAccountsMu.Unlock()
 	if err != nil {
 		return "", fmt.Errorf("save config: %w", err)
@@ -574,9 +588,10 @@ func (a *App) BootstrapTokenAuth(deviceName string) (string, error) {
 		a.remoteAccountsMu.Unlock()
 		return "", fmt.Errorf("setup already completed")
 	}
-	a.cfg.RemoteAccess.AuthMode = "token"
-	a.cfg.RemoteAccess.SetupBootstrapped = true
-	err := config.Save(a.cfg)
+	err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.AuthMode = "token"
+		cfg.RemoteAccess.SetupBootstrapped = true
+	})
 	a.remoteAccountsMu.Unlock()
 	if err != nil {
 		return "", fmt.Errorf("save config: %w", err)
@@ -597,8 +612,7 @@ func (a *App) DeclineSetup() error {
 	if a.cfg.RemoteAccess.SetupBootstrapped {
 		return nil
 	}
-	a.cfg.RemoteAccess.SetupBootstrapped = true
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.RemoteAccess.SetupBootstrapped = true })
 }
 
 // ListAccounts returns every account's metadata (never the password hash
@@ -644,15 +658,16 @@ func (a *App) CreateAccount(username, password, role string, perms config.Accoun
 		a.remoteAccountsMu.Unlock()
 		return fmt.Errorf("an account named %q already exists", username)
 	}
-	a.cfg.RemoteAccess.Accounts = append(a.cfg.RemoteAccess.Accounts, config.Account{
-		ID:           remoteauth.GenerateDeviceID(),
-		Username:     username,
-		PasswordHash: hash,
-		Role:         role,
-		CreatedAt:    time.Now(),
-		Permissions:  perms,
+	err = a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.Accounts = append(cfg.RemoteAccess.Accounts, config.Account{
+			ID:           remoteauth.GenerateDeviceID(),
+			Username:     username,
+			PasswordHash: hash,
+			Role:         role,
+			CreatedAt:    time.Now(),
+			Permissions:  perms,
+		})
 	})
-	err = config.Save(a.cfg)
 	a.remoteAccountsMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("save config: %w", err)
@@ -682,11 +697,12 @@ func (a *App) UpdateAccountPermissions(id string, perms config.AccountPermission
 		a.remoteAccountsMu.Unlock()
 		return fmt.Errorf("account not found: %s", id)
 	}
-	if acc.Role == "user" {
-		acc.Permissions = perms
-	}
 	name := acc.Username
-	err := config.Save(a.cfg)
+	err := a.updateConfig(func(*config.AppConfig) {
+		if acc.Role == "user" {
+			acc.Permissions = perms
+		}
+	})
 	a.remoteAccountsMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("save config: %w", err)
@@ -729,8 +745,9 @@ func (a *App) DeleteAccount(id string) error {
 		}
 	}
 	name := accounts[idx].Username
-	a.cfg.RemoteAccess.Accounts = append(accounts[:idx], accounts[idx+1:]...)
-	err := config.Save(a.cfg)
+	err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.Accounts = append(accounts[:idx], accounts[idx+1:]...)
+	})
 	a.remoteAccountsMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("save config: %w", err)
@@ -799,8 +816,7 @@ func (a *App) ChangeAccountPassword(sessionToken, id, currentPassword, newPasswo
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)
 	}
-	acc.PasswordHash = hash
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(*config.AppConfig) { acc.PasswordHash = hash }); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 	a.emitEvent("remote_auth:password_changed", acc.Username)

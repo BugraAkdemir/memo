@@ -30,7 +30,7 @@ func (a *App) UpdateTaskLoopSettings(c config.TaskLoopConfig) error {
 			c.MaxConcurrentLists,
 		)
 	}
-	return config.Save(a.cfg)
+	return a.saveConfig()
 }
 
 // AddTaskResumeNote queues a user note for the next coder/worker turn of a

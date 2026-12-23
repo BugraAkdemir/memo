@@ -50,6 +50,9 @@ func GetCalendarEvents(ctx context.Context, argsJSON json.RawMessage, basePath s
 			return "", fmt.Errorf("invalid arguments: %w", err)
 		}
 	}
+	if !CalendarAllowed(ctx) {
+		return "", fmt.Errorf("the calendar is not available here")
+	}
 	if CalendarClient == nil {
 		return T("Takvim başlatılmamış", "Calendar not initialized"), nil
 	}
@@ -99,4 +102,18 @@ func parseCalendarDate(s string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, lastErr
+}
+
+type calendarAccessKey struct{}
+
+// WithCalendarAccess marks whether the account behind an HTTP request may use
+// the calendar, so that asking the model is no way around the permission.
+func WithCalendarAccess(ctx context.Context, allowed bool) context.Context {
+	return context.WithValue(ctx, calendarAccessKey{}, allowed)
+}
+
+// CalendarAllowed is true for callers that never went through HTTP.
+func CalendarAllowed(ctx context.Context) bool {
+	allowed, known := ctx.Value(calendarAccessKey{}).(bool)
+	return !known || allowed
 }

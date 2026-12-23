@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"memo/internal/config"
 	"memo/internal/provider"
@@ -57,7 +59,10 @@ func startRestricted(t *testing.T) string {
 
 func do(t *testing.T, method, url, token, body string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest(method, url, strings.NewReader(body))
+	// A live stream that answers after all never ends by itself.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
 	req.Header.Set("X-Memo-Token", token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
@@ -99,9 +104,8 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"GET", "/api/dev-gateway/logs"},
 		{"PUT", "/api/dev-gateway/config"},
 		// Signing a vendor account in or out of the bundled CLIProxyAPI sidecar
-		// is a state-changing admin write. Its GET is deliberately open (the
-		// settings screen reads it before the gate resolves), which is only safe
-		// as long as the POST is listed here.
+		// is a state-changing admin write. Reading which accounts are signed in
+		// needs the Models permission (see the list of an account without any).
 		{"POST", "/api/subscriptions"},
 		{"POST", "/api/v1/wipe"},
 		// Starting an update replaces the program (and downloads and runs code):
@@ -145,6 +149,16 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"POST", "/api/mcp/agents/codex"},
 		{"DELETE", "/api/mcp/agents/codex"},
 		{"GET", "/api/mcp/check"},
+		// What the owner told Memo about themselves, which mails came in, what
+		// Memo noticed about their day, whose Google account holds the backup.
+		{"GET", "/api/system-prompt"},
+		{"GET", "/api/incognito-prompt"},
+		{"GET", "/api/code-mode/prompt"},
+		{"GET", "/api/sync/account"},
+		{"GET", "/api/events"},
+		{"GET", "/api/v1/events"},
+		{"GET", "/api/proactive/pending"},
+		{"GET", "/api/proactive/patterns"},
 	} {
 		if st, _ := do(t, c.method, base+c.path, "user-session", "{}"); st != http.StatusForbidden {
 			t.Errorf("%s %s as a restricted user: status %d, want 403", c.method, c.path, st)
@@ -223,7 +237,8 @@ func TestProviderModelEndpoint_NeedsTheModelsPermission(t *testing.T) {
 // nothing checked, the account can only chat". Such an account used to be able
 // to start Self-Driving lists (tools run without asking), answer the questions
 // another person's agent asked, rewrite the system prompt, remove skills and
-// switch memory off for everybody.
+// switch memory off for everybody. It could also read the calendar and what
+// the owner had Memo do.
 func TestAccountWithoutPermissionsCanOnlyChat(t *testing.T) {
 	base := startRestricted(t)
 	refused := []struct{ method, path string }{
@@ -279,6 +294,28 @@ func TestAccountWithoutPermissionsCanOnlyChat(t *testing.T) {
 		{"GET", "/api/whatsapp/messages"},
 		{"GET", "/api/whatsapp/chats"},
 		{"GET", "/api/whatsapp/search"},
+		{"GET", "/api/calendar/events"},
+		{"GET", "/api/v1/calendar/events"},
+		{"GET", "/api/calendar/events/x"},
+		{"GET", "/api/calendar/changes"},
+		{"GET", "/api/calendar/settings"},
+		{"GET", "/api/calendar/reminders"},
+		{"GET", "/api/calendar/notices"},
+		{"GET", "/api/calendar/export.ics"},
+		{"GET", "/api/tasklists"},
+		{"GET", "/api/v1/tasklists"},
+		{"GET", "/api/tasklists/x"},
+		{"GET", "/api/tasklists/x/plan"},
+		{"GET", "/api/taskloop/settings"},
+		{"GET", "/api/tasks/running"},
+		{"GET", "/api/tasks/events"},
+		{"GET", "/api/agent/permissions"},
+		{"GET", "/api/browser/session/status"},
+		{"GET", "/api/subscriptions"},
+		{"GET", "/api/routines"},
+		{"GET", "/api/memory/known-facts"},
+		// Memo's side of a chat is written by Memo.
+		{"POST", "/api/messages/append"},
 	}
 	for _, c := range refused {
 		if st, _ := do(t, c.method, base+c.path, "user-session", "{}"); st != http.StatusForbidden {
@@ -287,8 +324,8 @@ func TestAccountWithoutPermissionsCanOnlyChat(t *testing.T) {
 	}
 	// What the chat screen reads on its own must keep loading for it.
 	for _, path := range []string{
-		"/api/memory/enabled", "/api/websearch", "/api/orchestra/config", "/api/tasks/running",
-		"/api/tasklists", "/api/system-prompt/minimal-mode", "/api/livemode/active",
+		"/api/memory/enabled", "/api/websearch", "/api/orchestra/config",
+		"/api/system-prompt/minimal-mode", "/api/livemode/active", "/api/system-prompt/ui-language",
 		"/api/skills/list", "/api/chats/code-mode?id=x", "/api/whatsapp/status",
 	} {
 		if st, _ := do(t, "GET", base+path, "user-session", ""); st == http.StatusForbidden || st == http.StatusUnauthorized {
@@ -307,7 +344,7 @@ var openRoutes = map[string]string{
 	"/api/chats": "chat", "/api/chats/new": "chat", "/api/chats/switch": "chat", "/api/chats/delete": "chat",
 	"/api/chats/rename": "chat", "/api/chats/active": "chat", "/api/chats/streaming": "chat",
 	"/api/context": "chat", "/api/messages": "chat", "/api/messages/update": "chat",
-	"/api/messages/delete": "chat", "/api/messages/append": "chat", "/api/image": "chat",
+	"/api/messages/delete": "chat", "/api/image": "chat",
 	"/api/messages/truncate": "chat", "/api/chats/stop": "chat", "/api/chats/turn": "chat",
 	"/api/chats/pin": "chat", "/api/chats/search": "chat",
 	"/api/chat/export": "chat", "/api/chat/title": "chat", "/api/incognito": "chat",
@@ -330,16 +367,15 @@ var openRoutes = map[string]string{
 	"/api/models/status": "read", "/api/models/embedding/status": "read", "/api/gpu": "read",
 	"/api/models/search": "read", "/api/models/files": "read", "/api/models/download/progress": "read",
 	"/api/models/llama/check": "read", "/api/cli/status": "read", "/api/cli/running": "read",
-	"/api/cli/commands": "read", "/api/cli/model-options": "read", "/api/events": "read",
+	"/api/cli/commands": "read", "/api/cli/model-options": "read",
 	"/api/openrouter/models": "read", "/api/kilo/models": "read", "/api/opencode-zen/models": "read",
-	"/api/cline/models": "read", "/api/proactive/pending": "read", "/api/proactive/patterns": "read",
-	"/api/tasks/running": "read", "/api/tasks/events": "read", "/api/mascot/activity": "read",
+	"/api/cline/models": "read", "/api/mascot/activity": "read",
 	"/api/whatsapp/status": "read", "/api/whatsapp/avatar": "read", "/api/whatsapp/stats": "read",
 	"/api/browser/install/progress": "read", "/api/telegram/status": "read", "/api/mail/stats": "read",
 	"/api/skills/list": "read", "/api/skills/get/{name}": "read", "/api/skills/active-list": "read",
 	"/api/dev-gateway/models": "read", "/api/mood/score": "read", "/api/os/status": "read",
 	"/api/whisper/status": "read",
-	"/api/notices": "read, everybody should know that chats are not being saved",
+	"/api/notices":        "read, everybody should know that chats are not being saved",
 	// only use the key the caller sends along
 	"/api/providers/models": "caller's own key", "/api/tts/providers/test": "caller's own key",
 	"/api/tts/providers/models": "caller's own key", "/api/tts/providers/voices": "caller's own key",

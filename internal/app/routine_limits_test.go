@@ -37,11 +37,13 @@ func TestRunRoutine_GetsWhatAChatOfItsAccountGets(t *testing.T) {
 	for name, c := range map[string]struct {
 		limits       routine.Limits
 		mail, memory bool
+		calendar     bool
 	}{
-		"the owner's":            {routine.Limits{}, true, true},
-		"without the memory":     {routine.Limits{NoMemory: true}, true, false},
-		"without the messages":   {routine.Limits{NoMessages: true}, false, true},
-		"without one or another": {routine.Limits{NoMemory: true, NoMessages: true}, false, false},
+		"the owner's":            {routine.Limits{}, true, true, true},
+		"without the memory":     {routine.Limits{NoMemory: true}, true, false, true},
+		"without the messages":   {routine.Limits{NoMessages: true}, false, true, true},
+		"without the calendar":   {routine.Limits{NoCalendar: true}, true, true, false},
+		"without one or another": {routine.Limits{NoMemory: true, NoMessages: true, NoCalendar: true}, false, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, fp := limitedRoutineApp(t, "done")
@@ -51,7 +53,7 @@ func TestRunRoutine_GetsWhatAChatOfItsAccountGets(t *testing.T) {
 				t.Fatal(err)
 			}
 			offered := strings.Join(fp.reqBodies(), "\n")
-			for tool, want := range map[string]bool{"run_command": true, "mail_read": c.mail, "remember_fact": c.memory} {
+			for tool, want := range map[string]bool{"run_command": true, "mail_read": c.mail, "remember_fact": c.memory, "get_calendar_events": c.calendar} {
 				if got := strings.Contains(offered, `"name":"`+tool+`"`); got != want {
 					t.Errorf("%s offered = %v, want %v", tool, got, want)
 				}
@@ -85,6 +87,7 @@ func TestUpdateRoutine_AnEditNeverGivesItMoreRights(t *testing.T) {
 // The other door: create_routine in a chat.
 func TestCreateRoutineFromChat_KeepsTheLimitsOfTheChat(t *testing.T) {
 	limited := tools.WithMemoryAccess(tools.WithCommunicationAccess(context.Background(), false), false)
+	limited = tools.WithCalendarAccess(limited, false)
 	draft := func(source string) string {
 		return `{"time_of_day":"08:00","weekdays":[],"prompt":"p","context_source_type":"` + source + `","whatsapp_chat_hint":"Family","delivery_telegram":true}`
 	}
@@ -94,10 +97,10 @@ func TestCreateRoutineFromChat_KeepsTheLimitsOfTheChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := a.ListRoutines(); len(got) != 1 || got[0].DeliveryTelegram ||
-		got[0].Limits != (routine.Limits{NoMemory: true, NoMessages: true}) {
-		t.Errorf("a limited account's chat made %+v, want both limits and no message to the owner", got)
+		got[0].Limits != (routine.Limits{NoMemory: true, NoMessages: true, NoCalendar: true}) {
+		t.Errorf("a limited account's chat made %+v, want its limits and no message to the owner", got)
 	}
-	for _, source := range []string{"whatsapp", "insight"} {
+	for _, source := range []string{"whatsapp", "insight", "calendar"} {
 		a, _ := limitedRoutineApp(t, draft(source))
 		if out, err := a.CreateRoutineFromChat(limited, "every morning"); err == nil || len(a.ListRoutines()) != 0 {
 			t.Errorf("%s: %q, %v, and %d routines; want it refused", source, out, err, len(a.ListRoutines()))

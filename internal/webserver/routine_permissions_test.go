@@ -30,7 +30,7 @@ func (b *routineDraftBridge) CreateRoutineFromDraft(_ string, d routine.Draft, _
 	return &routine.Routine{ID: "new", Prompt: d.Prompt}, nil
 }
 
-// startRoutines serves b to four accounts, each named after its boxes besides
+// startRoutines serves b to some accounts, each named after its boxes besides
 // Routines, to an admin, and to a caller without a session (token "").
 func startRoutines(t *testing.T, b *routineDraftBridge) string {
 	t.Helper()
@@ -39,6 +39,7 @@ func startRoutines(t *testing.T, b *routineDraftBridge) string {
 		"agent":          {Routines: true, Agent: true},
 		"agent+whatsapp": {Routines: true, Agent: true, WhatsApp: true},
 		"agent+memory":   {Routines: true, Agent: true, Memory: true},
+		"agent+calendar": {Routines: true, Agent: true, Calendar: true},
 	}
 	accounts := &swarmStubBridge{
 		sessionRole: func(token string) (string, bool) {
@@ -50,7 +51,7 @@ func startRoutines(t *testing.T, b *routineDraftBridge) string {
 		},
 		sessionPermissions: func(token string) (config.AccountPermissions, bool) {
 			if token == "admin" {
-				return config.AccountPermissions{Agent: true, WhatsApp: true, Memory: true, Routines: true}, true
+				return config.AccountPermissions{Agent: true, WhatsApp: true, Memory: true, Routines: true, Calendar: true}, true
 			}
 			p, ok := perms[token]
 			return p, ok
@@ -73,6 +74,7 @@ func routineKinds() map[string]routine.Routine {
 		"reads":   {ID: "reads", ContextSource: routine.ContextSource{Type: routine.ContextWhatsApp, WhatsAppJID: "fam@g.us"}},
 		"writes":  {ID: "writes", DeliveryWhatsApp: true, WhatsAppTargetJID: "fam@g.us"},
 		"insight": {ID: "insight", ContextSource: routine.ContextSource{Type: routine.ContextInsight}},
+		"agenda":  {ID: "agenda", ContextSource: routine.ContextSource{Type: routine.ContextCalendar}},
 	}
 }
 
@@ -83,28 +85,32 @@ func TestRoutines_NeedThePermissionsOfTheirRun(t *testing.T) {
 	b := &routineDraftBridge{}
 	base := startRoutines(t, b)
 	const (
-		everybody = "nothing agent agent+whatsapp agent+memory admin "
-		agents    = "agent agent+whatsapp agent+memory admin "
+		everybody = "nothing agent agent+whatsapp agent+memory agent+calendar admin "
+		agents    = "agent agent+whatsapp agent+memory agent+calendar admin "
 		whatsApp  = "agent+whatsapp admin "
 		memory    = "agent+memory admin "
+		calendar  = "agent+calendar admin "
 	)
 	for _, c := range []struct{ method, path, body, may string }{
 		{"POST", "", `{"draft":{"prompt":"p","time_of_day":"08:00"},"auto_approve_tools":true}`, agents},
 		{"POST", "", `{"draft":{"prompt":"p","context_source_type":"whatsapp","whatsapp_source_jid":"fam@g.us"}}`, whatsApp},
 		{"POST", "", `{"draft":{"prompt":"p","delivery_whatsapp":true},"whatsapp_target_jid":"fam@g.us"}`, whatsApp},
 		{"POST", "", `{"draft":{"prompt":"p","context_source_type":"insight"}}`, memory},
+		{"POST", "", `{"draft":{"prompt":"p","context_source_type":"calendar"}}`, calendar},
 		{"POST", "/parse", `{"text":"every morning"}`, agents},
 		{"PUT", "/plain", `{"prompt":"run a command","auto_approve_tools":true}`, agents},
 		{"PUT", "/plain", `{"enabled":false}`, agents},
 		{"PUT", "/plain", `{"context_source":{"type":"whatsapp","whatsapp_jid":"fam@g.us"}}`, whatsApp},
 		{"PUT", "/plain", `{"delivery_whatsapp":true,"whatsapp_target_jid":"fam@g.us"}`, whatsApp},
 		{"PUT", "/plain", `{"context_source":{"type":"insight"}}`, memory},
+		{"PUT", "/plain", `{"context_source":{"type":"calendar"}}`, calendar},
 		{"PUT", "/reads", `{"context_source":{"type":"none"}}`, whatsApp},
 		{"PUT", "/writes", `{"enabled":true}`, whatsApp},
 		{"POST", "/plain/run", "", agents},
 		{"POST", "/reads/run", "", whatsApp},
 		{"POST", "/writes/run", "", whatsApp},
 		{"POST", "/insight/run", "", memory},
+		{"POST", "/agenda/run", "", calendar},
 		// The list and deleting stay with the Routines box.
 		{"GET", "", "", everybody},
 		{"GET", "/notices", "", everybody},
@@ -146,12 +152,12 @@ func TestRoutines_NeedThePermissionsOfTheirRun(t *testing.T) {
 func TestRoutines_RememberWhatTheirAccountMayNot(t *testing.T) {
 	b := &routineDraftBridge{}
 	base := startRoutines(t, b)
-	both := routine.Limits{NoMemory: true, NoMessages: true}
 	for account, want := range map[string]routine.Limits{
-		"agent":        both,
-		"agent+memory": {NoMessages: true},
-		"admin":        {},
-		"":             {},
+		"agent":          {NoMemory: true, NoMessages: true, NoCalendar: true},
+		"agent+memory":   {NoMessages: true, NoCalendar: true},
+		"agent+calendar": {NoMemory: true, NoMessages: true},
+		"admin":          {},
+		"":               {},
 	} {
 		b.routines, b.drafts = routineKinds(), nil
 		status, answer := do(t, "POST", base+"/api/routines", account, `{"draft":{"prompt":"p","limits":{"no_memory":false},"Limits":{"no_memory":true}}}`)

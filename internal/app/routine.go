@@ -302,8 +302,9 @@ func (a *App) CreateRoutineFromChat(ctx context.Context, text string) (string, e
 	}
 
 	// A routine gives the account behind this chat no more than the chat does.
-	draft.Limits = routine.Limits{NoMemory: !tools.MemoryAllowed(ctx), NoMessages: !tools.CommunicationAllowed(ctx)}
+	draft.Limits = routine.Limits{NoMemory: !tools.MemoryAllowed(ctx), NoMessages: !tools.CommunicationAllowed(ctx), NoCalendar: !tools.CalendarAllowed(ctx)}
 	if (draft.Limits.NoMessages && draft.ContextSourceType == string(routine.ContextWhatsApp)) ||
+		(draft.Limits.NoCalendar && draft.ContextSourceType == string(routine.ContextCalendar)) ||
 		(draft.Limits.NoMemory && draft.ContextSourceType == string(routine.ContextInsight)) {
 		return "", errors.New(a.t(
 			"bu hesabın bunu okumaya izni yok. Rutin oluşturulmadı; kullanıcıya bunu söyle",
@@ -872,6 +873,9 @@ func (a *App) runAgentRoutine(ctx context.Context, r routine.Routine) (string, e
 	}
 	if r.Limits.NoMessages {
 		turnCtx = tools.WithCommunicationAccess(turnCtx, false)
+	}
+	if r.Limits.NoCalendar {
+		turnCtx = tools.WithCalendarAccess(turnCtx, false)
 	}
 	ch := a.sendMessageStreamCore(turnCtx, chatID, r.Prompt, true)
 

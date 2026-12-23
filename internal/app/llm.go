@@ -2203,14 +2203,15 @@ func (a *App) finishStream(ctx context.Context, start time.Time, tokenCount int,
 		// guess ("here is your picture 🐶" with no picture, or "I can't draw"), and
 		// remembering it makes later turns repeat it as established fact.
 		if sc, ok := a.memoryScopeForChat(gaugeChat); ok && !taskMemoryDisabled(ctx) && a.memoryAllowedFor(sc, code) &&
+			tools.MemoryAllowed(ctx) && // what a chat may not read it does not fill either
 			!pictureAskedButNotDrawn(ctx, userMsg, genImage) &&
 			// "Remember …" is saved already, "forget …" must not be remembered.
 			memoryNoteFromCtx(ctx) == "" {
 			a.saveMemoryAsync(sc.InChat(gaugeChat), userMsg, reply)
 		}
-		// Mood is shaped by the person's own conversations; a project chat
-		// neither reads nor feeds it.
-		if !code && !minimal && a.mood != nil && a.mood.Enabled() && !a.isProjectChat(gaugeChat) {
+		// Mood is shaped by the person's own conversations; a project chat and an
+		// account without the memory neither read nor feed it.
+		if !code && !minimal && a.mood != nil && a.mood.Enabled() && !a.isProjectChat(gaugeChat) && tools.MemoryAllowed(ctx) {
 			goRecover("updateMoodAsync", func() { a.updateMoodAsync(userMsg) })
 		}
 		if meta != nil {

@@ -97,7 +97,7 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 ### 🔑 Abonelikler ve model seçici
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
-| `/api/subscriptions` | `GET` / `POST` | Abonelikler (Memo'ya gömülü CLIProxyAPI yardımcısı): durum (gömülü mü, çalışıyor mu, hesaplar, modeller, süren giriş) ve `login` (`provider`: `antigravity` \| `claude` \| `codex`), `cancel_login`, `logout` eylemleri. POST yalnızca yöneticiye açık; GET yardımcıyı asla başlatmaz ve kota rakamları için en fazla ~2 sn bekler. |
+| `/api/subscriptions` | `GET` / `POST` | Abonelikler (Memo'ya gömülü CLIProxyAPI yardımcısı): durum (gömülü mü, çalışıyor mu, hesaplar, modeller, süren giriş) ve `login` (`provider`: `antigravity` \| `claude` \| `codex`), `cancel_login`, `logout` eylemleri. POST yalnızca yöneticiye açık; GET modeller iznini ister, yardımcıyı asla başlatmaz ve kota rakamları için en fazla ~2 sn bekler. |
 | `/api/providers/model?name=<sağlayıcı>` | `GET` | O sağlayıcının canlı modelleri. `Subscriptions` için her model `remaining` (0–1), `reset_at` ve `quota_window` taşıyabilir. Kota önbelleğinden anında cevap verir; `fresh=1` eklenirse (seçicinin arka plan yenilemesi) güncel rakamlar için 3 sn'ye kadar bekler. Modeller izni gerekir — saklı bir anahtar harcar. |
 | `/api/providers/model` | `PUT` | `{name, model, activate}` — yalnızca o sağlayıcının modelini değiştir (diğer tüm ayarlar korunur); `activate` onu aktif sağlayıcı da yapar, böylece bir seçici için tek çağrı yeter. |
 | `/api/providers/models` | `POST` | `{type, api_key, base_url}` — *çağıranın* verdiği bir anahtarın (asla saklı bir anahtar değil) kullanabildiği sohbet modelleri, en yenisi başta: `models`, `default` (başlamak için uygun bir model) ve `key_checked` (listenin alınması anahtarın çalıştığını gösteriyor mu). Hatada `error` arayüz dilinde bir cümle, `code` sabit bir kod, `detail` sağlayıcının kendi sözleridir. |
@@ -126,9 +126,11 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/image/config` | `GET` / `PUT` | `{auto_route, default_provider, default_model}` — sohbette istenen görselin kendiliğinden bir görsel modeline gidip gitmediği ve API anahtarlı sağlayıcıların kullandığı varsayılan görsel modeli (Abonelik hesabı her zaman kendi hesabının görsel modelini kullanır). `PUT` verilmeyen alanı korur; varsayılan model hem sağlayıcı hem model ister (ya da ikisi de boş) ve sağlayıcı yapılandırılmış olmalı, yoksa nedeniyle birlikte `400`. Yazma yalnızca admin içindir.
 | `/api/stats/usage` | `GET` | İstekler, token'lar, ortalama tok/s, modele göre döküm, 30 günlük geçmiş ve prompt önbelleği ayrımı: `total_cached_prompt_tokens`, `total_cache_write_tokens` ve her model/kategori satırında `cached_prompt_tokens` / `cache_write_tokens`. Sıfır, "sağlayıcı bir şey bildirmedi" demektir, ölçülmüş %0 değil. |
 
-**Kapılama.** Her yeni rotanın açık bir kararı olmalı: yıkıcı eylemler (dışa/içe aktarma, silme, kaldırma, kapatma) yalnızca yöneticiye açıktır; GET'i arka planda okunan, durum değiştiren yönetici ayarları yönetici-yazma + sansürlü GET olur; bir kimlik bilgisi taşıyan GET, izni olmayan çağıranlar için sansürlenir. Kimlik bilgisiz tek kullanıcılı masaüstü bundan asla etkilenmez.
+**Kapılama.** Her yeni rotanın açık bir kararı olmalı: yıkıcı eylemler (dışa/içe aktarma, silme, kaldırma, kapatma) yalnızca yöneticiye açıktır; GET'i arka planda okunan, durum değiştiren yönetici ayarları yönetici-yazma + sansürlü GET olur; bir kimlik bilgisi taşıyan GET, izni olmayan çağıranlar için sansürlenir; özel metin veren GET (hafıza, takvim, mesajlar, görev listeleri) iznin kendisini ister. Kimlik bilgisiz tek kullanıcılı masaüstü bundan asla etkilenmez.
 
 ### 📅 Takvim bildirimleri
+Hepsi takvim izni ister, okumak da.
+
 | Endpoint | Metod | Açıklama |
 |---|---|---|
 | `/api/calendar/notices` | `GET` | Mesajların takvimde ne değiştirdiği ve Memo'nun önce ne sorduğu: `kind` = `added`, `removed`, `suggest_add`, `suggest_remove`; yazan kişi (`who`), çakışma (`conflict`) ve etkinliklerle (okumak da takvim izni ister) |
@@ -145,7 +147,7 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/backups/restore` | `POST` | Bunlardan birini geri koy: `{"name": "..."}`. |
 
 ### ⏰ Rutinler
-Hepsi rutin izni ister, okumak da. Oluşturmak, değiştirmek (`PUT`), `parse` ve `run` ayrıca agent iznini; rutin bir WhatsApp sohbetini okuyor ya da ona yazıyorsa WhatsApp iznini, hafızayı okuyorsa (`insight`) hafıza iznini ister.
+Hepsi rutin izni ister, okumak da. Oluşturmak, değiştirmek (`PUT`), `parse` ve `run` ayrıca agent iznini; rutin bir WhatsApp sohbetini okuyor ya da ona yazıyorsa WhatsApp iznini, hafızayı okuyorsa (`insight`) hafıza iznini, takvimi okuyorsa takvim iznini ister.
 
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
@@ -158,6 +160,8 @@ Hepsi rutin izni ister, okumak da. Oluşturmak, değiştirmek (`PUT`), `parse` v
 | `/api/routines/{id}/seen` | `POST` | Haberlerden çıkarır |
 
 ### ⏲️ Takvim
+Hepsi takvim izni ister, okumak da.
+
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
 | `/api/calendar/events?from=&to=` | `GET` | O sürede başlayan etkinlikler. Tekrarlanan bir etkinlik her tarihi için bir kez gelir; her birinin kendi id'si (`<series_id>@<unix başlangıç>`) ve dizinin `repeat` bilgisi vardır |

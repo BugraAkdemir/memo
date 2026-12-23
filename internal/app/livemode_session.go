@@ -581,7 +581,7 @@ func (a *App) buildLiveModeSystemPrompt(ctx context.Context, workMode string) st
 	if a.GetMemoryEnabled() {
 		memories = a.retrieveMemory(ctx, memory.AllProjects, a.t("güncel bağlam", "current context"))
 	}
-	base := a.identity.BuildSystemPrompt(memories, false, true, true, a.whatsappReachable(), a.telegramReachable())
+	base := a.identity.BuildLimitedSystemPrompt(withheldFrom(ctx), false, memories, false, true, true, a.whatsappReachable(), a.telegramReachable())
 
 	// Recent conversation from the chat the user is looking at, folded in as
 	// text. A native realtime session has no history of its own — reported

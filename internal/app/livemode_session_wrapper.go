@@ -1,6 +1,12 @@
 package app
 
-import "memo/internal/livemode"
+import (
+	"context"
+	"sync/atomic"
+
+	"memo/internal/agent/tools"
+	"memo/internal/livemode"
+)
 
 // livePermissionRoutingSession wraps a real livemode.Session so a spoken
 // EventTranscript can also resolve a pending voice_prompt permission
@@ -14,6 +20,8 @@ type livePermissionRoutingSession struct {
 	livemode.Session
 	a      *App
 	events chan livemode.SessionEvent
+	// noMemory: the account that talks may not use the memory.
+	noMemory atomic.Bool
 }
 
 // wrapLiveModeSessionForPermissionRouting wraps s and starts its event
@@ -26,6 +34,12 @@ func (a *App) wrapLiveModeSessionForPermissionRouting(s livemode.Session) livemo
 	return w
 }
 
+// Start notes what the pump cannot know: its events come without a context.
+func (w *livePermissionRoutingSession) Start(ctx context.Context) error {
+	w.noMemory.Store(!tools.MemoryAllowed(ctx))
+	return w.Session.Start(ctx)
+}
+
 func (w *livePermissionRoutingSession) pump() {
 	defer close(w.events)
 	for ev := range w.Session.Events() {
@@ -35,7 +49,7 @@ func (w *livePermissionRoutingSession) pump() {
 			// deferred consumer) — only on the user's own speech, never the
 			// model's, and in its own goroutine so a slow retrieval never
 			// delays this pump from forwarding the next event.
-			if ev.Role == livemode.RoleUser {
+			if ev.Role == livemode.RoleUser && !w.noMemory.Load() {
 				go w.a.refreshLiveModeMemory(w.Session, ev.Transcript)
 			}
 		}

@@ -323,16 +323,16 @@ func (s *Server) callerHasPermission(r *http.Request, check func(config.AccountP
 // permission gets 403 instead of reaching it — but only for
 // state-changing requests (anything but GET/HEAD). Read-only requests
 // always pass through ungated: several of these endpoint groups (models/
-// providers status, agent-enabled state, whatsapp/telegram/calendar/
-// routine listings) are polled ambiently by screens the restricted account
+// providers status, agent-enabled state, whatsapp/telegram status) are
+// polled ambiently by screens the restricted account
 // can still see even without the matching permission (e.g. the chat
 // header's active-model badge) — blocking those reads would break
 // ordinary chat for a restricted account, not just the specific
 // tab/screen this permission is actually meant to gate. The real UI-level
 // restriction (not being able to open that tab/screen at all) lives on
 // the client; this is the server-side backstop against a client bypassing
-// its own UI. See requirePermissionStrict for the one group (memory) that
-// needs reads gated too.
+// its own UI. A read that hands out private text needs
+// requirePermissionStrict.
 func (s *Server) requirePermission(handler http.HandlerFunc, check func(config.AccountPermissions) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.callerHasPermission(r, check) {
@@ -344,10 +344,9 @@ func (s *Server) requirePermission(handler http.HandlerFunc, check func(config.A
 }
 
 // requirePermissionStrict is requirePermission without the GET/HEAD
-// exemption — used only for the memory permission, where the point of
-// denying it is that the account can't see the shared memory contents at
-// all, not merely that it can't edit them (see AccountPermissions.Memory's
-// doc comment).
+// exemption — for memory, calendar, messages, task lists and routines, where
+// the point of denying the permission is that the account can't see them at
+// all, not merely that it can't edit them.
 func (s *Server) requirePermissionStrict(handler http.HandlerFunc, check func(config.AccountPermissions) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.callerHasPermission(r, check) {

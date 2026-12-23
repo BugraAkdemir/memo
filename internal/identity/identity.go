@@ -196,7 +196,7 @@ const MaxMemoryContextTokens = 4096
 // per-request budget is derived and passed in here for the local-model
 // path specifically.
 func (id *Identity) BuildSystemPrompt(memories []memory.MemoryResult, stripAssistant bool, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable bool, memoryTokenBudget ...int) string {
-	return id.buildSystemPrompt(false, memories, stripAssistant, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable, memoryTokenBudget...)
+	return id.buildSystemPrompt(false, Withheld{}, memories, stripAssistant, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable, memoryTokenBudget...)
 }
 
 // BuildProjectSystemPrompt is BuildSystemPrompt for a project (agent) chat that
@@ -208,10 +208,21 @@ func (id *Identity) BuildSystemPrompt(memories []memory.MemoryResult, stripAssis
 // identity. No memories are embedded here (project memory rides on the user
 // message, see BuildProjectMemoryBlock).
 func (id *Identity) BuildProjectSystemPrompt(stripAssistant bool, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable bool) string {
-	return id.buildSystemPrompt(true, nil, stripAssistant, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable)
+	return id.buildSystemPrompt(true, Withheld{}, nil, stripAssistant, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable)
 }
 
-func (id *Identity) buildSystemPrompt(private bool, memories []memory.MemoryResult, stripAssistant bool, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable bool, memoryTokenBudget ...int) string {
+// Withheld names what the account behind a turn has no permission for.
+type Withheld struct{ Memory, Calendar bool }
+
+// BuildLimitedSystemPrompt is BuildSystemPrompt (for a project chat
+// BuildProjectSystemPrompt) for an account that may not use the memory or the
+// calendar. The persona the owner chose stays; what Memo learned about the owner
+// goes with the memory, and what will not happen in this chat is not promised.
+func (id *Identity) BuildLimitedSystemPrompt(no Withheld, project bool, memories []memory.MemoryResult, stripAssistant bool, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable bool) string {
+	return id.buildSystemPrompt(project, no, memories, stripAssistant, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable)
+}
+
+func (id *Identity) buildSystemPrompt(private bool, no Withheld, memories []memory.MemoryResult, stripAssistant bool, agentEnabled, webSearchEnabled, whatsappReachable, telegramReachable bool, memoryTokenBudget ...int) string {
 	memBudget := MaxMemoryContextTokens
 	if len(memoryTokenBudget) > 0 && memoryTokenBudget[0] > 0 {
 		memBudget = memoryTokenBudget[0]
@@ -249,7 +260,7 @@ func (id *Identity) buildSystemPrompt(private bool, memories []memory.MemoryResu
 		// Learned personalization — additive, from imported memory (see
 		// LearnedStyleNotes doc comment), not gated behind CustomRole so it
 		// still applies under a wizard persona or a fully custom prompt.
-		if notes := id.GetLearnedStyleNotes(); notes != "" && !private {
+		if notes := id.GetLearnedStyleNotes(); notes != "" && !private && !no.Memory {
 			sb.WriteString("\n\nWhat you've learned about how this user likes to be talked to (from imported context, adapt your tone accordingly):\n")
 			sb.WriteString(notes)
 		}
@@ -264,7 +275,7 @@ func (id *Identity) buildSystemPrompt(private bool, memories []memory.MemoryResu
 		if sb.Len() > 0 {
 			sb.WriteString("\n\n")
 		}
-		sb.WriteString(buildPassiveFeaturesBlock(whatsappReachable, telegramReachable))
+		sb.WriteString(buildPassiveFeaturesBlock(no, whatsappReachable, telegramReachable))
 	}
 
 	// Which off-by-default features exist but aren't on right now — see
@@ -391,9 +402,16 @@ Your limits:
 // tell the model what it actually does, so it can affirm instead of deny.
 // The memory sentence works the other way round: asked to forget something, a
 // model that knows nothing about its memory answers "done" and nothing happens.
-func buildPassiveFeaturesBlock(whatsappReachable, telegramReachable bool) string {
+func buildPassiveFeaturesBlock(no Withheld, whatsappReachable, telegramReachable bool) string {
 	block := "You also passively watch every message for calendar-worthy plans (\"yarın saat 1'de toplantım var\", \"tomorrow at 3pm I have a dentist appointment\") and automatically create a reminder for it in the background, with no need for the user to ask — if asked whether you can do this, say yes, don't deny it. When the user says that a plan is cancelled (\"toplantım iptal\", \"my meeting is off\"), the same background step looks for it on their calendar after you answered: one clear match is taken off, and if it is not clear which one is meant, Memo asks. Either way the Memo app shows a notice, and what was removed can be brought back there with Undo. You do not see the result, so never say that an event is already gone and never invent one: say that Memo will take it off if it finds it and will show it in the app. You cannot move or edit an event from chat; for that, point to the Calendar tab. Don't bring up calendar events the user didn't ask about."
-	block += " Lasting facts the user mentions are saved to your memory in the background, too. You cannot delete a memory yourself and must never say you did: tell the user to write \"forget …\" with what to forget, which shows what is saved and deletes what they confirm, or to open Settings > Memory. A line starting with [Memo] under a message says what really happened to memory; go by it."
+	if no.Calendar {
+		block = "The account you are talking to may not use the calendar of this Memo: you cannot see it, and nothing said here is added to it or taken off it. Never say that you set a reminder or changed an event. If asked, say so, and that an admin can allow it under Settings > Accounts."
+	}
+	facts := " Lasting facts the user mentions are saved to your memory in the background, too. You cannot delete a memory yourself and must never say you did: tell the user to write \"forget …\" with what to forget, which shows what is saved and deletes what they confirm, or to open Settings > Memory. A line starting with [Memo] under a message says what really happened to memory; go by it."
+	if no.Memory {
+		facts = " The account you are talking to may not use the memory of this Memo: you know nothing from other conversations, and nothing said here is kept for them. Never say that you will remember something. If asked, say so, and that an admin can allow it under Settings > Accounts."
+	}
+	block += facts
 	if channelText := buildChannelAwarenessBlock(whatsappReachable, telegramReachable); channelText != "" {
 		block += " " + channelText
 	}

@@ -49,3 +49,46 @@ func TestBuildProjectMemoryBlock_DoesNotNameThePerson(t *testing.T) {
 		t.Fatalf("project memory block dropped its content:\n%s", got)
 	}
 }
+
+// What an account may not use is neither told to the model nor promised by it.
+// How the owner wants Memo to behave stays.
+func TestBuildLimitedSystemPrompt(t *testing.T) {
+	id := New("Ayşe", "Memo", "casual", "Answer like a patient teacher.", false)
+	id.SetLearnedStyleNotes("Ayşe likes terse answers.")
+	const (
+		learned  = "terse answers"
+		notes    = "automatically create a reminder"
+		keeps    = "saved to your memory"
+		noEvents = "may not use the calendar"
+		noMemory = "may not use the memory"
+	)
+	for name, c := range map[string]struct {
+		no              Withheld
+		contains, lacks []string
+	}{
+		"calendar": {Withheld{Calendar: true}, []string{learned, keeps, noEvents}, []string{notes, noMemory}},
+		"memory":   {Withheld{Memory: true}, []string{notes, noMemory}, []string{learned, keeps, noEvents}},
+		"both":     {Withheld{Memory: true, Calendar: true}, []string{noEvents, noMemory}, []string{learned, notes, keeps}},
+	} {
+		got := id.BuildLimitedSystemPrompt(c.no, false, nil, true, false, true, true, true)
+		for _, want := range append(c.contains, "patient teacher", "WhatsApp") {
+			if !strings.Contains(got, want) {
+				t.Errorf("without the %s: %q is missing:\n%s", name, want, got)
+			}
+		}
+		for _, leak := range c.lacks {
+			if strings.Contains(got, leak) {
+				t.Errorf("without the %s: %q is still there:\n%s", name, leak, got)
+			}
+		}
+	}
+	// In a project chat the person is not named either.
+	if got := id.BuildLimitedSystemPrompt(Withheld{Memory: true}, true, nil, true, true, true, false, false); strings.Contains(got, "Ayşe") ||
+		strings.Contains(got, "patient teacher") || !strings.Contains(got, noMemory) {
+		t.Errorf("project chat:\n%s", got)
+	}
+	// Nothing withheld: the ordinary prompt, to the letter.
+	if id.BuildLimitedSystemPrompt(Withheld{}, false, nil, true, true, true, true, true) != id.BuildSystemPrompt(nil, true, true, true, true, true) {
+		t.Error("the prompt of an account with all boxes differs from the owner's")
+	}
+}

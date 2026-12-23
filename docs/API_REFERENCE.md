@@ -39,7 +39,7 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 | `POST` | `/api/notices/dismiss` | `{id}` — do not show this notice again. Admin only |
 | `GET` | `/api/status` | System status + memory count |
 | `POST` | `/api/incognito` | Toggle incognito mode |
-| `GET`/`PUT` | `/api/system-prompt` | Get/update system prompt |
+| `GET`/`PUT` | `/api/system-prompt` | Get/update system prompt. Admin only |
 | `PUT` | `/api/config/key` | Admin only. `{key, value}` — change one `config.yaml` setting by its dotted name (`memo config set`); answers with the value that was stored. `remote_access.*` is refused |
 | `GET` | `/api/context?chat_id=` | The context gauge (v4.6.0): `{provider, model, window, used, used_real, percent, categories:[{key,tokens}], auto_compact_enabled, auto_compact_pct, summarized_messages, limits:[{label,remaining_percent,reset_at}], limits_vendor}`. `used` is the provider's own prompt + reply token count when it reported one (`used_real`), a len/3 estimate otherwise; `categories` (`messages`, `summary`, `system`, `memory`, `skills`, `tools`, `current`) come from the last prompt Memo assembled and are scaled to the real count. `limits` lists the account's allowance windows for a Subscriptions model (`5h`, `7d`, or one unlabeled per-model figure) and is `[]` otherwise. Read-only; answers from memory and the quota cache, never a model call |
 
@@ -124,7 +124,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET`/`POST` | `/api/accounts` | List accounts / create a new account |
 | `GET`/`PUT`/`DELETE` | `/api/accounts/{id}` | Get/update/delete one account |
 | `POST` | `/api/accounts/{id}/password` | Change an account's password. Your own needs `current_password`; an admin session changes any other account; on the computer Memo runs on no session is needed |
-| `GET`/`PUT` | `/api/accounts/{id}/permissions` | Get/update an account's 7 granular permissions. With none of them the account can only chat: its turns get no agent tools, and every route that starts tasks, answers a tool approval or changes a setting for everybody answers 403 |
+| `GET`/`PUT` | `/api/accounts/{id}/permissions` | Get/update an account's 7 granular permissions. With none of them the account can only chat: its turns get no agent tools, and every route that starts tasks, answers a tool approval or changes a setting for everybody answers 403. So does reading the memory, the calendar, messages, task lists, routines and Memo's event log; what Memo adds to a chat turn by itself (memories, calendar, mood) is left out in the same way |
 
 ### 🤖 Agent Mode
 | Method | Endpoint | Description |
@@ -175,6 +175,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `PUT`/`POST` | `/api/image/config` | Change any of those; omitted fields keep their value. A default image model needs both a provider and a model (or neither) and the provider must be configured — otherwise `400` with the reason. Admin-only write. |
 
 ### 🚗 Self-Driving Task Loop
+Needs the agent permission, also for reading.
+
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET`/`POST` | `/api/tasklists` | List task lists / create one from a `Task.md` |
@@ -190,7 +192,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### 🛠️ Code Mode
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET`/`POST` | `/api/code-mode/prompt` | Get/set the system prompt for a Code Mode sub-mode (`plan`/`auto`/`build`) |
+| `GET`/`POST` | `/api/code-mode/prompt` | Get/set the system prompt for a Code Mode sub-mode (`plan`/`auto`/`build`). Admin only |
 | `POST` | `/api/code-mode/prompt/reset` | Reset a sub-mode's prompt to its default |
 
 ### 🐾 Desktop Mascot
@@ -228,6 +230,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/models/embedding/stop` | Stop embedding server |
 
 ### 📅 Calendar
+Needs the calendar permission, also for reading.
+
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET`/`POST` | `/api/calendar/events` | List events in `from`..`to` / add one |
@@ -239,7 +243,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### ⏰ Routines
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET`/`POST` | `/api/routines` | List / create routines. Each carries `next_run`, `running`, the last result (`last_generated_content`, `last_generated_at`) and `last_error`, `next_attempt_at`, `missed_at` (routines permission also for reading). Creating, changing (`PUT`), `parse` and `run` also need the agent permission, the WhatsApp permission if the routine reads or writes a WhatsApp chat, and the memory permission if it reads the memory (`insight`). When creating, `draft.whatsapp_source_jid` is the chat that is read, `whatsapp_target_jid` the one the result is sent to |
+| `GET`/`POST` | `/api/routines` | List / create routines. Each carries `next_run`, `running`, the last result (`last_generated_content`, `last_generated_at`) and `last_error`, `next_attempt_at`, `missed_at` (routines permission also for reading). Creating, changing (`PUT`), `parse` and `run` also need the agent permission, the WhatsApp permission if the routine reads or writes a WhatsApp chat, the memory permission if it reads the memory (`insight`) and the calendar permission if it reads the calendar. When creating, `draft.whatsapp_source_jid` is the chat that is read, `whatsapp_target_jid` the one the result is sent to |
 | `POST` | `/api/routines/parse` | Turn a plain-language description into a routine draft; `not_connected` names channels that were asked for but are not connected |
 | `GET` | `/api/routines/channels` | Where a result can go besides the app: `{whatsapp, whatsapp_self_jid, telegram}` |
 | `GET` | `/api/routines/notices` | The routines with news the person has not seen: `notice` is `ready` or `failed` |
@@ -249,6 +253,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/routines/sync-offset` | Resync a device's timezone offset for its routines |
 
 ### ⏲️ Calendar
+Needs the calendar permission, also for reading.
+
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/calendar/events?from=&to=` | The events that start in that time. A repeating one is listed once per date, each with an id of its own (`<series_id>@<unix start>`) and the `repeat` of the series |
@@ -265,9 +271,9 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET`/`PUT` | `/api/proactive/settings` | Get/update proactive learning level |
-| `GET` | `/api/proactive/pending` | Poll for a pending suggestion |
+| `GET` | `/api/proactive/pending` | Poll for a pending suggestion. Admin only |
 | `POST` | `/api/proactive/respond` | Accept/dismiss/suppress a suggestion; answers `accepted`, and starts nothing by itself |
-| `GET` | `/api/proactive/patterns` | List learned patterns |
+| `GET` | `/api/proactive/patterns` | List learned patterns. Admin only |
 | `POST` | `/api/proactive/patterns/forget` | Forget one pattern |
 | `POST` | `/api/proactive/clear` | Clear all patterns |
 | `GET` | `/api/memory/insight` | `/insight` — summarize recent mood/memory patterns |
@@ -344,7 +350,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### 🔑 Subscriptions & model selector
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` / `POST` | `/api/subscriptions` | Subscriptions (the bundled CLIProxyAPI sidecar): state (bundled?, running?, accounts, models, sign-in in flight) and the actions `login` (`provider`: `antigravity` \| `claude` \| `codex`), `cancel_login`, `logout`. POST is admin-only; GET never starts the sidecar and waits at most ~2 s for quota figures |
+| `GET` / `POST` | `/api/subscriptions` | Subscriptions (the bundled CLIProxyAPI sidecar): state (bundled?, running?, accounts, models, sign-in in flight) and the actions `login` (`provider`: `antigravity` \| `claude` \| `codex`), `cancel_login`, `logout`. POST is admin-only; GET needs the models permission, never starts the sidecar and waits at most ~2 s for quota figures |
 | `GET` | `/api/providers/model?name=<provider>` | That provider's live models. For `Subscriptions` each model may carry `remaining` (0–1), `reset_at` and `quota_window`. Answers from a quota cache at once; add `fresh=1` (the picker's background refresh) to wait up to 3 s for current figures. Needs the models permission — it spends a stored key |
 | `PUT` | `/api/providers/model` | `{name, model, activate}` — switch only that provider's model (every other setting survives); `activate` also makes it the active provider, so a selector needs one call |
 | `POST` | `/api/providers/models` | `{type, api_key, base_url}` — the chat models a key the *caller* supplies (never a stored one) can use, newest first: `models`, `default` (a sensible one to start with) and `key_checked` (whether the vendor's list proves the key works). A failure looks like the one of `/api/providers/test` |
@@ -472,6 +478,6 @@ Needs the agent (tool-execution) permission.
 
 ---
 
-**Gating.** Every new route needs an explicit decision: destructive actions (export, import, wipe, uninstall, shutdown) are admin-only; state-changing admin settings whose GET is read ambiently are admin-write with a redacted GET; a GET that carries a credential is redacted for callers without the permission. The single-user desktop (no credential) is never affected.
+**Gating.** Every new route needs an explicit decision: destructive actions (export, import, wipe, uninstall, shutdown) are admin-only; state-changing admin settings whose GET is read ambiently are admin-write with a redacted GET; a GET that carries a credential is redacted for callers without the permission; a GET that hands out private text (memory, calendar, messages, task lists) needs the permission itself. The single-user desktop (no credential) is never affected.
 
 *For detailed JSON payloads, refer to `internal/webserver/handlers_flutter.go`, the other `handlers_*.go` files, and `internal/webserver/server.go`.*

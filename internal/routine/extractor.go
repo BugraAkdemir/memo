@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"memo/internal/jsonutil"
-	"memo/internal/truncate"
 	"time"
 )
 
@@ -82,7 +81,7 @@ func (e *Extractor) Extract(ctx context.Context, text string, now time.Time) (Dr
 
 	jsonStr, ok := jsonutil.ExtractBalancedObject(raw)
 	if !ok {
-		return Draft{}, fmt.Errorf("routine: no JSON object in response: %s", truncate.Text(raw, 200))
+		return Draft{}, fmt.Errorf("routine: no JSON object in a response of %d chars", len(raw))
 	}
 
 	var d Draft

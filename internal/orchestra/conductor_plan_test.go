@@ -1,9 +1,14 @@
 package orchestra
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"strings"
 	"testing"
+
+	"memo/internal/logx"
 )
 
 func TestExtractJSON(t *testing.T) {
@@ -114,6 +119,26 @@ func TestCreatePlanChiefError(t *testing.T) {
 	_, err := c.createPlan(context.Background(), cfg, "test", nil)
 	if err == nil {
 		t.Fatal("expected error from chief")
+	}
+}
+
+// The chief's plan repeats what the person asked for.
+func TestCreatePlan_IsNotInTheLog(t *testing.T) {
+	var log bytes.Buffer
+	logx.SetOutput(&log)
+	defer logx.SetOutput(os.Stderr)
+	cfg := defaultEnabledConfig()
+	cfg.ChiefType, cfg.ChiefModel = "openai", "gpt-4o"
+
+	for _, answer := range []string{`{"tasks": [{"role": "frontend", "instruction": "zebrafish"}]}`, "Sorry, zebrafish"} {
+		c, _ := openAIConductor(cfg, answer)
+		_, _ = c.createPlan(context.Background(), cfg, "zebrafish", nil)
+	}
+	if strings.Contains(log.String(), "zebrafish") {
+		t.Errorf("the log has the plan:\n%s", log.String())
+	}
+	if !strings.Contains(log.String(), "chief raw response") {
+		t.Errorf("no line about the chief's answer:\n%s", log.String())
 	}
 }
 

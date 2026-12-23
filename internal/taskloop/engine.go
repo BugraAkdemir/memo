@@ -1577,7 +1577,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 			if ctx.Err() != nil {
 				return false, true, false
 			}
-			logx.Printf("TASKLOOP: CEO review error on item %s round %d: %v", item.ID, round, err)
+			logx.Printf("TASKLOOP: CEO review error on item %s round %d: %v", item.ID, round, ReviewErrorReason(err))
 			if round < maxRoundsPerItem {
 				lastFeedback = "CEO yanıtı anlaşılamadı: " + err.Error()
 				workerPrompt = withPreamble(item.Text + "\n\nÖnceki çıktı:\n" + truncate.Text(workerOutput, 2000) + "\n\nEksik/yanlış: " + lastFeedback + ". Lütfen görevi eksiksiz tamamlayıp tekrar dene.")
@@ -1737,6 +1737,16 @@ func ExtractAndParseReview(raw string) (approved bool, feedback string, err erro
 		return false, "", fmt.Errorf("JSON ayrıştırılamadı: %w (ham: %s)", err, truncate.Text(cleaned, 200))
 	}
 	return result.Approved, result.Feedback, nil
+}
+
+// ReviewErrorReason is what the log gets of a failed review: an answer that was
+// no JSON is quoted in the error, for the worker and the item's note, and what a
+// model wrote does not belong into the log.
+func ReviewErrorReason(err error) error {
+	if reason := errors.Unwrap(err); reason != nil {
+		return reason
+	}
+	return err
 }
 
 func extractJSON(text string) string {

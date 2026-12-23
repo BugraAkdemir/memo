@@ -60,7 +60,8 @@ func (s *Scorer) Score(ctx context.Context, userMsg string) float64 {
 	}
 	score, err := parseScore(raw)
 	if err != nil {
-		logx.Printf("mood.Scorer: parse failed (raw=%q): %v", raw, err)
+		// Without err: it quotes the answer, which is about what the person wrote.
+		logx.Printf("mood.Scorer: no score in an answer of %d chars", len(raw))
 		return 0.0
 	}
 	return clamp(score, -10, 10)

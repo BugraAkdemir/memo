@@ -97,7 +97,7 @@ func (a *App) askPlanConfigLLM(ctx context.Context, trc *taskRunConfig, enabled 
 	}
 	var choice planConfigChoice
 	if err := json.Unmarshal([]byte(jsonPart), &choice); err != nil {
-		return planConfigChoice{}, fmt.Errorf("plan-config parse: %w (raw: %s)", err, truncateStr(raw, 160))
+		return planConfigChoice{}, fmt.Errorf("plan-config parse: %w (%d chars)", err, len(raw))
 	}
 	return choice, nil
 }

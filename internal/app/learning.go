@@ -226,7 +226,7 @@ func (a *App) processIntent(m intentMessage) {
 	// disabled time guessing, skip events whose time the model only inferred.
 	if result.IsCalendarEvent && result.EventTime != nil && a.calendarStore != nil {
 		if !result.TimeExplicit && a.cfg.Calendar.DisableTimeGuess {
-			logx.Printf("calendar: skipped %q — vague time and guessing disabled", result.Summary)
+			logx.Printf("calendar: skipped an event — vague time and guessing disabled")
 			return
 		}
 		event, err := calendar.AddFromIntent(a.lifecycle(), a.calendarStore, result)
@@ -237,7 +237,7 @@ func (a *App) processIntent(m intentMessage) {
 		a.addCalendarNotice(a.lifecycle(), calendar.Notice{Kind: calendar.NoticeAdded, Source: event.Source, Events: []calendar.Event{event}})
 		payload, _ := json.Marshal(calendar.AddedPayload{ID: event.ID, Title: event.Title})
 		a.emitEvent("calendar:added", string(payload))
-		logx.Printf("calendar: added %q at %s (source=%s)", event.Title, event.StartTime.Format("2006-01-02 15:04"), event.Source)
+		logx.Printf("calendar: added an event at %s (source=%s)", event.StartTime.Format("2006-01-02 15:04"), event.Source)
 	}
 }
 

@@ -188,9 +188,11 @@ func drainToReplyWith(ch <-chan api.StreamChunk, friendly func(string) string) s
 // manual duplicates of all of those that used to live in this function are
 // gone, not just moved.
 func (a *App) SendMessage(userMsg string) string {
-	logx.Printf(">> SendMessage: %q", userMsg)
+	// The log gets the chat and the length, never the text: it is a file that
+	// stays, also for Incognito, and people attach it to bug reports.
 	ctx := a.withPrivacyDecided(context.Background())
 	if isPrivateTurn(ctx) {
+		logx.Printf(">> SendMessage(incognito): %d chars", len(userMsg))
 		return a.handleIncognito(ctx, userMsg, "")
 	}
 
@@ -199,6 +201,7 @@ func (a *App) SendMessage(userMsg string) string {
 	if sm != nil {
 		chatID = sm.GetActiveID()
 	}
+	logx.Printf(">> SendMessage(%s): %d chars", chatID, len(userMsg))
 
 	release, ok := a.lockChatStream(chatID)
 	if !ok {
@@ -220,14 +223,13 @@ func (a *App) SendMessage(userMsg string) string {
 
 // SendMessageStream sends a user message and streams the reply token by token.
 func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.StreamChunk {
-	logx.Printf(">> SendMessageStream: %q", userMsg)
-
 	// Handle skill commands
 	sm := a.getSessionManager()
 	var skillChatID string
 	if sm != nil {
 		skillChatID = sm.GetActiveID()
 	}
+	logx.Printf(">> SendMessageStream(%s): %d chars", skillChatID, len(userMsg))
 	if ch := a.handleSkillCommand(ctx, skillChatID, userMsg); ch != nil {
 		return ch
 	}
@@ -504,7 +506,7 @@ func (a *App) sendMessageStreamInner(ctx context.Context, userMsg string) <-chan
 // CLI-created chat), regardless of the global agent-mode toggle's current
 // state, so no shared flag needs to move at all.
 func (a *App) SendMessageStreamTo(ctx context.Context, chatID, userMsg string) <-chan api.StreamChunk {
-	logx.Printf(">> SendMessageStreamTo(%s): %q", chatID, userMsg)
+	logx.Printf(">> SendMessageStreamTo(%s): %d chars", chatID, len(userMsg))
 	sm := a.getSessionManager()
 	if sm == nil || !sm.SessionExists(chatID) {
 		errCh := make(chan api.StreamChunk, 1)
@@ -543,7 +545,7 @@ func (a *App) SendMessageStreamTo(ctx context.Context, chatID, userMsg string) <
 // runAgentRoutine's own forceAgent=true call into sendMessageStreamCore for
 // the same underlying reason.
 func (a *App) SendMessageStreamToAsAgent(ctx context.Context, chatID, userMsg string) <-chan api.StreamChunk {
-	logx.Printf(">> SendMessageStreamToAsAgent(%s): %q", chatID, userMsg)
+	logx.Printf(">> SendMessageStreamToAsAgent(%s): %d chars", chatID, len(userMsg))
 	sm := a.getSessionManager()
 	if sm == nil || !sm.SessionExists(chatID) {
 		errCh := make(chan api.StreamChunk, 1)

@@ -1,11 +1,16 @@
 package websearch
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/BugraAkdemir/gosearch"
+	"memo/internal/logx"
 )
 
 func TestSearch_MapsResultsAndUsesDuckDuckGoOnly(t *testing.T) {
@@ -71,6 +76,63 @@ func TestSearch_WrapsError(t *testing.T) {
 	_, err := Search(context.Background(), "query", 5)
 	if !errors.Is(err, sentinel) {
 		t.Errorf("expected wrapped sentinel error, got %v", err)
+	}
+}
+
+// The query is the person's question in other words. It was logged with every
+// result, and a failed request quoted the whole address with the query in it.
+func TestLog_HoldsNoSearchAndNoPage(t *testing.T) {
+	origSearch, origFetch, origBrowser := gosearchSearch, gosearchFetch, browserFallbackFetch
+	defer func() { gosearchSearch, gosearchFetch, browserFallbackFetch = origSearch, origFetch, origBrowser }()
+	var log bytes.Buffer
+	logx.SetOutput(&log)
+	defer logx.SetOutput(os.Stderr)
+	ctx := context.Background()
+	const page = "https://zebrafish.example/a?q=zebrafish"
+	cause := errors.New("timeout")
+
+	gosearchSearch = func(context.Context, string, gosearch.Engine, ...gosearch.Option) ([]gosearch.Result, error) {
+		return []gosearch.Result{{Title: "zebrafish", URL: page, Snippet: "zebrafish"}}, nil
+	}
+	if results, err := Search(ctx, "zebrafish symptoms", 3); err != nil || len(results) != 1 {
+		t.Fatalf("Search = %v, %v", results, err)
+	}
+	gosearchSearch = func(context.Context, string, gosearch.Engine, ...gosearch.Option) ([]gosearch.Result, error) {
+		return nil, fmt.Errorf(`httpclient: get "https://html.example/html/?q=zebrafish+symptoms": %w`, cause)
+	}
+	_, searchErr := Search(ctx, "zebrafish symptoms", 3)
+
+	gosearchFetch = func(_ context.Context, url string, _ ...gosearch.Option) (*gosearch.Page, error) {
+		return &gosearch.Page{URL: url, Title: "zebrafish", Content: "zebrafish"}, nil
+	}
+	if _, err := Fetch(ctx, page); err != nil {
+		t.Fatal(err)
+	}
+	gosearchFetch = func(_ context.Context, url string, _ ...gosearch.Option) (*gosearch.Page, error) {
+		return &gosearch.Page{URL: url}, nil
+	}
+	browserFallbackFetch = func(context.Context, string) (*gosearch.Page, error) {
+		return nil, fmt.Errorf("render %s: %w", page, cause)
+	}
+	if _, err := Fetch(ctx, page); err != nil {
+		t.Fatal(err)
+	}
+	gosearchFetch = func(context.Context, string, ...gosearch.Option) (*gosearch.Page, error) {
+		return nil, fmt.Errorf("fetch %q: %w", page, cause)
+	}
+	_, fetchErr := Fetch(ctx, page)
+
+	// The caller logs the error as well: it is clean itself, and still says why.
+	for _, err := range []error{searchErr, fetchErr} {
+		if !errors.Is(err, cause) || !strings.Contains(err.Error(), "timeout") || strings.Contains(err.Error(), "zebrafish") {
+			t.Errorf("error = %v", err)
+		}
+	}
+	if strings.Contains(log.String(), "zebrafish") {
+		t.Errorf("the log says what was searched or read:\n%s", log.String())
+	}
+	if !strings.Contains(log.String(), "result_count=1") {
+		t.Errorf("the log lost how many results came:\n%s", log.String())
 	}
 }
 

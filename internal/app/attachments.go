@@ -117,7 +117,7 @@ func (a *App) documentTokens(ctx context.Context) int {
 // to the open chat when chatID is empty. In Incognito the chat does not matter.
 // A chat that a CLI provider answers gets the file handed to that CLI.
 func (a *App) SendAttachmentStream(ctx context.Context, chatID, userMsg, name string, data []byte, picture bool) <-chan api.StreamChunk {
-	logx.Printf(">> SendAttachmentStream(%s): %q with %d bytes (picture=%v)", chatID, userMsg, len(data), picture)
+	logx.Printf(">> SendAttachmentStream(%s): %d chars with %d bytes (picture=%v)", chatID, len(userMsg), len(data), picture)
 	name = attachmentName(name)
 	ctx = a.withPrivacyDecided(ctx)
 	sm := a.getSessionManager()
@@ -161,7 +161,7 @@ func (a *App) SendAttachmentStream(ctx context.Context, chatID, userMsg, name st
 // attached in the app takes, which is also what an image-to-image request is
 // built from (image_route.go).
 func (a *App) SendMessageWithImageStreamTo(ctx context.Context, chatID, userMsg string, imgData []byte, mime string, forceAgent bool) <-chan api.StreamChunk {
-	logx.Printf(">> SendMessageWithImageStreamTo(%s): %q with a %s picture (%d bytes)", chatID, userMsg, mime, len(imgData))
+	logx.Printf(">> SendMessageWithImageStreamTo(%s): %d chars with a %s picture (%d bytes)", chatID, len(userMsg), mime, len(imgData))
 
 	sm := a.getSessionManager()
 	if sm == nil || !sm.SessionExists(chatID) {

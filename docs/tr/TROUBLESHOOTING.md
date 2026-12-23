@@ -15,6 +15,9 @@ ne yapman gerektiğini söyler.
 | Sunucuda servis | `journalctl --user -u memo.service` |
 | Docker | `docker logs memo` |
 
+Yazdıkların ve Memo'nun cevapları günlüğe yazılmaz. 5.3.0'dan önceki sürümler
+mesajları da yazıyordu; eski bir günlüğü paylaşmadan önce gözden geçir ya da sil.
+
 ## 1. Port Çakışmaları (Address already in use)
 **Sorun:** Backend, `listen tcp :8090: bind: address already in use` gibi bir hata ile başlatılamıyor.
 **Çözüm:**

@@ -14,6 +14,10 @@ do about each problem.
 | Service on a server | `journalctl --user -u memo.service` |
 | Docker | `docker logs memo` |
 
+What you write and what Memo answers is not in the log. Versions before 5.3.0
+did write messages into it, so look through an old log, or delete it, before you
+share it.
+
 ## 1. Port Conflicts (Address already in use)
 **Issue:** The backend fails to start with an error like `listen tcp :8090: bind: address already in use`.
 **Solution:**

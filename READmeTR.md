@@ -237,7 +237,7 @@ Bir ajan sohbeti için klasör seçtiğinde Memo bir kez sorar: *Kur*, *Şimdi d
 
 Memo'yu bir proje klasörüne yönelt; konuşmayı bırakıp **yapmaya** başlar: dosya okur, yazar ve düzenler, dizinleri listeler, shell komutları çalıştırır, webde arar ve sayfa getirir. **40'tan fazla yerleşik araç**; yol doğrulaması, symlink koruması ve komut kara listesi olan bir sandbox içinde çalışır.
 
-Her araç çağrısı önce sorar. **Bir kez, oturum boyunca ya da sonsuza dek** izin ver veya reddet. Çalışırken canlı izle: modelin sözleri, düşünceleri ve her araç çağrısı sırayla akar, gruplanır ("3 komut çalıştırdı") ve açılabilir. Bir yanıtı durdurmak, gördüklerini korur.
+Bir şeyi değiştirmeden önce sorar ve **komutun tamamını, klasörü ya da değişen satırları** gösterir. Bir kez izin ver, bu projede hep izin ver ya da nedenini yazarak reddet. Yanıt, değişen dosyaları geri alma düğmeleriyle listeler. Çalışırken canlı izle: modelin sözleri, düşünceleri ve her araç çağrısı sırayla akar, gruplanır ("3 komut çalıştırdı") ve açılabilir. Bir yanıtı durdurmak, gördüklerini korur.
 
 **Code Mode'un üç vitesi var:** Plan / Auto / Build, **Ctrl+Tab** ile değişir. Plan araştırır, kayıtlı bir plan yazar ve her değişiklikten önce sorar; Auto dosyaları sormadan düzenler (geri alabilirsin), komutlardan ve silmeden önce sorar; Build komutları da sormadan çalıştırır, proje klasöründen çıkan ya da çok şey silen komutlar hariç.
 
@@ -248,6 +248,8 @@ Her araç çağrısı önce sorar. **Bir kez, oturum boyunca ya da sonsuza dek**
 </td>
 <td align="center" width="42%">
   <img src="docs/assets/screen/agent-sc.png" alt="Ajan ekranı" width="100%"/>
+  <br/><br/>
+  <img src="docs/assets/screen/agent-permission.png" alt="Ajan komut çalıştırmadan önce soruyor" width="100%"/>
 </td>
 </tr>
 </table>

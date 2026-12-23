@@ -233,7 +233,7 @@ Pick a folder for an agent chat and Memo asks once: *Set up*, *Not now* or *Neve
 
 Point Memo at a project folder and it stops talking and starts **doing**: reading, writing and editing files, listing directories, running shell commands, searching and fetching the web. **Over 40 built-in tools** run inside a sandbox with path validation, symlink protection and a command blacklist.
 
-Every tool call asks first. Allow or deny **once, for the session, or forever**. Watch it work live: the model's words, its thinking and each tool call stream in order, grouped ("Ran 3 commands") and expandable. Stopping an answer keeps what you already saw.
+Before it changes something it asks, and shows the **exact command, the folder or the changed lines**. Allow it once, always allow it in this project, or deny it and write why. The answer lists the changed files, each with an undo. Watch it work live: the model's words, its thinking and each tool call stream in order, grouped ("Ran 3 commands") and expandable. Stopping an answer keeps what you already saw.
 
 **Code Mode has three gears:** Plan / Auto / Build, cycled with **Ctrl+Tab**. Plan investigates and writes a saved plan and asks before any change; Auto edits files without asking (you can undo) and asks before commands and deletes; Build also runs commands without asking, except ones that leave the project folder or delete a lot.
 
@@ -244,6 +244,8 @@ Every tool call asks first. Allow or deny **once, for the session, or forever**.
 </td>
 <td align="center" width="42%">
   <img src="docs/assets/screen/agent-sc.png" alt="Agent screen" width="100%"/>
+  <br/><br/>
+  <img src="docs/assets/screen/agent-permission.png" alt="The agent asks before it runs a command" width="100%"/>
 </td>
 </tr>
 </table>

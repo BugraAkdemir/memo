@@ -88,7 +88,19 @@ func Download(ctx context.Context, o DownloadOptions) error {
 	return os.Rename(part, o.Dest)
 }
 
-func fetchInto(ctx context.Context, client *http.Client, o DownloadOptions, part string, have int64) error {
+// silenceLimit is how long a transfer may bring nothing before it is given up; the
+// next attempt continues the partial file. A var for tests.
+var silenceLimit = 60 * time.Second
+
+func fetchInto(parent context.Context, client *http.Client, o DownloadOptions, part string, have int64) (err error) {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	silence := time.AfterFunc(silenceLimit, cancel)
+	defer func() {
+		if !silence.Stop() && err != nil && parent.Err() == nil {
+			err = errors.New("updater: the connection went silent")
+		}
+	}()
 	// The partial file counts toward what we already hold; only the rest needs
 	// room (and the caller has checked the unpack/rollback headroom separately).
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.URL, nil)
@@ -134,6 +146,7 @@ func fetchInto(ctx context.Context, client *http.Client, o DownloadOptions, part
 		done:  have,
 		total: o.Size,
 		fn:    o.OnProgress,
+		alive: func() { silence.Reset(silenceLimit) },
 	})
 	if cerr := f.Close(); copyErr == nil {
 		copyErr = cerr
@@ -151,12 +164,16 @@ type progressReader struct {
 	r           io.Reader
 	done, total int64
 	fn          func(Progress)
+	alive       func()
 	last        time.Time
 }
 
 func (p *progressReader) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)
 	p.done += int64(n)
+	if n > 0 {
+		p.alive()
+	}
 	if p.fn != nil && (time.Since(p.last) > 250*time.Millisecond || err == io.EOF) {
 		p.last = time.Now()
 		p.fn(Progress{Done: p.done, Total: p.total})

@@ -7,6 +7,7 @@ import '../../../providers/chat_provider.dart';
 import '../../../providers/models_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../error_retry.dart';
+import '../../llama_installer_view.dart';
 
 class GpuConfigTab extends ConsumerStatefulWidget {
   const GpuConfigTab({super.key});
@@ -16,34 +17,9 @@ class GpuConfigTab extends ConsumerStatefulWidget {
 }
 
 class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
-  bool _installing = false;
-  String _error = '';
-
-  Future<void> _startInstall() async {
-    setState(() {
-      _installing = true;
-      _error = '';
-    });
-
-    try {
-      await ref.read(apiClientProvider).installLlamaServer();
-      ref.invalidate(llamaInstalledProvider);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _installing = false;
-        });
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final install = ref.watch(engineInstallProvider);
     final installedAsync = ref.watch(llamaInstalledProvider);
     final gpuAsync = ref.watch(gpuInfoProvider);
     final hasGpu = gpuAsync.whenOrNull(data: (g) => g.hasGpu) ?? false;
@@ -240,11 +216,15 @@ class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
                         ),
                       ),
                       SizedBox(height: 20),
-                      if (_error.isNotEmpty)
+                      if (install.running) ...[
+                        EngineInstallProgress(status: install),
+                        SizedBox(height: 16),
+                      ],
+                      if (install.error.isNotEmpty)
                         Padding(
                           padding: EdgeInsets.only(bottom: 16),
                           child: Text(
-                            _error,
+                            install.error,
                             style: TextStyle(
                               color: MemoTheme.red,
                               fontSize: 13,
@@ -255,28 +235,23 @@ class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
                         width: double.infinity,
                         height: 44,
                         child: ElevatedButton(
-                          onPressed: _installing ? null : _startInstall,
+                          onPressed: install.running
+                              ? null
+                              : () => ref
+                                    .read(engineInstallProvider.notifier)
+                                    .start(),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: MemoTheme.accent,
                             foregroundColor: MemoTheme.of(context).textInverse,
                           ),
-                          child: _installing
-                              ? SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: MemoTheme.of(context).textInverse,
-                                  ),
-                                )
-                              : Text(
-                                  installed
-                                      ? L10n.t('llama_reinstall')
-                                      : (hasGpu
-                                            ? L10n.t('llama_install_gpu')
-                                            : L10n.t('llama_install')),
-                                  style: TextStyle(fontWeight: FontWeight.w600),
-                                ),
+                          child: Text(
+                            installed
+                                ? L10n.t('llama_reinstall')
+                                : (hasGpu
+                                      ? L10n.t('llama_install_gpu')
+                                      : L10n.t('llama_install')),
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
                     ],

@@ -76,6 +76,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET` | `/api/models/download/progress` | Running and failed downloads; `error` is the reason in the interface language |
 | `POST` | `/api/models/download/cancel` | Stop a download, or dismiss a failed one; what had arrived is deleted |
 | `GET` | `/api/models/llama/check` | Check if llama.cpp binary exists |
+| `POST` | `/api/models/llama/install` | Install or repair the engine in the background: Memo's own signed package first, llama.cpp's otherwise |
+| `GET` | `/api/models/llama/install/status` | `running`, `step` (`download`, `install`, `build`), `percent`, and `error` when the last installation failed |
 
 ### 🔌 External Providers
 | Method | Endpoint | Description |

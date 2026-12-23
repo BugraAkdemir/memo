@@ -106,7 +106,7 @@ func (a *App) UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error {
 		a.cfg.Llama.EngineMode = cfg.EngineMode
 	}
 	if cfg.BinaryPath != "" {
-		a.cfg.Llama.BinaryPath = cfg.BinaryPath
+		a.cfg.Llama.BinaryPath, a.cfg.Llama.BinaryPathBy = cfg.BinaryPath, ""
 	}
 	if cfg.Port != 0 {
 		a.cfg.Llama.Port = cfg.Port
@@ -144,7 +144,7 @@ func (a *App) UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error {
 
 // SetLlamaBinaryPath updates the path to the llama.cpp binary.
 func (a *App) SetLlamaBinaryPath(path string) error {
-	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Llama.BinaryPath = path })
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Llama.BinaryPath, cfg.Llama.BinaryPathBy = path, "" })
 }
 
 // CheckLlamaInstallation reports whether the llama.cpp binary is installed.
@@ -153,21 +153,6 @@ func (a *App) CheckLlamaInstallation() bool {
 	binaryPath := a.cfg.Llama.BinaryPath
 	a.cfgMu.RUnlock()
 	return a.llamaInstaller.IsInstalled(binaryPath)
-}
-
-// InstallLlamaServer compiles and installs the llama.cpp binary.
-func (a *App) InstallLlamaServer() error {
-	logger := func(msg string) {
-		logx.Info("INSTALL:", msg)
-	}
-
-	binPath, err := a.llamaInstaller.Install(a.lifecycleCtx, logger)
-	if err != nil {
-		return err
-	}
-
-	_ = os.Remove(config.DataPath(".force_cpu"))
-	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Llama.BinaryPath = binPath })
 }
 
 // SkipLlamaGPUInstall creates a .force_cpu marker to bypass GPU detection.

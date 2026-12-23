@@ -54,6 +54,9 @@ class SettingsDialog extends ConsumerStatefulWidget {
   /// the user directly on the relevant tab instead of always the first one.
   final int initialTab;
 
+  /// Index of the API Providers tab.
+  static const providersTabIndex = 5;
+
   /// Index of the Remote Access tab in [_SettingsDialogState._tabs] — kept
   /// here as a named constant so callers outside this file don't have to
   /// hardcode the position of one entry in that list.

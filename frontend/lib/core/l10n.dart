@@ -2129,11 +2129,16 @@ class L10n {
 
     // Llama installer
     'llama_not_installed': 'llama-server yüklü değil',
-    'llama_missing_title': 'Llama.cpp Eksik',
+    'llama_missing_title': 'Yerel model motoru eksik',
     'llama_missing_desc_gpu':
-        'Uygulamanın modelleri çalıştırabilmesi için Llama.cpp motorunun kurulması gerekiyor. Sisteminizde \${gpu} bulundu — GPU destekli sürüm indirilecek.',
+        'Bu bilgisayarda bir model çalıştırmak için Memo’nun motoru (llama.cpp) gerekiyor. Ekran kartın (\${gpu}) için olan sürüm indirilir.',
     'llama_missing_desc_cpu':
-        'Uygulamanın modelleri çalıştırabilmesi için Llama.cpp motorunun kurulması gerekiyor. Bu işlem sisteminize uygun CPU sürümünü indirecektir.',
+        'Bu bilgisayarda bir model çalıştırmak için Memo’nun motoru (llama.cpp) gerekiyor. Sana uygun sürüm indirilir.',
+    'engine_use_provider': 'Onun yerine API anahtarı ya da abonelik kullan',
+    'engine_step_download': 'Motor indiriliyor: %\${percent}',
+    'engine_step_install': 'Kuruluyor…',
+    'engine_step_build':
+        'Motor kaynak kodundan derleniyor. Birkaç dakika sürebilir.',
     'install_llama': 'llama-server Yükle',
     'installing': 'Yükleniyor...',
     'skip': 'Şimdilik Atla (Daha Sonra Ayarlardan Kur)',
@@ -5418,11 +5423,16 @@ class L10n {
     'cpu_mode': 'CPU Mode',
 
     'llama_not_installed': 'llama-server not installed',
-    'llama_missing_title': 'Llama.cpp Missing',
+    'llama_missing_title': 'The local model engine is missing',
     'llama_missing_desc_gpu':
-        'Llama.cpp must be installed for Memo to run models. \${gpu} was detected — the GPU-enabled build will be downloaded.',
+        'Running a model on this computer needs Memo\'s engine (llama.cpp). The version for your graphics card (\${gpu}) will be downloaded.',
     'llama_missing_desc_cpu':
-        'Llama.cpp must be installed for Memo to run models. This will download the CPU build for your system.',
+        'Running a model on this computer needs Memo\'s engine (llama.cpp). The right version will be downloaded.',
+    'engine_use_provider': 'Use an API key or a subscription instead',
+    'engine_step_download': 'Downloading the engine: \${percent}%',
+    'engine_step_install': 'Installing…',
+    'engine_step_build':
+        'Building the engine from source. This can take a few minutes.',
     'install_llama': 'Install llama-server',
     'installing': 'Installing...',
     'skip': 'Skip (Install Later from Settings)',

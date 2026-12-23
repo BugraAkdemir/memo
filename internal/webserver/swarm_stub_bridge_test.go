@@ -361,6 +361,7 @@ func (b *swarmStubBridge) GetEmbeddingModelStatus() llama.ServerStatus          
 func (b *swarmStubBridge) DetectGPU() llama.GPUInfo                                  { return llama.GPUInfo{} }
 func (b *swarmStubBridge) CheckLlamaInstallation() bool                              { return false }
 func (b *swarmStubBridge) InstallLlamaServer() error                                 { return nil }
+func (b *swarmStubBridge) LlamaInstallStatus() llama.InstallStatus                   { return llama.InstallStatus{} }
 func (b *swarmStubBridge) SkipLlamaGPUInstall() error                                { return nil }
 func (b *swarmStubBridge) GetLlamaConfig() config.LlamaConfig                        { return config.LlamaConfig{} }
 func (b *swarmStubBridge) UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error      { return nil }

@@ -23,6 +23,7 @@ import '../models/orchestra_config.dart';
 import '../models/project_status.dart';
 import '../models/provider_config.dart';
 import '../models/context_report.dart';
+import '../models/engine_install.dart';
 import '../models/provider_models.dart';
 import '../models/subscriptions.dart';
 import '../models/server_browse_entry.dart';
@@ -1578,13 +1579,14 @@ class MemoApiClient {
     return res.data['installed'] as bool? ?? false;
   }
 
+  /// Starts installing the engine; [getEngineInstallStatus] tells how it goes.
   Future<void> installLlamaServer() async {
-    // Installation can take 5-10+ minutes when compiling from source.
-    // Override the default 120s timeout with 15 minutes for this call only.
-    await _dio.post(
-      '/api/models/llama/install',
-      options: Options(receiveTimeout: const Duration(minutes: 15)),
-    );
+    await _dio.post('/api/models/llama/install');
+  }
+
+  Future<EngineInstallStatus> getEngineInstallStatus() async {
+    final res = await _dio.get('/api/models/llama/install/status');
+    return EngineInstallStatus.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
   Future<void> skipLlamaGPUInstall() async {

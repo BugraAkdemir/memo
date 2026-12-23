@@ -246,6 +246,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/models/download/cancel", s.requirePermission(s.handleDownloadCancel, hasModelsPerm))
 	route("/api/models/llama/check", s.handleLlamaCheck)
 	route("/api/models/llama/install", s.requirePermission(s.handleLlamaInstall, hasModelsPerm))
+	route("/api/models/llama/install/status", s.requirePermission(s.handleLlamaInstallStatus, hasModelsPerm))
 	route("/api/models/llama/skip", s.requirePermission(s.handleLlamaSkip, hasModelsPerm))
 	route("/api/models/config", s.requirePermission(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {

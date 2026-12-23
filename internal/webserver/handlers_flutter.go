@@ -2028,10 +2028,20 @@ func (s *Server) handleLlamaInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.InstallLlamaServer(); err != nil {
-		http.Error(w, fmt.Sprintf("install failed: %v", err), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
+}
+
+// handleLlamaInstallStatus tells how far the installation is that
+// handleLlamaInstall started.
+func (s *Server) handleLlamaInstallStatus(w http.ResponseWriter, r *http.Request) {
+	if s.fullBridge == nil {
+		http.Error(w, "not available", http.StatusNotImplemented)
+		return
+	}
+	writeJSON(w, s.fullBridge.LlamaInstallStatus())
 }
 
 func (s *Server) handleLlamaSkip(w http.ResponseWriter, r *http.Request) {

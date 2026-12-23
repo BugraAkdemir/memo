@@ -10,12 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"memo/internal/download"
 	"memo/internal/logx"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,9 +42,32 @@ func copyFile(src, dst string, perm os.FileMode) error {
 	return err
 }
 
+// The steps of an installation, as clients see them.
+const (
+	InstallDownloading = "download"
+	InstallUnpacking   = "install"
+	InstallBuilding    = "build" // from source, when there is no ready-made engine
+)
+
+// InstallStatus is what a client shows while the engine is being installed.
+type InstallStatus struct {
+	Running bool   `json:"running"`
+	Step    string `json:"step,omitempty"`
+	Percent int    `json:"percent,omitempty"`
+	Error   string `json:"error,omitempty"` // why the last installation failed
+}
+
 // Installer manages the automated installation of llama-server.
 type Installer struct {
 	BaseDir string
+	// Progress is told which step runs and how much of it is done, may be nil.
+	Progress func(step string, percent int)
+	// BeforeReplace runs when the new engine is ready to take the place of an
+	// earlier one: whatever runs from there has to stop. May be nil.
+	BeforeReplace func() error
+
+	// Transport replaces http.DefaultTransport (a test seam).
+	Transport http.RoundTripper
 }
 
 func NewInstaller(baseDir string) *Installer {
@@ -120,23 +146,44 @@ func (i *Installer) IsInstalled(configuredPath string) bool {
 	return false
 }
 
-// Install downloads pre-built binaries when possible, falls back to source compilation.
-// Windows: always downloads (no build tools available).
-// Linux/macOS: tries GitHub download first, falls back to cmake compilation.
-func (i *Installer) Install(ctx context.Context, logger func(string)) (string, error) {
-	if goruntime.GOOS == "windows" {
-		return i.installFromRelease(ctx, logger)
+func (i *Installer) progress(step string, percent int) {
+	if i.Progress != nil {
+		i.Progress(step, percent)
 	}
-	// Try pre-built first — no build tools required
+}
+
+// Install downloads llama.cpp's own ready-made engine. On Linux and macOS it
+// builds one from source when there is none that runs here, provided the tools for
+// that are installed. It returns the path of llama-server.
+func (i *Installer) Install(ctx context.Context, logger func(string)) (string, error) {
 	path, err := i.installFromRelease(ctx, logger)
-	if err == nil {
-		return path, nil
+	if err == nil || ctx.Err() != nil || goruntime.GOOS == "windows" {
+		return path, err
+	}
+	var offline *download.NetworkError
+	if errors.As(err, &offline) {
+		return "", err // the source code would not arrive either
+	}
+	if missing := i.CheckPrerequisites(); missing != nil {
+		// Somebody without a compiler is not helped by hearing about it.
+		logger(fmt.Sprintf("not building from source: %v", missing))
+		return "", err
 	}
 	logger(fmt.Sprintf(T("GitHub'dan indirme başarısız (%v), kaynak kodu derlemeye geçiliyor...", "Download from GitHub failed (%v), falling back to source build..."), err))
+	i.progress(InstallBuilding, 0)
 	return i.installFromSource(ctx, logger)
 }
 
-// ─── Windows: Download pre-built release ─────────────────────────────────────
+// ─── Download a pre-built release ───────────────────────────────────────────
+
+// llamaReleases is GitHub's address of llama.cpp's releases.
+const llamaReleases = "https://api.github.com/repos/ggml-org/llama.cpp/releases/"
+
+// nightlyTagFile is the only file of a stable release: it names the build
+// ("b13368") whose release holds the programs.
+const nightlyTagFile = "nightly-tag.txt"
+
+var buildTag = regexp.MustCompile(`^b\d+$`)
 
 type githubRelease struct {
 	TagName string        `json:"tag_name"`
@@ -146,233 +193,246 @@ type githubRelease struct {
 type githubAsset struct {
 	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
+	Size               int64  `json:"size"`
+	Digest             string `json:"digest"` // "sha256:<hex>"
 }
 
-// GPU type → preferred asset keywords per platform (ordered best → fallback)
-var assetPrefs = map[string]map[GPUType][]string{
-	"windows": {
-		GPUTypeNVIDIA: {"cuda12", "cuda-12", "cuda11", "cuda", "vulkan", "avx2", "cpu"},
-		GPUTypeAMD:    {"vulkan", "avx2", "cpu"},
-		GPUTypeCPU:    {"avx2", "cpu", "noavx"},
-	},
-	"linux": {
-		GPUTypeNVIDIA: {"cuda-12", "cuda12", "cuda-11", "cuda", "ubuntu"},
-		GPUTypeAMD:    {"rocm", "vulkan", "ubuntu"},
-		GPUTypeCPU:    {"ubuntu"},
-	},
-	"darwin": {
-		GPUTypeMetal:  {"metal", "macos"},
-		GPUTypeNVIDIA: {"macos"},
-		GPUTypeAMD:    {"macos"},
-		GPUTypeCPU:    {"macos"},
-	},
+// assetPrefs lists the builds that suit a graphics card, best first. "" is the
+// build for the processor alone, which runs everywhere. Vulkan drives AMD cards
+// without ROCm being installed.
+var assetPrefs = map[GPUType][]string{
+	GPUTypeNVIDIA: {"cuda-12", "cuda", "vulkan", ""},
+	GPUTypeAMD:    {"vulkan", ""},
 }
+
+// accelerators are the words in the name of a build that needs special hardware or
+// software.
+var accelerators = []string{"cuda", "vulkan", "rocm", "hip", "sycl", "openvino", "opencl", "kompute", "zdnn"}
 
 func (i *Installer) installFromRelease(ctx context.Context, logger func(string)) (string, error) {
 	logger(T("--- Memo AI Engine Kurulumu ---", "--- Memo AI Engine Installation ---"))
-	logger(T("1/3 GitHub'dan en son sürüm bilgisi alınıyor...", "1/3 Fetching latest release info from GitHub..."))
-
-	rel, err := fetchLatestRelease(ctx)
+	i.progress(InstallDownloading, 0)
+	rel, err := i.fetchRelease(ctx)
 	if err != nil {
 		return "", fmt.Errorf(T("sürüm bilgisi alınamadı: %w", "failed to fetch release info: %w"), err)
 	}
-	logger(fmt.Sprintf(T("Sürüm: %s (%d paket bulundu)", "Release: %s (%d assets found)"), rel.TagName, len(rel.Assets)))
-
 	gpu := DetectGPU()
-	logger(fmt.Sprintf("GPU: %s", gpu.Description))
-
+	logger(fmt.Sprintf(T("Sürüm: %s (%d paket bulundu)", "Release: %s (%d assets found)")+", GPU: %s", rel.TagName, len(rel.Assets), gpu.Description))
 	asset, err := pickBestAsset(rel.Assets, gpu)
 	if err != nil {
 		return "", err
 	}
-	logger(fmt.Sprintf(T("Seçilen paket: %s", "Selected package: %s"), asset.Name))
+	assets := append([]githubAsset{asset}, runtimeAssets(rel.Assets, asset)...)
 
-	// Determine archive type and temp path
-	isTarGz := strings.HasSuffix(strings.ToLower(asset.Name), ".tar.gz")
-	tempExt := ".zip"
-	if isTarGz {
-		tempExt = ".tar.gz"
+	// Next to the engine, not in the system's temp folder, which is often a small
+	// part of the memory. What arrived is kept for another try.
+	downloads := filepath.Join(i.BaseDir, "engine-download")
+	var total, done int64
+	for _, a := range assets {
+		total += a.Size
 	}
-	tempPath := filepath.Join(os.TempDir(), "memo-llama-release"+tempExt)
-	defer os.Remove(tempPath)
-
-	logger(fmt.Sprintf(T("2/3 İndiriliyor: %s", "2/3 Downloading: %s"), asset.Name))
-	if err := downloadFileProgress(ctx, asset.BrowserDownloadURL, tempPath, func(pct int) {
-		logger(fmt.Sprintf(T("  İndirme: %d%%", "  Download: %d%%"), pct))
-	}); err != nil {
-		return "", fmt.Errorf(T("indirme başarısız: %w", "download failed: %w"), err)
+	var archives []string
+	for _, a := range assets {
+		logger(fmt.Sprintf(T("İndiriliyor: %s", "Downloading: %s"), a.Name))
+		dest := filepath.Join(downloads, filepath.Base(a.Name))
+		sum, _ := strings.CutPrefix(a.Digest, "sha256:")
+		offset := done
+		if err := download.Fetch(ctx, download.Options{
+			URL: a.BrowserDownloadURL, Dest: dest, Size: a.Size, SHA256: sum, Transport: i.Transport,
+			OnProgress: func(got, _ int64) {
+				if total > 0 {
+					i.progress(InstallDownloading, int(min((offset+got)*100/total, 99)))
+				}
+			},
+		}); err != nil {
+			return "", fmt.Errorf(T("indirme başarısız: %w", "download failed: %w"), err)
+		}
+		done += a.Size
+		archives = append(archives, dest)
 	}
 
-	// Extract
-	logger(T("3/3 Dosyalar çıkarılıyor...", "3/3 Extracting files..."))
+	i.progress(InstallUnpacking, 0)
+	stage := filepath.Join(downloads, "unpacked")
+	_ = os.RemoveAll(stage)
+	defer os.RemoveAll(stage)
+	if err := os.MkdirAll(stage, 0755); err != nil {
+		return "", err
+	}
+	for _, archive := range archives {
+		extract := extractZipToBin
+		if strings.HasSuffix(strings.ToLower(archive), ".tar.gz") {
+			extract = extractTarGzToBin
+		}
+		if err := extract(archive, stage, logger); err != nil {
+			_ = os.Remove(archive)
+			return "", fmt.Errorf(T("çıkarma başarısız: %w", "extraction failed: %w"), err)
+		}
+	}
+	if err := runsHere(ctx, filepath.Join(stage, llamaServerBinary())); err != nil {
+		_ = os.RemoveAll(downloads) // the same package would fail again
+		return "", err
+	}
+	target, err := i.replaceEngine(stage)
+	if err != nil {
+		return "", err
+	}
+	_ = os.RemoveAll(downloads)
+	logger(T("=== Kurulum Başarılı! ===", "=== Installation Successful! ==="))
+	logger(fmt.Sprintf(T("Konum: %s", "Location: %s"), target))
+	return target, nil
+}
+
+// runsHere starts the new engine far enough to know that it works on this
+// computer: a build can need a newer system library than there is.
+func runsHere(ctx context.Context, bin string) error {
+	if _, err := os.Stat(bin); err != nil {
+		return fmt.Errorf(T("%s paketin içinde yok", "%s is not in the package"), filepath.Base(bin))
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--version")
+	cmd.Env = engineEnv(bin)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf(T("indirilen motor bu bilgisayarda çalışmıyor: %w: %s", "the downloaded engine does not run on this computer: %w: %s"), err, tailLogLines(string(out), 3))
+	}
+	return nil
+}
+
+// replaceEngine moves the files of stage into the bin folder and returns the path
+// of llama-server there.
+func (i *Installer) replaceEngine(stage string) (string, error) {
+	if i.BeforeReplace != nil {
+		if err := i.BeforeReplace(); err != nil {
+			return "", err
+		}
+	}
 	binDir := filepath.Join(i.BaseDir, "bin")
 	if err := os.MkdirAll(binDir, 0755); err != nil {
 		return "", err
 	}
-
-	if isTarGz {
-		if err := extractTarGzToBin(tempPath, binDir, logger); err != nil {
-			os.RemoveAll(binDir) // partial extraction leaves broken binaries; clean up so next install isn't blocked
-			return "", fmt.Errorf(T("çıkarma başarısız: %w", "extraction failed: %w"), err)
-		}
-	} else {
-		if err := extractZipToBin(tempPath, binDir, logger); err != nil {
-			os.RemoveAll(binDir)
-			return "", fmt.Errorf(T("çıkarma başarısız: %w", "extraction failed: %w"), err)
+	entries, err := os.ReadDir(stage)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if err := os.Rename(filepath.Join(stage, e.Name()), filepath.Join(binDir, e.Name())); err != nil {
+			return "", err
 		}
 	}
-
-	targetBin := filepath.Join(binDir, llamaServerBinary())
-	if _, err := os.Stat(targetBin); err != nil {
-		return "", fmt.Errorf(T("%s kurulum sonrası bulunamadı", "%s not found after installation"), llamaServerBinary())
-	}
-
-	logger(T("=== Kurulum Başarılı! ===", "=== Installation Successful! ==="))
-	logger(fmt.Sprintf(T("Konum: %s", "Location: %s"), targetBin))
-	return targetBin, nil
+	return filepath.Join(binDir, llamaServerBinary()), nil
 }
 
-func fetchLatestRelease(ctx context.Context) (*githubRelease, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET",
-		"https://api.github.com/repos/ggerganov/llama.cpp/releases/latest", nil)
+// fetchRelease returns the newest release that holds programs.
+func (i *Installer) fetchRelease(ctx context.Context) (*githubRelease, error) {
+	rel, err := i.release(ctx, "latest")
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "memo-app/1.0")
+	for _, a := range rel.Assets {
+		if a.Name != nightlyTagFile {
+			continue
+		}
+		body, err := i.get(ctx, a.BrowserDownloadURL)
+		if err != nil {
+			return nil, err
+		}
+		tag := strings.TrimSpace(string(body))
+		if !buildTag.MatchString(tag) {
+			return nil, fmt.Errorf("%s says %.40q", nightlyTagFile, tag)
+		}
+		return i.release(ctx, "tags/"+tag)
+	}
+	return rel, nil
+}
 
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
+func (i *Installer) release(ctx context.Context, which string) (*githubRelease, error) {
+	body, err := i.get(ctx, llamaReleases+which)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf(T("GitHub API yanıtı: %s", "GitHub API response: %s"), resp.Status)
-	}
-
 	var rel githubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	if err := json.Unmarshal(body, &rel); err != nil {
 		return nil, err
 	}
 	return &rel, nil
 }
 
+func (i *Installer) get(ctx context.Context, url string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "memo-app/1.0")
+	resp, err := (&http.Client{Timeout: 30 * time.Second, Transport: i.Transport}).Do(req)
+	if err != nil {
+		return nil, &download.NetworkError{Err: err}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, &download.StatusError{Code: resp.StatusCode}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, &download.NetworkError{Err: err}
+	}
+	return body, nil
+}
+
 func pickBestAsset(assets []githubAsset, gpu GPUInfo) (githubAsset, error) {
-	currentOS := goruntime.GOOS
-	platformPrefs := assetPrefs[currentOS]
-	if platformPrefs == nil {
-		return githubAsset{}, fmt.Errorf(T("desteklenmeyen platform: %s", "unsupported platform: %s"), currentOS)
+	return pickAssetFor(assets, gpu.Type, goruntime.GOOS, goruntime.GOARCH)
+}
+
+// pickAssetFor chooses among names like "llama-b13368-bin-ubuntu-vulkan-x64.tar.gz".
+// A build for another processor is never chosen: it could not start.
+func pickAssetFor(assets []githubAsset, gpu GPUType, goos, goarch string) (githubAsset, error) {
+	platform := map[string]string{"windows": "-win-", "linux": "-ubuntu-", "darwin": "-macos-"}[goos]
+	if platform == "" {
+		return githubAsset{}, fmt.Errorf(T("desteklenmeyen platform: %s", "unsupported platform: %s"), goos)
 	}
-
-	prefs := platformPrefs[gpu.Type]
-	if prefs == nil {
-		prefs = platformPrefs[GPUTypeCPU]
+	ending := "-" + goarch
+	if goarch == "amd64" {
+		ending = "-x64"
 	}
-
-	// Platform keyword used to filter assets (win / ubuntu / macos)
-	platformKeyword := map[string]string{
-		"windows": "win",
-		"linux":   "ubuntu",
-		"darwin":  "macos",
-	}[currentOS]
-
-	// Architecture keyword
-	archKeyword := goruntime.GOARCH
-	if archKeyword == "amd64" {
-		archKeyword = "x64"
+	if goos == "windows" {
+		ending += ".zip"
+	} else {
+		ending += ".tar.gz"
 	}
-
-	// Windows uses .zip, Linux/macOS use .tar.gz
-	wantZip := currentOS == "windows"
-
-	matchesExt := func(name string) bool {
-		if wantZip {
-			return strings.HasSuffix(name, ".zip")
-		}
-		return strings.HasSuffix(name, ".tar.gz")
+	prefs := assetPrefs[gpu]
+	if prefs == nil || goos == "darwin" { // macOS builds drive the graphics side anyway
+		prefs = []string{""}
 	}
-
 	for _, pref := range prefs {
 		for _, a := range assets {
 			name := strings.ToLower(a.Name)
-			if strings.Contains(name, platformKeyword) &&
-				strings.Contains(name, archKeyword) &&
-				strings.Contains(name, pref) &&
-				matchesExt(name) {
+			if !strings.HasPrefix(name, "llama-") || !strings.Contains(name, platform) || !strings.HasSuffix(name, ending) {
+				continue
+			}
+			if pref == "" && !needsAccelerator(name) || pref != "" && strings.Contains(name, pref) {
 				return a, nil
 			}
 		}
 	}
-	// Fallback without preference but with architecture
-	for _, a := range assets {
-		name := strings.ToLower(a.Name)
-		if strings.Contains(name, platformKeyword) &&
-			strings.Contains(name, archKeyword) &&
-			matchesExt(name) {
-			return a, nil
-		}
-	}
-	// Last resort: any matching archive for this platform
-	for _, a := range assets {
-		name := strings.ToLower(a.Name)
-		if strings.Contains(name, platformKeyword) && matchesExt(name) {
-			return a, nil
-		}
-	}
-	return githubAsset{}, fmt.Errorf(T("uygun %s paketi bulunamadı", "no suitable %s package found"), currentOS)
+	return githubAsset{}, fmt.Errorf(T("uygun %s paketi bulunamadı", "no suitable %s package found"), goos)
 }
 
-func downloadFileProgress(ctx context.Context, url, dest string, progress func(int)) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return err
-	}
-	client := &http.Client{Timeout: 5 * time.Minute}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
+func needsAccelerator(name string) bool {
+	return slices.ContainsFunc(accelerators, func(word string) bool { return strings.Contains(name, word) })
+}
 
-	f, err := os.Create(dest)
-	if err != nil {
-		return err
+// runtimeAssets returns the package with NVIDIA's own libraries that belongs to a
+// CUDA build. Without it such a build only runs where the CUDA toolkit is
+// installed.
+func runtimeAssets(assets []githubAsset, engine githubAsset) []githubAsset {
+	name := strings.ToLower(engine.Name)
+	at := strings.Index(name, "cuda-")
+	if at < 0 {
+		return nil
 	}
-	defer f.Close()
-
-	total := resp.ContentLength
-	var downloaded int64
-	lastPct := -1
-	buf := make([]byte, 64*1024)
-
-	for {
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, writeErr := f.Write(buf[:n]); writeErr != nil {
-				return writeErr
-			}
-			downloaded += int64(n)
-			if total > 0 && progress != nil {
-				pct := int(downloaded * 100 / total)
-				if pct != lastPct {
-					progress(pct)
-					lastPct = pct
-				}
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return readErr
-		}
-		// Check for context cancellation
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
+	for _, a := range assets {
+		other := strings.ToLower(a.Name)
+		if strings.HasPrefix(other, "cudart-") && strings.HasSuffix(other, name[at:]) {
+			return []githubAsset{a}
 		}
 	}
 	return nil
@@ -411,9 +471,9 @@ func extractTarGzToBin(archivePath, destDir string, logger func(string)) error {
 		name := filepath.Base(hdr.Name)
 		lname := strings.ToLower(name)
 
-		// Extract llama-server/rpc-server binaries and shared libraries (.so)
+		// Extract llama-server/rpc-server binaries and shared libraries (.so, .dylib)
 		isServerBin := name == "llama-server" || name == "rpc-server"
-		isSharedLib := strings.HasSuffix(lname, ".so") || strings.Contains(lname, ".so.")
+		isSharedLib := strings.HasSuffix(lname, ".so") || strings.Contains(lname, ".so.") || strings.HasSuffix(lname, ".dylib")
 		if !isServerBin && !isSharedLib {
 			continue
 		}
@@ -540,7 +600,7 @@ func (i *Installer) installFromSource(ctx context.Context, logger func(string)) 
 	// 1. Clone
 	logger(T("1/4 Depo klonlanıyor...", "1/4 Cloning repository..."))
 	cloneCmd := exec.CommandContext(ctx, "git", "clone", "--depth", "1",
-		"https://github.com/ggerganov/llama.cpp.git", workDir)
+		"https://github.com/ggml-org/llama.cpp.git", workDir)
 	if err := i.runCmdStream(cloneCmd, logger); err != nil {
 		return "", fmt.Errorf(T("klonlama başarısız: %w", "clone failed: %w"), err)
 	}
@@ -596,6 +656,11 @@ func (i *Installer) installFromSource(ctx context.Context, logger func(string)) 
 	if _, err := os.Stat(compiledBin); err != nil {
 		return "", fmt.Errorf(T("derlenen binary bulunamadı: %s", "compiled binary not found: %s"), compiledBin)
 	}
+	if i.BeforeReplace != nil {
+		if err := i.BeforeReplace(); err != nil {
+			return "", err
+		}
+	}
 	if err := copyFile(compiledBin, targetBin, 0755); err != nil {
 		return "", fmt.Errorf(T("binary kopyalanamadı: %w", "failed to copy binary: %w"), err)
 	}
@@ -608,8 +673,10 @@ func (i *Installer) installFromSource(ctx context.Context, logger func(string)) 
 		filepath.Join(workDir, "build", "src"),
 		filepath.Join(workDir, "build", "ggml", "src"),
 	} {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.so*"))
-		libFiles = append(libFiles, files...)
+		for _, pattern := range []string{"*.so*", "*.dylib"} {
+			files, _ := filepath.Glob(filepath.Join(dir, pattern))
+			libFiles = append(libFiles, files...)
+		}
 	}
 	for _, soFile := range libFiles {
 		info, err := os.Lstat(soFile)

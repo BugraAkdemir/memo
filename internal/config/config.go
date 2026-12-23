@@ -841,6 +841,11 @@ type LlamaConfig struct {
 	// this default).
 	EmbeddingGPULayers int `yaml:"embedding_gpu_layers" json:"embedding_gpu_layers"`
 
+	// BinaryPathBy is the Memo version that set BinaryPath itself, because its own
+	// engine could not be installed; empty when the person set it. The next version
+	// goes back to Memo's own engine (internal/app/engine_install.go).
+	BinaryPathBy string `yaml:"binary_path_by" json:"binary_path_by"`
+
 	// The local chat model starts by itself (internal/app/local_model.go).
 	// LastModelPath is the model used last; ChatModelActive says that it was
 	// running when it was last needed (false once the person stops it), so it is

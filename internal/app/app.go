@@ -229,6 +229,7 @@ type App struct {
 	memoryModelNext     time.Time // embeddingMu; not before this
 	setupSeen           atomic.Bool
 	startedAt           time.Time
+	engineInstall       engineInstallState // installation of the engine (engine_install.go)
 	// swarmServer is a separate llama-server used only as the Memo Swarm
 	// coordinator. Kept independent of llamaServer so starting/stopping a
 	// swarm never tears down the user's normal chat model (and vice versa).
@@ -706,6 +707,7 @@ func (a *App) Startup(ctx context.Context) {
 	// An app update may have bundled engines newer than the ones downloaded
 	// earlier; those must not keep shadowing them. Quick, and before any engine starts.
 	a.pruneDownloadedEngines()
+	a.dropFallbackEngine()
 
 	a.modelStore = modelstore.New(cfg.Llama.ModelsDir)
 	a.llamaServer = llama.NewServer(cfg.Llama.Port, cfg.Llama.CtxSize)

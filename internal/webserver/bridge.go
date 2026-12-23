@@ -163,6 +163,7 @@ type FullBridge interface {
 	DetectGPU() llama.GPUInfo
 	CheckLlamaInstallation() bool
 	InstallLlamaServer() error
+	LlamaInstallStatus() llama.InstallStatus
 	SkipLlamaGPUInstall() error
 	GetLlamaConfig() config.LlamaConfig
 	UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error

@@ -77,10 +77,7 @@ func (s *Store) saveLocked(r *Routine) error {
 	if err != nil {
 		return fmt.Errorf("routine: marshal: %w", err)
 	}
-	if fileutil.Held(s.path(r.ID)) {
-		return nil
-	}
-	return os.WriteFile(s.path(r.ID), data, 0644)
+	return fileutil.AtomicWrite(s.path(r.ID), data, 0o644)
 }
 
 // Create assigns an ID and persists a new routine.

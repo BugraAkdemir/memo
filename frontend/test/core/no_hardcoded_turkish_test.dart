@@ -18,18 +18,8 @@ const _allowed = <String, List<String>>{
   'lib/screens/task_detail_screen.dart': ['planlayıcı'],
   'lib/widgets/new_task_list_dialog.dart': ['planlayıcı'],
   'lib/widgets/settings/tabs/memory_tab.dart': ['[İIı]'], // letters to fold
-  'lib/providers/chat_provider.dart': [
-    'kullanım hakkı sona', // recognizes the backend's own sentence
-    // Still to be moved to l10n.dart.
-    'Mesaj gönderilemedi',
-    'Dosya gönderilemedi',
-    'Gizli mod değiştirilemedi',
-  ],
-  'lib/providers/recording_provider.dart': [
-    // Still to be moved to l10n.dart.
-    'Kayıt başlatılamadı',
-    'Ses metne dönüştürülemedi',
-  ],
+  // recognizes the backend's own sentence
+  'lib/providers/chat_provider.dart': ['kullanım hakkı sona'],
 };
 
 final _literal = RegExp(

@@ -212,13 +212,15 @@
 
 ## 5.9 SETUP WIZARD (setup_wizard_view.dart, widgets/setup/) — rebuilt in v5.0
 
-- Required steps carry a `*`; "Next" stays off until a required step is done; the side list scrolls and every row opens that step; compact windows use one column
+- Required steps carry a `*`; "Next" stays off until a required step is done; as soon as something can answer every page offers **Start chatting**; the side list scrolls and every row opens that step; compact windows use one column and open that list from the step counter
+- The model step marks the way that suits the computer (on this computer, free cloud key, a subscription) and suggests one local model; "only for Claude Code or Codex" needs no model
 - Steps: language and appearance · model connection `*` · embedding model · persona · mail · mail reply model `*` (only with a mail account) · decision model · memory and learning · voice and images · channels · **daily briefing** · privacy and backup · summary and check
-- Progress is a pure function of real app state (`setup_progress.dart`), so it resumes where you left off; it can be re-run from Settings → General. See [`SETUP_WIZARD.md`](SETUP_WIZARD.md)
+- What is done is a pure function of real app state (`setup_progress.dart`) and the open page is kept, so it resumes where you left off; it can be re-run from Settings → General, and a re-run can be cancelled. See [`SETUP_WIZARD.md`](SETUP_WIZARD.md)
 
 ## 5.10 NEW-CHAT START SCREEN (new_chat_landing.dart) — new in v5.0
 
 - A **Chat | Agent** switch chosen before the first message, a centred composer with the model picker, and starter suggestions; the composer drops to the bottom after sending
+- The very first chat after the setup introduces Memo instead: three starters, the first of which teaches it something about you
 - A blank chat is listed first and *New Chat* reopens it; agent chats get a title from your first words
 - Agent chats show the model and reasoning-effort pickers, the Code Mode switch, the Tasks button and, with the Beta on, the browser panel; sub-agents appear as cards you can open and steer, finished ones move to a history list
 

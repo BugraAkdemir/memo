@@ -79,14 +79,14 @@ Future<void> _openDialog(
                 context: context,
                 builder: (_) => ModelConfigDialog(model: model),
               ),
-              child: const Text('open'),
+              child: const Icon(Icons.play_arrow),
             ),
           ),
         ),
       ),
     ),
   );
-  await tester.tap(find.text('open'));
+  await tester.tap(find.byIcon(Icons.play_arrow));
   await tester.pumpAndSettle();
 }
 

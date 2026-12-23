@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/chat.dart';
 import 'package:memo_flutter/models/curated_models.dart';
 import 'package:memo_flutter/models/gpu_info.dart';

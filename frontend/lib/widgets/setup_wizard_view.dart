@@ -515,9 +515,6 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     agentsOnly: _agentsOnly,
   );
 
-  SetupSnapshot get _snapshot =>
-      _snapshotFor(ref.read(mailAccountsProvider).valueOrNull?.length ?? 0);
-
   /// Steps that have a page. The rules know them all (setup_progress.dart); the
   /// rest join as their pages are built.
   static const _implemented = {

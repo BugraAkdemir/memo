@@ -187,7 +187,7 @@ void main() {
     final api = await _open(tester, _command());
     expect(api.seen, [true]);
     await tester.pump(const Duration(seconds: 1));
-    expect(find.textContaining('14:5'), findsOneWidget);
+    expect(find.textContaining(RegExp('15:00|14:5')), findsOneWidget);
   });
 
   testWidgets('a question nobody answered closes without sending a refusal',

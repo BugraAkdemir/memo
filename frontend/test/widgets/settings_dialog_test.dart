@@ -156,6 +156,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('search looks inside the pages, says why and opens the right section',
+      (tester) async {
+    await _pumpSettingsDialog(tester); // Turkish
+    await tester.enterText(find.byType(TextField), 'hafıza');
+    await tester.pump();
+    expect(
+      find.descendant(of: _railList, matching: find.text(L10n.t('memory'))),
+      findsOneWidget,
+      reason: 'the page is called Bellek, people type hafıza',
+    );
+
+    await tester.enterText(find.byType(TextField), L10n.t('agent_mode_section'));
+    await tester.pump();
+    final hit = find.descendant(
+      of: _railList,
+      matching: find.text(
+        L10n.t('settings_search_match', {'what': L10n.t('agent_mode_section')}),
+      ),
+    );
+    expect(hit, findsOneWidget);
+    await tester.tap(hit);
+    await tester.pump();
+    expect(find.text(L10n.t('memory_section')), findsOneWidget,
+        reason: 'the Features section is open, not the first one');
+    expect(tester.takeException(), isNull);
+  });
+
   // The "stays overflow-free" test above only asserts no RenderFlex
   // assertion fired, which doesn't distinguish this bug from correct
   // behavior — Scaffold silently clips an oversized Dialog child rather

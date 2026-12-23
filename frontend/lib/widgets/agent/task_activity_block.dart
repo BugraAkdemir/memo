@@ -10,6 +10,7 @@ import '../../models/task_list.dart';
 import '../../providers/chat_provider.dart';
 import '../../providers/tasklist_provider.dart';
 import '../../screens/task_detail_screen.dart';
+import '../task_status.dart';
 
 /// Live, in-transcript view of the Self-Driving task bound to the current chat
 /// (v4.6.0). Rendered by ChatMessageList as its last item, styled like an
@@ -228,7 +229,7 @@ class _TaskActivityBlockState extends ConsumerState<TaskActivityBlock>
         const SizedBox(width: 3),
         Text(_fmtDuration(_elapsed),
             style: TextStyle(fontSize: 11, color: c.textDim)),
-        if (t.tokens > 0) ...[
+        if (t.tokens > 0 && t.running) ...[
           const SizedBox(width: 10),
           Tooltip(
             message: L10n.t('task_block_tokens_tip'),
@@ -254,7 +255,7 @@ class _TaskActivityBlockState extends ConsumerState<TaskActivityBlock>
     if (t.awaitingPlan) {
       return (MemoTheme.accent, L10n.t('task_phase_awaiting_plan'));
     }
-    if (t.paused) return (MemoTheme.warningOrange, L10n.t('task_phase_paused'));
+    if (t.paused) return (MemoTheme.warningOrange, taskStatusLabel(t.phase));
     if (_stalled(t)) return (MemoTheme.warningOrange, L10n.t('task_block_maybe_stuck'));
     if (t.phase == 'planning') {
       return (MemoTheme.accent, L10n.t('task_phase_planning'));
@@ -480,7 +481,8 @@ class _TaskActivityBlockState extends ConsumerState<TaskActivityBlock>
     } else if (t.paused) {
       primary = FilledButton.tonal(
         onPressed: () => running.resume(t.listId),
-        child: Text(L10n.t('task_card_resume')),
+        child: Text(L10n.t(
+            isTaskWaiting(t.phase) ? 'task_try_now' : 'task_card_resume')),
       );
     } else if (t.running) {
       primary = OutlinedButton(

@@ -15,6 +15,9 @@ void main() {
       'waiting-user': L10n.t('task_phase_waiting_user'),
       'failed': L10n.t('task_status_failed'),
       'cancelled': L10n.t('task_status_cancelled'),
+      'awaiting-plan-approval': L10n.t('task_phase_awaiting_plan'),
+      'waiting-escalation': L10n.t('task_phase_waiting_connection'),
+      'idle': L10n.t('taskloop_idle'),
       'done': L10n.t('taskloop_done'),
     };
     for (final entry in cases.entries) {
@@ -25,6 +28,12 @@ void main() {
         reason: 'status ${entry.key} should show ${entry.value}',
       );
     }
+  });
+
+  testWidgets('a list with items that did not finish is not called done', (tester) async {
+    await tester.pumpWidget(_wrap(const TaskStatusBadge('done', stuck: 2)));
+    expect(find.textContaining(L10n.t('task_status_partly')), findsOneWidget);
+    expect(taskStatusHint('done', stuck: 2), contains('2'));
   });
 
   testWidgets('taskItemStatusIcon distinguishes done/stuck/running/other', (tester) async {

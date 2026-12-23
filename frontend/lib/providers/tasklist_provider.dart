@@ -79,7 +79,7 @@ class TaskListsNotifier extends AsyncNotifier<List<TaskListInfo>> {
 
   /// Runs [action] and, on failure, surfaces the error via the app-wide
   /// error toast instead of leaving callers with an unhandled Future
-  /// rejection (create/start/stop/delete are all fire-and-forget from the
+  /// rejection (start/stop/retry/delete are all fire-and-forget from the
   /// UI, so this is the only place that reliably sees the error).
   Future<void> _guarded(Future<void> Function() action) async {
     try {
@@ -90,18 +90,20 @@ class TaskListsNotifier extends AsyncNotifier<List<TaskListInfo>> {
     }
   }
 
-  Future<void> createTaskList(
+  /// Throws when the backend refuses the list, so that the form can say why and
+  /// keep what was typed.
+  Future<TaskList> createTaskList(
     String chatId,
     String title,
     List<String> items, {
     String? taskMdPath,
     String? mode,
-  }) {
-    final api = ref.read(apiClientProvider);
-    return _guarded(
-      () => api.createTaskList(chatId, title, items,
-          taskMdPath: taskMdPath, mode: mode),
-    );
+  }) async {
+    final created = await ref.read(apiClientProvider).createTaskList(
+        chatId, title, items,
+        taskMdPath: taskMdPath, mode: mode);
+    await _silentRefresh();
+    return created;
   }
 
   Future<void> deleteTaskList(String id) {
@@ -117,6 +119,11 @@ class TaskListsNotifier extends AsyncNotifier<List<TaskListInfo>> {
   Future<void> stopTaskList(String id) {
     final api = ref.read(apiClientProvider);
     return _guarded(() => api.stopTaskList(id));
+  }
+
+  Future<void> retryTaskList(String id) {
+    final api = ref.read(apiClientProvider);
+    return _guarded(() => api.retryTask(id));
   }
 }
 
@@ -175,6 +182,8 @@ class RunningTasksNotifier extends AsyncNotifier<List<RunningTaskInfo>> {
       _act(() => ref.read(apiClientProvider).pauseTask(id));
   Future<void> resume(String id) =>
       _act(() => ref.read(apiClientProvider).resumeTask(id));
+  Future<void> retry(String id) =>
+      _act(() => ref.read(apiClientProvider).retryTask(id));
   Future<void> cancel(String id) =>
       _act(() => ref.read(apiClientProvider).cancelTask(id));
   Future<void> skip(String id) =>

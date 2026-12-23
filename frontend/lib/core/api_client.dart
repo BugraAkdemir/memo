@@ -3577,6 +3577,9 @@ class MemoApiClient {
   Future<void> pauseTask(String id) async => _dio.post('/api/tasks/$id/pause');
   Future<void> resumeTask(String id) async => _dio.post('/api/tasks/$id/resume');
 
+  /// Runs the items that failed again; finished ones are left alone.
+  Future<void> retryTask(String id) async => _dio.post('/api/tasks/$id/retry');
+
   /// Queues a user note for the next coder/worker turn of a paused task
   /// (v4.6.0 Faz F — messages typed while a task is paused).
   Future<void> addTaskNote(String id, String text) async =>

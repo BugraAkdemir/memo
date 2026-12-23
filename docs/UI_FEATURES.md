@@ -133,9 +133,9 @@
 
 ## 4.1 TASK DETAIL SCREEN (task_detail_screen.dart)
 
-- Self-Driving task list detail view: live phase/progress, plan-approval card (`_PlanApprovalSection`) for planner-mode lists, escalation banner
+- Self-Driving task list detail view: state in words with the reason it stopped, live phase/progress, each item with its result or why it is stuck, plan-approval card (`_PlanApprovalSection`) that appears as soon as the plan is ready
 - Live activity: tool calls, sub-agent turns (`[coder]`/`[analyzer]`/`[reviewer]`/`[test-runner]`), "model is generating" indicator during long silent LLM calls
-- Pause/resume/cancel/skip controls for a running task list
+- Only the controls that fit the state: pause/skip while running, continue, retry unfinished items, try now while waiting; cancelling asks first
 
 ---
 

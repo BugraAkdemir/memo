@@ -337,6 +337,7 @@ func (e *Engine) Start(ctx context.Context, listID string) error {
 	// run() start after Shutdown returned (BUG-SCAN6).
 	e.runWG.Add(1)
 	e.mu.Unlock()
+	e.retry.Cancel(listID) // started by hand while a wait timer was still armed
 
 	if shouldBypass {
 		e.setBypass(true)

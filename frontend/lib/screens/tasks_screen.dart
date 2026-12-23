@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,15 +8,10 @@ import '../models/task_list.dart';
 import '../providers/tasklist_provider.dart';
 import '../providers/chat_provider.dart';
 import '../core/friendly_error.dart';
+import '../widgets/new_task_list_dialog.dart';
+import '../widgets/task_actions.dart';
+import '../widgets/task_status.dart';
 import 'task_detail_screen.dart';
-
-/// Phases where a task list is actively working (v4.4.0 replaced the single
-/// 'running' status with planning/executing plus the waiting-* holds).
-bool _isTaskActive(String status) =>
-    status == 'running' ||
-    status == 'planning' ||
-    status == 'executing' ||
-    status == 'waiting-limit';
 
 class TasksScreen extends ConsumerStatefulWidget {
   /// The agent chat this screen was opened from. Pre-selects that chat as
@@ -32,12 +26,6 @@ class TasksScreen extends ConsumerStatefulWidget {
 }
 
 class _TasksScreenState extends ConsumerState<TasksScreen> {
-  final _titleCtrl = TextEditingController();
-  final _taskMdCtrl = TextEditingController();
-  final _itemCtrls = <TextEditingController>[];
-  String? _dialogChatId;
-  String _dialogMode = 'worker';
-
   /// Captured while the widget is alive so dispose() can stop the poll
   /// without touching `ref` — Riverpod throws "Cannot use ref after the
   /// widget was disposed" from ConsumerState.ref during unmount, which is
@@ -57,11 +45,6 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
   @override
   void dispose() {
     _lists?.stopPolling();
-    _titleCtrl.dispose();
-    _taskMdCtrl.dispose();
-    for (final c in _itemCtrls) {
-      c.dispose();
-    }
     super.dispose();
   }
 
@@ -150,35 +133,34 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                     ),
                   );
                 }
-                // The backend (taskloopRunMu) only allows one list running at
-                // a time, but the UI showed an active Start button on every
-                // idle/paused card regardless — clicking a second one just
-                // produced an unclear rejection error instead of the button
-                // never being clickable in the first place.
-                final anyRunning = lists.any((l) => _isTaskActive(l.status));
                 return ListView.builder(
                   padding: const EdgeInsets.all(16),
                   itemCount: lists.length,
                   itemBuilder: (context, index) {
                     final info = lists[index];
-                    final blocked = anyRunning && !_isTaskActive(info.status);
                     return _TaskListCard(
                       info: info,
-                      startBlocked: blocked,
-                      // Open the full detail screen — it carries the live view
-                      // AND the plan-approval / escalation UI for planexec
-                      // lists. (The old _showDetailDialog modal showed a stale
-                      // "Idle" status and had no way to approve a plan.)
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) =>
-                            TaskDetailScreen(taskListId: info.id, title: info.title),
-                      )),
-                      onStart: () => _startList(info.id),
-                      onStop: () => ref.read(taskListsProvider.notifier).stopTaskList(info.id),
+                      // Lists of different chats run side by side; within one
+                      // chat the backend refuses a second one.
+                      startBlocked: lists.any((other) =>
+                          other.id != info.id &&
+                          other.chatId.isNotEmpty &&
+                          other.chatId == info.chatId &&
+                          isTaskActive(other.status)),
+                      // The detail screen carries the live view, the plan to
+                      // approve, and what became of each item.
+                      onOpen: () => _open(info.id, info.title),
+                      onStart: () => _startList(info.id, info.chatId),
+                      onResume: () => ref
+                          .read(taskListsProvider.notifier)
+                          .startTaskList(info.id),
+                      onRetry: () => ref
+                          .read(taskListsProvider.notifier)
+                          .retryTaskList(info.id),
+                      onPause: () => ref
+                          .read(taskListsProvider.notifier)
+                          .stopTaskList(info.id),
                       onDelete: () => _deleteList(info.id),
-                      onLiveView: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => TaskDetailScreen(taskListId: info.id, title: info.title),
-                      )),
                     );
                   },
                 );
@@ -211,219 +193,26 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
     );
   }
 
-  void _showCreateDialog(List<ChatSession> agentChats) {
-    _titleCtrl.clear();
-    _taskMdCtrl.clear();
-    _dialogMode = 'worker';
-    for (final c in _itemCtrls) {
-      c.dispose();
-    }
-    _itemCtrls.clear();
-    _itemCtrls.add(TextEditingController());
-
-    _dialogChatId = agentChats.any((chat) => chat.id == widget.initialChatId)
-        ? widget.initialChatId
-        : agentChats.first.id;
-
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final c = MemoTheme.of(ctx);
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: c.bgPanel,
-              title: Text(L10n.t('taskloop_new_list')),
-              content: SizedBox(
-                width: 400,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      initialValue: _dialogChatId,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('tasklist_select_chat'),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: agentChats
-                          .map((chat) => DropdownMenuItem(
-                                value: chat.id,
-                                child: Text(chat.title, overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: (value) => setDialogState(() => _dialogChatId = value),
-                    ),
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(L10n.t('tasklist_mode'),
-                          style: TextStyle(fontSize: 12, color: c.textDim)),
-                    ),
-                    const SizedBox(height: 4),
-                    SegmentedButton<String>(
-                      segments: [
-                        ButtonSegment(
-                            value: 'worker',
-                            label: Text(L10n.t('tasklist_mode_worker'),
-                                style: const TextStyle(fontSize: 11))),
-                        ButtonSegment(
-                            value: 'planlayıcı',
-                            label: Text(L10n.t('tasklist_mode_planner'),
-                                style: const TextStyle(fontSize: 11))),
-                      ],
-                      selected: {_dialogMode},
-                      showSelectedIcon: false,
-                      onSelectionChanged: (s) =>
-                          setDialogState(() => _dialogMode = s.first),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _taskMdCtrl,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('tasklist_taskmd_path_hint'),
-                        helperText: L10n.t('tasklist_taskmd_path_help'),
-                        helperMaxLines: 3,
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _titleCtrl,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('tasklist_title_hint'),
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    if (_taskMdCtrl.text.trim().isNotEmpty)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          L10n.t('tasklist_taskmd_items_from_file'),
-                          style: TextStyle(fontSize: 12, color: c.textDim),
-                        ),
-                      )
-                    else ...[
-                      ...List.generate(_itemCtrls.length, (i) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              Text('${i + 1}.', style: TextStyle(color: c.textDim)),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: _itemCtrls[i],
-                                  decoration: InputDecoration(
-                                    hintText: L10n.t('tasklist_item_hint'),
-                                    border: const OutlineInputBorder(),
-                                    isDense: true,
-                                  ),
-                                ),
-                              ),
-                              if (_itemCtrls.length > 1)
-                                IconButton(
-                                  icon: Icon(Icons.remove_circle_outline, size: 18, color: MemoTheme.red),
-                                  onPressed: () {
-                                    _itemCtrls[i].dispose();
-                                    _itemCtrls.removeAt(i);
-                                    setDialogState(() {});
-                                  },
-                                ),
-                            ],
-                          ),
-                        );
-                      }),
-                      TextButton.icon(
-                        onPressed: () {
-                          _itemCtrls.add(TextEditingController());
-                          setDialogState(() {});
-                        },
-                        icon: const Icon(Icons.add, size: 16),
-                        label: Text(L10n.t('tasklist_add_item')),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: Text(L10n.t('cancel')),
-                ),
-                ElevatedButton(
-                  onPressed: () {
-                    final title = _titleCtrl.text.trim();
-                    final taskMdPath = _taskMdCtrl.text.trim();
-                    final items = _itemCtrls
-                        .map((c) => c.text.trim())
-                        .where((t) => t.isNotEmpty)
-                        .toList();
-                    final chatId = _dialogChatId;
-                    if (chatId == null) return;
-                    // With a Task.md path the backend reads the items (and the
-                    // title falls back to the file name); without one we need
-                    // both a title and at least one manual item.
-                    if (taskMdPath.isEmpty && (title.isEmpty || items.isEmpty)) {
-                      return;
-                    }
-                    ref.read(taskListsProvider.notifier).createTaskList(
-                          chatId,
-                          title,
-                          items,
-                          taskMdPath: taskMdPath.isEmpty ? null : taskMdPath,
-                          mode: _dialogMode == 'worker' ? null : _dialogMode,
-                        );
-                    Navigator.of(ctx).pop();
-                  },
-                  child: Text(L10n.t('save')),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    ).then((_) {
-      for (final c in _itemCtrls) {
-        c.dispose();
-      }
-      _itemCtrls.clear();
-    });
+  void _open(String id, String title) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => TaskDetailScreen(taskListId: id, title: title),
+    ));
   }
 
-
-  void _startList(String listId) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        final c = MemoTheme.of(ctx);
-        return AlertDialog(
-          backgroundColor: c.bgPanel,
-          title: Text(L10n.t('taskloop_start_confirm_title')),
-          content: Text(L10n.t('taskloop_start_confirm')),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(L10n.t('cancel')),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                ref.read(taskListsProvider.notifier).startTaskList(listId);
-                Navigator.of(ctx).pop();
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: MemoTheme.green,
-                foregroundColor: Colors.white,
-              ),
-              child: Text(L10n.t('start')),
-            ),
-          ],
-        );
-      },
+  Future<void> _showCreateDialog(List<ChatSession> agentChats) async {
+    final created = await showNewTaskListDialog(
+      context,
+      chats: agentChats,
+      initialChatId: widget.initialChatId,
     );
+    if (created == null || !mounted) return;
+    final (list, start) = created;
+    if (start) await _startList(list.id, list.chatId);
+  }
+
+  Future<void> _startList(String listId, String chatId) async {
+    if (!await confirmTaskStart(context, ref, chatId) || !mounted) return;
+    await ref.read(taskListsProvider.notifier).startTaskList(listId);
   }
 
   void _deleteList(String listId) {
@@ -462,26 +251,31 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
 class _TaskListCard extends StatelessWidget {
   final TaskListInfo info;
   final bool startBlocked;
-  final VoidCallback onTap;
+  final VoidCallback onOpen;
   final VoidCallback onStart;
-  final VoidCallback onStop;
+  final VoidCallback onResume;
+  final VoidCallback onRetry;
+  final VoidCallback onPause;
   final VoidCallback onDelete;
-  final VoidCallback onLiveView;
 
   const _TaskListCard({
     required this.info,
     this.startBlocked = false,
-    required this.onTap,
+    required this.onOpen,
     required this.onStart,
-    required this.onStop,
+    required this.onResume,
+    required this.onRetry,
+    required this.onPause,
     required this.onDelete,
-    required this.onLiveView,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = MemoTheme.of(context);
-    final isRunning = _isTaskActive(info.status);
+    // Why it stopped; the item count alone does not say it.
+    final reason = isTaskWorking(info.status) || info.note.isEmpty
+        ? ''
+        : L10n.t('task_reason', {'e': FriendlyError.describeGeneric(info.note)});
 
     return Card(
       color: c.bgPanel,
@@ -491,7 +285,7 @@ class _TaskListCard extends StatelessWidget {
         side: BorderSide(color: c.borderSoft),
       ),
       child: InkWell(
-        onTap: onTap,
+        onTap: onOpen,
         borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -501,35 +295,18 @@ class _TaskListCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            info.title,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: c.textMain,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (isRunning)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: MemoTheme.accent.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
-                            ),
-                            child: const SizedBox(
-                              width: 10,
-                              height: 10,
-                              child: CircularProgressIndicator(strokeWidth: 1.5),
-                            ),
-                          ),
-                      ],
+                    Text(
+                      info.title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: c.textMain,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
+                    TaskStatusBadge(info.status, stuck: info.stuckCount),
+                    const SizedBox(height: 6),
                     Text(
                       // BUG-PLAN11(b): this card used to show only the item
                       // count ("N/M tamamlandı") — the detail screen and the
@@ -545,30 +322,19 @@ class _TaskListCard extends StatelessWidget {
                       ].join('  ·  '),
                       style: TextStyle(fontSize: 12, color: c.textDim),
                     ),
+                    if (reason.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        reason,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: c.textSecondary),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              if (info.status == 'idle' || info.status == 'paused')
-                IconButton(
-                  icon: Icon(Icons.play_arrow, size: 20,
-                      color: startBlocked ? c.textDim : MemoTheme.green),
-                  onPressed: startBlocked ? null : onStart,
-                  tooltip: startBlocked
-                      ? L10n.t('taskloop_another_running')
-                      : L10n.t('start'),
-                ),
-              if (isRunning) ...[
-                IconButton(
-                  icon: Icon(Icons.speed, size: 20, color: MemoTheme.accent),
-                  onPressed: onLiveView,
-                  tooltip: L10n.t('task_detail_title'),
-                ),
-                IconButton(
-                  icon: Icon(Icons.stop, size: 20, color: MemoTheme.red),
-                  onPressed: onStop,
-                  tooltip: L10n.t('stop'),
-                ),
-              ],
+              ?_nextAction(c),
               IconButton(
                 icon: const Icon(Icons.delete_outline, size: 18),
                 onPressed: onDelete,
@@ -580,5 +346,46 @@ class _TaskListCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// The one obvious next step for a list in this state, or null when nothing is
+  /// left to do.
+  Widget? _nextAction(ThemeColors c) {
+    Widget button(IconData icon, Color color, String key, VoidCallback onPressed,
+            {bool starts = false}) =>
+        IconButton(
+          icon: Icon(icon, size: 20, color: starts && startBlocked ? c.textDim : color),
+          onPressed: starts && startBlocked ? null : onPressed,
+          tooltip:
+              L10n.t(starts && startBlocked ? 'taskloop_another_running' : key),
+        );
+
+    if (isTaskActive(info.status)) {
+      return button(Icons.pause, MemoTheme.warningOrange, 'task_pause', onPause);
+    }
+    switch (info.status) {
+      case 'awaiting-plan-approval':
+        return button(Icons.fact_check_outlined, MemoTheme.accent,
+            'task_card_view_approve_plan', onOpen);
+      case 'paused':
+      case 'waiting-user':
+        return button(
+            Icons.play_arrow, MemoTheme.green, 'task_resume', onResume,
+            starts: true);
+      case 'failed':
+      case 'done':
+        if (info.stuckCount == 0 && info.status == 'done') return null;
+        return button(
+            Icons.refresh,
+            MemoTheme.accent,
+            info.stuckCount > 0 ? 'task_retry_failed' : 'task_start_again',
+            onRetry,
+            starts: true);
+      case 'cancelled':
+        return null;
+      default:
+        return button(Icons.play_arrow, MemoTheme.green, 'start', onStart,
+            starts: true);
+    }
   }
 }

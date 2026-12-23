@@ -54,6 +54,8 @@ func TestInstallers_DownloadTheBuildForThisComputer(t *testing.T) {
 		{"update.sh", "Linux", "x86_64", "/memo.tar.gz"},
 		{"update.sh", "Darwin", "x86_64", "/memo-mac.zip"},
 		{"update.sh", "Linux", "riscv64", ""},
+		{"get-memo-server.sh", "Linux", "aarch64", "/memo_arm.zip"},
+		{"get-memo-server.sh", "Linux", "x86_64", "/memo.tar.gz"},
 	} {
 		t.Run(tc.script+"/"+tc.system+"-"+tc.machine, func(t *testing.T) {
 			f := newFakeComputer(t, tc.system, tc.machine)
@@ -82,9 +84,9 @@ func TestInstallers_DownloadTheBuildForThisComputer(t *testing.T) {
 }
 
 // The app does not run on macOS 13, but its backend may: nobody would notice before the
-// old Memo is gone.
+// old Memo is gone. The server is the same build, and "Update now" refuses there too.
 func TestInstallers_StopOnAMacThatIsTooOld(t *testing.T) {
-	for _, script := range []string{"get-memo.sh", "get-memo-beta.sh", "update.sh"} {
+	for _, script := range []string{"get-memo.sh", "get-memo-beta.sh", "update.sh", "get-memo-server.sh", "get-memo-server-beta.sh"} {
 		for macos, runs := range map[string]bool{"13.7.8": false, "12.0": false, "14.0": true, "26.1": true, "": true} {
 			t.Run(script+"/macOS "+macos, func(t *testing.T) {
 				f := newFakeComputer(t, "Darwin", "arm64")

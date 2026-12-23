@@ -35,7 +35,7 @@ Sunucu, bir ajan bağlayana ya da `memo mcp enable` diyene kadar kapalıdır. Ya
 - stdio: ortamında `MEMO_MCP_TOKEN` ve `MEMO_DATA_DIR` olan `memo mcp` komutu
 - HTTP: `Authorization: Bearer <token>` ile `http://127.0.0.1:8090/mcp`; Memo'nun açık olması gerekir
 
-`memo mcp` bir stdio köprüsüdür: Memo çalışmıyorsa backend'i başlatır, ajan bağlı olduğu sürece ayakta tutar, iş bitince backend kendiliğinden kapanır. Memo yeniden başlasa da (güncelleme, çökme) köprü ayakta kalır: kendiliğinden yeniden bağlanır ve yalnız okuyan çağrıları tekrarlar. Bir şeyi değiştirmiş olabilecek çağrı asla iki kez gönderilmez; ajana gerçekleşmiş de gerçekleşmemiş de olabileceği söylenir. Memo açılırken köprü ajana cevap vermeye başlar, yani yavaş bir ilk açılış "sunucu çalışmıyor" sayılmaz.
+`memo mcp` bir stdio köprüsüdür: Memo çalışmıyorsa backend'i başlatır, ajan bağlı olduğu sürece ayakta tutar, iş bitince backend kendiliğinden kapanır. AppImage'da Memo'yu açmanı bekler: ajanlar programın `~/.memo/bin/memo` içindeki kopyasını kullanır, motorlar ise yalnız AppImage'ın içindedir. Memo yeniden başlasa da (güncelleme, çökme) köprü ayakta kalır: kendiliğinden yeniden bağlanır ve yalnız okuyan çağrıları tekrarlar. Bir şeyi değiştirmiş olabilecek çağrı asla iki kez gönderilmez; ajana gerçekleşmiş de gerçekleşmemiş de olabileceği söylenir. Memo açılırken köprü ajana cevap vermeye başlar, yani yavaş bir ilk açılış "sunucu çalışmıyor" sayılmaz.
 
 ## Ajanın kullanabildikleri (araç grupları)
 

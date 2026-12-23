@@ -189,6 +189,19 @@ jobs:
           [ ! -f "$MEMO_HOME/.env" ] && [ -f "$DIR/.env" ] && cp "$DIR/.env" "$MEMO_HOME/.env"
           [ ! -f "$MEMO_HOME/data/permissions.json" ] && echo '[]' > "$MEMO_HOME/data/permissions.json"
 
+          # Connected agents start `memo mcp` themselves, and an AppImage's own files are gone
+          # when it exits: they use this copy (internal/mcpinstall, memoCommand). An installed
+          # Memo keeps its own there. In the background, and never a reason not to start.
+          if [ -n "${APPIMAGE:-}" ] && [ ! -e "$MEMO_HOME/memo-backend" ]; then
+              (
+                  (
+                      kept="$MEMO_HOME/bin/memo"
+                      cmp -s "$DIR/memo-backend" "$kept" && exit 0
+                      mkdir -p "$MEMO_HOME/bin" && cp "$DIR/memo-backend" "$kept.new" && chmod 755 "$kept.new" && mv -f "$kept.new" "$kept" || rm -f "$kept.new"
+                  ) >/dev/null 2>&1 &
+              )
+          fi
+
           cd "$MEMO_HOME"
           export LD_LIBRARY_PATH="$MEMO_HOME/data/bin:$DIR/lib:$LD_LIBRARY_PATH"
 

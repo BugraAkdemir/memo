@@ -35,7 +35,7 @@ The server is off until you connect an agent or run `memo mcp enable`. It accept
 - stdio: the command `memo mcp` with `MEMO_MCP_TOKEN` and `MEMO_DATA_DIR` in its environment
 - HTTP: `http://127.0.0.1:8090/mcp` with `Authorization: Bearer <token>`; Memo has to be running
 
-`memo mcp` is a stdio bridge: if Memo is not running it starts the backend, keeps it alive while the agent is connected, and the backend stops on its own afterwards. It survives a restart of Memo (an update, a crash): it reconnects by itself and repeats calls that only read. A call that may have changed something is never sent twice; the agent is told that it may or may not have been carried out. While Memo is starting the bridge already answers the agent, so a slow first start does not count as a failed server.
+`memo mcp` is a stdio bridge: if Memo is not running it starts the backend, keeps it alive while the agent is connected, and the backend stops on its own afterwards. With the AppImage it waits until you open Memo: agents use a copy of the program in `~/.memo/bin/memo`, and the engines are only in the AppImage. It survives a restart of Memo (an update, a crash): it reconnects by itself and repeats calls that only read. A call that may have changed something is never sent twice; the agent is told that it may or may not have been carried out. While Memo is starting the bridge already answers the agent, so a slow first start does not count as a failed server.
 
 ## What an agent can use (tool groups)
 

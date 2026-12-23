@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../providers/agent_provider.dart' show waitingPermissionsProvider;
 import '../providers/chat_provider.dart'
     show apiClientProvider, currentClientIdProvider;
 import '../providers/mascot_provider.dart';
@@ -145,6 +146,13 @@ class _TrayControllerState extends ConsumerState<TrayController>
     await trayManager.setContextMenu(
       Menu(
         items: [
+          if (ref.read(waitingPermissionsProvider) > 0) ...[
+            MenuItem(
+              label: L10n.t('tray_agent_waiting'),
+              onClick: (_) => _showWindow(),
+            ),
+            MenuItem.separator(),
+          ],
           MenuItem(label: L10n.t('tray_open'), onClick: (_) => _showWindow()),
           MenuItem.separator(),
           MenuItem(label: modelLabel, disabled: true),
@@ -171,6 +179,29 @@ class _TrayControllerState extends ConsumerState<TrayController>
     if (!mounted || _quitting) return;
     await windowManager.show();
     await windowManager.focus();
+  }
+
+  /// The agent asks something and Memo is not in front: bring the question where
+  /// it can be seen. A hidden or minimized window comes back without taking the
+  /// keyboard where the platform allows that; for a covered one the desktop
+  /// decides how to announce it (a flashing taskbar button, a notice). On macOS a
+  /// covered window stays put: raising it would pull the keyboard away.
+  Future<void> _announceQuestion() async {
+    if (!mounted || _quitting) return;
+    try {
+      if (await windowManager.isFocused()) return;
+      if (!await windowManager.isVisible()) {
+        await windowManager.show(inactive: true);
+      } else if (await windowManager.isMinimized()) {
+        await windowManager.restore();
+      } else if (!Platform.isMacOS) {
+        await windowManager.focus();
+      }
+    } on PlatformException catch (error, stack) {
+      _logTrayFailure(error, stack);
+    } on MissingPluginException catch (error, stack) {
+      _logTrayFailure(error, stack);
+    }
   }
 
   Future<void> _quit() async {
@@ -327,6 +358,10 @@ class _TrayControllerState extends ConsumerState<TrayController>
       // mascot's own hover close button (mascot_provider.dart's
       // onWindowsChanged listener is what notices that last one).
       ref.listen(mascotWindowProvider, (_, _) => _rebuildMenu());
+      ref.listen<int>(waitingPermissionsProvider, (before, now) {
+        _rebuildMenu();
+        if (now > (before ?? 0)) unawaited(_announceQuestion());
+      });
     }
     return widget.child;
   }

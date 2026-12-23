@@ -66,7 +66,25 @@ var tr = map[string]string{
 	"permission_ask":            "%s %s bu işlemi yapmak istiyor: %s",
 	"permission_prompt_simple":  "İzin ver mi? [y/n] ",
 	"permission_prompt_session": "İzin ver mi? [y = bir kere, a = bu oturum boyunca, n = hayır] ",
+	"permission_always_command": "k = bu komuta bu projede hep izin ver (Ayarlar > Ajan İzinleri'nden kaldırılır)",
+	"permission_always_tool":    "k = bu araca bu projede hep izin ver (Ayarlar > Ajan İzinleri'nden kaldırılır)",
+	"permission_preview_cut":    "[%d satır daha var]",
+	"permission_closed":         "Bu soru artık açık değil: süresi doldu ya da başka yerden cevaplandı.",
 	"friendly_no_model_error":   "Önce bir model başlatmalısın: /model <isim> ile yerel bir model, ya da /connect ile harici bir sağlayıcı bağla. Yüklü modelleri görmek için /models yaz.",
+
+	// commands.go: the state of a task list
+	"taskstatus_idle":                   "başlamadı",
+	"taskstatus_planning":               "planlanıyor",
+	"taskstatus_executing":              "çalışıyor",
+	"taskstatus_running":                "çalışıyor",
+	"taskstatus_waiting_limit":          "sağlayıcı limitini bekliyor, kendisi sürdürecek",
+	"taskstatus_waiting_user":           "seni bekliyor",
+	"taskstatus_paused":                 "duraklatıldı",
+	"taskstatus_done":                   "bitti",
+	"taskstatus_failed":                 "başarısız",
+	"taskstatus_cancelled":              "iptal edildi",
+	"taskstatus_awaiting_plan_approval": "plan onayını bekliyor",
+	"taskstatus_waiting_escalation":     "bağlantıyı bekliyor",
 
 	// menu.go
 	"menu_footer_hint": "↑↓ gezin · Enter seç · Esc iptal",
@@ -84,7 +102,7 @@ var tr = map[string]string{
 	"cmd_gui_hint":              "masaüstü uygulamasını aç",
 	"cmd_clear_hint":            "sohbeti temizle, yeni bir sohbet başlat",
 	"cmd_session_hint":          "bu projedeki sohbetler arasında geç",
-	"cmd_tasklist_hint":         "görev listelerini yönet (list/create/start/stop/delete/show)",
+	"cmd_tasklist_hint":         "görev listelerini yönet (list/create/start/retry/stop/delete/show)",
 	"cmd_mail_hint":             "e-posta gelen kutusu, okuma, arama ve senkronizasyon",
 	"cmd_twin_hint":             "dijital ikiz durumu, bekleyen onaylar, kişiler, sözler ve günlük",
 	"cmd_remote_hint":           "ngrok ile uzak erişim tüneli aç",
@@ -232,15 +250,17 @@ var tr = map[string]string{
 	"tasklist_rounds_suffix":         " (%d tur)",
 	"tasklist_start_usage":           "Kullanım: /tasklist start <id>",
 	"tasklist_started":               "Görev listesi başlatıldı. Duraklatmak için /tasklist stop ",
+	"tasklist_retry_usage":           "Kullanım: /tasklist retry <id>",
+	"tasklist_retried":               "Bitmeyen maddeler yeniden deneniyor.",
 	"tasklist_stop_usage":            "Kullanım: /tasklist stop <id>",
 	"tasklist_stopped":               "Görev listesi durduruldu.",
 	"tasklist_delete_usage":          "Kullanım: /tasklist delete <id>",
 	"tasklist_deleted":               "Görev listesi silindi.",
-	"tasklist_usage_general":         "Kullanılabilir: /tasklist list|create|show|start|stop|delete",
+	"tasklist_usage_general":         "Kullanılabilir: /tasklist list|create|show|start|retry|stop|delete",
 	"tasklist_none_yet":              "Henüz görev listesi yok. Oluşturmak için: /tasklist create <başlık> <maddeler>",
 	"tasklist_lists_title":           "Görev Listeleri",
 	"tasklist_lists_header":          "%s (%d liste)\n",
-	"tasklist_interactive_footer":    "\nKomutlar: /tasklist list | create <başlık> <maddeler> | show <id> | start <id> | stop <id> | delete <id>",
+	"tasklist_interactive_footer":    "\nKomutlar: /tasklist list | create <başlık> <maddeler> | show <id> | start <id> | retry <id> | stop <id> | delete <id>",
 	"mail_no_accounts":               "Bağlı e-posta hesabı yok.",
 	"mail_accounts_header":           "E-posta Hesapları:",
 	"mail_stats_line":                "  İzleyici: %d işlendi · %d spam · %d tanıtım · %d güvenlik engeli",
@@ -292,6 +312,7 @@ var tr = map[string]string{
   /tasklist create <başlık> <maddeler>    yeni görev listesi oluşturur
   /tasklist show <id>                     liste detaylarını gösterir
   /tasklist start <id>                    görev listesini başlatır (otomatik çalışma)
+  /tasklist retry <id>                    bitmeyen maddeleri yeniden dener
   /tasklist stop <id>                     çalışan listeyi durdurur
   /tasklist delete <id>                   görev listesini siler
   /mail [inbox|read|search|sync]          e-posta gelen kutusunu, mesajları ve aramayı yönetir
@@ -323,7 +344,25 @@ var en = map[string]string{
 	"permission_ask":            "%s %s wants to do this: %s",
 	"permission_prompt_simple":  "Allow? [y/n] ",
 	"permission_prompt_session": "Allow? [y = once, a = for this session, n = no] ",
+	"permission_always_command": "k = always allow this command in this project (remove it in Settings > Agent Permissions)",
+	"permission_always_tool":    "k = always allow this tool in this project (remove it in Settings > Agent Permissions)",
+	"permission_preview_cut":    "[%d more lines]",
+	"permission_closed":         "This question is no longer open: its time ran out or it was answered elsewhere.",
 	"friendly_no_model_error":   "You need to start a model first: /model <name> for a local model, or /connect for an external provider. Type /models to see what's installed.",
+
+	// commands.go: the state of a task list
+	"taskstatus_idle":                   "not started",
+	"taskstatus_planning":               "planning",
+	"taskstatus_executing":              "working",
+	"taskstatus_running":                "working",
+	"taskstatus_waiting_limit":          "waiting for the provider, goes on by itself",
+	"taskstatus_waiting_user":           "waiting for you",
+	"taskstatus_paused":                 "paused",
+	"taskstatus_done":                   "finished",
+	"taskstatus_failed":                 "failed",
+	"taskstatus_cancelled":              "cancelled",
+	"taskstatus_awaiting_plan_approval": "waiting for your approval of the plan",
+	"taskstatus_waiting_escalation":     "waiting for a connection",
 
 	// menu.go
 	"menu_footer_hint": "↑↓ navigate · Enter select · Esc cancel",
@@ -340,7 +379,7 @@ var en = map[string]string{
 	"cmd_gui_hint":              "open the desktop app",
 	"cmd_clear_hint":            "clear the chat, start a new one",
 	"cmd_session_hint":          "switch between this project's chats",
-	"cmd_tasklist_hint":         "manage task lists (list/create/start/stop/delete/show)",
+	"cmd_tasklist_hint":         "manage task lists (list/create/start/retry/stop/delete/show)",
 	"cmd_mail_hint":             "email inbox, reading, search, and sync",
 	"cmd_twin_hint":             "digital twin status, pending approvals, contacts, commitments, and log",
 	"cmd_remote_hint":           "open a remote-access tunnel via ngrok",
@@ -485,15 +524,17 @@ var en = map[string]string{
 	"tasklist_rounds_suffix":         " (%d rounds)",
 	"tasklist_start_usage":           "Usage: /tasklist start <id>",
 	"tasklist_started":               "Task list started. Pause it with /tasklist stop ",
+	"tasklist_retry_usage":           "Usage: /tasklist retry <id>",
+	"tasklist_retried":               "Trying the unfinished items again.",
 	"tasklist_stop_usage":            "Usage: /tasklist stop <id>",
 	"tasklist_stopped":               "Task list stopped.",
 	"tasklist_delete_usage":          "Usage: /tasklist delete <id>",
 	"tasklist_deleted":               "Task list deleted.",
-	"tasklist_usage_general":         "Available: /tasklist list|create|show|start|stop|delete",
+	"tasklist_usage_general":         "Available: /tasklist list|create|show|start|retry|stop|delete",
 	"tasklist_none_yet":              "No task lists yet. Create one with: /tasklist create <title> <items>",
 	"tasklist_lists_title":           "Task Lists",
 	"tasklist_lists_header":          "%s (%d lists)\n",
-	"tasklist_interactive_footer":    "\nCommands: /tasklist list | create <title> <items> | show <id> | start <id> | stop <id> | delete <id>",
+	"tasklist_interactive_footer":    "\nCommands: /tasklist list | create <title> <items> | show <id> | start <id> | retry <id> | stop <id> | delete <id>",
 	"mail_no_accounts":               "No connected email accounts.",
 	"mail_accounts_header":           "Email Accounts:",
 	"mail_stats_line":                "  Watcher: %d processed · %d spam · %d promo · %d security blocked",
@@ -545,6 +586,7 @@ var en = map[string]string{
   /tasklist create <title> <items>        creates a new task list
   /tasklist show <id>                     shows a list's details
   /tasklist start <id>                    starts a task list (runs automatically)
+  /tasklist retry <id>                    tries the unfinished items again
   /tasklist stop <id>                     stops a running list
   /tasklist delete <id>                   deletes a task list
   /mail [inbox|read|search|sync]          manages email inbox, messages, and search

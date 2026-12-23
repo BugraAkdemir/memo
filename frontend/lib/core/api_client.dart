@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import 'l10n.dart';
 import 'sse_stream.dart';
+import '../models/agent.dart';
 import '../models/browser_frame.dart';
 import '../models/browser_install_progress.dart';
 import '../models/chat.dart';
@@ -2620,12 +2621,37 @@ class MemoApiClient {
     await _dio.put('/api/agent/on-demand-tools', data: {'enabled': enabled});
   }
 
-  /// Send permission response.
-  Future<void> handleAgentPermission(String requestId, String policy) async {
+  /// Send permission response. [reason] is what the person wrote next to a
+  /// refusal; the agent reads it.
+  Future<void> handleAgentPermission(
+    String requestId,
+    String policy, {
+    String reason = '',
+  }) async {
     await _dio.post(
       '/api/agent/permission',
-      data: {'request_id': requestId, 'policy': policy},
+      data: {
+        'request_id': requestId,
+        'policy': policy,
+        if (reason.isNotEmpty) 'reason': reason,
+      },
     );
+  }
+
+  /// Tells the backend that the question is in front of a person, so it waits
+  /// longer. Returns how many seconds are left.
+  Future<int?> agentPermissionSeen(
+    String requestId, {
+    required bool visible,
+  }) async {
+    final res = await _dio.post(
+      '/api/agent/permission/seen',
+      data: {'request_id': requestId, 'visible': visible},
+    );
+    final data = res.data;
+    return data is Map && data['wait_secs'] is int
+        ? data['wait_secs'] as int
+        : null;
   }
 
   /// Get persistent agent permissions.
@@ -2647,9 +2673,63 @@ class MemoApiClient {
     await _dio.delete('/api/agent/permissions');
   }
 
-  /// Undo the last agent file edit.
-  Future<void> undoAgentEdit() async {
-    await _dio.post('/api/agent/undo');
+  /// The last file change the agent made in [chatId], or null when there is none.
+  Future<AgentUndoInfo?> peekAgentUndo(String chatId) async {
+    try {
+      final res = await _dio.get(
+        '/api/agent/undo',
+        queryParameters: {'chat_id': chatId},
+      );
+      return AgentUndoInfo.fromJson(_guard<Map<String, dynamic>>(res.data));
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Takes back the change [id] of [chatId]. A file that was changed since is not
+  /// overwritten; [keepBoth] writes the earlier version next to it.
+  Future<AgentUndoInfo> undoAgentEdit(
+    String chatId,
+    String id, {
+    bool keepBoth = false,
+  }) async {
+    final res = await _dio.post(
+      '/api/agent/undo',
+      data: {'chat_id': chatId, 'id': id, 'keep_both': keepBoth},
+    );
+    return AgentUndoInfo.fromJson(_guard<Map<String, dynamic>>(res.data));
+  }
+
+  /// What the agent turn [turnId] of [chatId] changed, with the changed lines.
+  Future<List<AgentFileChange>> agentTurnChanges(
+    String chatId,
+    String turnId,
+  ) async {
+    final res = await _dio.get(
+      '/api/agent/changes',
+      queryParameters: {'chat_id': chatId, 'turn_id': turnId},
+    );
+    return AgentFileChange.listFromJson(res.data);
+  }
+
+  /// Puts these files (or only [name]) back to how they were before the turn.
+  /// Files that were changed after it are left alone and returned as kept.
+  Future<({List<String> restored, List<String> kept})> undoAgentTurn(
+    String chatId,
+    String turnId, {
+    String name = '',
+  }) async {
+    final res = await _dio.post(
+      '/api/agent/changes',
+      data: {'chat_id': chatId, 'turn_id': turnId, 'name': name},
+    );
+    final data = res.data;
+    List<String> names(String key) => [
+          if (data is Map && data[key] is List)
+            for (final n in data[key] as List) '$n',
+        ];
+    return (restored: names('restored'), kept: names('kept'));
   }
 
   /// Get auto-permission mode (Shift+Tab).
@@ -3552,6 +3632,9 @@ class MemoApiClient {
 
   Future<void> pauseTask(String id) async => _dio.post('/api/tasks/$id/pause');
   Future<void> resumeTask(String id) async => _dio.post('/api/tasks/$id/resume');
+
+  /// Runs the items that failed again; finished ones are left alone.
+  Future<void> retryTask(String id) async => _dio.post('/api/tasks/$id/retry');
 
   /// Queues a user note for the next coder/worker turn of a paused task
   /// (v4.6.0 Faz F — messages typed while a task is paused).

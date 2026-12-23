@@ -209,13 +209,18 @@ Memo acts as an AI agent with full computer control:
 - **Danger Level System:** `safe` (auto-allowed), `medium` (prompt user), `dangerous` (prompt + delay)
 
 ### Permission System
+- **The question shows what will happen:** the whole command and its folder, or the file and its changed lines with real counts. What is shortened says so and opens with a tap.
+- **Answers:** allow once, always allow (this command, or this file tool, in this project; removable in Settings › Agent Permissions), deny, deny and say why (the agent reads it). Sending messages, deleting files and leaving the project are asked every time.
+- **No answer means "not now":** the agent is told and goes on without the step. A question on screen waits 15 minutes, behind a hidden window 5, unseen 60 seconds; that time does not count against the turn. The desktop window comes forward and the tray menu says that Memo waits; a phone gets a notification.
+- **Changes card:** a reply that changed files ends with the list of them (lines added and removed); the differences open with a tap, and all of it or one file can be taken back.
+- **Undo is per chat:** it names the file and asks first, never overwrites a file that was changed since (you can keep both), and also brings back deleted files and folders. Shell commands are not covered.
 - **6 Policy Types:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever
 - **Session Persistence:** Permissions stored in `data/permissions.json`
 - **Arg Hashing:** SHA-256 hashing for permission matching
 
 ### Security Sandbox
 - **Path Traversal Protection:** Symlink resolution, `..` blocking, project root confinement
-- **Command Blacklist:** 43 dangerous patterns blocked (`rm -rf /`, `sudo`, fork bombs, etc. — grown from an earlier "23")
+- **Blocked commands:** programs that can ruin the computer never run (`rm -rf /`, `sudo`, `mkfs`, `shutdown`, inline code, fork bombs …) and Memo says why in a sentence. What counts is the program a line runs, not a word in it: `dart format lib` or `grep -rn shutdown .` are ordinary work; Windows-only rules apply on Windows
 - **Rate Limiting:** 30 tool calls/minute, 5s cooldown per command
 
 ### Agent Pipeline
@@ -237,8 +242,8 @@ Memo acts as an AI agent with full computer control:
 ### Code Mode: Plan / Auto / Build (new in v4.5.0)
 Code Mode used to be a single on/off switch. It's now three presets, cycled with **Ctrl+Tab** in the message box (or a tap on the chip in the bottom engine strip), each with its own editable system prompt (Settings):
 - **Plan** — investigates the codebase and writes a concrete, step-by-step plan without touching a single file. The plan is saved to disk (`data/plans/<project>/plan.md`, via the dedicated `save_code_plan` tool — sandboxed outside the project directory), and once ready Memo asks in plain chat whether to move on to Build or Auto.
-- **Auto** — today's familiar Code Mode: file edits still go through a quick confirm.
-- **Build** — the fast lane: file edits and `run_command` calls run without waiting.
+- **Auto** — the default for a project chat: files are edited without asking (each change can be undone); commands and deletes are asked about.
+- **Build** — the fast lane: `run_command` runs without asking too. A command that leaves the project folder (`cd ..`, a bare `cd`, an outside path), deletes a folder, discards unsaved Git work or runs hidden text (`eval`, a pipe into a shell) is still asked about. This is a guard, not a sandbox: a script it starts can do anything you can.
 - If the global auto-permission toggle is already on when a plan finishes, Memo skips the question and chains straight into Build **within the same reply** (one SSE stream, no second round trip) instead of waiting for an answer.
 
 ### Project folders: `.memo/`, a memory of their own, project skills (new)
@@ -255,6 +260,7 @@ An unattended, multi-step task runner built on top of Agent Mode — you hand it
 - **Sub-agent orchestration.** A large or clearly-parallel item can split into up to 3 sub-agents: exactly one write-capable `coder` runs first, then up to 3 read-only `analyzer`/`reviewer`/`test-runner` sub-agents run in true parallel and their results feed a chief review.
 - **Live activity in the task card.** Tool calls, sub-agent turns (`[coder]`/`[analyzer]`/…), "model is generating" during long silent LLM calls, and slow-tool "starting…" lines stream into a live in-app card as the loop runs.
 - **Resilience, not silent failure.** A busy chat queues and retries instead of killing the task instantly; a rate-limited provider waits and resumes from the same item, never restarts the list; a transient fault gets an escalating retry (5 then 10 minutes) before the item is parked for the user; an auth/config fault parks the list in a waiting-user state rather than looping forever. Every terminal state notifies (chat message + push), by design.
+- **A list explains itself.** Every list says in words how it is doing and why it stopped; its page shows each item with what was done or why it is stuck, and offers one next step: approve the plan, continue, or retry the unfinished items (finished ones are left alone). Lists of different chats run side by side; one chat runs one list at a time.
 - **Pause/resume from chat.** `pause_task`/`resume_task` let the model itself pause a running task and resume it from the same step, carrying forward whatever the user typed while it was paused.
 - **Known open gaps** (see `BUG_REPORT.md`, `BUG-PLAN9`/`10`/`11`/`12`): plan approval is Tasks-tab-only for now (not inline in chat), the chat model can't yet read a *running* task's live status (risk of a confidently wrong "it's broken" narrative if asked mid-run), and step/item counters can disagree across screens after an escalation splits a step.
 

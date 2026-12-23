@@ -3,10 +3,13 @@ package webserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
+
+	"memo/internal/taskloop"
 )
 
 // GET /api/tasks/running — live view of every executing task list.
@@ -75,7 +78,7 @@ func (s *Server) handleTasksEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// POST /api/tasks/{id}/{pause|resume|cancel|skip|inject}
+// POST /api/tasks/{id}/{pause|resume|retry|cancel|skip|inject|note}
 func (s *Server) handleTaskControlByID(w http.ResponseWriter, r *http.Request) {
 	if s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusMethodNotAllowed)
@@ -101,23 +104,29 @@ func (s *Server) handleTaskControlByID(w http.ResponseWriter, r *http.Request) {
 	case "resume":
 		if err := s.fullBridge.StartTaskList(context.Background(), id); err != nil {
 			// Already running → benign no-op, not a 500.
-			if strings.Contains(err.Error(), "zaten çalışıyor") {
+			if errors.Is(err, taskloop.ErrAlreadyRunning) {
 				writeJSON(w, map[string]string{"status": "running"})
 				return
 			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]string{"status": "running"})
+	case "retry":
+		if err := s.fullBridge.RetryTaskList(context.Background(), id); err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "running"})
 	case "cancel":
 		if err := s.fullBridge.CancelTaskList(id); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "cancelled"})
 	case "skip":
 		if err := s.fullBridge.SkipCurrentItem(id); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "skipped"})
@@ -131,7 +140,7 @@ func (s *Server) handleTaskControlByID(w http.ResponseWriter, r *http.Request) {
 		}
 		reply, err := s.fullBridge.InjectTaskMessage(r.Context(), id, body.Text)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"reply": reply})
@@ -144,7 +153,7 @@ func (s *Server) handleTaskControlByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.AddTaskResumeNote(id, body.Text); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		writeJSON(w, map[string]string{"status": "noted"})

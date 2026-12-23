@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"memo/internal/agent/tools"
 	"memo/internal/config"
@@ -30,6 +31,8 @@ type PermissionRequest struct {
 	ID    string
 	Event AgentEvent
 	ResCh chan PermissionPolicy
+	// deadline is guarded by Executor.mu; MarkPermissionSeen moves it.
+	deadline time.Time
 }
 
 // AgentLogEntry represents an execution step for auditing.
@@ -62,6 +65,9 @@ type Executor struct {
 
 	mu           sync.Mutex
 	pendingPerms map[string]*PermissionRequest
+	// denyReasons holds what a person wrote with a refusal until the run reads it.
+	denyReasons map[string]string
+	permWait    time.Duration // first wait of a question; 0 = permissionWait (tests shorten it)
 	// logs holds the most recent entries in memory (see logEvent's H10 doc
 	// comment for why they're also written to auditLogFile) — a cap here
 	// is fine precisely because the file is now the durable copy; nothing
@@ -424,6 +430,9 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 	pipeline.bypassPermissions = e.GetBypassPermissions()
 	pipeline.autoPermission = e.GetAutoPermission()
 	pipeline.autoPermissionFn = e.GetAutoPermission
+	pipeline.denyReason = e.takeDenyReason
+	pipeline.sessionID = sessionID
+	pipeline.turnID = generateID()
 	// What THIS client asked for on this request beats the backend-wide flags
 	// (see ClientOptions): the REPL and the desktop app share a backend.
 	co := clientOptionsFromCtx(ctx)
@@ -443,19 +452,19 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 	// reaches the client: a fast client (a script, the web UI under load, a CI
 	// runner) can answer within microseconds, and an answer that arrives before
 	// the request exists is rejected with "not found or already answered" while
-	// the agent keeps waiting out its 60s timeout. ExecuteToolCall already orders
+	// the agent keeps waiting out its timeout. ExecuteToolCall already orders
 	// it this way (registerPending before emitting); this path did the reverse,
 	// emitting from the pipeline and only registering when waitFn ran.
 	var (
 		earlyMu sync.Mutex
-		early   = map[string]<-chan PermissionPolicy{}
+		early   = map[string]*PermissionRequest{}
 	)
 
 	wrappedOnEvent := func(ev AgentEvent) {
 		if ev.Type == EventPermissionRequest && ev.RequestID != "" {
-			ch := e.registerPending(ev.RequestID, ev)
+			req := e.registerPending(ev.RequestID, ev)
 			earlyMu.Lock()
-			early[ev.RequestID] = ch
+			early[ev.RequestID] = req
 			earlyMu.Unlock()
 		}
 		// Log the event
@@ -469,18 +478,17 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 
 	waitFn := func(requestID string, ev AgentEvent) (PermissionPolicy, error) {
 		earlyMu.Lock()
-		resCh, ok := early[requestID]
+		req, ok := early[requestID]
 		delete(early, requestID)
 		earlyMu.Unlock()
 		if !ok { // the event was not routed through wrappedOnEvent: register now
-			resCh = e.registerPending(requestID, ev)
+			req = e.registerPending(requestID, ev)
 		}
 		defer e.unregisterPending(requestID)
 
-		// Auto-deny after 60 seconds if the user doesn't respond.
-		policy, err := e.awaitPermission(ctx, resCh)
-		if err != nil && ctx.Err() == nil {
-			logx.Printf("AGENT: permission request %s timed out (60s), auto-denied", requestID)
+		policy, err := e.awaitPermission(ctx, req)
+		if errors.Is(err, ErrPermissionTimeout) {
+			logx.Printf("AGENT: permission request %s was not answered; the agent goes on without it", requestID)
 		}
 		return policy, err
 	}
@@ -498,11 +506,14 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 
 // HandlePermissionResponse routes the user's permission response to the waiting pipeline.
 func (e *Executor) HandlePermissionResponse(requestID string, policy PermissionPolicy) error {
+	if !ValidPolicy(policy) {
+		return fmt.Errorf("unknown permission answer %q", policy)
+	}
 	e.mu.Lock()
 	req, ok := e.pendingPerms[requestID]
 	if !ok {
 		e.mu.Unlock()
-		return fmt.Errorf("permission request %s not found or already answered", requestID)
+		return fmt.Errorf("permission request %s: %w", requestID, ErrPermissionClosed)
 	}
 	// Delete before sending: if this function is called a second time for the
 	// same request (e.g. user double-taps), it will get "not found" instead of
@@ -602,7 +613,7 @@ func (e *Executor) getLoopBounds() (maxIters, maxContinuations int) {
 // Turning it ON also resolves every permission request that is currently
 // waiting for an answer: the user's whole intent when they flip auto-permission
 // while a prompt is on screen is "stop asking me — including this one". Without
-// this the on-screen dialog just sat there until its 60s auto-deny, because the
+// this the on-screen dialog just sat there until its time ran out, because the
 // pipeline goroutine had already committed to blocking on that request's
 // channel before the toggle flipped (BUG-PERM auto-permission: "açıkken neden
 // hâlâ soruyor").
@@ -640,17 +651,25 @@ func (e *Executor) ClearAgentPermissions() {
 	e.permissions.ClearAll()
 }
 
-// UndoLast reverts the last agent edit.
-func (e *Executor) UndoLast() error {
+// PeekUndo describes the last file change of a chat ("" = of any chat).
+func (e *Executor) PeekUndo(sessionID string) (UndoInfo, error) {
 	if e.backup == nil {
-		return fmt.Errorf("backup manager not initialized")
+		return UndoInfo{}, ErrNothingToUndo
 	}
-	return e.backup.UndoLast()
+	return e.backup.PeekUndo(sessionID)
+}
+
+// Undo takes back the last file change of a chat; see BackupManager.Undo.
+func (e *Executor) Undo(sessionID, wantID string, keepBoth bool) (UndoInfo, error) {
+	if e.backup == nil {
+		return UndoInfo{}, ErrNothingToUndo
+	}
+	return e.backup.Undo(sessionID, wantID, keepBoth)
 }
 
 func (e *Executor) logEvent(sessionID string, ev AgentEvent) {
 	if ev.Type == EventPermissionRequest || ev.Type == EventFinalResponse ||
-		ev.Type == EventNarrationDelta || ev.Type == EventNarration {
+		ev.Type == EventNarrationDelta || ev.Type == EventNarration || ev.Type == EventFileChanges {
 		return // we only log tool executions (results/errors); model text is not an audit event
 	}
 

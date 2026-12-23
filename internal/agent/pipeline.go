@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"memo/internal/agent/tools"
 	"memo/internal/beta"
@@ -38,6 +39,25 @@ type AgentEvent struct {
 	DurationMs  int64           `json:"duration_ms,omitempty"`
 	Content     string          `json:"content,omitempty"`
 	Preview     string          `json:"preview,omitempty"`
+
+	// Cwd to WaitSecs are set on permission_request only.
+
+	// Cwd is the folder the tool works in.
+	Cwd string `json:"cwd,omitempty"`
+	// Risk is why the call is asked about (tools.RiskOutside and friends) and
+	// RiskDetail the path or command that stood out.
+	Risk       string `json:"risk,omitempty"`
+	RiskDetail string `json:"risk_detail,omitempty"`
+	// Remember says what "always allow" would cover: "command", "tool", or ""
+	// when it is not offered (RememberScope).
+	Remember string `json:"remember,omitempty"`
+	// WaitSecs is how long the question waits unless a client says somebody is
+	// looking at it (Executor.MarkPermissionSeen).
+	WaitSecs int `json:"wait_secs,omitempty"`
+
+	// TurnID and Files are set on file_changes only (see changes.go).
+	TurnID string       `json:"turn_id,omitempty"`
+	Files  []FileChange `json:"files,omitempty"`
 }
 
 // AgentProvider is an interface that wraps ChatCompletion.
@@ -94,6 +114,17 @@ type Pipeline struct {
 	activeSkills         map[string]bool
 	chatSubAgentsEnabled bool
 	delegatedPermissions bool
+
+	// sessionID and turnID say whose file changes the backups are (undo is per
+	// chat). Set by the Executor; empty in a run without a chat.
+	sessionID string
+	turnID    string
+	// changes lists the files this turn changed so far (reportChanges).
+	changes []FileChange
+
+	// denyReason returns what the person wrote when they refused requestID
+	// ("" = nothing). Set by the Executor.
+	denyReason func(requestID string) string
 }
 
 // NewPipeline creates a new agent execution pipeline.
@@ -569,9 +600,15 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 				// Check Permission
 				permRes := p.permissions.Check(toolName, args, toolDef.DangerLevel, basePath)
 				explicitlyDenied := !permRes.Allowed && !permRes.NeedPrompt
+				risk := commandRisk(toolName, args, basePath)
+				if permRes.Allowed && !permRes.Exact && risk.Kind != "" {
+					// "Allow commands in this session" and prefix rules were given for
+					// everyday commands, not for leaving the project or wiping a folder.
+					permRes = PermissionResult{NeedPrompt: true}
+				}
 
 				// Sistem yönetimi modunda izin ekranı çıkmaz — tüm tool'lar otomatik onaylanır.
-				if p.bypassPermissions {
+				if p.bypassPermissions && !explicitlyDenied {
 					logx.Printf("AGENT: [BYPASS] auto-approving %q (system management mode; prompt_required=%v)", toolName, permRes.NeedPrompt)
 					permRes.NeedPrompt = false
 					permRes.Allowed = true
@@ -588,7 +625,7 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 				if p.autoPermissionOverride != nil {
 					autoNow = *p.autoPermissionOverride
 				}
-				if autoNow {
+				if autoNow && !explicitlyDenied {
 					logx.Printf("AGENT: [AUTO] auto-approving %q (auto-permission mode; prompt_required=%v)", toolName, permRes.NeedPrompt)
 					permRes.NeedPrompt = false
 					permRes.Allowed = true
@@ -606,7 +643,9 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 				// (BUG-SCAN3), and build's run_command is Dangerous, not Medium —
 				// so membership in the resolved set is the only thing that matters
 				// here. Everything outside it still prompts, in every sub-mode.
-				if permRes.NeedPrompt && codeModeToolAutoApproveSet(p.codeSubMode)[toolName] {
+				// A command that leaves the project, deletes a lot or runs hidden text
+				// asks even in "build": undo does not cover it.
+				if permRes.NeedPrompt && risk.Kind == "" && codeModeToolAutoApproveSet(p.codeSubMode)[toolName] {
 					logx.Printf("AGENT: [CODE:%s] auto-approving %q (code-mode edits)", p.codeSubMode, toolName)
 					permRes.NeedPrompt = false
 					permRes.Allowed = true
@@ -617,28 +656,43 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 						permRes = PermissionResult{Allowed: false, NeedPrompt: false}
 					} else if permRes.NeedPrompt {
 						permRes.NeedPrompt = false
-						permRes.Allowed = codeModeToolAutoApproveSet("build")[toolName] || (toolDef.SkillOwner != "" && p.activeSkills[toolDef.SkillOwner]) || (p.chatSubAgentsEnabled && chatSubAgentCoordinationTool(toolName))
+						// Nobody can be asked here, so leaving the project is refused.
+						permRes.Allowed = (codeModeToolAutoApproveSet("build")[toolName] && risk.Kind != tools.RiskOutside) || (toolDef.SkillOwner != "" && p.activeSkills[toolDef.SkillOwner]) || (p.chatSubAgentsEnabled && chatSubAgentCoordinationTool(toolName))
 					}
 				}
 
+				approvedOutside := permRes.Exact
+				deniedText := deniedToolText(risk, "", p.delegatedPermissions)
 				if permRes.NeedPrompt {
 					var preview string
 					if toolDef.PreviewFn != nil {
-						preview, _ = toolDef.PreviewFn(args, basePath)
+						var err error
+						if preview, err = toolDef.PreviewFn(args, basePath); err != nil {
+							// The call cannot work whatever the person answers (the text to
+							// replace is not there, the path is out of bounds): tell the
+							// model instead of asking a pointless question.
+							onEvent(AgentEvent{Type: EventToolError, ToolName: toolName, Args: args, Error: err.Error()})
+							currentMessages = append(currentMessages, provider.Message{
+								Role:       "tool",
+								ToolCallID: tc.ID,
+								Content:    fmt.Sprintf("Execution Error: %v", err),
+							})
+							continue
+						}
 					}
 
 					reqID := generateID()
-					ev := AgentEvent{
-						Type:        EventPermissionRequest,
-						RequestID:   reqID,
-						ToolName:    toolName,
-						Args:        args,
-						DangerLevel: toolDef.DangerLevel,
-						Preview:     preview,
-					}
+					ev := permissionEvent(reqID, toolDef, args, basePath, preview, risk)
 					onEvent(ev)
 
 					policy, err := permissionWaitFn(reqID, ev)
+					unanswered := errors.Is(err, ErrPermissionTimeout)
+					if unanswered {
+						// No answer means "not now", not "stop": the model hears it and
+						// goes on with what it can do, or ends its turn normally.
+						policy, err = DenyOnce, nil
+						deniedText = unansweredToolText
+					}
 					if err != nil {
 						onEvent(AgentEvent{Type: EventToolError, ToolName: toolName, Error: "Permission wait cancelled"})
 						// Append a stub tool response for this call so the assistant
@@ -666,16 +720,21 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 								Content:    "Error: earlier permission request cancelled",
 							})
 						}
-						trySend(ctx, outCh, provider.StreamChunk{Error: "Agent execution cancelled (permission timeout)", Done: true})
+						trySend(ctx, outCh, provider.StreamChunk{Error: "Agent execution cancelled", Done: true})
 						return
 					}
 
-					p.permissions.HandleResponse(toolName, args, policy)
+					policy = grantedPolicy(policy, ev)
+					p.permissions.HandleResponse(toolName, args, policy, basePath)
 
 					if policy == DenyOnce || policy == DenyForever {
 						permRes.Allowed = false
+						if p.denyReason != nil && !unanswered {
+							deniedText = deniedToolText(risk, p.denyReason(reqID), false)
+						}
 					} else {
 						permRes.Allowed = true
+						approvedOutside = true
 					}
 				}
 
@@ -686,7 +745,7 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 					currentMessages = append(currentMessages, provider.Message{
 						Role:       "tool",
 						ToolCallID: tc.ID,
-						Content:    "Error: User denied permission to execute this tool.",
+						Content:    deniedText,
 					})
 					continue
 				}
@@ -700,11 +759,16 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 
 				start := time.Now()
 				toolCtx := ctx
+				if approvedOutside {
+					toolCtx = tools.WithCommandApproved(toolCtx)
+				}
 				var toolCancel context.CancelFunc
 				if p.toolTimeout > 0 {
-					toolCtx, toolCancel = context.WithTimeout(ctx, p.toolTimeout)
+					toolCtx, toolCancel = context.WithTimeout(toolCtx, p.toolTimeout)
 				}
-				result, err := p.registry.Execute(toolCtx, toolName, args, basePath, p.backup.CreateBackup)
+				backups := p.backup.Begin(p.sessionID, p.turnID, toolName, basePath)
+				result, err := p.registry.Execute(toolCtx, toolName, args, basePath, backups.Create)
+				backups.Finish()
 				if toolCancel != nil {
 					toolCancel()
 				}
@@ -727,6 +791,7 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 						Content:    result,
 					})
 				}
+				p.reportChanges(backups, onEvent)
 			}
 		}
 

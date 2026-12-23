@@ -35,75 +35,6 @@ type RunCommandArgs struct {
 	CWD     string `json:"cwd"`
 }
 
-// rmTargetEnd matches what may legally follow a bare "/", "~", or "." target
-// in an rm -rf command for it to still count as wiping that whole target:
-// end of string, whitespace, or a shell operator/glob character. Using \b
-// here (as the patterns below used to) is wrong — "/", "~", and "." are all
-// non-word characters, so \b requires the *next* character to be a word
-// character to form a boundary. At end of string (also non-word on that
-// side) there is no boundary, so "rm -rf /", "rm -rf /*", "rm -rf ~", and
-// "rm -rf ." never matched their own blacklist entry.
-const rmTargetEnd = `(?:$|[\s;&|*])`
-
-var blacklistedPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`\brm\s+-rf\s+/` + rmTargetEnd),
-	regexp.MustCompile(`\brm\s+-rf\s+~` + rmTargetEnd),
-	regexp.MustCompile(`\brm\s+-rf\s+\.` + rmTargetEnd),
-	regexp.MustCompile(`\bdd\s`), // dd (disk destroyer) followed by space
-	regexp.MustCompile(`\bmkfs\b`),
-	regexp.MustCompile(`\bfdisk\b`),
-	regexp.MustCompile(`\bparted\b`),
-	regexp.MustCompile(`\bchmod\s+777\b`),
-	regexp.MustCompile(`\bsudo\b`),
-	regexp.MustCompile(`\bpkexec\b`),
-	regexp.MustCompile(`:\{\s*:\|\s*:\s*&\s*;?\s*:\s*\}`), // fork bomb
-	// Block interactive/code-exec shell invocations but NOT .sh file references.
-	// Patterns like "sh -c" or "bash -i" are shell escape vectors;
-	// references like "./build.sh" or "ls *.sh" are legitimate.
-	// Also block absolute-path variants: /bin/sh -c, /usr/bin/bash -i, etc.
-	regexp.MustCompile(`\bsh\s+-[ci]\b`),
-	regexp.MustCompile(`\bbash\s+-[ci]\b`),
-	regexp.MustCompile(`\bzsh\s+-[ci]\b`),
-	regexp.MustCompile(`\bdash\s+-[ci]\b`),
-	regexp.MustCompile(`(?:^|[\s;&|])(?:\S*[/\\])?sh\s+-[ci]\b`),
-	regexp.MustCompile(`(?:^|[\s;&|])(?:\S*[/\\])?bash\s+-[ci]\b`),
-	// Block code execution via interpreters.
-	regexp.MustCompile(`\bpython[23]?\s+-c\b`),
-	regexp.MustCompile(`\bnode\s+-e\b`),
-	regexp.MustCompile(`\bperl\s+-e\b`),
-	regexp.MustCompile(`\bruby\s+-e\b`),
-	regexp.MustCompile(`\bphp\s+-r\b`),
-	regexp.MustCompile(`\blua\s+-e\b`),
-	// Block privilege escalation.
-	regexp.MustCompile(`\bsu\b`),
-	regexp.MustCompile(`\bdoas\b`),
-	regexp.MustCompile(`\bnc\s+-[^ ]*e\b`),
-	regexp.MustCompile(`\bmkfifo\b`),
-	regexp.MustCompile(`\bshutdown\b`),
-	regexp.MustCompile(`\breboot\b`),
-	regexp.MustCompile(`\bhalt\b`),
-	regexp.MustCompile(`\bpoweroff\b`),
-	// Windows-specific destructive commands (run_command uses `cmd /C` there).
-	regexp.MustCompile(`\bformat\s`),                        // format a volume
-	regexp.MustCompile(`\bdiskpart\b`),                      // partition editor
-	regexp.MustCompile(`\bdel\b[^\n]*\s/[sq]\b`),            // del /s or /q (recursive/quiet)
-	regexp.MustCompile(`\b(rd|rmdir)\b[^\n]*\s/s\b`),        // rd /s (recursive dir delete)
-	regexp.MustCompile(`\breg\s+delete\b`),                  // registry deletion
-	regexp.MustCompile(`\bvssadmin\s+delete\b`),             // delete shadow copies
-	regexp.MustCompile(`\bcipher\s+/w\b`),                   // wipe free space
-	regexp.MustCompile(`\b(net\s+user|net\s+localgroup)\b`), // account manipulation
-	// Block long-option shell escape variants.
-	regexp.MustCompile(`\bsh\s+--command\b`),
-	regexp.MustCompile(`\bbash\s+--command\b`),
-	regexp.MustCompile(`\bzsh\s+--command\b`),
-	regexp.MustCompile(`\bdash\s+--command\b`),
-}
-
-// shellSubstitutionChars matches characters commonly used for shell command
-// substitution / evaluation. run_command is intentionally not a full shell, so
-// we reject these to reduce injection risk.
-var shellSubstitutionChars = regexp.MustCompile("[\\$\\`\\`]")
-
 // dequoteForBlacklist approximates bash's quote-removal step (word-boundary
 // preserved, quote characters and unquoted backslash-escapes dropped) well
 // enough to defeat the "split a blacklisted word across quotes so it never
@@ -164,24 +95,6 @@ func dequoteForBlacklist(cmd string) string {
 	return b.String()
 }
 
-func isBlacklisted(cmd string) (string, bool) {
-	// Checked against both the raw command and its quote-stripped form: a
-	// quoting trick (rm -rf "/", s''udo) that hides a blacklisted word from
-	// the raw string is still caught via the dequoted candidate.
-	for _, candidate := range [2]string{cmd, dequoteForBlacklist(cmd)} {
-		cmdLower := strings.ToLower(candidate)
-		for _, re := range blacklistedPatterns {
-			if re.MatchString(cmdLower) {
-				return re.String(), true
-			}
-		}
-		if shellSubstitutionChars.MatchString(candidate) {
-			return "shell substitution characters ($ `) are not allowed", true
-		}
-	}
-	return "", false
-}
-
 // commandPathSeparators are shell metacharacters that can separate or wrap a
 // path-like argument inside a command string ("cat /etc/passwd && whoami").
 // Replaced with spaces before splitting on whitespace, so a path token isn't
@@ -233,7 +146,12 @@ func extractPathTokens(command string) []string {
 // first offending token found, if any.
 func commandTargetsProtectedPath(command, workingDir, basePath string) (string, bool) {
 	homeDir, _ := os.UserHomeDir()
+	// "cd frontend && cat ../README.md" never leaves the project.
+	relativeOK := relativePathsStayInside(command, workingDir, basePath)
 	for _, tok := range extractPathTokens(command) {
+		if relativeOK && !strings.HasPrefix(tok, "~") && !filepath.IsAbs(tok) {
+			continue
+		}
 		resolved := tok
 		if strings.HasPrefix(resolved, "~") {
 			if homeDir == "" {
@@ -302,34 +220,6 @@ func isHarmlessDevice(resolved string) bool {
 		return true
 	}
 	return harmlessDevices[resolved]
-}
-
-// CheckBlacklist exposes the same dangerous-command guard run_command uses,
-// including the shell-substitution ($ `) block. Appropriate for a command
-// string built from live LLM/user input at call time, where that
-// substitution block is a real injection defense.
-func CheckBlacklist(cmd string) (string, bool) {
-	return isBlacklisted(cmd)
-}
-
-// CheckDestructivePatterns checks cmd against only the fixed destructive-
-// command patterns (rm -rf /, mkfs, sudo, fork bombs, ...) — not the
-// shell-substitution ($ `) block CheckBlacklist also applies. For callers
-// whose command string is author-trusted static content rather than
-// something assembled from live input (e.g. a skill manifest's own
-// `command:` field, chosen when the skill was written/installed), that
-// substitution block would reject legitimate $VAR usage — including the
-// MEMO_SKILL_NAME/MEMO_PROJECT_DIR env vars this codebase itself passes to
-// skill tool processes — without adding real protection, since there is no
-// LLM-controlled string being interpolated into the command at call time.
-func CheckDestructivePatterns(cmd string) (string, bool) {
-	cmdLower := strings.ToLower(cmd)
-	for _, re := range blacklistedPatterns {
-		if re.MatchString(cmdLower) {
-			return re.String(), true
-		}
-	}
-	return "", false
 }
 
 // PrepareCommand builds a sandboxed *exec.Cmd for running `command` (via
@@ -532,14 +422,11 @@ func FormatCommandOutput(runErr error, timedOut bool, stdout, stderr string) str
 	return result.String()
 }
 
-func RunCommand(ctx context.Context, argsJSON json.RawMessage, basePath string, createBackup func(string) error) (string, error) {
-	var args RunCommandArgs
-	if err := json.Unmarshal(argsJSON, &args); err != nil {
-		return "", fmt.Errorf("invalid arguments: %w", err)
-	}
-
+// checkCommand applies run_command's fixed limits, the ones no approval lifts,
+// and resolves the working directory. approved is true when a person allowed
+// this exact command after being told that it leaves the project folder.
+func checkCommand(args RunCommandArgs, basePath string, approved bool) (workingDir string, err error) {
 	// Resolve CWD
-	var workingDir string
 	if args.CWD != "" {
 		if filepath.IsAbs(args.CWD) {
 			workingDir = args.CWD
@@ -577,8 +464,8 @@ func RunCommand(ctx context.Context, argsJSON json.RawMessage, basePath string, 
 	workingDir = realCWD
 
 	// Security: Blacklist check
-	if pattern, blocked := isBlacklisted(args.Command); blocked {
-		return "", fmt.Errorf("command is blacklisted for safety: %s", pattern)
+	if reason, blocked := isBlacklisted(args.Command); blocked {
+		return "", fmt.Errorf(T("Memo bu komutu çalıştırmaz: %s.", "Memo does not run this command: %s."), reason)
 	}
 
 	// Security: reject any path-like argument inside the command string that
@@ -589,6 +476,66 @@ func RunCommand(ctx context.Context, argsJSON json.RawMessage, basePath string, 
 	// "cat ~/.ssh/id_rsa" from reading straight through it (BUG-M7).
 	if target, blocked := commandTargetsProtectedPath(args.Command, workingDir, basePath); blocked {
 		return "", fmt.Errorf("access denied: command references %q, outside the project directory — only %s is accessible.%s", target, basePath, OutsideSandboxHint)
+	}
+
+	// "cd .." or a bare "cd" reaches the same places without naming them. A
+	// person who saw the command may allow it; nothing else can.
+	if !approved {
+		if target, blocked := commandWalksOut(args.Command, workingDir, basePath); blocked {
+			return "", fmt.Errorf("access denied: %q leaves the project directory — only %s is accessible.%s", target, basePath, OutsideSandboxHint)
+		}
+	}
+	return workingDir, nil
+}
+
+// CommandRefusal returns the error run_command gives for this call whatever the
+// person answers, or nil. Asking about such a call would be pointless.
+func CommandRefusal(argsJSON json.RawMessage, basePath string) error {
+	var args RunCommandArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return fmt.Errorf("invalid arguments: %w", err)
+	}
+	_, err := checkCommand(args, basePath, true)
+	return err
+}
+
+// RunCommandPreview is what a permission question shows: the whole command, the
+// folder it runs in, and a warning when it leaves the project or deletes much.
+func RunCommandPreview(argsJSON json.RawMessage, basePath string) (string, error) {
+	var args RunCommandArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	if err := CommandRefusal(argsJSON, basePath); err != nil {
+		return "", err
+	}
+	dir := basePath
+	if args.CWD != "" {
+		dir = args.CWD
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(basePath, dir)
+		}
+	}
+	text := args.Command + "\n" + fmt.Sprintf(T("Klasör: %s", "Folder: %s"), dir)
+	switch risk := AssessCommand(argsJSON, basePath); risk.Kind {
+	case RiskOutside:
+		text += "\n" + fmt.Sprintf(T("Dikkat: proje klasörünün dışına çıkıyor (%s)", "Warning: it leaves the project folder (%s)"), risk.Detail)
+	case RiskDestructive:
+		text += "\n" + fmt.Sprintf(T("Dikkat: kalıcı olarak siliyor ya da geri alıyor (%s); Memo bunu geri alamaz", "Warning: it deletes or discards for good (%s); Memo cannot undo it"), risk.Detail)
+	case RiskOpaque:
+		text += "\n" + fmt.Sprintf(T("Dikkat: bir metni komut olarak çalıştırıyor (%s)", "Warning: it runs a piece of text as commands (%s)"), risk.Detail)
+	}
+	return text, nil
+}
+
+func RunCommand(ctx context.Context, argsJSON json.RawMessage, basePath string, createBackup func(string) error) (string, error) {
+	var args RunCommandArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	workingDir, err := checkCommand(args, basePath, commandApproved(ctx))
+	if err != nil {
+		return "", err
 	}
 
 	// PrepareCommand honors the caller's own deadline (e.g. the pipeline's

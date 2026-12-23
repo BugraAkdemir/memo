@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"memo/internal/taskloop"
+	"memo/internal/truncate"
 )
 
 // taskChatEvent is one Self-Driving event, enriched with the current progress
@@ -187,12 +190,44 @@ func (a *App) postTaskFinishMessage(data string) {
 	}
 	total := len(tl.Items)
 	var msg string
-	if final == "failed" || stuck > 0 {
-		msg = fmt.Sprintf(a.t("⚠️ Görev kısmen bitti — %d/%d madde, %d takıldı.", "⚠️ Task partly finished — %d/%d items, %d stuck."), done, total, stuck)
+	if final == "failed" && done == 0 {
+		msg = fmt.Sprintf(a.t("❌ Görev başarısız oldu — %d maddenin hiçbiri bitmedi.", "❌ Task failed — none of its %d items was finished."), total) + a.taskFailureText(tl)
+	} else if final == "failed" || stuck > 0 {
+		msg = fmt.Sprintf(a.t("⚠️ Görev kısmen bitti — %d/%d madde, %d takıldı.", "⚠️ Task partly finished — %d/%d items, %d stuck."), done, total, stuck) + a.taskFailureText(tl)
 	} else {
 		msg = fmt.Sprintf(a.t("✅ Görev bitti — %d/%d madde tamamlandı.", "✅ Task done — %d/%d items completed."), done, total)
 	}
 	sm.AddMessageToSession(tl.ChatID, "assistant", msg, "", "")
+}
+
+// taskFailureText says why a list, or which of its items, did not finish, and
+// what the person can do about it.
+func (a *App) taskFailureText(tl *taskloop.TaskList) string {
+	const most = 3
+	var b strings.Builder
+	if tl.Note != "" {
+		b.WriteString("\n" + a.t("Neden: ", "Reason: ") + truncate.Text(tl.Note, 300))
+	}
+	stuck := 0
+	for _, it := range tl.Items {
+		if it.Status != "stuck" {
+			continue
+		}
+		stuck++
+		if stuck <= most {
+			b.WriteString("\n• " + truncate.Text(it.Text, 80))
+			if it.Note != "" {
+				b.WriteString(": " + truncate.Text(it.Note, 200))
+			}
+		}
+	}
+	if stuck > most {
+		fmt.Fprintf(&b, a.t("\n… ve %d madde daha", "\n… and %d more"), stuck-most)
+	}
+	b.WriteString(a.t(
+		"\nBitmeyenleri Görevler'den yeniden deneyebilirsin; biten maddelere dokunulmaz.",
+		"\nYou can try the unfinished ones again from Tasks; finished items are left alone."))
+	return b.String()
 }
 
 // postTaskParkMessage writes a plain, persistent line into a parked task's own

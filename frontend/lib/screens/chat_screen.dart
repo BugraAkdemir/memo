@@ -23,6 +23,7 @@ import '../widgets/chat_message_list.dart';
 import '../widgets/chat_input.dart';
 import '../widgets/agent/browser_pane.dart';
 import '../widgets/agent/subagent_pane.dart';
+import '../widgets/agent/undo_agent_edit.dart';
 import '../widgets/new_chat_landing.dart';
 import '../providers/new_chat_provider.dart';
 import '../widgets/agent/code_mode_toggle.dart';
@@ -1227,22 +1228,8 @@ class ChatTopBar extends ConsumerWidget {
     // Extracted out of the desktop IconButtons below so the mobile
     // overflow sheet's ListTiles can call the exact same logic instead of
     // duplicating the try/catch + SnackBar handling.
-    Future<void> handleUndo() async {
-      try {
-        await ref.read(apiClientProvider).undoAgentEdit();
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(L10n.t('agent_undone'))),
-          );
-        }
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(L10n.t('agent_undo_failed', {'e': FriendlyError.describeGeneric(e)})), backgroundColor: MemoTheme.red),
-          );
-        }
-      }
-    }
+    Future<void> handleUndo() =>
+        undoAgentEditWithQuestion(context, ref, activeChatId);
 
     Future<void> handleExport() async {
       try {

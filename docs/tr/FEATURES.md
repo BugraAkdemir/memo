@@ -209,13 +209,18 @@ Memo, tam bilgisayar kontrolüne sahip bir yapay zeka ajanı olarak davranır:
 - **Tehlike Seviyesi Sistemi:** `safe` (otomatik izinli), `medium` (kullanıcıya sor), `dangerous` (sor + gecikme).
 
 ### İzin Sistemi
+- **Soru, ne olacağını gösterir:** komutun tamamı ve çalışacağı klasör ya da dosya ve değişen satırlar, gerçek sayılarla. Kısaltılan yer bunu söyler ve dokununca açılır.
+- **Cevaplar:** bir kez izin ver, hep izin ver (bu komuta ya da bu dosya aracına, bu projede; Ayarlar › Ajan İzinleri'nden kaldırılır), reddet, reddet ve nedenini yaz (ajan okur). Mesaj göndermek, dosya silmek ve projeden çıkmak her seferinde sorulur.
+- **Cevap vermemek "şimdi değil" demektir:** ajana söylenir, o adım olmadan devam eder. Ekrandaki soru 15 dakika, gizli pencerenin arkasındaki 5 dakika, kimsenin görmediği 60 saniye bekler; bu süre turun süresinden sayılmaz. Masaüstü penceresi öne gelir, tepsi menüsü Memo'nun beklediğini söyler; telefona bildirim düşer.
+- **Değişen dosyalar kartı:** dosya değiştiren bir yanıt, değişen dosyaların listesiyle biter (eklenen ve silinen satırlar); farklar bir dokunuşla açılır, hepsi ya da tek dosya geri alınabilir.
+- **Geri alma sohbete aittir:** dosyanın adını söyler ve önce sorar, sonradan değişmiş bir dosyanın üzerine asla yazmaz (ikisini de saklayabilirsin), silinen dosya ve klasörleri de geri getirir. Kabuk komutlarını kapsamaz.
 - **6 Politika Tipi:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever.
 - **Oturum Kalıcılığı:** İzinler `data/permissions.json`'da saklanır.
 - **Argüman Hash'leme:** İzin eşleştirme için SHA-256 hash'leme.
 
 ### Güvenlik Sandbox'ı
 - **Path Traversal Koruması:** Symlink çözümlemesi, `..` engelleme, proje kökü sınırlaması.
-- **Komut Kara Listesi:** 43 tehlikeli desen engellenir (`rm -rf /`, `sudo`, fork bomb'ları, vb.).
+- **Engellenen komutlar:** bilgisayara zarar verebilecek programlar hiç çalışmaz (`rm -rf /`, `sudo`, `mkfs`, `shutdown`, komutun içine gömülmüş kod, fork bomb …) ve Memo nedenini bir cümleyle söyler. Bakılan şey satırın çalıştırdığı programdır, içindeki bir kelime değil: `dart format lib` ya da `grep -rn shutdown .` sıradan iştir; yalnız Windows'a özgü kurallar Windows'ta geçerlidir.
 - **Rate Limiting:** Dakikada 30 tool çağrısı, komut başına 5sn bekleme.
 
 ### Ajan Pipeline'ı
@@ -240,8 +245,8 @@ Bir klasörü proje olarak aç; Memo içinde küçük bir `.memo/` klasörü —
 ### Code Mode: Plan / Auto / Build (v4.5.0'da yeni)
 Code Mode eskiden tek bir aç/kapa anahtarıydı. Artık mesaj kutusunda **Ctrl+Tab** ile (ya da alt durum çubuğundaki çip'e dokunarak) döngülenen, her biri kendi düzenlenebilir sistem promptuna sahip (Ayarlar) üç preset:
 - **Plan** — kod tabanını inceler ve tek bir dosyaya bile dokunmadan somut, adım-adım bir plan yazar. Plan diske kaydedilir (`data/plans/<proje>/plan.md`, özel `save_code_plan` aracıyla — proje dizininin dışında sandbox'lanmış), ve hazır olduğunda Memo düz sohbette Build'e mi yoksa Auto'ya mı geçilsin diye sorar.
-- **Auto** — bugünkü bildik Code Mode: dosya düzenlemeleri hâlâ hızlı bir onaydan geçer.
-- **Build** — hızlı şerit: dosya düzenlemeleri ve `run_command` çağrıları beklemeden çalışır.
+- **Auto** — proje sohbetinin varsayılanı: dosyalar sorulmadan düzenlenir (her değişiklik geri alınabilir); komutlar ve silmeler sorulur.
+- **Build** — hızlı şerit: `run_command` da sorulmadan çalışır. Proje klasöründen çıkan (`cd ..`, yalın `cd`, dışarıdaki bir yol), klasör silen, Git'te kaydedilmemiş işi atan ya da gizli metin çalıştıran (`eval`, kabuğa boru) komutlar yine sorulur. Bu bir korumadır, kafes değil: başlattığı bir betik senin yapabildiğin her şeyi yapabilir.
 - Bir plan bittiğinde global auto-permission anahtarı zaten açıksa, Memo soruyu atlar ve **aynı yanıt içinde** (tek SSE stream'i, ikinci bir round-trip yok) doğrudan Build'e zincirler.
 
 ---
@@ -255,6 +260,7 @@ Ajan Modu üzerine inşa edilmiş, gözetimsiz, çok-adımlı bir görev çalı�
 - **Alt-ajan orkestrasyonu.** Büyük ya da açıkça paralelleştirilebilir bir madde en fazla 3 alt-ajana bölünebilir: tam olarak bir yazma-yetkili `coder` önce çalışır, sonra en fazla 3 salt-okunur `analyzer`/`reviewer`/`test-runner` alt-ajanı gerçek paralellikte çalışır ve sonuçları bir şef incelemesini besler.
 - **Görev kartında canlı aktivite.** Tool çağrıları, alt-ajan turları (`[coder]`/`[analyzer]`/…), uzun sessiz LLM çağrıları sırasında "model üretiyor" ve yavaş-tool "başlıyor…" satırları, döngü çalışırken canlı bir uygulama-içi karta akar.
 - **Sessiz başarısızlık değil, dayanıklılık.** Meşgul bir sohbet görevi anında öldürmek yerine kuyruğa alır ve tekrar dener; rate-limit'li bir sağlayıcı bekler ve aynı maddeden devam eder, listeyi hiç yeniden başlatmaz; geçici bir hata, madde kullanıcı için beklemeye alınmadan önce artan bir tekrar denemesi alır (5 sonra 10 dakika); bir kimlik doğrulama/yapılandırma hatası, sonsuza kadar döngüye girmek yerine listeyi kullanıcı-bekleniyor durumunda bekletir. Her terminal durum bildirim gönderir (sohbet mesajı + push), tasarım gereği.
+- **Liste kendini anlatır.** Her liste ne durumda olduğunu ve neden durduğunu yazıyla söyler; sayfasında her madde için ne yapıldığı ya da neden takıldığı görünür ve tek bir sonraki adım sunulur: planı onayla, devam et ya da bitmeyen maddeleri yeniden dene (bitenlere dokunulmaz). Farklı sohbetlerin listeleri yan yana çalışır; bir sohbette aynı anda tek liste çalışır.
 - **Sohbetten duraklat/devam ettir.** `pause_task`/`resume_task`, modelin kendisinin çalışan bir görevi duraklatmasına ve aynı adımdan devam ettirmesine izin verir, duraklatılmışken kullanıcının yazdığı her şeyi taşıyarak.
 - **Bilinen açık boşluklar** (bkz. `BUG_REPORT.md`, `BUG-PLAN9`/`10`/`11`/`12`): plan onayı şimdilik sadece Tasks sekmesinden (sohbet içinde değil), sohbet modeli henüz *çalışan* bir görevin canlı durumunu okuyamıyor, ve bir eskalasyon bir adımı böldüğünde adım/madde sayaçları ekranlar arasında farklılaşabiliyor.
 

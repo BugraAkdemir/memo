@@ -39,7 +39,7 @@ Memo is not just another chat UI. It is a full AI companion that runs entirely o
 |-----------|-------------|
 | **Memory** | Every chat is embedded into a local vector database (SQLite + vec0 + FTS5, hybrid search). Remembers conversations indefinitely, with durable facts pinned outside normal retrieval ranking. |
 | **Action** | Agent tool system: 40+ built-in tools (file I/O, `run_command`, web search/fetch, calendar, routines, WhatsApp/Telegram, provider self-config) plus any skill that declares its own `command:` tool. Sandboxed, permission-gated. |
-| **Code Mode** | Three switchable gears for agentic coding — **Plan** (investigates and writes a plan, touches nothing), **Auto** (confirms edits), **Build** (runs edits/commands without waiting) — cycled with Ctrl+Tab. |
+| **Code Mode** | Three switchable gears for agentic coding — **Plan** (investigates and writes a plan, touches nothing), **Auto** (edits files without asking, asks before commands and deletes), **Build** (also runs commands, asks when one leaves the project or deletes a lot) — cycled with Ctrl+Tab. |
 | **Self-Driving** | A `Task.md` checklist becomes an unattended, multi-step run: planner/executor mode, plan approval, up to 3 parallel sub-agents (coder + analyzer/reviewer/test-runner), escalating retry, live in-chat activity. |
 | **Automation** | Routines schedule a prompt or full agent run in plain language, on desktop or mobile, firing in your own device's timezone. |
 | **Multi-model** | Orchestra mode decomposes tasks across multiple LLMs (Claude for reasoning, Gemini for speed, local for code). |

@@ -10,6 +10,12 @@ import '../../core/friendly_error.dart';
 class PermissionHistory extends ConsumerWidget {
   const PermissionHistory({super.key});
 
+  /// "2026-12-23 14:05" in local time, or the raw text when it is no date.
+  static String _date(String raw) {
+    final at = DateTime.tryParse(raw)?.toLocal();
+    return at == null ? raw : at.toString().substring(0, 16);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final permissionsAsync = ref.watch(agentPermissionsProvider);
@@ -79,19 +85,34 @@ class PermissionHistory extends ConsumerWidget {
                         isAllowed ? Icons.check_circle : Icons.block,
                         color: isAllowed ? MemoTheme.green : MemoTheme.red,
                       ),
-                      title: Text(ToolNames.displayName(p.toolName),
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      title: p.command.isNotEmpty
+                          ? Text(
+                              p.command,
+                              style: const TextStyle(
+                                fontFamily: MemoTheme.monoFont,
+                                fontSize: 13,
+                              ),
+                            )
+                          : Text(ToolNames.displayName(p.toolName),
+                              style: const TextStyle(fontWeight: FontWeight.bold)),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (ToolNames.description(p.toolName).isNotEmpty)
+                          Text(
+                            p.project.isNotEmpty
+                                ? L10n.t('permission_rule_project', {'path': p.project})
+                                : L10n.t('permission_rule_everywhere'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          if (p.command.isEmpty &&
+                              ToolNames.description(p.toolName).isNotEmpty)
                             Text(ToolNames.description(p.toolName),
                                 style: TextStyle(
                                     fontSize: 12,
                                     color: Theme.of(context)
                                         .colorScheme
                                         .onSurfaceVariant)),
-                          Text(L10n.t('permission_date', {'date': p.updatedAt}),
+                          Text(L10n.t('permission_date', {'date': _date(p.updatedAt)}),
                               style: const TextStyle(fontSize: 11)),
                         ],
                       ),

@@ -158,6 +158,113 @@ func WriteFile(ctx context.Context, argsJSON json.RawMessage, basePath string, c
 	return fmt.Sprintf("Successfully wrote %d bytes to %s", len(args.Content), args.Path), nil
 }
 
+// previewReadMax is the largest existing file a permission question compares
+// line by line; above it only the sizes are shown.
+const previewReadMax = 2 * 1024 * 1024
+
+// WriteFilePreview shows what write_file would do: the whole text of a new file,
+// or the difference from the file it replaces.
+func WriteFilePreview(argsJSON json.RawMessage, basePath string) (string, error) {
+	var args WriteFileArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	fullPath, err := validatePath(args.Path, basePath)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(fullPath)
+	if os.IsNotExist(err) {
+		return T("Yeni dosya. ", "New file. ") + changePreview(args.Path, "", args.Content), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("stat failed: %w", err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("%s is a directory", args.Path)
+	}
+	old, err := os.ReadFile(fullPath)
+	if err != nil || len(old) > previewReadMax || strings.ContainsRune(string(old), 0) {
+		return fmt.Sprintf(T(
+			"%s: var olan dosyanın tamamı değiştirilecek (%d bayt yerine %d bayt)",
+			"%s: the whole existing file is replaced (%d bytes become %d bytes)"),
+			args.Path, info.Size(), len(args.Content)), nil
+	}
+	return changePreview(args.Path, string(old), args.Content), nil
+}
+
+// A deleted folder is kept for undo only up to this size.
+const (
+	FolderBackupMaxFiles = 2000
+	FolderBackupMaxBytes = 100 * 1024 * 1024
+)
+
+// ErrFolderTooLarge: nothing is deleted that undo could not bring back.
+func ErrFolderTooLarge() error {
+	return fmt.Errorf("the folder is too large to keep a copy of for undo (more than %d files or %d MB); delete its parts one by one, or use run_command, which asks the user and cannot be undone", FolderBackupMaxFiles, FolderBackupMaxBytes/(1024*1024))
+}
+
+// deleteTarget resolves what delete_file may remove: anything inside the
+// project except the project folder itself and Git's own files.
+func deleteTarget(target, basePath string) (string, error) {
+	fullPath, err := validatePath(target, basePath)
+	if err != nil {
+		return "", err
+	}
+	if root, err := validatePath(".", basePath); err == nil && root == fullPath {
+		return "", fmt.Errorf("cannot delete the project folder itself; name a file or folder inside it")
+	}
+	// Extra check: prevent deleting .git or its contents (use ToSlash for Windows compat)
+	slashPath := filepath.ToSlash(fullPath)
+	if strings.Contains(slashPath, "/.git/") || strings.HasSuffix(slashPath, "/.git") {
+		return "", fmt.Errorf("cannot delete .git directory or files within it")
+	}
+	return fullPath, nil
+}
+
+// DeleteFilePreview says what delete_file would remove, with the number of files
+// when it is a folder.
+func DeleteFilePreview(argsJSON json.RawMessage, basePath string) (string, error) {
+	var args DeleteFileArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	fullPath, err := deleteTarget(args.Path, basePath)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(fullPath)
+	if os.IsNotExist(err) {
+		return fmt.Sprintf(T("%s zaten yok", "%s does not exist"), args.Path), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("stat failed: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Sprintf(T("Dosya silinecek: %s (%d bayt)", "Deletes the file %s (%d bytes)"), args.Path, info.Size()), nil
+	}
+	files, size := 0, int64(0)
+	_ = filepath.WalkDir(fullPath, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !d.IsDir() {
+			files++
+			if info, err := d.Info(); err == nil && info.Mode().IsRegular() {
+				size += info.Size()
+			}
+		}
+		if files > FolderBackupMaxFiles || size > FolderBackupMaxBytes {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if files > FolderBackupMaxFiles || size > FolderBackupMaxBytes {
+		return "", ErrFolderTooLarge() // it would be refused after the yes
+	}
+	return fmt.Sprintf(T("Klasör, içindeki her şeyle silinecek: %s (%d dosya)", "Deletes the folder %s with everything in it (%d files)"), args.Path, files), nil
+}
+
 // DeleteFileArgs represents arguments for delete_file tool.
 type DeleteFileArgs struct {
 	Path string `json:"path"`
@@ -169,15 +276,9 @@ func DeleteFile(ctx context.Context, argsJSON json.RawMessage, basePath string, 
 		return "", fmt.Errorf("invalid arguments: %w", err)
 	}
 
-	fullPath, err := validatePath(args.Path, basePath)
+	fullPath, err := deleteTarget(args.Path, basePath)
 	if err != nil {
 		return "", err
-	}
-
-	// Extra check: prevent deleting .git or its contents (use ToSlash for Windows compat)
-	slashPath := filepath.ToSlash(fullPath)
-	if strings.Contains(slashPath, "/.git/") || strings.HasSuffix(slashPath, "/.git") {
-		return "", fmt.Errorf("cannot delete .git directory or files within it")
 	}
 
 	if createBackup != nil {

@@ -685,10 +685,7 @@ func (a *App) routinePermissionCallbacks(ctx context.Context, r routine.Routine)
 // it's actually being asked through — see wa_perm_question/tg_perm_question.
 func routinePermissionQuestion(lang string, viaWhatsApp bool) func(ev agent.AgentEvent) string {
 	return func(ev agent.AgentEvent) string {
-		preview := ev.Preview
-		if preview == "" {
-			preview = ev.ToolName
-		}
+		preview := permissionPreviewText(lang, ev)
 		if viaWhatsApp {
 			return fmt.Sprintf(waT(waLang(lang), "wa_perm_question"), ev.ToolName, preview)
 		}

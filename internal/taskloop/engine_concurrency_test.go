@@ -37,7 +37,7 @@ func TestEngine_MaxConcurrentLists_Gate(t *testing.T) {
 
 	if err := eng.Start(ctx, b); err == nil {
 		t.Fatal("Start(B) should be rejected while A holds the only concurrency slot")
-	} else if !strings.Contains(err.Error(), "aynı anda") {
+	} else if !strings.Contains(err.Error(), "en fazla 1") {
 		t.Fatalf("Start(B) error = %q, want the concurrency-limit message", err)
 	}
 

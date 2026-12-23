@@ -4,6 +4,9 @@ class TaskItem {
   final String status; // pending | running | done | stuck
   final String note;
   final int rounds;
+
+  /// A short account of what was done, once the item is finished.
+  final String result;
   final String? startedAt;
   final String? finishedAt;
 
@@ -13,6 +16,7 @@ class TaskItem {
     this.status = 'pending',
     this.note = '',
     this.rounds = 0,
+    this.result = '',
     this.startedAt,
     this.finishedAt,
   });
@@ -24,6 +28,7 @@ class TaskItem {
       status: json['status'] as String? ?? 'pending',
       note: json['note'] as String? ?? '',
       rounds: (json['rounds'] as num?)?.toInt() ?? 0,
+      result: json['result'] as String? ?? '',
       startedAt: json['started_at'] as String?,
       finishedAt: json['finished_at'] as String?,
     );
@@ -36,6 +41,7 @@ class TaskItem {
       'status': status,
       'note': note,
       'rounds': rounds,
+      'result': result,
       'started_at': startedAt,
       'finished_at': finishedAt,
     };
@@ -47,7 +53,11 @@ class TaskList {
   final String chatId;
   final String title;
   final List<TaskItem> items;
-  final String status; // idle | running | paused | done
+  final String status; // see TaskStatusBadge
+
+  /// Why the list stopped, in words; empty while it runs.
+  final String note;
+  final String mode;
   final String createdAt;
   final String updatedAt;
 
@@ -57,9 +67,15 @@ class TaskList {
     this.title = '',
     this.items = const [],
     this.status = 'idle',
+    this.note = '',
+    this.mode = '',
     this.createdAt = '',
     this.updatedAt = '',
   });
+
+  bool get isPlanner => mode == 'planlayıcı' || mode == 'planner';
+  int get stuckCount => items.where((i) => i.status == 'stuck').length;
+  int get doneCount => items.where((i) => i.status == 'done').length;
 
   factory TaskList.fromJson(Map<String, dynamic> json) {
     return TaskList(
@@ -70,6 +86,8 @@ class TaskList {
           .map((e) => TaskItem.fromJson(e as Map<String, dynamic>))
           .toList(),
       status: json['status'] as String? ?? 'idle',
+      note: json['note'] as String? ?? '',
+      mode: json['mode'] as String? ?? '',
       createdAt: json['created_at'] as String? ?? '',
       updatedAt: json['updated_at'] as String? ?? '',
     );
@@ -82,6 +100,8 @@ class TaskList {
       'title': title,
       'items': items.map((i) => i.toJson()).toList(),
       'status': status,
+      'note': note,
+      'mode': mode,
       'created_at': createdAt,
       'updated_at': updatedAt,
     };
@@ -104,6 +124,13 @@ class TaskListInfo {
   final int planSteps;
   final int planStepsDone;
 
+  /// The chat the list works in; only one list at a time runs there.
+  final String chatId;
+  final int stuckCount;
+
+  /// Why the list stopped, in words; empty while it runs.
+  final String note;
+
   const TaskListInfo({
     required this.id,
     this.title = '',
@@ -115,6 +142,9 @@ class TaskListInfo {
     this.mode = '',
     this.planSteps = 0,
     this.planStepsDone = 0,
+    this.chatId = '',
+    this.stuckCount = 0,
+    this.note = '',
   });
 
   bool get isPlanner => mode == 'planlayıcı' || mode == 'planner';
@@ -131,6 +161,9 @@ class TaskListInfo {
       mode: json['mode'] as String? ?? '',
       planSteps: (json['plan_steps'] as num?)?.toInt() ?? 0,
       planStepsDone: (json['plan_steps_done'] as num?)?.toInt() ?? 0,
+      chatId: json['chat_id'] as String? ?? '',
+      stuckCount: (json['stuck_count'] as num?)?.toInt() ?? 0,
+      note: json['note'] as String? ?? '',
     );
   }
 }
@@ -323,7 +356,11 @@ class ChatTaskState {
   bool get awaitingPlan => phase == 'awaiting-plan-approval';
   bool get running =>
       phase == 'planning' || phase == 'executing' || phase == 'running';
-  bool get paused => phase == 'paused' || phase == 'waiting-user' || phase == 'waiting-limit';
+  bool get paused =>
+      phase == 'paused' ||
+      phase == 'waiting-user' ||
+      phase == 'waiting-limit' ||
+      phase == 'waiting-escalation';
   bool get finished => phase == 'done' || phase == 'failed' || phase == 'cancelled';
 
   /// Seconds of silence after which the card says "model is generating".

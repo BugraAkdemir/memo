@@ -599,11 +599,7 @@ func (a *App) SetWhatsAppAutoApprovePermissions(enabled bool) error {
 // when a tool call needs approval — see selfchat_permission.go.
 func (a *App) whatsAppPermissionQuestion(ev agent.AgentEvent) string {
 	lang := waLang(a.GetUILanguage())
-	preview := ev.Preview
-	if preview == "" {
-		preview = ev.ToolName
-	}
-	return fmt.Sprintf(waT(lang, "wa_perm_question"), ev.ToolName, preview)
+	return fmt.Sprintf(waT(lang, "wa_perm_question"), ev.ToolName, a.permissionPreview(ev))
 }
 
 // awaitWhatsAppPermissionAnswer blocks until routeWhatsAppPermissionAnswer

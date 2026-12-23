@@ -328,6 +328,19 @@ void main() {
       expect(restored.toolName, original.toolName);
       expect(restored.policy, original.policy);
     });
+
+    test('a rule about one command keeps the command and its project', () {
+      final perm = AgentPermission.fromJson({
+        'id': 'p',
+        'tool_name': 'run_command',
+        'policy': 'allow_forever',
+        'command': 'go test ./...',
+        'project': '/work/app',
+      });
+      expect(perm.command, 'go test ./...');
+      expect(perm.project, '/work/app');
+      expect(AgentPermission.fromJson(perm.toJson()).command, perm.command);
+    });
   });
 
   group('WhatsAppMessage', () {

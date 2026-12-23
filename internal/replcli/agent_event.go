@@ -16,4 +16,6 @@ type AgentEvent struct {
 	DurationMs  int             `json:"duration_ms"`
 	Content     string          `json:"content"`
 	Preview     string          `json:"preview"`
+	// Remember says what "always allow" covers here: "command", "tool" or "".
+	Remember string `json:"remember"`
 }

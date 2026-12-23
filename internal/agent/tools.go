@@ -94,6 +94,7 @@ func (r *ToolRegistry) registerBuiltins() {
 		Parameters:  json.RawMessage(`{"type": "object", "properties": {"path": {"type": "string", "description": "Path to the file to write"}, "content": {"type": "string", "description": "Content to write"}}, "required": ["path", "content"]}`),
 		DangerLevel: Medium,
 		ExecuteFn:   tools.WriteFile,
+		PreviewFn:   tools.WriteFilePreview,
 	})
 
 	r.Register(ToolDef{
@@ -102,6 +103,7 @@ func (r *ToolRegistry) registerBuiltins() {
 		Parameters:  json.RawMessage(`{"type": "object", "properties": {"path": {"type": "string", "description": "Path to delete"}}, "required": ["path"]}`),
 		DangerLevel: Dangerous,
 		ExecuteFn:   tools.DeleteFile,
+		PreviewFn:   tools.DeleteFilePreview,
 	})
 
 	r.Register(ToolDef{
@@ -127,6 +129,7 @@ func (r *ToolRegistry) registerBuiltins() {
 		Parameters:  json.RawMessage(`{"type": "object", "properties": {"command": {"type": "string", "description": "The command to run"}, "cwd": {"type": "string", "description": "Optional working directory"}}, "required": ["command"]}`),
 		DangerLevel: Dangerous,
 		ExecuteFn:   tools.RunCommand,
+		PreviewFn:   tools.RunCommandPreview,
 	})
 
 	r.Register(ToolDef{
@@ -162,8 +165,8 @@ func (r *ToolRegistry) registerBuiltins() {
 
 	r.Register(ToolDef{
 		Name:        "edit_file",
-		Description: "Edits an existing file. Provide EITHER old_string and new_string (old_string must match the file text EXACTLY, including whitespace, and be unique in the file — add surrounding lines until it is; otherwise the edit fails), OR start_line, end_line and new_content.",
-		Parameters:  json.RawMessage(`{"type": "object", "properties": {"path": {"type": "string"}, "old_string": {"type": "string"}, "new_string": {"type": "string"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}, "new_content": {"type": "string"}}, "required": ["path"]}`),
+		Description: "Edits an existing file. Provide EITHER old_string and new_string (old_string must match the file text EXACTLY, including whitespace, and be unique in the file — add surrounding lines until it is; otherwise the edit fails; replace_all=true changes every match), OR start_line, end_line and new_content.",
+		Parameters:  json.RawMessage(`{"type": "object", "properties": {"path": {"type": "string"}, "old_string": {"type": "string"}, "new_string": {"type": "string"}, "replace_all": {"type": "boolean"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}, "new_content": {"type": "string"}}, "required": ["path"]}`),
 		DangerLevel: Medium,
 		ExecuteFn:   tools.EditFile,
 		PreviewFn:   tools.EditFilePreview,
@@ -206,6 +209,7 @@ func (r *ToolRegistry) registerBuiltins() {
 		Parameters:  json.RawMessage(`{"type":"object","properties":{"type":{"type":"string","description":"Provider type: openai, gemini, grok, groq, claude, openrouter, ollama, llama.cpp, or custom"},"name":{"type":"string","description":"Display name for this provider (defaults to type if omitted)"},"api_key":{"type":"string","description":"API key, if the provider needs one"},"base_url":{"type":"string","description":"Base URL (required for type=custom)"},"model":{"type":"string","description":"Model ID to use"},"enabled":{"type":"boolean","description":"Whether to enable it immediately (default true)"}},"required":["type","model"]}`),
 		DangerLevel: Dangerous,
 		ExecuteFn:   tools.ConfigureProvider,
+		PreviewFn:   tools.ConfigureProviderPreview,
 	})
 
 	r.Register(ToolDef{

@@ -43,6 +43,7 @@ type swarmStubBridge struct {
 	warmed        int
 
 	injectTask        func(listID, text string) (string, error)
+	retryTask         func(listID string) error
 	listRunningTasks  func() []taskloop.RunningTaskInfo
 	getActivityStatus func() models.ActivityStatus
 
@@ -328,9 +329,26 @@ func (b *swarmStubBridge) HandleAgentPermission(requestID string, policy string)
 func (b *swarmStubBridge) GetAgentPermissions() []agent.PermissionRecord               { return nil }
 func (b *swarmStubBridge) RevokeAgentPermission(id string) error                       { return nil }
 func (b *swarmStubBridge) ClearAgentPermissions()                                      {}
-func (b *swarmStubBridge) UndoLastAgentEdit() error                                    { return nil }
-func (b *swarmStubBridge) SetAgentAutoPermission(enabled bool) error                   { return nil }
-func (b *swarmStubBridge) GetAgentAutoPermission() bool                                { return false }
+func (b *swarmStubBridge) AnswerAgentPermission(requestID, policy, reason string) error {
+	return nil
+}
+func (b *swarmStubBridge) AgentPermissionSeen(requestID string, visible bool) (int, error) {
+	return 60, nil
+}
+func (b *swarmStubBridge) PeekAgentUndo(chatID string) (agent.UndoInfo, error) {
+	return agent.UndoInfo{}, agent.ErrNothingToUndo
+}
+func (b *swarmStubBridge) UndoAgentEdit(chatID, id string, keepBoth bool) (agent.UndoInfo, error) {
+	return agent.UndoInfo{}, agent.ErrNothingToUndo
+}
+func (b *swarmStubBridge) AgentTurnChanges(chatID, turnID string) ([]agent.FileDiff, error) {
+	return nil, agent.ErrNothingToUndo
+}
+func (b *swarmStubBridge) UndoAgentTurn(chatID, turnID, name string) (agent.TurnUndo, error) {
+	return agent.TurnUndo{}, agent.ErrNothingToUndo
+}
+func (b *swarmStubBridge) SetAgentAutoPermission(enabled bool) error { return nil }
+func (b *swarmStubBridge) GetAgentAutoPermission() bool              { return false }
 func (b *swarmStubBridge) SearchModels(query string) ([]modelstore.HFModelResult, error) {
 	return nil, nil
 }
@@ -666,6 +684,12 @@ func (b *swarmStubBridge) CreateTaskListFromTaskMd(chatID, title, taskMdPath str
 }
 func (b *swarmStubBridge) CancelTaskList(listID string) error  { return nil }
 func (b *swarmStubBridge) SkipCurrentItem(listID string) error { return nil }
+func (b *swarmStubBridge) RetryTaskList(ctx context.Context, listID string) error {
+	if b.retryTask != nil {
+		return b.retryTask(listID)
+	}
+	return nil
+}
 func (b *swarmStubBridge) InjectTaskMessage(ctx context.Context, listID, text string) (string, error) {
 	if b.injectTask != nil {
 		return b.injectTask(listID, text)

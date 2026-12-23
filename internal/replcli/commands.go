@@ -970,16 +970,10 @@ func (s *session) cmdTaskList(args []string) {
 			fmt.Fprintf(s.out, "%s\n", red(fmt.Sprintf(t("generic_error"), err)))
 			return
 		}
-		statusStr := tl.Status
-		switch tl.Status {
-		case "running":
-			statusStr = green(tl.Status)
-		case "done":
-			statusStr = green(tl.Status)
-		case "paused":
-			statusStr = yellow(tl.Status)
+		fmt.Fprintf(s.out, t("tasklist_summary_line"), bold(tl.Title), taskStatusText(tl.Status), len(tl.Items))
+		if tl.Note != "" {
+			fmt.Fprintln(s.out, "  "+yellow(tl.Note))
 		}
-		fmt.Fprintf(s.out, t("tasklist_summary_line"), bold(tl.Title), statusStr, len(tl.Items))
 		for i, item := range tl.Items {
 			symbol := "○"
 			colorFn := dim
@@ -1014,6 +1008,16 @@ func (s *session) cmdTaskList(args []string) {
 			return
 		}
 		fmt.Fprintln(s.out, green(t("tasklist_started")+args[1]))
+	case "retry":
+		if len(args) < 2 {
+			fmt.Fprintln(s.out, yellow(t("tasklist_retry_usage")))
+			return
+		}
+		if err := s.client.RetryTaskList(s.ctx, args[1]); err != nil {
+			fmt.Fprintf(s.out, "%s\n", red(fmt.Sprintf(t("generic_error"), err)))
+			return
+		}
+		fmt.Fprintln(s.out, green(t("tasklist_retried")))
 	case "stop":
 		if len(args) < 2 {
 			fmt.Fprintln(s.out, yellow(t("tasklist_stop_usage")))
@@ -1051,25 +1055,34 @@ func (s *session) cmdTaskListList() error {
 	}
 	fmt.Fprintf(s.out, t("tasklist_lists_header"), bold(t("tasklist_lists_title")), len(lists))
 	for _, tl := range lists {
-		status := tl.Status
-		switch status {
-		case "running":
-			status = green(status)
-		case "done":
-			status = green(status)
-		case "paused":
-			status = yellow(status)
-		}
 		fmt.Fprintf(s.out, "  %s %s %s — %s (%d/%d)\n",
 			bold(tl.ID[:8]+"..."),
 			dim(tl.Title),
-			status,
+			taskStatusText(tl.Status),
 			dim(tl.UpdatedAt),
 			tl.DoneCount,
 			tl.ItemCount,
 		)
 	}
 	return nil
+}
+
+// taskStatusText says in words, and in colour, how a task list is doing.
+func taskStatusText(status string) string {
+	key := "taskstatus_" + strings.ReplaceAll(status, "-", "_")
+	text := t(key)
+	if text == key { // a status this client does not know
+		return status
+	}
+	switch status {
+	case "running", "planning", "executing", "done":
+		return green(text)
+	case "failed", "cancelled":
+		return red(text)
+	case "idle":
+		return dim(text)
+	}
+	return yellow(text)
 }
 
 func (s *session) cmdTaskListInteractive() {

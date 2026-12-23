@@ -174,7 +174,8 @@ List<TimelineItem> buildTimeline(List<dynamic> raw, {required bool live}) {
         ));
         break;
       default:
-        // permission_request (its own dialog), final_response (that is the
+        // permission_request (its own dialog), file_changes (the card under the
+        // reply), final_response (that is the
         // message itself), narration_delta (live only) and anything unknown
         // are not part of the timeline.
         break;
@@ -212,9 +213,27 @@ List<AgentEvent> foldAgentEvent(List<AgentEvent> current, AgentEvent ev) {
     case 'permission_request':
       out.add(ev);
       break;
+    case 'file_changes':
+      // Each one replaces the shorter list the turn sent before.
+      out.removeWhere((e) => e.type == ev.type && e.turnId == ev.turnId);
+      out.add(ev);
+      break;
     default:
       break; // narration_delta and unknown events are not kept
   }
+  return out;
+}
+
+/// The files each turn in [raw] changed, by turn id; the latest list counts.
+Map<String, List<AgentFileChange>> fileChangesByTurn(List<dynamic> raw) {
+  final out = <String, List<AgentFileChange>>{};
+  for (final r in raw) {
+    final ev = _asEvent(r);
+    if (ev == null || ev.type != 'file_changes') continue;
+    final turn = ev.turnId ?? '';
+    if (turn.isNotEmpty) out[turn] = ev.files;
+  }
+  out.removeWhere((_, files) => files.isEmpty);
   return out;
 }
 
@@ -260,6 +279,9 @@ String toolArgSummary(String tool, dynamic args) {
   final oneLine = v.replaceAll(RegExp(r'\s+'), ' ').trim();
   return oneLine.length > 160 ? '${oneLine.substring(0, 160)}…' : oneLine;
 }
+
+/// A tool call's arguments as a map, whichever shape the backend sent.
+Map<String, dynamic>? toolArgsAsMap(dynamic args) => _argsAsMap(args);
 
 Map<String, dynamic>? _argsAsMap(dynamic args) {
   try {

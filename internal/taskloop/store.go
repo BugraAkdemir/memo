@@ -23,6 +23,8 @@ type TaskItem struct {
 	Status string `json:"status"` // pending | running | done | stuck
 	Note   string `json:"note"`
 	Rounds int    `json:"rounds"`
+	// Result is a short account of what was done, kept when the item is finished.
+	Result string `json:"result,omitempty"`
 	// Line is the 1-based source line in TaskList.TaskMdPath this item came
 	// from (0 when the list wasn't seeded from a file), so completion can
 	// mirror "[ ]" -> "[x]" back into that exact line.
@@ -40,6 +42,9 @@ type TaskList struct {
 	// (pre-v4.4.0) — new writes use "planning"/"executing"; loadAll maps a
 	// leftover "running" to "paused" on restart.
 	Status string `json:"status"`
+	// Note says why the list stopped, in words; empty while it runs and after a
+	// normal end.
+	Note string `json:"note,omitempty"`
 	// NotifyLevel is parsed from the "# bildirim:" header of the source
 	// Task.md and drives how chatty the NotifyBus is for this list.
 	NotifyLevel NotifyLevel `json:"notify_level,omitempty"`
@@ -112,6 +117,10 @@ type TaskListInfo struct {
 	Mode          string `json:"mode,omitempty"`
 	PlanSteps     int    `json:"plan_steps,omitempty"`
 	PlanStepsDone int    `json:"plan_steps_done,omitempty"`
+	// ChatID is the chat the list works in: only one list at a time runs there.
+	ChatID     string `json:"chat_id,omitempty"`
+	StuckCount int    `json:"stuck_count,omitempty"`
+	Note       string `json:"note,omitempty"`
 }
 
 type Store struct {
@@ -199,21 +208,27 @@ func (s *Store) List() []TaskListInfo {
 
 	out := make([]TaskListInfo, 0, len(s.list))
 	for _, tl := range s.list {
-		done := 0
+		done, stuck := 0, 0
 		for _, item := range tl.Items {
-			if item.Status == "done" {
+			switch item.Status {
+			case "done":
 				done++
+			case "stuck":
+				stuck++
 			}
 		}
 		info := TaskListInfo{
-			ID:        tl.ID,
-			Title:     tl.Title,
-			Status:    tl.Status,
-			ItemCount: len(tl.Items),
-			DoneCount: done,
-			CreatedAt: tl.CreatedAt,
-			UpdatedAt: tl.UpdatedAt,
-			Mode:      tl.Mode,
+			ID:         tl.ID,
+			Title:      tl.Title,
+			Status:     tl.Status,
+			ItemCount:  len(tl.Items),
+			DoneCount:  done,
+			CreatedAt:  tl.CreatedAt,
+			UpdatedAt:  tl.UpdatedAt,
+			Mode:       tl.Mode,
+			ChatID:     tl.ChatID,
+			StuckCount: stuck,
+			Note:       tl.Note,
 		}
 		if tl.Mode == ModePlanner {
 			if p, err := s.GetPlan(tl.ID); err == nil {
@@ -244,6 +259,68 @@ func (s *Store) SetStatus(id, status string) error {
 		return fmt.Errorf("tasklist %s not found", id)
 	}
 	tl.Status = status
+	tl.UpdatedAt = time.Now().Format("2006-01-02 15:04")
+	return s.save(tl)
+}
+
+// SetNote records why a list stopped; "" clears it.
+func (s *Store) SetNote(id, note string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tl, ok := s.list[id]
+	if !ok {
+		return fmt.Errorf("tasklist %s not found", id)
+	}
+	if tl.Note == note {
+		return nil
+	}
+	tl.Note = note
+	return s.save(tl)
+}
+
+// SetItemResult records what was done for an item.
+func (s *Store) SetItemResult(listID, itemID, result string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tl, ok := s.list[listID]
+	if !ok {
+		return fmt.Errorf("tasklist %s not found", listID)
+	}
+	for i := range tl.Items {
+		if tl.Items[i].ID == itemID {
+			if tl.Items[i].Result == result {
+				return nil
+			}
+			tl.Items[i].Result = result
+			return s.save(tl)
+		}
+	}
+	return fmt.Errorf("item %s not found in list %s", itemID, listID)
+}
+
+// ResetStuckItems puts every stuck item back to pending with a clean slate. The
+// list becomes "paused", so it can be continued even when the start that follows
+// is refused.
+func (s *Store) ResetStuckItems(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tl, ok := s.list[id]
+	if !ok {
+		return fmt.Errorf("tasklist %s not found", id)
+	}
+	for i := range tl.Items {
+		it := &tl.Items[i]
+		if it.Status != "stuck" {
+			continue
+		}
+		it.Status = "pending"
+		it.Note = ""
+		it.Rounds = 0
+		it.StartedAt = ""
+		it.FinishedAt = ""
+	}
+	tl.Status = taskListPaused
+	tl.Note = ""
 	tl.UpdatedAt = time.Now().Format("2006-01-02 15:04")
 	return s.save(tl)
 }
@@ -523,6 +600,53 @@ func (s *Store) SetStepStatus(listID, stepID, status, note string) error {
 					p.Steps[i].Note = note
 				}
 				return
+			}
+		}
+	})
+}
+
+// SetStepDone marks a step finished and keeps a short account of what it did.
+func (s *Store) SetStepDone(listID, stepID, result string) error {
+	return s.mutatePlan(listID, func(p *Plan) {
+		for i := range p.Steps {
+			if p.Steps[i].ID == stepID {
+				p.Steps[i].Status = "done"
+				p.Steps[i].Note = ""
+				p.Steps[i].Result = result
+				return
+			}
+		}
+	})
+}
+
+// ResetStuckSteps gives every step that is not finished a fresh start: pending,
+// with all its attempts and re-plannings ahead of it.
+func (s *Store) ResetStuckSteps(listID string) error {
+	return s.mutatePlan(listID, func(p *Plan) {
+		p.PendingEscalation = nil
+		for i := range p.Steps {
+			if p.Steps[i].Status == "done" {
+				continue
+			}
+			p.Steps[i].Status = "pending"
+			p.Steps[i].Note = ""
+			p.Steps[i].Attempts = 0
+			p.Steps[i].EscalationDepth = 0
+		}
+	})
+}
+
+// RequeueInterruptedSteps puts steps that were cut off (a pause, a restart) back
+// to pending. The attempt that was cut off does not count.
+func (s *Store) RequeueInterruptedSteps(listID string) error {
+	return s.mutatePlan(listID, func(p *Plan) {
+		for i := range p.Steps {
+			if p.Steps[i].Status != "running" {
+				continue
+			}
+			p.Steps[i].Status = "pending"
+			if p.Steps[i].Attempts > 0 {
+				p.Steps[i].Attempts--
 			}
 		}
 	})

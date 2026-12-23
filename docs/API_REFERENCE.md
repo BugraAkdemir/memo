@@ -104,9 +104,14 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/agent/enabled` | Get agent mode status |
 | `PUT` | `/api/agent/enabled` | Enable/disable agent mode |
-| `POST` | `/api/agent/permission` | Respond to a permission request |
-| `GET` | `/api/agent/permissions` | List permanent permissions |
+| `POST` | `/api/agent/permission` | Respond to a permission request: `{request_id, policy, reason?}`. `policy` is `allow_once`, `allow_session`, `allow_forever` or `deny_once`/`deny_forever`, anything else is a 400, an answer that comes too late a 409; `reason` reaches the agent with a refusal. The request's `agent_event` carries `preview`, `cwd`, `risk` (`outside`, `destructive`, `opaque`), `risk_detail`, `remember` (what "always" covers: `command`, `tool` or nothing) and `wait_secs` |
+| `POST` | `/api/agent/permission/seen` | `{request_id, visible}` → `{wait_secs}`. Says that the question is on a person's screen, so it waits longer (15 min visible, 5 min hidden, otherwise 60 s). An unanswered question lets the agent go on without the step |
+| `GET` | `/api/agent/permissions` | List permanent permissions (`command` and `project` say what a rule covers) |
 | `DELETE` | `/api/agent/permissions` | Revoke (with `?id=`) or clear all permissions |
+| `GET` | `/api/agent/undo?chat_id=` | The chat's last file change by the agent: `{id, path, name, action, time, changed_since}`; 404 when there is none. Needs the agent permission |
+| `POST` | `/api/agent/undo` | `{chat_id?, id?, keep_both?}` takes that change back. 409 when the file was changed since (or `id` is no longer the last change); `keep_both` then leaves the file and writes the earlier version next to it (`kept_as`) |
+| `GET` | `/api/agent/changes?chat_id=&turn_id=` | What one agent turn changed: `[{name, action, added, removed, folder?, no_text?, diff, changed_since?}]`. `turn_id` comes from the turn's `file_changes` event; 404 when nothing is recorded any more. Files changed by shell commands are not in it. Needs the agent permission |
+| `POST` | `/api/agent/changes` | `{chat_id, turn_id, name?}` puts these files (or the one named) back to how they were before the turn: `{restored, kept}`. Files changed after the turn are left alone and listed in `kept` |
 
 ### 💚 WhatsApp
 | Method | Endpoint | Description |
@@ -143,12 +148,13 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET`/`POST` | `/api/tasklists` | List task lists / create one from a `Task.md` |
-| `GET`/`PUT`/`DELETE` | `/api/tasklists/{id}` | Get/update/delete a task list |
-| `POST` | `/api/tasklists/{id}/plan` | Trigger a planning turn (planner mode) |
+| `GET`/`DELETE` | `/api/tasklists/{id}` | Get/delete a task list. `note` says why it stopped; each item has `status`, `note` (why it is stuck) and `result` (what was done) |
+| `GET`/`PUT` | `/api/tasklists/{id}/plan` | Read/save the text of `Plan.md`; text without a readable plan is refused |
 | `POST` | `/api/tasklists/{id}/approve-plan` | Approve a pending `Plan.md` |
 | `GET` | `/api/tasks/running` | Live view of the currently-running task list |
 | `GET` | `/api/tasks/events` | SSE stream of task-loop activity |
-| `POST` | `/api/tasks/{id}/pause`, `/resume`, `/cancel`, `/skip`, `/inject` | Control a running task list from outside the model (pause/resume/cancel current item, skip it, or inject a message) |
+| `POST` | `/api/tasks/{id}/pause`, `/resume`, `/cancel`, `/skip`, `/inject` | Control a running task list from outside the model (pause/resume/cancel current item, skip it, or inject a message). Errors are `{"error": "…"}` in the interface language; a finished list cannot be cancelled |
+| `POST` | `/api/tasks/{id}/retry` | Run the stuck items of a stopped list again and leave finished ones alone; `409` with the reason when it runs already, was cancelled or has nothing to retry |
 | `GET`/`PUT` | `/api/taskloop/settings` | Persistent task-loop configuration |
 
 ### 🛠️ Code Mode

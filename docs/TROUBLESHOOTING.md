@@ -49,7 +49,7 @@ Common issues and their solutions for Memo.
 **Solution:**
 - Toggle Agent Mode directly in Chat's top bar, next to the web-search toggle — no separate screen or API call needed.
 - With a local model, make sure it actually supports tool calling and has enough context: the default local context was raised 4096 → 8192, and a very small context could previously fail even on a one-word message because tool definitions weren't counted against the budget (fixed).
-- Check `data/permissions.json` if permission policies are blocking tools.
+- Settings › Agent Permissions lists what the agent may always do; remove a rule there and it asks again.
 
 ## 8. macOS: "Connection Error" on Launch
 **Issue:** The desktop app opens but immediately shows a connection error talking to its own local backend, or the microphone/file picker silently doesn't work.

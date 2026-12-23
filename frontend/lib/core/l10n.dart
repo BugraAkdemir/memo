@@ -593,9 +593,41 @@ class L10n {
         'Bu mesaj silinecek. Devam etmek istiyor musunuz?',
 
     // Agent undo
-    'agent_undo': 'Ajanın Son İşlemini Geri Al',
-    'agent_undone': 'Son ajan işlemi başarıyla geri alındı.',
+    'agent_undo': 'Ajanın son dosya değişikliğini geri al',
+    'agent_undone': 'Geri alındı: \${file} önceki hâline döndü.',
+    'agent_undone_create': 'Geri alındı: ajanın oluşturduğu \${file} silindi.',
+    'agent_undone_delete': 'Geri alındı: \${file} geri geldi.',
+    'agent_undone_kept': '\${file} olduğu gibi kaldı. Önceki hâli yanında: \${old}',
+    'agent_undone_left': '\${file} olduğu gibi kaldı.',
+    'agent_undo_nothing': 'Bu sohbette geri alınacak bir dosya değişikliği yok.',
+    'agent_undo_confirm': 'Geri al',
+    'agent_undo_keep_both': 'İkisini de sakla',
+    'agent_undo_leave': 'Dosyayı bırak',
+    'agent_undo_ask_modify': 'Ajan bu dosyayı değiştirdi. Önceki hâline dönsün mü?',
+    'agent_undo_ask_create': 'Bu dosyayı ajan oluşturdu. Geri almak onu siler.',
+    'agent_undo_ask_delete': 'Bunu ajan sildi. Geri gelsin mi?',
+    'agent_undo_changed':
+        'Bu dosya ajandan sonra değişti, o yüzden üzerine yazılmaz. İstersen ajandan önceki hâli yanına ayrı bir dosya olarak konur.',
+    'agent_undo_changed_create':
+        'Bu dosyayı ajan oluşturdu ama sonra değişti, o yüzden silinmez. Dosya kalsın ve bu değişiklik listeden çıksın mı?',
     'agent_undo_failed': 'Geri alma başarısız: \${e}',
+    'changes_title': 'Değişen dosyalar',
+    'changes_more': 've \${n} dosya daha',
+    'changes_open': 'Farkları gör',
+    'changes_undo': 'Hepsini geri al',
+    'changes_undo_one': 'Bu dosyayı geri al',
+    'changes_undo_title': 'Değişiklikler geri alınsın mı?',
+    'changes_undo_ask':
+        'Bu yanıtta değişen dosyalar önceki hâline döner. Daha sonra değişmiş dosyalara dokunulmaz.',
+    'changes_undone': 'Geri alındı: \${files}',
+    'changes_kept': 'Sonradan değiştiği için dokunulmadı: \${files}',
+    'changes_state_undone': 'Geri alındı',
+    'changes_created': 'yeni',
+    'changes_deleted': 'silindi',
+    'changes_folder': 'Klasör silindi. Geri alınca içindekilerle birlikte geri gelir.',
+    'changes_no_text': 'Bu dosya satır satır gösterilemiyor.',
+    'changes_later': 'Bu dosya bu yanıttan sonra yeniden değişti.',
+    'changes_commands': 'Komutların değiştirdiği dosyalar bu listede görünmez.',
 
     // Agent mode toggle
     'agent_mode_section': 'Agent Modu',
@@ -1291,6 +1323,7 @@ class L10n {
     'mascot_skin_classic': 'Klasik',
     'mascot_skin_pixel': 'Piksel',
     'tray_open': 'Memo\'yu Aç',
+    'tray_agent_waiting': 'Ajan iznini bekliyor',
     'tray_model_running': 'Yerel Model: \${name}',
     'tray_model_none': 'Yerel Model Yüklü Değil',
     'tray_mascot_show': 'Masaüstü Maskotunu Göster',
@@ -1350,17 +1383,18 @@ class L10n {
     'code_submode_prompts_tab_title': 'Kod Modu Promptları',
     'code_submode_prompts_title': 'Kod Modu Promptları',
     'code_submode_prompts_desc':
-        'Kod Modu\'nun plan / auto / build alt-modlarının her biri için ayrı bir sistem promptu — Tab tuşuyla ya da sohbetteki rozete dokunarak aralarında geçiş yapılır.',
+        'Kod Modu\'nun plan / auto / build alt-modlarının her biri için ayrı bir sistem promptu. Aralarında Ctrl+Tab ile ya da alttaki durum çubuğundaki rozete dokunarak geçersin.',
     'code_submode_plan_prompt_label': 'Plan modu promptu',
     'code_submode_plan_prompt_desc':
-        'Sadece inceler ve plan çıkarır, dosya değiştirmez — planı kaydettikten sonra build/auto\'ya geçelim mi diye sorar.',
+        'İnceler ve plan çıkarır. Bir dosyayı değiştirmek ya da komut çalıştırmak isterse her seferinde sorar. Plan bitince Build ya da Auto ile devam edilsin mi diye sorar.',
     'code_submode_auto_prompt_label': 'Auto modu promptu',
     'code_submode_auto_prompt_desc':
-        'Bugünkü varsayılan Kod Modu davranışı — düzenlemeler sorulduktan sonra uygulanır.',
+        'Dosyaları sormadan düzenler (geri alabilirsin). Komut çalıştırmadan ve dosya silmeden önce sorar. Yeni proje sohbetleri bununla başlar.',
     'code_submode_build_prompt_label': 'Build modu promptu',
     'code_submode_build_prompt_desc':
-        'Hızlı ve izinli — dosya düzenlemeleri ve komutlar onay beklemeden akar.',
+        'Dosyaları sormadan düzenler ve komutları da sormadan çalıştırır. Komut proje klasöründen çıkıyorsa, klasör siliyorsa ya da Git\'te kaydedilmemiş işi atıyorsa yine sorar. Bu bir güvenlik kafesi değildir: çalıştırdığı betikler bilgisayarında her şeyi yapabilir.',
     'code_submode_prompt_default_hint': 'Boş bırakılırsa yerleşik varsayılan kullanılır',
+    'code_submode_save_failed': 'Kaydedilemedi: \${e}',
 
     // Persona picker (shared: Settings → System Prompt, and Setup Wizard)
     'persona_picker_name_label': 'Adın (isteğe bağlı)',
@@ -2210,8 +2244,12 @@ class L10n {
     'code_submode_plan': 'Plan',
     'code_submode_auto': 'Auto',
     'code_submode_build': 'Build',
-    'code_submode_tab_hint':
-        'Plan / Auto / Build arasında geçiş — Ctrl+Tab\'a bas ya da dokun',
+    'code_submode_plan_tip': 'Plan: inceler ve plan yazar, her değişiklikten önce sorar.',
+    'code_submode_auto_tip':
+        'Auto: dosyaları sormadan düzenler (geri alabilirsin), komutlardan ve silmeden önce sorar.',
+    'code_submode_build_tip':
+        'Build: komutları da sormadan çalıştırır. Projeden çıkan ya da klasör silen komutlarda yine sorar.',
+    'code_submode_tab_hint': 'Değiştirmek için Ctrl+Tab\'a bas ya da dokun.',
     'agent_chat_select': 'Ajan Sohbeti Seç',
     'agent_chat_instruction':
         'Soldan bir ajan sohbeti seç veya yeni bir tane başlat.',
@@ -2235,20 +2273,36 @@ class L10n {
 
     // Agent — Permission dialog
     'permission_required': 'İzin Gerekli',
-    'permission_warning':
-        'DİKKAT: Bu araç sisteminizde kalıcı değişiklikler yapabilir!',
+    'permission_warning': 'Dikkat: bunun sonucu kalıcı olabilir.',
+    'permission_risk_outside': 'Proje klasörünün dışına çıkıyor: \${detail}',
+    'permission_risk_destructive':
+        'Kalıcı olarak siler ya da geri alır (\${detail}). Memo\'nun "geri al"ı komutları kapsamaz.',
+    'permission_risk_opaque':
+        'Bir metni komut olarak çalıştırıyor (\${detail}); ne yapacağı buradan görülemez.',
+    'permission_command': 'Komut',
+    'permission_folder': 'Klasör',
+    'permission_file': 'Dosya',
+    'permission_show_all_lines': 'Tamamını göster (\${n} satır)',
+    'permission_show_details': 'Araca giden her şeyi göster',
+    'permission_hide_details': 'Ayrıntıları gizle',
+    'permission_secret_hidden': '(gizlendi)',
+    'permission_always_command': 'Bu komuta bu projede hep izin ver',
+    'permission_always_tool': 'Bu araca bu projede hep izin ver',
+    'permission_always_hint': 'Ayarlar › Ajan İzinleri\'nden kaldırabilirsin.',
+    'permission_session_tool': 'Memo yeniden başlayana kadar bu araç için sorma',
+    'permission_deny_reason': 'Reddet, nedenini yaz',
+    'permission_reason_hint': 'Örn. bunun yerine testleri çalıştır',
+    'permission_send_refusal': 'Reddi gönder',
+    'permission_remove_failed': 'İzin kaldırılamadı: \${e}',
     'permission_desc':
         'Yapay zeka asistanı aşağıdaki aracı çalıştırmak istiyor:',
-    'deny_forever': 'Kalıcı Reddet',
     'deny': 'Reddet',
     'wait': 'Bekleyin...',
     'allow_once': 'Bir Kez İzin Ver',
     'more_options': 'Daha Fazla',
-    'allow_session': 'Bu oturumda hep izin ver',
-    'allow_forever': 'Kalıcı olarak izin ver',
-    'permission_wants_tool': '\${tool} aracını kullanmak istiyor',
+    'permission_wants_tool': 'Ajan şunu kullanmak istiyor: \${tool}',
     'permission_auto_deny_timer':
-        '\${time} içinde yanıt verilmezse otomatik reddedilecek',
+        '\${time} içinde cevap vermezsen ajan bu adımı atlayıp devam eder.',
     'permission_send_failed': 'İzin gönderilemedi: \${e}',
     'allow_short': 'İzin Ver',
 
@@ -2256,11 +2310,13 @@ class L10n {
     'permanent_permissions': 'Kalıcı İzinler',
     'clear_all_permissions': 'Tüm İzinleri Temizle',
     'clear_permissions_confirm':
-        'Agent için verilmiş tüm kalıcı izinleri silmek istediğinize emin misiniz?',
+        'Ajana verdiğin tüm kalıcı izinler kaldırılsın mı? Bunlar için yeniden sorar.',
     'clear_all': 'Tümünü Temizle',
     'permissions_desc':
-        'Agent modunda "Kalıcı olarak izin ver" veya "Kalıcı reddet" seçeneğiyle onayladığınız işlemler burada listelenir.',
-    'no_permissions': 'Henüz kalıcı bir izin kaydı bulunmuyor.',
+        'Ajan bir şey sorduğunda "hep izin ver" dediğin komutlar ve araçlar. Birini kaldırırsan ajan onun için yeniden sorar.',
+    'no_permissions': 'Hep izin verdiğin bir şey yok. Ajan sorduğunda izin sorusunun içindeki kutuyu işaretleyerek ekleyebilirsin.',
+    'permission_rule_project': 'Proje: \${path}',
+    'permission_rule_everywhere': 'Her projede',
     'revoke_permission': 'İzni İptal Et',
 
     // Setup wizard
@@ -2277,6 +2333,8 @@ class L10n {
     'notif_channel_reminders_desc': 'Yaklaşan etkinlikler için hatırlatmalar',
     'notif_starts_in_min': '{n} dakika içinde başlıyor',
     'notif_starts_soon': 'Birazdan başlıyor',
+    'notif_agent_waiting_title': 'Ajan iznini bekliyor',
+    'notif_agent_waiting_body': 'Şunu kullanmak istiyor: \${tool}',
     'notif_permission_title': 'Hatırlatma bildirimleri',
     'notif_permission_desc':
         'Takvim etkinliklerin için, Memo kapalıyken bile telefonuna bildirim gelsin.',
@@ -2834,7 +2892,7 @@ class L10n {
     'taskloop_title': 'Görevler',
     'taskloop_settings': 'Görev Döngüsü Ayarları',
     'taskloop_description':
-        'İşçi ve CEO modellerinin yapılandırması. Görev listeleri için kullanılan modeller.',
+        'Bir plan hazırlayıp onu adım adım uygulayan görev listeleri için: hangi model ne yapsın, adımlar nasıl yürüsün.',
     'taskloop_worker': 'İşçi Modeli',
     'taskloop_worker_desc':
         'Görev maddelerini araç kullanarak yerine getirir. Aktif sohbet modeli kullanılır.',
@@ -2854,13 +2912,39 @@ class L10n {
     'taskloop_running': 'Çalışıyor',
     'taskloop_done': 'Tamamlandı',
     'taskloop_paused': 'Duraklatıldı',
-    'taskloop_idle': 'Bekliyor',
+    'taskloop_idle': 'Başlatılmadı',
     'task_phase_planning': 'Planlanıyor',
     'task_phase_executing': 'Yürütülüyor',
-    'task_phase_waiting_limit': 'Limit — bekleniyor',
-    'task_phase_waiting_user': 'Kullanıcı bekleniyor',
+    'task_phase_waiting_limit': 'Sağlayıcı bekleniyor',
+    'task_phase_waiting_user': 'Seni bekliyor',
     'task_status_failed': 'Başarısız',
     'task_status_cancelled': 'İptal edildi',
+    'task_status_partly': 'Kısmen bitti',
+    'task_phase_waiting_connection': 'Bağlantı bekleniyor',
+    'task_hint_idle': 'Bu liste henüz başlatılmadı.',
+    'task_hint_planning': 'Memo projeye bakıp bir plan hazırlıyor.',
+    'task_hint_awaiting_plan': 'Plan hazır. Sen onaylayınca Memo çalışmaya başlar.',
+    'task_hint_waiting_limit':
+        'Sağlayıcı şu an yanıt vermiyor ya da kullanım sınırı doldu. Memo birazdan kendisi yeniden dener.',
+    'task_hint_waiting_user':
+        'Sağlayıcı bu görevi reddetti. Ayarlarını düzelt, sonra devam et.',
+    'task_hint_paused': 'Duraklatıldı. Kaldığı yerden sürdürebilirsin.',
+    'task_hint_failed': 'Bu liste tamamlanamadı.',
+    'task_hint_partly':
+        '\${n} madde bitmedi. Bitenlere dokunmadan yeniden deneyebilirsin.',
+    'task_hint_done': 'Bütün maddeler bitti.',
+    'task_hint_cancelled': 'İptal edildi; devam ettirilemez.',
+    'task_reason': 'Neden: \${e}',
+    'task_items_title': 'Maddeler',
+    'task_item_rounds': 'Düzeltme turu: \${n}',
+    'task_retry_failed': 'Bitmeyenleri yeniden dene',
+    'task_start_again': 'Yeniden başlat',
+    'task_try_now': 'Şimdi dene',
+    'task_cancel_title': 'Liste iptal edilsin mi?',
+    'task_cancel_body':
+        'İptal edilen liste devam ettirilemez. Şimdiye kadar yapılanlar dosyalarında kalır. Yalnız ara vermek için duraklat.',
+    'task_cancel_no': 'Vazgeç',
+    'task_cancel_yes': 'Evet, iptal et',
     'task_detail_title': 'Görev Ayrıntısı',
     'task_subagents': 'Alt-agent\'lar',
     'task_elapsed': 'Geçen süre',
@@ -2913,25 +2997,37 @@ class L10n {
     'taskloop_updated': 'Güncelleme',
     'taskloop_start_confirm_title': 'Listeyi Başlat',
     'taskloop_start_confirm':
-        'Bu liste bitene kadar işçinin tüm araç izinleri otomatik onaylanacak. Bu sırada başka sohbetlerdeki araç çağrıları da izin sormadan çalışır ve işçi zaman zaman aktif sohbeti bu listenin sohbetine geçirir — liste çalışırken uygulamayı elle kullanıp başka bir sohbette yazışmamanız önerilir. Devam edilsin mi?',
+        'Memo bu listeyi \${project} içinde kendi başına yapacak. Bu görevin dosya değişiklikleri ve komutları sana sorulmadan çalışır. Diğer sohbetlerin bundan etkilenmez.',
+    'taskloop_this_project': 'sohbetin proje klasörü',
     'taskloop_another_running':
-        'Başka bir liste zaten çalışıyor — önce onu durdurun',
+        'Bu sohbette başka bir liste çalışıyor; bitmesini bekle ya da onu duraklat',
     'taskloop_delete_confirm': 'Bu liste silinecek. Emin misiniz?',
-    'tasklist_title_hint': 'Liste başlığı',
+    'tasklist_title_hint': 'Liste başlığı (boş kalırsa ilk madde)',
     'tasklist_item_hint': 'Madde metni',
     'tasklist_add_item': 'Madde ekle',
-    'tasklist_select_chat': 'Hangi ajan sohbetinde çalışsın?',
+    'tasklist_select_chat': 'Hangi proje sohbetinde çalışsın?',
     'tasklist_taskmd_path_hint': 'Task.md yolu (isteğe bağlı)',
     'tasklist_taskmd_path_help':
         'Doldurulursa maddeler bu dosyadaki "- [ ]" satırlarından okunur, başlık boş bırakılabilir ve maddeler tamamlandıkça dosyaya "[x]" olarak işlenir.',
-    'tasklist_taskmd_items_from_file': 'Maddeler Task.md dosyasından okunacak.',
-    'tasklist_mode': 'Çalışma modu',
-    'tasklist_mode_worker': 'İşçi — madde başına tek ajan turu',
-    'tasklist_mode_planner': 'Planlayıcı/Uygulayıcı — küçük adımlardan onaylı bir plan',
+    'tasklist_taskmd_items_from_file':
+        'Maddeler ve ayarlar bu dosyadan okunur. Dosyada mod yazmıyorsa Memo önce onayına bir plan sunar.',
+    'tasklist_mode': 'Nasıl çalışsın?',
+    'tasklist_mode_worker': 'Doğrudan',
+    'tasklist_mode_planner': 'Planlı',
+    'tasklist_mode_worker_desc':
+        'Memo maddeleri sırayla yapar ve her birinin sonucunu denetler.',
+    'tasklist_mode_planner_desc':
+        'Memo önce küçük adımlardan bir plan çıkarır; sen onaylayınca başlar.',
+    'tasklist_item_required': 'En az bir madde yaz.',
+    'tasklist_remove_item': 'Maddeyi kaldır',
+    'tasklist_save_start': 'Kaydet ve başlat',
     'taskloop_planner_model': 'Planlayıcı modeli',
-    'taskloop_coder_model': 'Uygulayıcı (coder) modeli',
+    'taskloop_coder_model': 'Uygulayıcı modeli (işi yapan)',
     'taskloop_verifier_model': 'Doğrulayıcı modeli',
-    'taskloop_model_unset': 'Belirsiz — her seferinde sor',
+    'taskloop_model_unset': 'Sohbet modeliyle aynı',
+    'taskloop_model_unavailable': '\${model} (sağlayıcısı kapalı olabilir)',
+    'taskloop_planned_title': 'Planlı görevler',
+    'taskloop_int_range': '\${min} ile \${max} arasında bir sayı',
     'taskloop_local_model': 'Yerel model',
     'taskloop_granularity': 'Adım ayrıntı düzeyi',
     'taskloop_gran_intent': 'Niyet',
@@ -2942,8 +3038,8 @@ class L10n {
     'taskloop_task_memory': "Görevlerde hafıza",
     'taskloop_task_memory_desc': 'Kapalıyken görev turları RAG/hafıza bağlamı almaz.',
     'taskloop_max_parallel': 'Paralel adım sayısı',
-    'taskloop_max_attempts': 'Adım başına deneme (sonra escalation)',
-    'taskloop_state_budget': 'Durum notu bütçesi (token)',
+    'taskloop_max_attempts': 'Adım başına deneme (sonra adım yeniden planlanır)',
+    'taskloop_state_budget': 'Adımlar arası not sınırı (token)',
     'taskdetail_plan_review': 'Planı gözden geçir',
     'taskdetail_plan_edit_hint': 'Planı değiştirmek için alttaki JSON bloğunu düzenle, sonra onayla.',
     'taskdetail_plan_approve': 'Onayla ve çalıştır',
@@ -2951,7 +3047,7 @@ class L10n {
     'taskdetail_state_gauge': 'Devir (handoff) bağlamı',
     'taskdetail_waiting_escalation': 'Bir adım çevrimdışı takıldı — internet gelince yeniden planlanacak.',
     'tasklist_no_agent_chats':
-        'Henüz bir ajan sohbeti yok. Görev listesi oluşturmak için önce Ajan sekmesinden bir proje sohbeti açın.',
+        'Görev listesi bir proje klasöründe çalışır. Önce yeni sohbet ekranındaki "Proje klasörü seç" ile bir proje sohbeti aç.',
 
     // Migrated from locale ternaries
     'received_an_invalid_date_from_the_server_the_time_':
@@ -3921,9 +4017,42 @@ class L10n {
     'delete_message': 'Delete Message',
     'delete_message_confirm': 'This message will be deleted. Continue?',
 
-    'agent_undo': 'Undo Agent Last Action',
-    'agent_undone': 'Last agent action undone.',
+    'agent_undo': 'Undo the agent\'s last file change',
+    'agent_undone': 'Undone: \${file} is back to how it was.',
+    'agent_undone_create': 'Undone: \${file}, which the agent had created, was deleted.',
+    'agent_undone_delete': 'Undone: \${file} is back.',
+    'agent_undone_kept': '\${file} stays as it is. The earlier version is next to it: \${old}',
+    'agent_undone_left': '\${file} stays as it is.',
+    'agent_undo_nothing': 'There is no file change to undo in this chat.',
+    'agent_undo_confirm': 'Undo',
+    'agent_undo_keep_both': 'Keep both',
+    'agent_undo_leave': 'Leave the file',
+    'agent_undo_ask_modify': 'The agent changed this file. Put the earlier version back?',
+    'agent_undo_ask_create': 'The agent created this file. Undo deletes it.',
+    'agent_undo_ask_delete': 'The agent deleted this. Bring it back?',
+    'agent_undo_changed':
+        'This file was changed after the agent, so it is not overwritten. You can have the version from before the agent put next to it as a separate file.',
+    'agent_undo_changed_create':
+        'The agent created this file, but it was changed since, so it is not deleted. Leave it and drop this change from the list?',
     'agent_undo_failed': 'Undo failed: \${e}',
+    'changes_title': 'Changed files',
+    'changes_more': 'and \${n} more',
+    'changes_open': 'Show changes',
+    'changes_undo': 'Undo all',
+    'changes_undo_one': 'Undo this file',
+    'changes_undo_title': 'Undo these changes?',
+    'changes_undo_ask':
+        'The files this reply changed go back to how they were. Files that were changed later are left alone.',
+    'changes_undone': 'Undone: \${files}',
+    'changes_kept': 'Left alone because it was changed later: \${files}',
+    'changes_state_undone': 'Undone',
+    'changes_created': 'new',
+    'changes_deleted': 'deleted',
+    'changes_folder':
+        'The folder was deleted. Undo brings it back with everything in it.',
+    'changes_no_text': 'This file cannot be shown line by line.',
+    'changes_later': 'This file was changed again after this reply.',
+    'changes_commands': 'Files changed by commands are not in this list.',
 
     'agent_mode_section': 'Agent Mode',
     'agent_mode_off_label': 'Agent Mode Disabled',
@@ -4612,6 +4741,7 @@ class L10n {
     'mascot_skin_classic': 'Classic',
     'mascot_skin_pixel': 'Pixel',
     'tray_open': 'Open Memo',
+    'tray_agent_waiting': 'The agent is waiting for your permission',
     'tray_model_running': 'Local Model: \${name}',
     'tray_model_none': 'No Local Model Loaded',
     'tray_mascot_show': 'Show Desktop Mascot',
@@ -4671,17 +4801,18 @@ class L10n {
     'code_submode_prompts_tab_title': 'Code Mode Prompts',
     'code_submode_prompts_title': 'Code Mode Prompts',
     'code_submode_prompts_desc':
-        'A separate system prompt for each of Code Mode\'s plan / auto / build sub-modes — switch between them with Tab or by tapping the chip in the chat header.',
+        'A separate system prompt for each of Code Mode\'s plan / auto / build sub-modes. Switch between them with Ctrl+Tab or by tapping the chip in the bottom status strip.',
     'code_submode_plan_prompt_label': 'Plan mode prompt',
     'code_submode_plan_prompt_desc':
-        'Investigates and produces a plan only, never edits files — asks whether to move to build/auto once the plan is saved.',
+        'Investigates and writes a plan. If it wants to change a file or run a command, it asks every time. When the plan is done it asks whether to go on in Build or Auto.',
     'code_submode_auto_prompt_label': 'Auto mode prompt',
     'code_submode_auto_prompt_desc':
-        'Today\'s default Code Mode behavior — edits apply after being confirmed.',
+        'Edits files without asking (you can undo). Asks before it runs a command or deletes a file. New project chats start here.',
     'code_submode_build_prompt_label': 'Build mode prompt',
     'code_submode_build_prompt_desc':
-        'Fast and permissive — file edits and commands proceed without waiting for confirmation.',
+        'Edits files and also runs commands without asking. It still asks when a command leaves the project folder, deletes a folder or discards work not saved in Git. This is not a cage: a script it starts can do anything on your computer.',
     'code_submode_prompt_default_hint': 'Leave empty to use the built-in default',
+    'code_submode_save_failed': 'Could not save: \${e}',
 
     // Persona picker (shared: Settings → System Prompt, and Setup Wizard)
     'persona_picker_name_label': 'Your name (optional)',
@@ -5512,8 +5643,12 @@ class L10n {
     'code_submode_plan': 'Plan',
     'code_submode_auto': 'Auto',
     'code_submode_build': 'Build',
-    'code_submode_tab_hint':
-        'Switch between Plan / Auto / Build — press Ctrl+Tab or tap',
+    'code_submode_plan_tip': 'Plan: investigates and writes a plan, asks before any change.',
+    'code_submode_auto_tip':
+        'Auto: edits files without asking (you can undo), asks before commands and deletes.',
+    'code_submode_build_tip':
+        'Build: also runs commands without asking. Still asks when one leaves the project or deletes a folder.',
+    'code_submode_tab_hint': 'Press Ctrl+Tab or tap to change.',
     'agent_chat_select': 'Select Agent Chat',
     'agent_chat_instruction':
         'Select an agent chat from the left or start a new one.',
@@ -5535,19 +5670,35 @@ class L10n {
     'preview_label': 'Preview:',
 
     'permission_required': 'Permission Required',
-    'permission_warning':
-        'WARNING: This tool can make permanent changes to your system!',
+    'permission_warning': 'Careful: the result may be permanent.',
+    'permission_risk_outside': 'It leaves the project folder: \${detail}',
+    'permission_risk_destructive':
+        'It deletes or discards for good (\${detail}). Memo\'s undo does not cover commands.',
+    'permission_risk_opaque':
+        'It runs a piece of text as commands (\${detail}); what that does cannot be seen here.',
+    'permission_command': 'Command',
+    'permission_folder': 'Folder',
+    'permission_file': 'File',
+    'permission_show_all_lines': 'Show all of it (\${n} lines)',
+    'permission_show_details': 'Show everything the tool gets',
+    'permission_hide_details': 'Hide the details',
+    'permission_secret_hidden': '(hidden)',
+    'permission_always_command': 'Always allow this command in this project',
+    'permission_always_tool': 'Always allow this tool in this project',
+    'permission_always_hint': 'You can remove it in Settings › Agent Permissions.',
+    'permission_session_tool': 'Do not ask for this tool again until Memo restarts',
+    'permission_deny_reason': 'Deny and say why',
+    'permission_reason_hint': 'e.g. run the tests instead',
+    'permission_send_refusal': 'Send refusal',
+    'permission_remove_failed': 'Could not remove the permission: \${e}',
     'permission_desc': 'The AI assistant wants to run the following tool:',
-    'deny_forever': 'Deny Forever',
     'deny': 'Deny',
     'wait': 'Wait...',
     'allow_once': 'Allow Once',
     'more_options': 'More',
-    'allow_session': 'Always allow this session',
-    'allow_forever': 'Allow Forever',
-    'permission_wants_tool': 'wants to use \${tool}',
+    'permission_wants_tool': 'The agent wants to use: \${tool}',
     'permission_auto_deny_timer':
-        'Will auto-deny if unanswered within \${time}',
+        'If you do not answer within \${time}, the agent goes on without this step.',
     'permission_send_failed': 'Could not send permission: \${e}',
     'allow_short': 'Allow',
 
@@ -5557,8 +5708,10 @@ class L10n {
         'Are you sure you want to clear all permanent agent permissions?',
     'clear_all': 'Clear All',
     'permissions_desc':
-        'Permissions you confirmed with "Allow Forever" or "Deny Forever" are listed here.',
-    'no_permissions': 'No permanent permissions yet.',
+        'Commands and tools you chose to always allow when the agent asked. Remove one and the agent asks about it again.',
+    'no_permissions': 'You have not always allowed anything. Tick the box inside a permission question to add something.',
+    'permission_rule_project': 'Project: \${path}',
+    'permission_rule_everywhere': 'In every project',
     'revoke_permission': 'Revoke Permission',
 
     // Setup wizard
@@ -5571,6 +5724,8 @@ class L10n {
     'notif_channel_reminders_desc': 'Reminders for upcoming events',
     'notif_starts_in_min': 'Starts in {n} minutes',
     'notif_starts_soon': 'Starting soon',
+    'notif_agent_waiting_title': 'The agent is waiting for your permission',
+    'notif_agent_waiting_body': 'It wants to use: \${tool}',
     'notif_permission_title': 'Reminder notifications',
     'notif_permission_desc':
         'Let Memo notify your phone about calendar events, even when Memo is closed.',
@@ -6124,7 +6279,7 @@ class L10n {
     'taskloop_title': 'Tasks',
     'taskloop_settings': 'Task Loop Settings',
     'taskloop_description':
-        'Configure worker and CEO models for automated task execution.',
+        'For task lists that make a plan and carry it out step by step: which model does what, and how the steps run.',
     'taskloop_worker': 'Worker Model',
     'taskloop_worker_desc':
         'Executes task items using tools. Uses the active chat model.',
@@ -6143,13 +6298,40 @@ class L10n {
     'taskloop_running': 'Running',
     'taskloop_done': 'Done',
     'taskloop_paused': 'Paused',
-    'taskloop_idle': 'Idle',
+    'taskloop_idle': 'Not started',
     'task_phase_planning': 'Planning',
     'task_phase_executing': 'Executing',
-    'task_phase_waiting_limit': 'Rate-limited — waiting',
+    'task_phase_waiting_limit': 'Waiting for the provider',
     'task_phase_waiting_user': 'Waiting for you',
     'task_status_failed': 'Failed',
     'task_status_cancelled': 'Cancelled',
+    'task_status_partly': 'Partly finished',
+    'task_phase_waiting_connection': 'Waiting for a connection',
+    'task_hint_idle': 'This list has not been started yet.',
+    'task_hint_planning': 'Memo is looking at the project and preparing a plan.',
+    'task_hint_awaiting_plan':
+        'The plan is ready. Memo starts working when you approve it.',
+    'task_hint_waiting_limit':
+        'The provider does not answer right now or its usage limit is reached. Memo tries again by itself in a while.',
+    'task_hint_waiting_user':
+        'The provider refused this task. Fix its settings, then continue.',
+    'task_hint_paused': 'Paused. You can continue where it stopped.',
+    'task_hint_failed': 'This list could not be finished.',
+    'task_hint_partly':
+        'Unfinished items: \${n}. You can try them again; finished ones are left alone.',
+    'task_hint_done': 'Every item is finished.',
+    'task_hint_cancelled': 'Cancelled; it cannot be continued.',
+    'task_reason': 'Reason: \${e}',
+    'task_items_title': 'Items',
+    'task_item_rounds': 'Correction rounds: \${n}',
+    'task_retry_failed': 'Retry unfinished items',
+    'task_start_again': 'Start again',
+    'task_try_now': 'Try now',
+    'task_cancel_title': 'Cancel this list?',
+    'task_cancel_body':
+        'A cancelled list cannot be continued. What was done so far stays in your files. To take a break only, pause it.',
+    'task_cancel_no': 'Keep it',
+    'task_cancel_yes': 'Yes, cancel it',
     'task_detail_title': 'Task Detail',
     'task_subagents': 'Sub-agents',
     'task_elapsed': 'Elapsed',
@@ -6202,25 +6384,37 @@ class L10n {
     'taskloop_updated': 'Updated',
     'taskloop_start_confirm_title': 'Start List',
     'taskloop_start_confirm':
-        'All worker tool permissions will be auto-approved until this list is complete. Other chats\' tool calls will also bypass permission prompts during this time, and the worker will periodically switch the active chat to this list\'s chat — avoid using the app to chat elsewhere while it runs. Continue?',
+        'Memo will work through this list on its own in \${project}. File changes and commands in this task run without asking. Other chats are not affected.',
+    'taskloop_this_project': 'the project folder of its chat',
     'taskloop_another_running':
-        'Another list is already running — stop it first',
+        'Another list is working in this chat; wait for it or pause it',
     'taskloop_delete_confirm': 'This list will be deleted. Are you sure?',
-    'tasklist_title_hint': 'List title',
+    'tasklist_title_hint': 'List title (the first item when empty)',
     'tasklist_item_hint': 'Item text',
     'tasklist_add_item': 'Add item',
-    'tasklist_select_chat': 'Which agent chat should this run in?',
+    'tasklist_select_chat': 'Which project chat should it work in?',
     'tasklist_taskmd_path_hint': 'Task.md path (optional)',
     'tasklist_taskmd_path_help':
         'If set, items are read from the "- [ ]" lines in this file, the title can be left blank, and "[x]" is mirrored back into the file as items complete.',
-    'tasklist_taskmd_items_from_file': 'Items will be read from the Task.md file.',
-    'tasklist_mode': 'Mode',
-    'tasklist_mode_worker': 'Worker — one agent turn per item',
-    'tasklist_mode_planner': 'Planner/Executor — a reviewed plan of small steps',
+    'tasklist_taskmd_items_from_file':
+        'Items and settings are read from this file. If it names no mode, Memo first shows you a plan to approve.',
+    'tasklist_mode': 'How should it work?',
+    'tasklist_mode_worker': 'Directly',
+    'tasklist_mode_planner': 'With a plan',
+    'tasklist_mode_worker_desc':
+        'Memo does the items one after another and checks the result of each.',
+    'tasklist_mode_planner_desc':
+        'Memo first makes a plan of small steps and starts when you approve it.',
+    'tasklist_item_required': 'Write at least one item.',
+    'tasklist_remove_item': 'Remove the item',
+    'tasklist_save_start': 'Save and start',
     'taskloop_planner_model': 'Planner model',
-    'taskloop_coder_model': 'Executor (coder) model',
+    'taskloop_coder_model': 'Executor model (does the work)',
     'taskloop_verifier_model': 'Verifier model',
-    'taskloop_model_unset': 'Unset — ask me each time',
+    'taskloop_model_unset': 'Same as the chat model',
+    'taskloop_model_unavailable': '\${model} (its provider may be off)',
+    'taskloop_planned_title': 'Planned tasks',
+    'taskloop_int_range': 'A number from \${min} to \${max}',
     'taskloop_local_model': 'Local model',
     'taskloop_granularity': 'Step granularity',
     'taskloop_gran_intent': 'Intent',
@@ -6231,8 +6425,8 @@ class L10n {
     'taskloop_task_memory': 'Memory in tasks',
     'taskloop_task_memory_desc': 'When off, task turns get no RAG/memory context.',
     'taskloop_max_parallel': 'Parallel steps',
-    'taskloop_max_attempts': 'Attempts per step (then escalation)',
-    'taskloop_state_budget': 'State-doc budget (tokens)',
+    'taskloop_max_attempts': 'Attempts per step (then the step is planned again)',
+    'taskloop_state_budget': 'Limit of the notes between steps (tokens)',
     'taskdetail_plan_review': 'Review the plan',
     'taskdetail_plan_edit_hint': 'To change the plan, edit the JSON block at the bottom, then approve.',
     'taskdetail_plan_approve': 'Approve & run',
@@ -6240,7 +6434,7 @@ class L10n {
     'taskdetail_state_gauge': 'Handoff context',
     'taskdetail_waiting_escalation': 'A step is stuck offline — it will be re-planned when back online.',
     'tasklist_no_agent_chats':
-        'No agent chats yet. Open a project chat from the Agent tab first to create a task list.',
+        'A task list works in a project folder. First open a project chat with "Choose project folder" on the new chat screen.',
 
     // Migrated from locale ternaries
     'received_an_invalid_date_from_the_server_the_time_':

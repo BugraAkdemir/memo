@@ -28,6 +28,25 @@ type ConfigureProviderArgs struct {
 	Enabled *bool  `json:"enabled"`
 }
 
+// ConfigureProviderPreview says what would be saved, without the API key.
+func ConfigureProviderPreview(argsJSON json.RawMessage, basePath string) (string, error) {
+	var args ConfigureProviderArgs
+	if err := json.Unmarshal(argsJSON, &args); err != nil {
+		return "", fmt.Errorf("invalid arguments: %w", err)
+	}
+	key := T("API anahtarı yok", "no API key")
+	if args.APIKey != "" {
+		key = T("API anahtarı gizlendi", "API key hidden")
+	}
+	parts := []string{args.Type}
+	for _, part := range []string{args.Name, args.Model, args.BaseURL} {
+		if part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return strings.Join(parts, " · ") + " · " + key, nil
+}
+
 // ConfigureProvider adds or updates an AI provider configuration (base URL,
 // API key, model) — the same thing Settings → API Providers does, but
 // callable from chat when the user asks to add/configure a provider.

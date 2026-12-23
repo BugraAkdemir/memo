@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -6,6 +8,7 @@ import 'dart:io';
 
 import '../core/calendar_reminder_bridge.dart';
 import '../core/l10n.dart';
+import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
 import '../core/startup_timing.dart';
 import '../core/theme.dart';
@@ -26,6 +29,7 @@ import '../providers/whatsapp_provider.dart';
 import '../providers/swarm_provider.dart';
 import '../providers/agent_provider.dart';
 import '../providers/mail_provider.dart';
+import '../utils/tool_names.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/memo_mascot.dart';
 import '../widgets/llama_installer_view.dart';
@@ -169,14 +173,22 @@ class _AppShellState extends ConsumerState<AppShell> {
       if (next.hasValue && next.value != null && mounted) {
         final event = next.value!;
         if (event.type == 'permission_request') {
-          showDialog(
+          final waiting = ref.read(waitingPermissionsProvider.notifier);
+          waiting.state++;
+          unawaited(NotificationService.showPermissionWaiting(
+            ToolNames.displayName(event.toolName),
+          ));
+          unawaited(showDialog<void>(
             context: context,
             barrierDismissible: false,
             builder: (context) => PopScope(
               canPop: false,
               child: PermissionDialog(event: event),
             ),
-          );
+          ).whenComplete(() {
+            unawaited(NotificationService.cancelPermissionWaiting());
+            if (waiting.mounted) waiting.state--;
+          }));
         }
       }
     });

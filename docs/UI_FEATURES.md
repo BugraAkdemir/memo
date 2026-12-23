@@ -126,16 +126,17 @@
 - New Agent Chat: picks project folder
 - Agent chat list
 - Agent messages: tool execution cards with status
-- Permission requests: dialog (allow/deny/always)
-- Undo button for edits
+- Permission requests: dialog with the command and folder or the file and its changed lines; allow once, always allow (this command or file tool in this project), deny, deny and say why; counts down with the backend
+- **Changes card** at the end of a reply that changed files: the files with added/removed lines, the difference of each, and taking all of it (or one file) back
+- Undo for file changes of this chat: names the file, asks first, keeps both versions when the file was changed since
 - **Code Mode sub-mode chip** (bottom engine strip, `engine_strip.dart`): shows the active sub-mode (Plan/Auto/Build); cycle with **Ctrl+Tab** anywhere in the app, or tap the chip
 - **Plan approval**: when a Plan sub-mode turn finishes, Memo asks in plain chat whether to proceed to Build or Auto (skipped — chains straight to Build — if the global auto-permission toggle is already on)
 
 ## 4.1 TASK DETAIL SCREEN (task_detail_screen.dart)
 
-- Self-Driving task list detail view: live phase/progress, plan-approval card (`_PlanApprovalSection`) for planner-mode lists, escalation banner
+- Self-Driving task list detail view: state in words with the reason it stopped, live phase/progress, each item with its result or why it is stuck, plan-approval card (`_PlanApprovalSection`) that appears as soon as the plan is ready
 - Live activity: tool calls, sub-agent turns (`[coder]`/`[analyzer]`/`[reviewer]`/`[test-runner]`), "model is generating" indicator during long silent LLM calls
-- Pause/resume/cancel/skip controls for a running task list
+- Only the controls that fit the state: pause/skip while running, continue, retry unfinished items, try now while waiting; cancelling asks first
 
 ---
 
@@ -460,7 +461,9 @@ Five sections switched with a pill bar, each pill carrying a live count (v4.6.0)
 - POST /api/agent/permission
 - DELETE /api/agent/permission
 - POST /api/agent/permissions/clear
-- POST /api/agent/undo
+- GET/POST /api/agent/undo
+- GET/POST /api/agent/changes
+- POST /api/agent/permission/seen
 - POST /api/agent/chat
 
 ### Sync

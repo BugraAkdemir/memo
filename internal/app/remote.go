@@ -254,8 +254,10 @@ func (a *App) openNetwork(port int, withNgrok bool) error {
 	if err := a.saveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
-	if withNgrok && !a.ngrokWanted() {
-		return nil // turned off while it was downloaded
+	// Turned off while the settings were saved or ngrok was downloaded: whoever
+	// did that found the network still closed and had nothing to close.
+	if !a.networkWanted() || withNgrok && !a.ngrokWanted() {
+		return nil
 	}
 	if err := rebindWebServer(ws, port, "0.0.0.0"); err != nil {
 		return err
@@ -454,6 +456,13 @@ func (a *App) isTunnelOpenedLAN() bool {
 	a.tunnelMu.Lock()
 	defer a.tunnelMu.Unlock()
 	return a.tunnelOpenedLAN
+}
+
+// networkWanted reports whether the settings still ask for an open network.
+func (a *App) networkWanted() bool {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return a.cfg.RemoteAccess.Enabled
 }
 
 // ngrokWanted reports whether the settings still ask for the ngrok tunnel. Its

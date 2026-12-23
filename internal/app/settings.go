@@ -488,7 +488,7 @@ func persistChatImage(src string, data []byte) string {
 func (a *App) WebListChats() interface{} { return a.ListChats() }
 
 // WebGetActiveMessages wraps GetActiveMessages for the webserver bridge.
-func (a *App) WebGetActiveMessages() interface{} { return a.GetActiveMessages() }
+func (a *App) WebGetActiveMessages() interface{} { return withoutMemories(a.GetActiveMessages()) }
 
 // WebCheckConnection wraps CheckConnection for the webserver bridge.
 func (a *App) WebCheckConnection() interface{} { return a.CheckConnection() }

@@ -169,7 +169,7 @@ func (a *App) GetMessagesForChat(chatID string) (msgs []sessions.ChatMessage, ok
 	if sm == nil || !sm.SessionExists(chatID) {
 		return nil, false
 	}
-	return sm.GetActiveMessagesForSession(chatID), true
+	return withoutMemories(sm.GetActiveMessagesForSession(chatID)), true
 }
 
 // UpdateMessageInChat is UpdateMessage for an explicit chat.

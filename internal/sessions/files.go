@@ -71,6 +71,15 @@ func (m *Manager) saveFileText(sessionID, id, text string) error {
 	return fileutil.AtomicWrite(filepath.Join(m.filesDir(sessionID), id), []byte(text), 0o600)
 }
 
+// FileText returns the kept text of the document a message came with.
+func (m *Manager) FileText(sessionID string, msg ChatMessage) (string, error) {
+	if msg.FileText == "" {
+		return "", fmt.Errorf("sessions: no text is kept of %q", msg.FileName)
+	}
+	data, err := os.ReadFile(filepath.Join(m.filesDir(sessionID), filepath.Base(msg.FileText)))
+	return string(data), err
+}
+
 func (m *Manager) removeFileText(sessionID string, msg ChatMessage) {
 	if msg.FileText == "" {
 		return

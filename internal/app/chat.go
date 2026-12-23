@@ -12,6 +12,7 @@ import (
 	"memo/internal/agent/tools"
 	"memo/internal/api"
 	"memo/internal/identity"
+	"memo/internal/memory"
 	moodpkg "memo/internal/mood"
 	"memo/internal/taskloop"
 )
@@ -665,7 +666,7 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 			ctx = withDocument(ctx, att.fitDocument(a.documentTokens(ctx)))
 		}
 	}
-	var memUsed int
+	var memUsed []memory.MemoryResult
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, len(images) > 0, forceAgent)
 	if routeErr != nil {
@@ -687,14 +688,14 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 	// unchanged) so finishStream can pick it up and attach it to the
 	// saved assistant reply without every intermediate function needing
 	// to know or forward it — see memoryUsedCtxKey's doc comment.
-	if memUsed > 0 {
+	if len(memUsed) > 0 {
 		ctx = context.WithValue(ctx, memoryUsedCtxKey{}, memUsed)
 	}
 
 	inner := a.routeStream(ctx, messages, userMsg, imagePath, filePath, chatID, forceAgent)
 	// "Using skill X" goes out ahead of everything else the turn streams.
 	inner = prependChunks(ctx, inner, skillNoticeChunks(skillUses))
-	if memUsed <= 0 {
+	if len(memUsed) == 0 {
 		return inner
 	}
 	// A live counterpart to the ctx-carried value above: that one only
@@ -708,7 +709,7 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 	go func() {
 		defer close(out)
 		defer recoverPanic("sendMessageStreamCore/memory_used")
-		trySend(ctx, out, api.StreamChunk{FinishReason: "memory_used", Content: strconv.Itoa(memUsed)})
+		trySend(ctx, out, api.StreamChunk{FinishReason: "memory_used", Content: strconv.Itoa(len(memUsed))})
 		forwardStream(ctx, inner, out)
 	}()
 	return out

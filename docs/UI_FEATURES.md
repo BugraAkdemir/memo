@@ -408,6 +408,8 @@ Five sections switched with a pill bar, each pill carrying a live count (v4.6.0)
 - GET /api/messages
 - POST /api/messages/update
 - POST /api/messages/delete
+- POST /api/messages/truncate (try again, save and send)
+- GET /api/messages/memories (memories used)
 - GET /api/notices, POST /api/notices/dismiss (card above the chat: damaged settings or chat files, chats that are not being saved)
 
 ### Sessions

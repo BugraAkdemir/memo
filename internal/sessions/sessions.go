@@ -36,18 +36,22 @@ type ChatMessage struct {
 	// MemoryUsed is how many memories were retrieved and injected into the
 	// system prompt for the turn that produced this (assistant) message —
 	// 0/omitted means either memory was off, or nothing relevant enough was
-	// found. Set via SetLastMessageMemoryUsed right after the message is
+	// found. Set via SetLastMessageMemories right after the message is
 	// added, not passed through AddMessageToSession itself: the count is
 	// only known at buildMessagesForSession time (before the LLM call even
 	// starts), while AddMessageToSession for the assistant reply happens
 	// after it — see memoryUsedCtxKey in internal/app/llm.go for how it
 	// travels between the two.
-	MemoryUsed      int     `json:"memory_used,omitempty"`
-	RouteProvider   string  `json:"route_provider,omitempty"`
-	RouteModel      string  `json:"route_model,omitempty"`
-	Tokens          int     `json:"tokens,omitempty"`
-	DurationSecs    float64 `json:"duration_secs,omitempty"`
-	TokensPerSecond float64 `json:"tokens_per_second,omitempty"`
+	MemoryUsed int `json:"memory_used,omitempty"`
+	// Memories are those memories. They are kept with the chat and never sent
+	// with its messages: reading them needs the memory permission (see
+	// App.AnswerMemories). Answers from before 5.3 have only the number.
+	Memories        []UsedMemory `json:"memories,omitempty"`
+	RouteProvider   string       `json:"route_provider,omitempty"`
+	RouteModel      string       `json:"route_model,omitempty"`
+	Tokens          int          `json:"tokens,omitempty"`
+	DurationSecs    float64      `json:"duration_secs,omitempty"`
+	TokensPerSecond float64      `json:"tokens_per_second,omitempty"`
 }
 
 type Session struct {
@@ -129,6 +133,9 @@ type Session struct {
 	// Pinned keeps the chat above the others in the app's chat list (SetPinned).
 	// ListChats does not reorder for it: its first entry stays the latest chat.
 	Pinned bool `json:"pinned,omitempty"`
+	// KeepTitle is set when the chat was cut back to its beginning after it had
+	// got its name (TruncateFrom).
+	KeepTitle bool `json:"keep_title,omitempty"`
 }
 
 type Manager struct {
@@ -756,32 +763,9 @@ func (m *Manager) AddMessageToSession(sessionID, role, content, imagePath, fileP
 	m.appendMessage(s, msg)
 }
 
-// SetLastMessageMemoryUsed sets MemoryUsed on the most recently added
-// message in sessionID. Meant to be called immediately after
-// AddMessageToSession for the assistant reply it's annotating — see
-// ChatMessage.MemoryUsed's doc comment for why this is a separate call
-// instead of a parameter on AddMessageToSession itself. No-ops (including
-// skipping the extra disk write) when count is 0, so a turn where memory
-// contributed nothing costs nothing extra over today's behavior.
-func (m *Manager) SetLastMessageMemoryUsed(sessionID string, count int) {
-	if count <= 0 {
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s := m.sessions[sessionID]
-	if s == nil || len(s.Messages) == 0 {
-		return
-	}
-	s.Messages[len(s.Messages)-1].MemoryUsed = count
-	if err := m.save(s); err != nil {
-		logx.Printf("sessions: save memory-used %s: %v", s.ID, err)
-	}
-}
-
 // SetLastMessageThinking sets Thinking on the most recently added message in
 // sessionID — the same call-immediately-after-AddMessageToSession shape as
-// SetLastMessageMemoryUsed, for the same reason (BUG-THINK1). No-ops when
+// SetLastMessageMemories, for the same reason (BUG-THINK1). No-ops when
 // thinking is empty, so a turn without any (no effort level selected, or a
 // provider that doesn't support it) costs nothing extra over today.
 func (m *Manager) SetLastMessageThinking(sessionID, thinking string) {

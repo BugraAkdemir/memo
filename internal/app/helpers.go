@@ -136,12 +136,11 @@ func (a *App) buildMessages(ctx context.Context, userMsg string, extraImageB64 [
 // finishStream) writing to the *same* chat throughout, even if the user
 // switches the active chat mid-stream (BUG-H1).
 //
-// retrievedCountOut, if non-nil, is set to how many memories were actually
-// retrieved for this turn — lets a caller that cares (sendMessageStreamCore,
-// for the "N anı kullanıldı" badge) learn the count without this function's
-// return type changing for its other seven call sites, which have no use
-// for it.
-func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg string, extraImageB64 []string, retrievedCountOut *int) []api.Message {
+// memoriesOut, if non-nil, is set to the memories that are really in the prompt
+// of this turn — lets a caller that cares (sendTurn, for the "memories used"
+// list under the answer) learn them without this function's return type
+// changing for its other seven call sites, which have no use for it.
+func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg string, extraImageB64 []string, memoriesOut *[]memory.MemoryResult) []api.Message {
 	// Code Mode (per-chat, resolved in sendMessageStreamCore) is a
 	// coding-tuned preset: no persona / mood / time block / personal memory /
 	// background LLM calls, but the agent tool loop, the working-set digest
@@ -174,9 +173,6 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 	}
 	if a.GetMemoryEnabled() && !taskMemoryDisabled(ctx) && scopeOK && a.memoryAllowedFor(memScope, code) {
 		memories = a.retrieveMemory(ctx, memScope, a.buildMemoryQuery(userMsg))
-	}
-	if retrievedCountOut != nil {
-		*retrievedCountOut = len(memories)
 	}
 	// Read once and reuse below rather than calling GetWebSearchEnabled()/
 	// GetAgentEnabled() twice each — a toggle landing between reads could
@@ -460,6 +456,9 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 		if memoryCtx != "" {
 			volatileCtx += "\n\n" + memoryCtx
 		}
+	}
+	if memoriesOut != nil {
+		*memoriesOut = memory.InPrompt(memories, memoryCtx)
 	}
 	if !minimal && !code {
 		volatileCtx += a.timeContextBlockForChat(chatID)

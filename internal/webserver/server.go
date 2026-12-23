@@ -147,6 +147,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/messages/update", s.handleUpdateMessage)
 	route("/api/messages/delete", s.handleDeleteMessage)
 	route("/api/messages/append", s.handleAppendMessage)
+	// Cutting a chat back has the same access as deleting its messages (ungated).
+	// What the memories of an answer say is memory content: strict, see below.
+	route("/api/messages/truncate", s.handleTruncateMessages)
+	route("/api/messages/memories", s.requirePermissionStrict(s.handleMessageMemories, hasMemoryPerm))
 	route("/api/status", s.handleStatus)
 	route("/api/incognito", s.handleIncognito)
 	route("/api/onboarding", s.handleOnboarding)

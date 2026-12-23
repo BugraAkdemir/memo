@@ -16,6 +16,7 @@ import (
 	"memo/internal/agent/tools"
 	"memo/internal/api"
 	"memo/internal/config"
+	"memo/internal/memory"
 	"memo/internal/models"
 	"memo/internal/orchestra"
 	"memo/internal/provider"
@@ -2024,8 +2025,8 @@ func (a *App) recordUsageEvent(meta usageMeta, completionTokens int, durationSec
 	}
 }
 
-// memoryUsedCtxKey carries how many memories buildMessagesForSession
-// retrieved for the current turn from where it's produced
+// memoryUsedCtxKey carries the memories ([]memory.MemoryResult)
+// buildMessagesForSession gave the current turn from where they're produced
 // (sendMessageStreamCore, chat.go) to where it's consumed (finishStream,
 // below) — riding along on the ctx that already flows unchanged through
 // routeStream/callLLMStream/callAgentStream rather than adding a parameter
@@ -2034,7 +2035,7 @@ type memoryUsedCtxKey struct{}
 
 // thinkingCtxKey carries a stream's accumulated extended-thinking text
 // (BUG-THINK1) from wherever a provider chunk supplied it to finishStream,
-// the same way memoryUsedCtxKey above does for the retrieved-memory count —
+// the same way memoryUsedCtxKey above does for the retrieved memories —
 // both are only known at the two call sites that produce them, not by
 // finishStream's other callers, so a ctx value avoids widening finishStream's
 // own signature (and every one of its 9 call sites) for a value most of them
@@ -2152,15 +2153,15 @@ func (a *App) finishStream(ctx context.Context, start time.Time, tokenCount int,
 					if target, ok := ctx.Value(autoImageRouteKey{}).(imageTarget); ok {
 						sm.SetLastMessageModelRoute(sessionID, target.Provider, target.Model)
 					}
-					if memUsed, ok := ctx.Value(memoryUsedCtxKey{}).(int); ok && memUsed > 0 {
-						sm.SetLastMessageMemoryUsed(sessionID, memUsed)
+					if memUsed, ok := ctx.Value(memoryUsedCtxKey{}).([]memory.MemoryResult); ok {
+						sm.SetLastMessageMemories(sessionID, usedMemories(memUsed))
 					}
 					if thinking, ok := ctx.Value(thinkingCtxKey{}).(string); ok && thinking != "" {
 						sm.SetLastMessageThinking(sessionID, thinking)
 					}
 					sm.SetLastMessageStats(sessionID, completionTokens, duration, tps)
 				})
-				if !code && !minimal && len(sm.GetActiveMessagesForSession(sessionID)) == 2 {
+				if !code && !minimal && len(sm.GetActiveMessagesForSession(sessionID)) == 2 && !sm.KeepsTitle(sessionID) {
 					a.goBackground("generateChatTitleForSession", func() { a.generateChatTitleForSession(sessionID) })
 				} else if (code || minimal) && len(sm.GetActiveMessagesForSession(sessionID)) == 2 {
 					a.nameCodeChat(sessionID) // no LLM call: see nameCodeChat

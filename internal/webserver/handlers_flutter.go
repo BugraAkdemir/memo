@@ -2739,40 +2739,15 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := provider.NewProvider(provider.ProviderConfig{
+	models, keyChecked, err := TryProviderKey(r.Context(), provider.ProviderConfig{
 		Type:    req.Type,
 		APIKey:  req.APIKey,
 		BaseURL: req.BaseURL,
 	})
-	fail := func(err error) {
+	if err != nil {
 		code, msg := s.providerProblem(err)
 		writeJSON(w, map[string]interface{}{"status": "error", "error": msg, "code": code, "detail": err.Error()})
-	}
-	if err != nil {
-		fail(err)
 		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	models, err := p.ListModels(ctx)
-	if err != nil {
-		fail(err)
-		return
-	}
-	// Did this call prove the key? Not where the list is public.
-	keyChecked := keyGuardsModelList[req.Type]
-	if req.Type == provider.ProviderOpenRouter && req.APIKey != "" {
-		valid, err := validateOpenRouterKey(req.APIKey)
-		if err != nil {
-			fail(err)
-			return
-		}
-		if !valid {
-			fail(errors.New("invalid api key"))
-			return
-		}
-		keyChecked = true
 	}
 	writeJSON(w, map[string]interface{}{
 		"status":      "ok",
@@ -2780,6 +2755,28 @@ func (s *Server) handleProviderModels(w http.ResponseWriter, r *http.Request) {
 		"default":     provider.ModelToStartWith(req.Type, models),
 		"key_checked": keyChecked,
 	})
+}
+
+// TryProviderKey asks the vendor in cfg for its models. keyChecked says whether
+// the answer proves the key: where the list is public it does not.
+func TryProviderKey(ctx context.Context, cfg provider.ProviderConfig) (models []string, keyChecked bool, err error) {
+	p, err := provider.NewProvider(cfg)
+	if err != nil {
+		return nil, false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if models, err = p.ListModels(ctx); err != nil {
+		return nil, false, err
+	}
+	if cfg.Type == provider.ProviderOpenRouter && cfg.APIKey != "" {
+		valid, err := validateOpenRouterKey(cfg.APIKey)
+		if err == nil && !valid {
+			err = errors.New("invalid api key")
+		}
+		return models, err == nil, err
+	}
+	return models, keyGuardsModelList[cfg.Type], nil
 }
 
 // keyGuardsModelList are the vendors that hand out their model list only for a

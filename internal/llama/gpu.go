@@ -41,6 +41,9 @@ type GPUInfo struct {
 	RAMTotalMb  int     `json:"ram_total_mb"` // Total system RAM in MB (0 if unknown)
 }
 
+// SystemRAMMb returns the computer's memory in MB, 0 when it is not known.
+func SystemRAMMb() int { return systemRAMMb() }
+
 // DetectGPU probes the system for available GPU acceleration and system RAM.
 func DetectGPU() GPUInfo {
 	info := detectGPUInner()

@@ -112,6 +112,8 @@ SUNUCU / SERVER
 YÖNETİM / MANAGEMENT (SSH-only self-hosted kurulum için / for SSH-only self-hosted setups)
   memo config get/set <key> [value]         config.yaml'ı düzenle / edit config.yaml
   memo remote status|list-devices|...       uzaktan erişim/auth yönetimi / remote-access/auth management
+  memo setup [check|status]                 Memo'yu getiren sistem için: ilk açılıştan önce ayarla
+                                            for a system that brings Memo: set it up before its first start
   memo service install|uninstall|status|restart
                                             systemd --user servisi / systemd --user service
   memo provider list|add|set-active|active  harici LLM sağlayıcıları / external LLM providers

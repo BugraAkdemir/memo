@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"memo/internal/bysystem"
 	"memo/internal/components"
 	"memo/internal/config"
 	"memo/internal/download"
@@ -31,6 +32,14 @@ import (
 type engineInstallState struct {
 	mu     sync.Mutex
 	status llama.InstallStatus
+	err    error // why the last one failed; status holds the words for it
+}
+
+// result says whether an installation is running, and why the last one failed.
+func (s *engineInstallState) result() (running bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status.Running, s.err
 }
 
 func (a *App) engineProgress(step string, percent int) {
@@ -67,7 +76,7 @@ func (a *App) InstallLlamaServer() error {
 				status.Error = a.engineInstallError(err).Error()
 			}
 			a.engineInstall.mu.Lock()
-			a.engineInstall.status = status
+			a.engineInstall.status, a.engineInstall.err = status, err
 			a.engineInstall.mu.Unlock()
 		}()
 		err = a.installEngine(a.lifecycle())
@@ -100,11 +109,16 @@ func (a *App) installEngine(ctx context.Context) error {
 	}()
 	_ = os.Remove(config.DataPath(".force_cpu"))
 
-	err := a.installOwnEngine(ctx)
-	if err == nil || ctx.Err() != nil {
-		return err
+	// Memo's own package carries engines for every kind of graphics card and the
+	// model for speech, several hundred megabytes. A Memo that came with the system
+	// takes llama.cpp's small one for this computer.
+	if !bysystem.Installed() {
+		err := a.installOwnEngine(ctx)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+		logx.Printf("INSTALL: Memo's own engine package: %v; trying the one of llama.cpp", err)
 	}
-	logx.Printf("INSTALL: Memo's own engine package: %v; trying the one of llama.cpp", err)
 
 	var resume func() error
 	installer := *a.llamaInstaller
@@ -252,6 +266,11 @@ func (a *App) engineInstallError(err error) error {
 	code, text := "engine_install_failed", a.t(
 		"Motor kurulamadı. Memo'yu memocpp.com'dan yeniden kurmak da motoru geri getirir; o zamana kadar bir API anahtarı ya da abonelik kullanabilirsin.",
 		"The engine could not be installed. Installing Memo again from memocpp.com brings it back too; until then you can use an API key or a subscription.")
+	if bysystem.Installed() {
+		text = a.t(
+			"Yapay zekâ motoru kurulamadı. Memo bunu bir sonraki açılışta yeniden dener; o zamana kadar ücretsiz modelleri ya da kendi anahtarını kullanabilirsin.",
+			"The AI engine could not be installed. Memo tries again the next time it starts; until then you can use the free models or your own key.")
+	}
 	switch {
 	case errors.Is(err, updater.ErrBusy):
 		code, text = "engine_update_running", a.t(

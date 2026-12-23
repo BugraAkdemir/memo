@@ -489,7 +489,11 @@ func (a *App) ensureLocalModel(ctx context.Context) error {
 	if !a.localEngineAnswers() || a.localModelRunning() {
 		return nil
 	}
-	if _, ok := a.localModelToStart(); !ok {
+	_, ok := a.localModelToStart()
+	if text := a.chosenModelOnTheWay(); text != "" && (!ok || !a.CheckLlamaInstallation()) {
+		return errors.New(text)
+	}
+	if !ok {
 		return errors.New(a.t("Henüz bir model yok. Modeller ekranından bir model indir ya da Ayarlar'dan bir API sağlayıcısı ekle.",
 			"There is no model yet. Download one on the Models screen or add an API provider in Settings."))
 	}

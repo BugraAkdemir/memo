@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -62,6 +63,7 @@ var subcommandDispatch = map[string]func([]string) int{
 	"gui":     wordCommand(runGUI),
 	"docs":    wordCommand(func() int { return runOpenURL("Kılavuz / guide", guideURL) }),
 	"doctor":  runDoctorCommand, // is everything there, and what to do if not (cli_doctor.go)
+	"setup":   runSetupCommand,  // before the first start, for a system that brings Memo (cli_setup.go)
 	// Capability probe for the memo-mcp npm launcher: a flag-shaped token on
 	// purpose, because a Memo without MCP support stops at flag parsing
 	// ("flag provided but not defined", exit 2) instead of starting its
@@ -70,6 +72,9 @@ var subcommandDispatch = map[string]func([]string) int{
 }
 
 func main() {
+	if filepath.Base(os.Args[0]) == "setup" { // a link to this program
+		os.Exit(runSetupCommand(os.Args[1:]))
+	}
 	if len(os.Args) > 1 {
 		if handler, ok := subcommandDispatch[os.Args[1]]; ok {
 			os.Exit(handler(os.Args[2:]))

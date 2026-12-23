@@ -20,6 +20,7 @@ import '../providers/chat_provider.dart';
 import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/whatsapp_provider.dart';
+import '../widgets/chat_config_notice.dart';
 import '../widgets/chat_sidebar.dart';
 import '../widgets/chat_message_list.dart';
 import '../widgets/chat_input.dart';
@@ -287,7 +288,10 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
               if (messages.isEmpty && !ref.watch(chatBusyProvider) && streamingContent.isEmpty && streamingAgentEvents.isEmpty) {
                 return const Column(
                   children: [
-                    _ChatConfigNoticeBanner(),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: ChatConfigNotice(),
+                    ),
                     Expanded(child: WelcomeView()),
                   ],
                 );
@@ -394,48 +398,6 @@ class _TokenCounter extends ConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Thin strip shown above an empty chat (before the first message is sent)
-/// when a setting that quietly changes how replies behave is in a
-/// non-default state — Minimal Mode ON (identity/persona/web-search prompt
-/// injection off) or Memory OFF (this chat won't be remembered). Both
-/// default states → renders nothing. It disappears the moment the first
-/// message is sent (the empty-state branch in ChatScreen stops rendering).
-class _ChatConfigNoticeBanner extends ConsumerWidget {
-  const _ChatConfigNoticeBanner();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final minimalOn = ref.watch(minimalModeProvider).valueOrNull ?? false;
-    final memoryOn = ref.watch(memoryEnabledProvider).valueOrNull ?? true;
-
-    final notices = <String>[
-      if (minimalOn) L10n.t('chat_notice_minimal_mode_on'),
-      if (!memoryOn) L10n.t('chat_notice_memory_off'),
-    ];
-    if (notices.isEmpty) return const SizedBox.shrink();
-
-    final c = MemoTheme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      color: MemoTheme.warningOrange.withValues(alpha: 0.12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, size: 15, color: MemoTheme.warningOrange),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              notices.join('  ·  '),
-              style: TextStyle(fontSize: 12, height: 1.35, color: c.textSecondary),
-            ),
-          ),
-        ],
       ),
     );
   }

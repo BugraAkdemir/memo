@@ -10,16 +10,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/models/browser_install_progress.dart';
 import 'package:memo_flutter/models/chat.dart';
+import 'package:memo_flutter/models/gpu_info.dart';
 import 'package:memo_flutter/models/server_browse_entry.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
+import 'package:memo_flutter/providers/models_provider.dart';
 import 'package:memo_flutter/providers/new_chat_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 import 'package:memo_flutter/screens/chat_screen.dart';
 import 'package:memo_flutter/providers/skill_provider.dart';
 import 'package:memo_flutter/widgets/chat_input.dart';
 import 'package:memo_flutter/widgets/new_chat_landing.dart';
+import 'package:memo_flutter/widgets/settings_dialog.dart';
 import 'package:memo_flutter/widgets/slash_menu.dart';
 
 import '../support/fake_skills.dart';
@@ -38,6 +42,15 @@ class _Api extends MemoApiClient {
     dio.httpClientAdapter = _DownAdapter();
   }
   String? project; // the empty chat's project folder
+  bool memoryOn = true;
+  bool minimalOn = false;
+
+  @override
+  Future<bool> getMemoryEnabled() async => memoryOn;
+
+  @override
+  Future<bool> getMinimalMode() async => minimalOn;
+
   final projectCalls = <String>[];
   final sent = <String>[];
 
@@ -73,14 +86,22 @@ void main() {
   late _Api api;
   late ProviderContainer container;
 
-  Future<void> pump(WidgetTester tester, {double width = 1200, double height = 900}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    double width = 1200,
+    double height = 900,
+    bool memoryOn = true,
+    bool minimalOn = false,
+  }) async {
     tester.view.physicalSize = Size(width, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     L10n.setLocale(MemoLocale.en);
-    api = _Api();
+    api = _Api()
+      ..memoryOn = memoryOn
+      ..minimalOn = minimalOn;
     await tester.pumpWidget(ProviderScope(
       overrides: [
         prefsProvider.overrideWithValue(prefs),
@@ -89,6 +110,10 @@ void main() {
         activeChatIdProvider.overrideWith(_ActiveChat.new),
         messagesProvider.overrideWith(_Messages.new),
         skillListProvider.overrideWith(FakeSkillList.new),
+        // Both poll; the settings dialog watches them.
+        embeddingStatusProvider.overrideWith((ref) => Stream.value(const ServerStatus())),
+        browserInstallProgressProvider
+            .overrideWith((ref) => Stream.value(const BrowserInstallProgress())),
       ],
       child: const MaterialApp(home: Scaffold(body: ChatScreen())),
     ));
@@ -266,6 +291,30 @@ void main() {
     final after = tester.state<EditableTextState>(find.descendant(of: field(), matching: find.byType(EditableText)));
     expect(identical(before, after), isTrue, reason: 'same composer state: the draft and focus survive the move');
     expect(tester.widget<TextField>(field()).controller!.text, 'taslak');
+  });
+
+  testWidgets('a new chat says that memory is off and leads to the setting', (tester) async {
+    await pump(tester, memoryOn: false, minimalOn: true);
+    container.invalidate(memoryEnabledProvider);
+    container.invalidate(minimalModeProvider);
+    await tester.pumpAndSettle();
+    final notice = find.text(L10n.t('chat_notice_memory_off'));
+    expect(notice, findsOneWidget);
+    expect(find.text(L10n.t('chat_notice_minimal_mode_on')), findsOneWidget);
+    expect(tester.getRect(notice).bottom, lessThan(tester.getRect(field()).top));
+    await tester.tap(find.text(L10n.t('chat_notice_minimal_mode_on')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SettingsDialog>(find.byType(SettingsDialog)).initialTab,
+        SettingsDialog.generalTabIndex);
+  });
+
+  testWidgets('no notice while memory is on and minimal mode is off', (tester) async {
+    await pump(tester);
+    container.invalidate(memoryEnabledProvider);
+    container.invalidate(minimalModeProvider);
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('chat_notice_memory_off')), findsNothing);
+    expect(find.text(L10n.t('chat_notice_minimal_mode_on')), findsNothing);
   });
 
   testWidgets('fits a phone width', (tester) async {

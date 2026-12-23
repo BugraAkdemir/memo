@@ -69,6 +69,12 @@ class SettingsDialog extends ConsumerStatefulWidget {
   /// "chat with Memo through another app" purpose.
   static const telegramTabIndex = 23;
 
+  /// Index of the General tab.
+  static const generalTabIndex = 0;
+
+  /// Index of the Memory tab.
+  static const memoryTabIndex = 3;
+
   /// Index of the Appearance tab.
   static const appearanceTabIndex = 30;
 

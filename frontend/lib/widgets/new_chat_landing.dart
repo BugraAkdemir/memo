@@ -6,6 +6,7 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../models/chat.dart';
 import '../providers/new_chat_provider.dart';
+import 'chat_config_notice.dart';
 import 'welcome_view.dart' show SuggestionCard;
 
 /// What a brand-new, empty chat shows: a Chat | Agent switch at the top, a greeting,
@@ -48,6 +49,7 @@ class NewChatLanding extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 22),
+              const ChatConfigNotice(),
               composer,
               if (agent) ...[
                 const SizedBox(height: 10),

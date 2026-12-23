@@ -10,7 +10,7 @@
 - SetupWizardOverlay (first launch; see §5.9)
 - LlamaInstallerOverlay (download progress)
 - VersionBanner (update notification)
-- Theme: light/dark toggle (System, Light, Dark)
+- Look: five designs, eight colour sets, light/dark/system and text size (Settings › Appearance)
 
 ---
 
@@ -233,7 +233,7 @@
 - Tabs (original set, still present in some form):
 
 ### General
-- Theme selector (System/Light/Dark)
+- Appearance (own page): design with live drawings, colours, light/dark/system, text size
 - Language selector (Türkçe/English)
 - Streaming toggle
 - Beta features toggle

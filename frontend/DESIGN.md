@@ -2,65 +2,58 @@
 
 > A local-first, privacy-focused LLM chat application with RAG memory, external provider support, and E2E-encrypted cloud sync.
 
-> **Theme:** "Pewter Study" — a warm graphite **mid-tone** identity (neither the glare of a light theme nor the cave of a true dark one) with a single muted bronze accent. A calm, premium workspace for a "second brain".
+> Memo has five **designs** (how things are drawn and laid out) and eight **palettes** (colours). Any design works with any palette, light or dark. The person picks them in Settings › Appearance.
 
 ---
 
 ## 1. Design Philosophy
 
-- **One surface, three layers**: the whole app lives in a single mid-tone identity. Depth comes from light/elevation steps, not from color.
-- **Spend the accent in one place**: bronze marks only the primary action, the active state, and progress — never decoration.
+- **One surface, three layers**: depth comes from light/elevation steps, not from color.
+- **Spend the accent in one place**: it marks only the primary action, the active state, and progress — never decoration.
 - **Plain language over system terms**: "Balanced — recommended", not "Q4_K_M". Name things by what the user controls.
 - **Hardware-aware**: every model surfaces "does this fit your device?" up front.
 - **Empty screens are invitations**: every empty/error state points to the next step.
 
 ---
 
-## 2. Color System (mid-tone, no neon)
+## 2. Designs, palettes, tokens
 
-Surfaces sit deliberately between a light theme (~98% L) and a true dark theme (~11% L) — a warm-neutral graphite ramp around 26–42% L. Carried on `ThemeData` as a `ThemeExtension<ThemeColors>`, read via `MemoTheme.of(context)`.
+### 2.1 Where things live
 
-### 2.1 Pewter (default)
+| File | Holds |
+|------|-------|
+| `lib/core/appearance.dart` | `MemoDesign`, `MemoPalette`, `MessageLayout`, the measurements of each design (`DesignSpec`), the person's choice (`Appearance`) |
+| `lib/core/palettes.dart` | the colours: a light and a dark set per palette |
+| `lib/core/theme.dart` | `MemoTheme`: the active tokens, `ThemeData`, shadows, fonts |
+| `lib/widgets/memo_look.dart` | activates a choice and rebuilds the tree without losing state |
+| `lib/widgets/message_frame.dart` | one message in each of the five layouts |
+| `lib/widgets/settings/design_preview.dart` | the small drawings in Settings, painted with the real tokens |
 
-| Token | Hex | Usage |
-|-------|-----|-------|
-| `bgApp` (surface-0) | `#2B2E33` | App background (mid-graphite, never pure black) |
-| `bgPanel` (surface-1) | `#33373D` | Sidebar, cards, panels |
-| `bgElement` (surface-2) | `#3C4147` | Inputs, secondary fills |
-| `bgHover` (surface-3) | `#474D54` | Hover, selected |
-| `textMain` (ink) | `#ECE9E3` | Primary text — warm off-white, not pure white |
-| `textSecondary` | `#CFCBC3` | Secondary labels |
-| `textMuted` | `#B4B0A8` | Metadata, captions |
-| `textDim` | `#85827B` | Placeholders, timestamps |
-| `textInverse` | `#241F18` | Text on the bronze accent |
-| `borderSoft` | `#FFFFFF @ 8%` | Hairline dividers, card borders |
-| `borderHover` | `#FFFFFF @ 16%` | Hover border, emphasized rule |
+### 2.2 Designs
 
-### 2.2 Night (deeper variant)
+| Design | Signature palette | Messages | Character |
+|--------|-------------------|----------|-----------|
+| Classic | bronze | bubbles | Memo as it always was: labelled navigation, 8/14/20 px corners; frosted floating panels in light mode |
+| Page | graphite | reading column, 760 px | no panels, answers are plain text at 15.5 px, floating composer |
+| Soft | plum | messenger balloons | floating panels, 14/20/28 px corners, pill buttons, the person's balloon filled with the accent |
+| Studio | ocean | full-width rows | dense, 4/6/8 px corners, no shadows, 13 px text |
+| Console | forest | prompt lines | JetBrains Mono everywhere, 0/2/3 px corners, no frames |
 
-Same accent + ink, deeper surfaces: `bgApp #1E2024 · bgPanel #25282D · bgElement #2D3036 · bgHover #383C43`.
+### 2.3 Colour tokens
 
-> The bright **light theme is retired**. `themeMode` light → Pewter, dark → Night, system → auto. Both Memo themes use `Brightness.dark` internally.
+`bgApp`, `bgPanel`, `bgElement`, `bgHover` (from the back to the front), `textMain`, `textSecondary`, `textMuted`, `textDim`, `textInverse` (on the accent), `borderSoft`, `borderHover`, `accent`, `accentLight`, `green`, `red`, `orange`, `brown`.
 
-### 2.3 Accent — "Bronze" (muted, NOT neon, NOT the old gold)
+- Every text, accent and status colour reaches **4.5:1 (WCAG AA)** on `bgApp`, `bgPanel` and `bgElement`; `textInverse` reaches it on `accent`. `test/core/palettes_contrast_test.dart` checks this for every palette, so a new or changed colour that is too pale fails CI.
+- Accent and status colours differ between light and dark. That is why they are part of the palette and not constants.
+- Brand colours stay literal: WhatsApp green `#25D366`.
 
-| Token | Hex | Usage |
-|-------|-----|-------|
-| `accent` | `#B08D57` | Primary button, active tab, progress, links |
-| `accentLight` / `accentHover` | `#C6A06A` | Hover (lifts slightly) |
-| `accentMuted` | `#B08D57 @ 14%` | Selected-row fill, user bubble, soft tints |
-| `accentPale` | `#C6A06A` | Pale fills (applied with alpha) |
+### 2.4 Rules for widgets
 
-### 2.4 Functional (softened, no neon)
-
-| Token | Hex | Usage |
-|-------|-----|-------|
-| `green` / `successGreen` | `#6FA07B` | Running, connected, success, "fits your device" |
-| `red` | `#C4736B` | Errors, delete, stop |
-| `warningOrange` | `#C99A5B` | Warnings, pending, "hardware may be insufficient" |
-| `warmBrown` | `#8A7B63` | Incognito badge, tertiary |
-
-Brand colors stay literal: WhatsApp green `#25D366`.
+- Colours of surfaces and text: `MemoTheme.of(context)`. Accent, status colours, corners and shadows: `MemoTheme.accent`, `.radiusMd`, `.shadowSm` … These are **getters that change at run time**: an expression that uses one cannot be `const`.
+- Never write a colour, a corner radius or a font name of your own. Monospace is `MemoTheme.monoFont`.
+- Ask the design, not the brightness: `MemoTheme.design.messages`, `.shadows` (false in the flat, dense designs), `MemoTheme.of(context).floating`. `isGlass` is only about the blur.
+- The text style of a button replaces the inherited one, so start it from `Theme.of(context).textTheme`.
+- To see a change: the **UI Gallery** workflow renders the real app shell in all designs (`flutter test tool/gallery --update-goldens`) and keeps the pictures as an artifact.
 
 ---
 
@@ -211,9 +204,3 @@ Every view handles: **Loading** (skeleton/spinner), **Empty** (invitation + sing
 
 - **Material Symbols (outlined), never emoji.** 20px default, 14–16px inline, 40px for empty-state glyphs.
 
----
-
-## 10. Themes
-
-- **Pewter** (default mid-tone) + **Night** (deeper). No bright light theme.
-- No hardcoded colors — always `MemoTheme.of(context)` for surfaces/text, `MemoTheme.<const>` for accent/functional. Switchable via `themeMode` (light→Pewter, dark→Night, system→auto).

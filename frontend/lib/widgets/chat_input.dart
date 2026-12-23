@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1651,9 +1652,12 @@ class _ChatInputState extends ConsumerState<ChatInput> {
             // instead: the field gets its own full-width row, with the
             // action buttons and send button on a second row underneath.
             final narrow = constraints.maxWidth < _composerStackBelowWidth;
-            final voiceInput =
-                (ref.watch(whisperEnabledProvider).valueOrNull ?? false) ||
-                (ref.watch(speechProviderEnabledProvider).valueOrNull ?? false);
+            // Recording and the voice loop need files on this device: in the
+            // browser version both buttons could only fail.
+            final voiceInput = !kIsWeb &&
+                ((ref.watch(whisperEnabledProvider).valueOrNull ?? false) ||
+                    (ref.watch(speechProviderEnabledProvider).valueOrNull ??
+                        false));
             final recState = ref.watch(recordingProvider);
             // A Claude Code / Codex chat never goes through Orchestra.
             final orchestraHere = orchestraEnabled &&
@@ -1778,8 +1782,9 @@ class _ChatInputState extends ConsumerState<ChatInput> {
               // Live Mode's own Enabled toggle (see docs/plans/
               // PLAN_live_mode_v2.md) — graduated out of Beta, so this no
               // longer depends on betaFeaturesProvider.
-              if (ref.watch(liveModeConfigProvider).valueOrNull?.enabled ??
-                  false) ...[
+              if (!kIsWeb &&
+                  (ref.watch(liveModeConfigProvider).valueOrNull?.enabled ??
+                      false)) ...[
                 const SizedBox(width: 4),
                 // Which engine is active decides which voice loop the
                 // toggle button drives: google_live/openai_realtime are

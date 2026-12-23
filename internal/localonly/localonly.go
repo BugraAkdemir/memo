@@ -5,8 +5,9 @@
 // can forget it: provider.NewProvider and provider.Router for the chat models,
 // CLI agents and web chats, internal/stt and internal/tts for voice, internal/api
 // for the client of the local engine (which can point at another computer) and
-// the realtime voice sessions. The package imports nothing of Memo, so that all of
-// them can use it.
+// the realtime voice sessions. internal/mcpserver asks On before it gives a
+// connected agent something personal. The package imports nothing of Memo, so
+// that all of them can use it.
 package localonly
 
 import (

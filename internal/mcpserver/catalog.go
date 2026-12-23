@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"memo/internal/localonly"
 )
 
 // More groups (PLAN_mcp_server.md step 4). Calendar and dev expose read-only
@@ -96,6 +98,9 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 			if !ok || !hasGroup(cur, GroupMemory) {
 				return nil, errors.New(noLongerAllowed)
 			}
+			if localonly.On() {
+				return nil, errors.New(keptHere)
+			}
 			a := resolveMemoryAccess(ctx, b, cur, req.Session)
 			if r := memoryPrecheck(b, a); r != nil {
 				return textResource(req.Params.URI, r.Content[0].(*mcp.TextContent).Text), nil
@@ -117,6 +122,9 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 		}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			if cur, ok := currentClient(b, c); !ok || !hasGroup(cur, GroupCalendar) {
 				return nil, errors.New(noLongerAllowed)
+			}
+			if localonly.On() {
+				return nil, errors.New(keptHere)
 			}
 			today := time.Now().Format("2006-01-02")
 			args, _ := json.Marshal(map[string]string{"from": today, "to": today})

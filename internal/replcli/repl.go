@@ -742,7 +742,11 @@ func (s *session) handleChunk(chunk api.StreamChunk) error {
 		s.stopSpinner()
 		s.endLine()
 		s.aiTurnStarted = true
-		fmt.Fprintln(s.out, dim(fmt.Sprintf(t("image_saved"), chunk.Content)))
+		line := PrivatePictureNote(chunk.Content)
+		if line == "" {
+			line = fmt.Sprintf(t("image_saved"), chunk.Content)
+		}
+		fmt.Fprintln(s.out, dim(line))
 	case "usage", "activity", "memory_used", "browser_frame", "model_route":
 		// Structured/metadata payloads not needed by the terminal REPL —
 		// ignored. memory_used and browser_frame belong here too: falling
@@ -904,6 +908,16 @@ func (s *session) resumeSpinner() {
 	if s.sp != nil {
 		s.sp = newSpinner(s.out)
 	}
+}
+
+// PrivatePictureNote is the sentence for a picture that was drawn in Incognito,
+// which is kept in memory only and arrives as a name no file has. It is "" for
+// every other picture: there content is the path of the file.
+func PrivatePictureNote(content string) string {
+	if !strings.HasPrefix(content, "incognito-") {
+		return ""
+	}
+	return t("image_private")
 }
 
 // handleAgentEvent reflects one agent tool-call event as the current turn's

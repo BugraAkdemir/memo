@@ -12,6 +12,7 @@ import (
 
 	"memo/internal/app"
 	"memo/internal/config"
+	"memo/internal/replcli"
 )
 
 // TestIncognito_ChatIDSendIsNotSaved was found live: the Flutter client sends
@@ -80,6 +81,9 @@ func TestIncognito_AutoRouteDrawsThePictureAndKeepsNone(t *testing.T) {
 	}
 	if path == "" || len(h.Fake.ImageRequests()) != 1 || !strings.Contains(model, `"model":"draw"`) {
 		t.Fatalf("picture %q, %d requests to the image model, drawn by %s", path, len(h.Fake.ImageRequests()), model)
+	}
+	if replcli.PrivatePictureNote(path) == "" {
+		t.Errorf("a terminal would call %q a saved file", path)
 	}
 	load := func() (int, string) {
 		resp := h.getJSON("/api/image?path=" + url.QueryEscape(path))

@@ -55,7 +55,8 @@ func generatedImageFromContext(ctx context.Context) string {
 }
 
 // imageGenerationMarker is the FinishReason a chunk carries when its
-// Content is the absolute path of an image this turn generated. Mirrors
+// Content is the absolute path of an image this turn generated (only a name when
+// the turn is private, see keepIncognitoPicture). Mirrors
 // "agent_event"/"memory_used"/"browser_frame" — a metadata marker, never
 // reply text (drainToReply skips every non-empty FinishReason).
 const imageGenerationMarker = "generated_image"

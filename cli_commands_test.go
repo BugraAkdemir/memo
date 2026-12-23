@@ -131,6 +131,27 @@ func TestRunPrintMode_ExitCodeTellsWhetherAnAnswerCame(t *testing.T) {
 	}
 }
 
+// A script opens the path it is given. A picture drawn in Incognito has none.
+func TestRunPrintMode_PictureIsAPathOrAnError(t *testing.T) {
+	cases := []struct {
+		name, content, answer string
+		want                  int
+	}{
+		{"a saved picture", "/data/generated-images/cat.png", "/data/generated-images/cat.png\n", 0},
+		{"a picture drawn in Incognito", "incognito-5b1c.png", "\n", 1},
+	}
+	for _, c := range cases {
+		port, _ := startPrintBackend(t, `{"content":"`+c.content+`","finish_reason":"generated_image"}`, `{"content":"","done":true,"finish_reason":"stop"}`)
+		code := -1
+		out := captureStdout(t, func() {
+			withStdin(t, devNull(t), func() { code = runPrintMode(port, "draw a cat", "", false) })
+		})
+		if code != c.want || !strings.HasPrefix(out, c.answer+"[chat:") {
+			t.Errorf("%s: exit code %d and output %q, want %d and %q first", c.name, code, out, c.want, c.answer)
+		}
+	}
+}
+
 func TestRunPrintMode_AddsRedirectedText(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "notlar.txt")
 	if err := os.WriteFile(path, []byte("süt al\nekmek al\n"), 0o600); err != nil {

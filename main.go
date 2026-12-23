@@ -636,6 +636,15 @@ func runPrintMode(port int, prompt, chatID string, autoAllow bool) int {
 			}
 		case "status", "usage", "activity", "memory_used", "browser_frame", "model_route":
 			// Data for the app, not words of the answer.
+		case "generated_image":
+			// The path of the picture is the answer. One drawn in Incognito has
+			// none, so a script must not take its name for a file.
+			if note := replcli.PrivatePictureNote(chunk.Content); note != "" {
+				fmt.Fprintf(os.Stderr, "[error] %s\n", note)
+				failed = true
+				return nil
+			}
+			reply.WriteString(chunk.Content)
 		default:
 			reply.WriteString(chunk.Content)
 		}

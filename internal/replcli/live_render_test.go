@@ -60,6 +60,26 @@ func TestLiveRender_WaitingForTheLocalModel(t *testing.T) {
 	}
 }
 
+// A picture drawn in Incognito is no file. The terminal named one that does not
+// exist and called it saved.
+func TestLiveRender_PictureIsASavedFileExceptInIncognito(tt *testing.T) {
+	defer SetLanguage("tr")
+	for lang, want := range map[string]string{"tr": "Gizli Mod", "en": "Incognito is on"} {
+		SetLanguage(lang)
+		out := &lockedBuffer{}
+		feed(tt, liveSession(out), api.StreamChunk{FinishReason: "generated_image", Content: "incognito-5b1c.png"})
+		if got := out.String(); strings.Contains(got, "incognito-5b1c") || !strings.Contains(got, want) {
+			tt.Errorf("%s: a private picture = %q, want a sentence that says why there is no file", lang, got)
+		}
+
+		out = &lockedBuffer{}
+		feed(tt, liveSession(out), api.StreamChunk{FinishReason: "generated_image", Content: "/data/generated-images/cat.png"})
+		if got := out.String(); !strings.Contains(got, "/data/generated-images/cat.png") || strings.Contains(got, want) {
+			tt.Errorf("%s: a saved picture = %q, want its path", lang, got)
+		}
+	}
+}
+
 // The whole turn, as the backend streams it now: thinking, the words the model
 // writes next to a tool call, the tool (one permanent line), then the answer.
 func TestLiveRender_ThinkingNarrationToolAndAnswerEachOnceAndInOrder(t *testing.T) {

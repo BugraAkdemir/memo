@@ -482,7 +482,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/whatsapp/search", s.requirePermissionStrict(s.handleWhatsAppSearch, hasWhatsAppPerm))
 	route("/api/whatsapp/chats", s.requirePermissionStrict(s.handleWhatsAppChats, hasWhatsAppPerm))
 	route("/api/whatsapp/messages", s.requirePermissionStrict(s.handleWhatsAppMessages, hasWhatsAppPerm))
-	route("/api/whatsapp/avatar", s.handleWhatsAppAvatar)
+	route("/api/whatsapp/avatar", s.requirePermissionStrict(s.handleWhatsAppAvatar, hasWhatsAppPerm)) // asks WhatsApp in the owner's name
 	route("/api/websearch", s.adminWrites(s.handleWebSearchSettings))
 	// Automatic image routing + the default image model. Changing it decides
 	// which provider a picture request is sent to (and paid by), so it is an

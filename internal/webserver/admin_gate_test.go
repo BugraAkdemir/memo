@@ -314,6 +314,7 @@ func TestAccountWithoutPermissionsCanOnlyChat(t *testing.T) {
 		{"GET", "/api/subscriptions"},
 		{"GET", "/api/routines"},
 		{"GET", "/api/memory/known-facts"},
+		{"GET", "/api/whatsapp/avatar?jid=905550000037@s.whatsapp.net"},
 		// Memo's side of a chat is written by Memo.
 		{"POST", "/api/messages/append"},
 		// The address the caller names can be Memo's own, which trusts this computer.
@@ -373,7 +374,7 @@ var openRoutes = map[string]string{
 	"/api/cli/commands": "read", "/api/cli/model-options": "read",
 	"/api/openrouter/models": "read", "/api/kilo/models": "read", "/api/opencode-zen/models": "read",
 	"/api/cline/models": "read", "/api/mascot/activity": "read",
-	"/api/whatsapp/status": "read", "/api/whatsapp/avatar": "read", "/api/whatsapp/stats": "read",
+	"/api/whatsapp/status": "read", "/api/whatsapp/stats": "read",
 	"/api/browser/install/progress": "read", "/api/telegram/status": "read", "/api/mail/stats": "read",
 	"/api/skills/list": "read", "/api/skills/get/{name}": "read", "/api/skills/active-list": "read",
 	"/api/dev-gateway/models": "read", "/api/mood/score": "read", "/api/os/status": "read",

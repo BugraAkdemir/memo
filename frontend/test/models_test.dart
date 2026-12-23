@@ -114,6 +114,16 @@ void main() {
       expect(msg.timestamp, '12:34');
     });
 
+    test('fileLabel is the name the person knows', () {
+      ChatMessage of(Map<String, dynamic> extra) =>
+          ChatMessage.fromJson({'role': 'user', 'content': '', ...extra});
+      expect(of({'file_name': 'kira.pdf', 'file_path': '/data/1-kira.pdf'}).fileLabel, 'kira.pdf');
+      // Older chats only have the temp file of the upload.
+      expect(of({'file_path': '/tmp/memo_web_123_kira.pdf'}).fileLabel, 'kira.pdf');
+      expect(of({'file_path': r'C:\Temp\notes.txt'}).fileLabel, 'notes.txt');
+      expect(of(const {}).hasFile, isFalse);
+    });
+
     test('fromJson handles null fields', () {
       final msg = ChatMessage.fromJson({'role': 'assistant', 'content': 'hi'});
       expect(msg.thinking, isNull);

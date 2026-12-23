@@ -355,6 +355,19 @@ func (h *Harness) SetCodeSubModePrompt(subMode, prompt string) {
 	}
 }
 
+// StopChat is the stop button: POST /api/chats/stop. It fails the test when
+// nothing was running in chatID.
+func (h *Harness) StopChat(chatID string) {
+	h.t.Helper()
+	var out struct {
+		Stopped bool `json:"stopped"`
+	}
+	decodeInto(h.t, h.postJSON("/api/chats/stop", map[string]string{"chat_id": chatID}), &out)
+	if !out.Stopped {
+		h.t.Fatalf("POST /api/chats/stop(%s): nothing was running", chatID)
+	}
+}
+
 func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)

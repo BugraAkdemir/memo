@@ -114,8 +114,19 @@ func TestExecuteToolCall_WaitsForHandlePermissionResponse(t *testing.T) {
 		t.Fatal("timed out waiting for the permission_request event")
 	}
 
+	// A client that was looking at another chat can still find the question.
+	if e.PendingPermission("another-chat") != nil {
+		t.Error("the question belongs to one chat only")
+	}
+	if ev := e.PendingPermission("sess-1"); ev == nil || ev.RequestID != reqID || ev.WaitSecs < 1 || ev.WaitSecs > 60 {
+		t.Errorf("PendingPermission = %+v, want the open question and the time left", ev)
+	}
+
 	if err := e.HandlePermissionResponse(reqID, AllowOnce); err != nil {
 		t.Fatalf("HandlePermissionResponse: %v", err)
+	}
+	if e.PendingPermission("sess-1") != nil {
+		t.Error("an answered question is still offered")
 	}
 
 	select {

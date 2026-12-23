@@ -831,6 +831,7 @@ func (a *App) GetMemoryCount() int {
 
 // ClearAllMemory removes all stored memory entries.
 func (a *App) ClearAllMemory() error {
+	a.dropMemoryTexts(nil, true)
 	a.storeMu.Lock()
 	defer a.storeMu.Unlock()
 	if a.store == nil {
@@ -1109,6 +1110,7 @@ func (a *App) DeleteMemoriesByIDs(ids []string) (int, error) {
 	defer cancel()
 	n, err := a.store.DeleteByUUIDs(ctx, ids)
 	if n > 0 {
+		a.dropMemoryTexts(ids, false)
 		a.notifyMemoryNotes()
 	}
 	return n, err

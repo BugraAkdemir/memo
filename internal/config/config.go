@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"memo/internal/fileutil"
 	"memo/internal/logx"
@@ -75,6 +77,7 @@ func ResetForTests() {
 	mu.Lock()
 	instance = nil
 	cfgPath = ""
+	damaged = nil
 	mu.Unlock()
 
 	dataDirMu.Lock()
@@ -156,6 +159,23 @@ type AppConfig struct {
 	// this flag. Live Mode graduated the same way (see LiveModeConfig) —
 	// its own Enabled toggle, no longer gated by Beta.
 	Beta bool `yaml:"beta" json:"beta"`
+
+	// Recovery is set when config.yaml could not be read and had to be replaced
+	// (see replaceBroken). The app shows it until the person has seen it.
+	Recovery *ConfigRecovery `yaml:"recovery,omitempty" json:"recovery,omitempty"`
+
+	// DismissedNotices are the ids of the notices the person has closed (see
+	// App.Notices), so they do not come back after a restart.
+	DismissedNotices []string `yaml:"dismissed_notices,omitempty" json:"dismissed_notices,omitempty"`
+}
+
+// ConfigRecovery says what happened to a settings file that could not be read.
+type ConfigRecovery struct {
+	// File is the damaged file, kept under a new name next to config.yaml.
+	File string `yaml:"file" json:"file"`
+	// Partial is true when only single values were wrong: the other settings
+	// are still in use. Otherwise every setting is back to its default.
+	Partial bool `yaml:"partial" json:"partial"`
 }
 
 // ImageConfig drives automatic image routing: a plain text-model chat turn that
@@ -383,6 +403,7 @@ type AgentModeConfig struct {
 	// TurnBudgetSecs is the aggregate wall-clock ceiling for one agent turn.
 	// The agent loop previously had no total-time guard at all (only
 	// maxIterations and a 120s-per-tool timeout). 0 disables it. Default 1200.
+	// A Code Mode turn gets three times as long (internal/app/turn_budget.go).
 	TurnBudgetSecs int `yaml:"turn_budget_secs" json:"turn_budget_secs"`
 	// MaxContinuations bounds how many times a turn that hit MaxIterations
 	// while still making tool calls is auto-restarted with a "keep going"
@@ -1026,6 +1047,8 @@ var (
 	instance *AppConfig
 	mu       sync.RWMutex
 	cfgPath  string
+	// damaged is a config.yaml that could not be read and is still in place.
+	damaged *damagedConfig
 )
 
 // defaultMinSimilarity is the cosine a memory needs to be considered at all.
@@ -1232,11 +1255,16 @@ func Default() *AppConfig {
 	}
 }
 
+// Load reads the settings from path. A file that cannot be read as YAML is kept
+// under another name and reported in Recovery, not as an error. When the file
+// cannot be opened at all, Load returns the error together with defaults that a
+// program that has to start anyway can use.
 func Load(path string) (*AppConfig, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
 	cfgPath = path
+	damaged = nil
 	cfg := Default()
 
 	seeded := false
@@ -1269,12 +1297,20 @@ func Load(path string) (*AppConfig, error) {
 			instance = cfg
 			return cfg, nil
 		}
-		return nil, fmt.Errorf("config.Load: %w", err)
+		// The file is there but cannot be opened. Whoever goes on with the
+		// defaults anyway must not save them over it.
+		cfg.Recovery = &ConfigRecovery{File: brokenName(path)}
+		cfg.validate()
+		damaged = &damagedConfig{path: path, keepAs: cfg.Recovery.File}
+		return cfg, fmt.Errorf("config.Load: %w", err)
 	}
 
 	cfg.Memory.SimilarityScale = "" // only a file that says so is on the new scale
-	if err := yaml.Unmarshal(data, cfg); err != nil {
-		return nil, fmt.Errorf("config.Load: failed to parse YAML: %w", err)
+	if problem := parse(data, cfg); problem != nil {
+		if seeded {
+			return nil, fmt.Errorf("config.Load: failed to parse YAML: %w", problem)
+		}
+		cfg = replaceBroken(path, cfg, problem)
 	}
 	migrateSimilarityScale(cfg)
 
@@ -1310,6 +1346,48 @@ func migrateSimilarityScale(cfg *AppConfig) {
 	cfg.Memory.MinSimilarity = max(2*cfg.Memory.MinSimilarity-1, defaultMinSimilarity)
 	cfg.Memory.SimilarityScale = cosineScale
 }
+
+// parse reads data over cfg's defaults. An empty file is a damaged one: a power
+// cut leaves it behind, and it used to count as "every setting at its default".
+func parse(data []byte, cfg *AppConfig) error {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return errors.New("the file is empty")
+	}
+	return yaml.Unmarshal(data, cfg)
+}
+
+// replaceBroken puts a config.yaml that cannot be read aside, under a name of its
+// own, and returns the settings to go on with. It used to stay where it was, and
+// the first setting somebody changed replaced it with defaults: one typo cost
+// every setting. Caller holds mu.
+//
+// A value of the wrong type ("port: abc") is no reason to lose the others; the
+// YAML library has read them into read already.
+func replaceBroken(path string, read *AppConfig, problem error) *AppConfig {
+	var wrongValues *yaml.TypeError
+	partial := errors.As(problem, &wrongValues)
+	cfg := read
+	if !partial {
+		cfg = Default()
+	}
+	broken := brokenName(path)
+	logx.Printf("config: %s cannot be read, keeping it as %s (partial=%v): %v", path, broken, partial, problem)
+	cfg.Recovery = &ConfigRecovery{File: broken, Partial: partial}
+	cfg.validate() // data paths move to the data folder here
+	damaged = &damagedConfig{path: path, keepAs: broken}
+	if err := saveToFile(cfg, path); err != nil {
+		logx.Printf("config: the damaged file is still in place, nothing will be saved over it: %v", err)
+	}
+	return cfg
+}
+
+func brokenName(path string) string {
+	return path + ".broken-" + time.Now().Format("20060102-150405")
+}
+
+// damagedConfig is a damaged config.yaml that is still at its place. Nothing may
+// be saved over it before it has been moved.
+type damagedConfig struct{ path, keepAs string }
 
 // migrateLegacyRemoteToken moves a pre-Faz-2 plaintext RemoteAccess.Token
 // into a hashed RemoteDevice record and blanks the plaintext field, so an
@@ -1389,6 +1467,13 @@ func Save(cfg *AppConfig) error {
 }
 
 func saveToFile(cfg *AppConfig, path string) error {
+	if damaged != nil && damaged.path == path {
+		if err := os.Rename(damaged.path, damaged.keepAs); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("config.saveToFile: the damaged settings file cannot be put aside: %w", err)
+		}
+		damaged = nil
+	}
+
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("config.saveToFile: %w", err)

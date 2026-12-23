@@ -302,6 +302,9 @@ func (s *session) replayHistory() {
 		switch m.Role {
 		case "user":
 			fmt.Fprintln(s.out, promptStyle+m.Content)
+			if m.FileName != "" {
+				fmt.Fprintln(s.out, dim("  ["+m.FileName+"]"))
+			}
 		case "assistant":
 			fmt.Fprintln(s.out, bold(brightMagenta("● "))+m.Content)
 		}

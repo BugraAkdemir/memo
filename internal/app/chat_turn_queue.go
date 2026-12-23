@@ -77,14 +77,23 @@ func (t *chatTurnTicket) release() {
 type chatTurnQueuedKey struct{}
 
 func (a *App) queueChatAgentTurn(ctx context.Context, chatID, userMsg string, forceAgent bool) <-chan api.StreamChunk {
+	chatID = a.resolveChatID(chatID)
 	return a.queueChatStream(ctx, chatID, func(ctx context.Context) <-chan api.StreamChunk {
 		return a.sendMessageStreamInnerTo(ctx, chatID, userMsg, forceAgent)
+	}, func() {
+		a.recordUnstartedTurn(ctx, chatID, userMsg, func() {
+			if sm := a.getSessionManager(); sm != nil {
+				sm.AddMessageToSession(chatID, "user", userMsg, "", "")
+			}
+		})
 	})
 }
 
 // queueChatStream reserves synchronously and returns immediately while a prior
 // main-agent turn holds this chat. Callers capture the target chat before entry.
-func (a *App) queueChatStream(ctx context.Context, chatID string, start func(context.Context) <-chan api.StreamChunk) <-chan api.StreamChunk {
+// unstarted runs instead of start when the turn is stopped before its place in
+// the line comes up: the person's message must not get lost.
+func (a *App) queueChatStream(ctx context.Context, chatID string, start func(context.Context) <-chan api.StreamChunk, unstarted func()) <-chan api.StreamChunk {
 	ticket := a.subAgentTurns.reserve(a.resolveChatID(chatID))
 	out := make(chan api.StreamChunk, 128)
 	go func() {
@@ -92,15 +101,15 @@ func (a *App) queueChatStream(ctx context.Context, chatID string, start func(con
 		defer ticket.release()
 		defer recoverStreamPanic(ctx, out, "queueChatStream")
 		if !ticket.wait(ctx) {
+			unstarted()
+			trySend(ctx, out, api.StreamChunk{Error: a.stopMarker(), Done: true})
 			return
 		}
 		ctx = context.WithValue(withChatLockWait(ctx), chatTurnQueuedKey{}, true)
+		// Read to the end even when the turn was stopped: it saves what it had
+		// before it closes its stream, and the next turn must not start earlier.
 		for chunk := range start(ctx) {
-			select {
-			case out <- chunk:
-			case <-ctx.Done():
-				return
-			}
+			trySend(ctx, out, chunk)
 		}
 	}()
 	return out

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"memo/internal/api"
+	"memo/internal/logx"
 )
 
 // Client is a minimal HTTP client for the subset of the Memo REST API the
@@ -194,6 +195,12 @@ func (c *Client) GetWebSearchEnabled(ctx context.Context) (bool, error) {
 	return resp.Enabled, nil
 }
 
+// StopChat ends whatever is running in chatID. Closing the stream alone does
+// not: a turn belongs to its chat and goes on when its client leaves.
+func (c *Client) StopChat(ctx context.Context, chatID string) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/chats/stop", map[string]string{"chat_id": chatID}, nil)
+}
+
 // SendPermission answers a pending tool permission request with policy
 // "allow_once", "allow_session", "allow_forever" or "deny_once".
 func (c *Client) SendPermission(ctx context.Context, requestID, policy string) error {
@@ -253,7 +260,22 @@ type SendOptions struct {
 func (o SendOptions) isZero() bool { return o.AutoPermission == nil && o.WebTools == nil }
 
 // SendStreamWith is SendStream with per-request options.
+//
+// Cancelling ctx (Esc, Ctrl+C) means "stop this answer", so it also tells the
+// backend: closing the connection alone would leave the turn running.
 func (c *Client) SendStreamWith(ctx context.Context, chatID, message string, opts SendOptions, onChunk func(api.StreamChunk) error) error {
+	err := c.stream(ctx, chatID, message, opts, onChunk)
+	if ctx.Err() != nil && chatID != "" {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if stopErr := c.StopChat(stopCtx, chatID); stopErr != nil {
+			logx.Printf("REPL: could not stop the turn of chat %s: %v", chatID, stopErr)
+		}
+	}
+	return err
+}
+
+func (c *Client) stream(ctx context.Context, chatID, message string, opts SendOptions, onChunk func(api.StreamChunk) error) error {
 	body := map[string]any{"message": message}
 	if chatID != "" {
 		body["chat_id"] = chatID

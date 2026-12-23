@@ -11,8 +11,10 @@ import '../models/provider_models.dart';
 import '../providers/chat_provider.dart';
 import '../providers/models_provider.dart';
 import '../providers/agent_provider.dart';
+import 'agent/auto_approve.dart';
 import 'context_ring.dart';
 import 'mood_gauge.dart';
+import 'orchestra_config_dialog.dart';
 import 'svg_icon.dart';
 import '../providers/mood_provider.dart';
 import '../providers/orchestra_provider.dart';
@@ -174,43 +176,48 @@ class EngineStrip extends ConsumerWidget {
                     _divider(c.borderSoft),
                     Tooltip(
                       message: L10n.t('auto_permission_tooltip'),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7, height: 7,
-                            decoration: BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(Icons.auto_awesome, size: 13, color: MemoTheme.green),
-                          const SizedBox(width: 4),
-                          Text(
-                            L10n.t('auto_permission_short'),
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: MemoTheme.green),
-                          ),
-                        ],
+                      child: InkWell(
+                        key: const Key('auto_approve_strip'),
+                        onTap: () => switchAutoApprove(context, ref, on: false),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.lock_open_rounded, size: 13, color: MemoTheme.warningOrange),
+                            const SizedBox(width: 4),
+                            Text(
+                              L10n.t('auto_permission_short'),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: MemoTheme.warningOrange),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                   // Orchestra mode indicator
                   if (ref.watch(orchestraConfigProvider).valueOrNull?.enabled == true) ...[
                     _divider(c.borderSoft),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7, height: 7,
-                          decoration: BoxDecoration(color: MemoTheme.accent, shape: BoxShape.circle),
-                        ),
-                        const SizedBox(width: 8),
-                        SvgIcon('music-notes',
-                            size: 13, color: MemoTheme.accent),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Orchestra',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: c.textMain),
-                        ),
-                      ],
+                    InkWell(
+                      onTap: () => showDialog<void>(
+                        context: context,
+                        builder: (_) => const OrchestraConfigDialog(),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7, height: 7,
+                            decoration: BoxDecoration(color: MemoTheme.accent, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 8),
+                          SvgIcon('music-notes',
+                              size: 13, color: MemoTheme.accent),
+                          const SizedBox(width: 4),
+                          Text(
+                            L10n.t('orchestra_short'),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: c.textMain),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                   if (ref.watch(moodEnabledProvider).valueOrNull == true) ...[

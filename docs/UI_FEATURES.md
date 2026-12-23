@@ -10,6 +10,7 @@
 - SetupWizardOverlay (first launch; see §5.9)
 - LlamaInstallerOverlay (download progress)
 - VersionBanner (update notification)
+- **Command palette** (`widgets/command_palette.dart`): Ctrl+K (Cmd+K on macOS), "Search and commands" in the phone's menu and in the chat's "more" menu. One searchable list: open a chat, new chat, Incognito, switch the model, go to a page, open a settings page, change the design or light/dark. Arrows, Enter, Escape, or a tap
 - Look: five designs, eight colour sets, light/dark/system and text size (Settings › Appearance)
 
 ---
@@ -17,10 +18,11 @@
 ## 2. CHAT SCREEN (chat_screen.dart)
 
 ### 2.1 Chat Sidebar (chat_sidebar.dart)
-- Width: 260px
-- Search bar (filter by title)
-- "New Chat" button
-- Chat list: title, preview, timestamp, delete on hover
+- Width: 232–264 px, depending on the design
+- "New Chat" button, Incognito button
+- Search field: filters titles as you type; from two letters on it also lists chats with a matching message and a piece of it (`GET /api/chats/search`). Capitals and Turkish letters do not matter. Enter opens the first result, Escape empties the field
+- Chat list under the headings Pinned / Today / Yesterday / Last 7 days / Older. Right click or long press: pin, rename, delete
+- Deleting (the bin on the open or hovered row, or the menu) takes the row away at once and offers Undo for six seconds; only then is the server told. Closing the app in between keeps the chat
 - Active chat highlight
 - A small spinner on every chat that is generating a reply right now (and a "just finished" mark right after) — background tasks, WhatsApp/Telegram replies, other browser tabs and Claude Code/Codex sessions included (v4.6.0, `GET /api/chats/streaming`)
 - Empty state: "No chats yet"
@@ -33,7 +35,7 @@
 
 ### 2.3 Messages Area
 - WelcomeView (empty state): Logo, tagline, feature cards, quick actions
-- ChatMessageList: scrollable, auto-scroll, RepaintBoundary per bubble
+- ChatMessageList: opens at the end of the chat, always shows your own new message, follows a growing answer until you scroll up (scrolling back to the end follows again); RepaintBoundary per bubble
 - **Context ring** (`widgets/context_ring.dart`, in the engine strip at the foot of the chat, v4.6.0): an 18 px ring filled to the share of the model's window in use — accent, amber within 15 points of the auto-compact threshold, red at/over it; tooltip "Context window: N% full". Tapping it opens a popover anchored above it (`ContextReportView`): used / window and provider · model, a segmented bar, one row per part (messages, summarized earlier conversation, system prompt, memory, skills, tool definitions, new message) with tokens and % of the window, free space, the auto-compact buffer, a note when a summary replaces N messages, whether the figure is the provider's real count or a `~` estimate, and — for a Subscriptions model — "Usage limits": session (5h) / weekly (7d) / "N-hour/N-day limit" / "This model" meters with "% left", a bar and "Resets in …". Re-read when a turn starts or ends and whenever the popover opens (`contextReportProvider`, `GET /api/context`); renders nothing if the backend cannot answer
 - **Live progress line** (`stream_progress.dart`, v4.6.0): while a turn runs, the current phase and a one-second elapsed timer ("The model is thinking · 0:45"); orange "no word from the server" after 30 s of silence. The backend's 10-second `heartbeat` chunks keep the idle timeout from firing during a quiet thinking phase
 - **Usage-limit card** (`quota_notice_card.dart`, v4.6.0): shown when a turn failed because the allowance ran out — countdown to the refill, an "automatically continue when it resets" checkbox (default on, device preference `memo_quota_auto_continue`) and "Continue now"; at the refill time `continue` is typed into the chat. A `quota_low` marker shows a one-off low-allowance warning. In memory only, one card per chat
@@ -44,7 +46,7 @@
 - Right-aligned, accentMuted bg (6% gold)
 - Image preview (if hasImage): Image.file, 480px max, rounded
 - Markdown content (MarkdownBody)
-- Timestamp (always visible)
+- Timestamp (always visible) and a "…" button with the message menu: copy, "Remember this" (saves the text as a memory), edit, delete. Editing a question offers "Save and send" (asks it again, everything after it is removed) and "Only save"
 
 **Assistant bubble:**
 - Left-aligned, avatar (M logo)
@@ -52,7 +54,9 @@
 - Thinking toggle (collapsible section)
 - Agent event cards (streaming tool calls)
 - Markdown content
-- Timestamp + copy button (on hover)
+- Action row: copy, try again (newest answer only, also a failed or stopped one), memories used (a brain with their number), the "…" menu, timestamp. Always visible on touch devices and on the newest answer, elsewhere under the pointer or when the keyboard is on it; its place is reserved, so the text never moves. Tokens, duration and speed are in the menu and in the timestamp's tooltip. No "try again" in Claude Code/Codex chats, in Incognito and while the chat is busy
+
+**Memories used** (`widgets/memory/answer_memories_sheet.dart`): a sheet with the memories that went into that answer: text, kind (fact, earlier chat, mail), date, and whether it was changed or deleted since. Each can be corrected or forgotten there; correcting something from an earlier chat saves the new sentence as a fact and deletes the old entry. A link opens Settings › Memory. Answers from before 5.3 show only the number; Incognito has none.
 
 **Streaming bubble:**
 - Real-time content from streamingContentProvider
@@ -79,12 +83,16 @@
 
 **Send/Stop button:**
 - Gold accent (idle) → red (sending) via AnimatedContainer
-- Stop icon when sending, Send icon when idle
+- Stop icon while the chat is answering (also when it was left and opened again), Send icon when idle
+- Stop ends the answer on the server, whatever kind of turn it is; opening another chat does not (`POST /api/chats/stop`)
 
 **Send logic:**
-- If image/file picked → sendFile(text, path) (streaming or non-streaming)
+- If image/file picked → sendFile(text, path) to the open chat (always streamed; "Streaming" off only shows the text when it is complete); the message keeps a chip with the file's name and, for a document that was too long, how much of it was read
 - If text only → sendMessage(text)
-- WhatsApp mode → _sendWhatsApp(text)
+- WhatsApp mode → _sendWhatsApp(text); a picked file is kept and a message says that it cannot be sent there
+- What could not be sent comes back into the composer, and the conversation stays on the screen
+- **Queued messages**: while Memo answers, Enter (or the clock button next to stop) lets the message wait. It shows as "Queued" above the composer with a button that takes it back, and goes out when the answer is finished and its chat is open. After stop, after an error and when Incognito is switched it returns to the composer instead. Text only; not in WhatsApp mode
+- Unsent text and the picked file stay with their chat when another one is opened (not in Incognito)
 
 ---
 
@@ -364,7 +372,7 @@ Six sections switched with a pill bar:
 - Disabled: 30% opacity
 
 ### Interactions:
-- Right-click/long-press → context menu (edit, delete, copy)
+- Right-click/long-press → context menu (copy, try again, edit, delete)
 - Hover → bgHover bg, reveal actions
 - Scroll → thin custom scrollbar
 - Errors → floating snackbar (dark bg, white text)
@@ -405,6 +413,9 @@ Six sections switched with a pill bar:
 - GET /api/messages
 - POST /api/messages/update
 - POST /api/messages/delete
+- POST /api/messages/truncate (try again, save and send)
+- GET /api/messages/memories (memories used)
+- GET /api/notices, POST /api/notices/dismiss (card above the chat: damaged settings or chat files, chats that are not being saved)
 
 ### Sessions
 - GET /api/chats
@@ -412,6 +423,8 @@ Six sections switched with a pill bar:
 - POST /api/chats/switch
 - POST /api/chats/delete
 - POST /api/chats/rename
+- POST /api/chats/pin
+- GET /api/chats/search
 - GET /api/chats/active
 - GET /api/chat/export
 - GET /api/chat/title

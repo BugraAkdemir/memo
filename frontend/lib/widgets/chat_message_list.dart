@@ -17,6 +17,7 @@ import 'agent/changes_card.dart';
 import 'agent/task_activity_block.dart';
 import 'chat_image.dart';
 import 'code_block.dart';
+import 'message_actions.dart';
 import 'message_frame.dart';
 import 'stream_progress.dart';
 import '../models/stream_timing.dart';
@@ -147,6 +148,64 @@ class _MessageMarkdown extends StatelessWidget {
   }
 }
 
+/// The document a message came with. The name used to be gone after the reply, and
+/// a file sent without a message left an empty bubble.
+class _FileChip extends StatelessWidget {
+  const _FileChip({
+    required this.name,
+    required this.readPercent,
+    required this.ink,
+    required this.gap,
+  });
+
+  final String name;
+  final int readPercent;
+  final Color? ink;
+  final bool gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = ink ?? MemoTheme.of(context).textMain;
+    return Padding(
+      padding: EdgeInsets.only(top: 2, bottom: gap ? 8 : 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+              border: Border.all(color: color.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.insert_drive_file_outlined, size: 16, color: color),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (readPercent > 0) ...[
+            const SizedBox(height: 4),
+            Text(
+              L10n.t('file_read_partly', {'n': '$readPercent'}),
+              style: TextStyle(fontSize: 12, color: color.withValues(alpha: 0.85)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Scrollable list of chat messages with markdown rendering.
 class ChatMessageList extends StatefulWidget {
   final List<ChatMessage> messages;
@@ -163,6 +222,22 @@ class ChatMessageList extends StatefulWidget {
   final String apiBaseUrl;
   final void Function(int index, String newContent)? onEdit;
   final void Function(int index)? onDelete;
+
+  /// "Try again" on the newest message. Null while that is not possible: the chat
+  /// is busy, or a program of its own answers it.
+  final void Function(int index)? onAskAgain;
+
+  /// Asks an edited question again. Everything after it is removed.
+  final void Function(int index, String newContent)? onEditAndSend;
+
+  /// Shows the memories that went into an answer.
+  final void Function(int index)? onShowMemories;
+
+  /// "Remember this" on a message.
+  final void Function(String text)? onRemember;
+
+  /// The chat these messages belong to: another one opens at its end.
+  final String chatId;
 
   /// Live Self-Driving task bound to this chat, or null. Rendered as the last
   /// item, styled like an assistant turn (v4.6.0 in-chat task block).
@@ -186,8 +261,13 @@ class ChatMessageList extends StatefulWidget {
     this.statusText = '',
     this.isCLIChat = false,
     required this.apiBaseUrl,
+    this.chatId = '',
     this.onEdit,
     this.onDelete,
+    this.onAskAgain,
+    this.onEditAndSend,
+    this.onShowMemories,
+    this.onRemember,
     this.taskActivity,
     this.streamTiming,
     this.modelRoute,
@@ -202,20 +282,81 @@ class _ChatMessageListState extends State<ChatMessageList> {
   final ValueNotifier<bool> _showJumpToLatest = ValueNotifier(false);
   int _jumpGeneration = 0;
 
+  /// The view goes along with new text. Ends when the person scrolls up, and
+  /// begins again at the end of the chat.
+  bool _follow = true;
+
+  /// Opened and not touched yet: it stays at its end while messages and pictures
+  /// are still being loaded.
+  bool _opening = true;
+
+  /// The first frame would show the beginning of the chat.
+  bool _placed = false;
+
+  /// We are scrolling, not the person.
+  bool _autoScroll = false;
+
+  double _lastPixels = 0;
+  double? _viewport;
+
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_updateJumpVisibility);
+    _scrollController.addListener(_onScroll);
+    _toEnd(animate: false);
+  }
+
+  void _onScroll() {
+    if (!mounted) return;
+    final position = _scrollController.position;
+    final moved = position.pixels - _lastPixels;
+    _lastPixels = position.pixels;
+    if (!_autoScroll && moved != 0) {
+      if (position.extentAfter < 1) {
+        _follow = true;
+      } else if (moved < 0) {
+        _follow = false;
+      } else if (_isNearBottom()) {
+        _follow = true;
+      }
+    }
+    _updateJumpVisibility();
   }
 
   void _updateJumpVisibility() {
     if (!mounted) return;
-    _showJumpToLatest.value = !_isNearBottom();
+    _showJumpToLatest.value = !_autoScroll && !_isNearBottom();
+  }
+
+  /// The person takes over: with a finger, the wheel, a click or the keyboard.
+  void _onUserScroll() {
+    _jumpGeneration++;
+    _autoScroll = false;
+    _opening = false;
   }
 
   @override
   void didUpdateWidget(ChatMessageList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.chatId != oldWidget.chatId) {
+      _opening = true;
+      _toEnd(animate: false);
+      return;
+    }
+    // Their own new message is always shown, wherever they had scrolled to. A
+    // question that is asked again takes the place of what was there.
+    final last = widget.messages.lastOrNull;
+    final lastBefore = oldWidget.messages.lastOrNull;
+    if (!_opening &&
+        (widget.messages.skip(oldWidget.messages.length).any((m) => m.isUser) ||
+            (last != null &&
+                last.isUser &&
+                (lastBefore == null ||
+                    !lastBefore.isUser ||
+                    lastBefore.content != last.content)))) {
+      _toEnd();
+      return;
+    }
     final messagesChanged = widget.messages.length != oldWidget.messages.length;
     final streamingLenChanged =
         widget.streamingContent.length != oldWidget.streamingContent.length ||
@@ -236,7 +377,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         typingStarted ||
         taskAppeared ||
         taskLogGrew) {
-      _scrollToBottom();
+      if (_follow || _opening) _toEnd(animate: !_opening);
     }
   }
 
@@ -246,39 +387,42 @@ class _ChatMessageListState extends State<ChatMessageList> {
     return pos.maxScrollExtent - pos.pixels < 50;
   }
 
-  void _scrollToBottom() {
-    if (!_isNearBottom()) return; // don't yank if user scrolled up
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: Duration(milliseconds: 300),
+  /// Goes to the end of the chat, once the frame that is being built is laid out,
+  /// and follows from there.
+  Future<void> _toEnd({bool animate = true}) async {
+    final generation = ++_jumpGeneration;
+    _follow = true;
+    _autoScroll = true;
+    bool current() =>
+        mounted && generation == _jumpGeneration && _scrollController.hasClients;
+    await WidgetsBinding.instance.endOfFrame;
+    // Lazy lists estimate the end from the items already laid out. Recheck
+    // after each step so tall messages farther down are not left out.
+    for (var step = 0;
+        step < 50 && current() && _scrollController.position.extentAfter > 1;
+        step++) {
+      final end = _scrollController.position.maxScrollExtent;
+      if (animate) {
+        await _scrollController.animateTo(
+          end,
+          duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
+      } else {
+        _scrollController.jumpTo(end);
       }
-    });
-  }
-
-  Future<void> _jumpToLatest() async {
-    final generation = ++_jumpGeneration;
-    // Lazy lists estimate the end from the items already laid out. Recheck
-    // after each animation so tall messages farther down still take one click.
-    while (mounted &&
-        generation == _jumpGeneration &&
-        _scrollController.hasClients &&
-        _scrollController.position.extentAfter > 1) {
-      await _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
       await WidgetsBinding.instance.endOfFrame;
     }
+    if (!mounted) return;
+    if (!_placed) setState(() => _placed = true);
+    if (generation != _jumpGeneration) return;
+    _autoScroll = false;
+    _updateJumpVisibility();
   }
 
   @override
   void dispose() {
-    _scrollController.removeListener(_updateJumpVisibility);
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _showJumpToLatest.dispose();
     super.dispose();
@@ -316,6 +460,14 @@ class _ChatMessageListState extends State<ChatMessageList> {
               apiBaseUrl: widget.apiBaseUrl,
               onEdit: widget.onEdit,
               onDelete: widget.onDelete,
+              onAskAgain: widget.onAskAgain,
+              onEditAndSend: widget.onEditAndSend,
+              onShowMemories: widget.onShowMemories,
+              onRemember: widget.onRemember,
+              isLast: !hasStreaming &&
+                  !showTyping &&
+                  index == widget.messages.length - 1,
+              later: widget.messages.length - 1 - index,
             ),
           );
         }
@@ -359,23 +511,37 @@ class _ChatMessageListState extends State<ChatMessageList> {
         if (notification.depth == 0 &&
             notification.direction != ScrollDirection.idle) {
           // A new user scroll takes priority over an unfinished jump.
-          _jumpGeneration++;
+          _onUserScroll();
         }
         return false;
       },
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (notification) {
           if (notification.depth == 0) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _updateJumpVisibility();
-            });
+            final viewport = notification.metrics.viewportDimension;
+            final resized = _viewport != null && _viewport != viewport;
+            _viewport = viewport;
+            // The keyboard of a phone opened, or a picture arrived in a chat that
+            // was just opened: the end stays in view.
+            if (!_autoScroll &&
+                notification.metrics.extentAfter > 1 &&
+                (_opening || (resized && _follow))) {
+              _toEnd(animate: false);
+            } else {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _updateJumpVisibility();
+              });
+            }
           }
           return false;
         },
         child: Stack(
           fit: StackFit.expand,
           children: [
-            messageList,
+            Listener(
+              onPointerDown: (_) => _opening = false,
+              child: Opacity(opacity: _placed ? 1 : 0, child: messageList),
+            ),
             Positioned(
               bottom: 12,
               left: 0,
@@ -394,7 +560,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
                       ),
                       child: IconButton(
                         tooltip: L10n.t('chat_jump_to_latest'),
-                        onPressed: _jumpToLatest,
+                        onPressed: _toEnd,
                         icon: const Icon(Icons.arrow_downward_rounded),
                         color: colors.textMain,
                       ),
@@ -416,6 +582,16 @@ class _MessageBubble extends StatefulWidget {
   final String apiBaseUrl;
   final void Function(int index, String newContent)? onEdit;
   final void Function(int index)? onDelete;
+  final void Function(int index)? onAskAgain;
+  final void Function(int index, String newContent)? onEditAndSend;
+  final void Function(int index)? onShowMemories;
+  final void Function(String text)? onRemember;
+
+  /// The newest message of the chat, and nothing is being written after it.
+  final bool isLast;
+
+  /// How many messages come after this one.
+  final int later;
 
   const _MessageBubble({
     super.key,
@@ -424,6 +600,12 @@ class _MessageBubble extends StatefulWidget {
     required this.apiBaseUrl,
     this.onEdit,
     this.onDelete,
+    this.onAskAgain,
+    this.onEditAndSend,
+    this.onShowMemories,
+    this.onRemember,
+    this.isLast = false,
+    this.later = 0,
   });
 
   @override
@@ -432,69 +614,117 @@ class _MessageBubble extends StatefulWidget {
 
 class _MessageBubbleState extends State<_MessageBubble> {
   bool _hovering = false;
+
+  /// The keyboard is on one of the actions of this message.
+  bool _focused = false;
   bool _thinkingExpanded = false;
   Offset _tapPosition = Offset.zero;
 
-  void _showContextMenu() {
-    final renderObject = context.findRenderObject();
-    if (renderObject == null || renderObject is! RenderBox) return;
-    final position = renderObject.localToGlobal(_tapPosition);
-    showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx + 1,
-        position.dy + 1,
+  /// The newest answer can be asked for again, and a question that got none.
+  bool get _canAskAgain =>
+      widget.onAskAgain != null && widget.isLast && !widget.message.localOnly;
+
+  String get _stats => [
+        if (widget.message.tokens > 0)
+          L10n.t('msg_stats_tokens', {'n': '${widget.message.tokens}'}),
+        if (widget.message.durationSecs > 0)
+          L10n.t('msg_stats_duration', {
+            's': widget.message.durationSecs.toStringAsFixed(1),
+          }),
+        if (widget.message.tokensPerSecond > 0)
+          L10n.t('msg_stats_tps', {
+            'tps': widget.message.tokensPerSecond.toStringAsFixed(2),
+          }),
+      ].join(' · ');
+
+  Future<void> _copy() async {
+    final ok = await copyToClipboard(widget.message.content);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(L10n.t(ok ? 'copied' : 'copy_failed')),
+        duration: const Duration(seconds: 1),
       ),
-      items: [
-        PopupMenuItem(value: 'edit', child: Text(L10n.t('edit'))),
-        PopupMenuItem(value: 'delete', child: Text(L10n.t('delete'))),
-      ],
-    ).then((value) {
-      if (value == 'edit') {
-        _showEditDialog();
-      } else if (value == 'delete') {
-        _showDeleteConfirm();
-      }
-    });
+    );
+  }
+
+  Future<void> _showMenuAt(Offset position) async {
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final at = overlay.globalToLocal(position);
+    final stats = widget.message.isUser ? '' : _stats;
+    PopupMenuItem<String> item(String value, IconData icon, String key) => PopupMenuItem(
+          value: value,
+          child: Row(
+            children: [
+              Icon(icon, size: 16, color: MemoTheme.of(context).textMuted),
+              const SizedBox(width: 10),
+              Flexible(child: Text(L10n.t(key))),
+            ],
+          ),
+        );
+    final items = <PopupMenuEntry<String>>[
+      if (widget.message.content.isNotEmpty) item('copy', Icons.copy, 'copy'),
+      if (_canAskAgain) item('again', Icons.refresh, 'ask_again'),
+      if (widget.onRemember != null &&
+          widget.message.content.isNotEmpty &&
+          !widget.message.localOnly)
+        item('remember', Icons.bookmark_add_outlined, 'remember_this'),
+      if (widget.onEdit != null) item('edit', Icons.edit_outlined, 'edit'),
+      if (widget.onDelete != null) item('delete', Icons.delete_outline, 'delete'),
+      if (stats.isNotEmpty)
+        PopupMenuItem(
+          enabled: false,
+          height: 32,
+          child: Text(stats, style: const TextStyle(fontSize: 11)),
+        ),
+    ];
+    if (items.isEmpty) return;
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: items,
+    );
+    if (!mounted) return;
+    switch (picked) {
+      case 'copy':
+        await _copy();
+      case 'again':
+        widget.onAskAgain?.call(widget.index);
+      case 'remember':
+        widget.onRemember?.call(widget.message.content);
+      case 'edit':
+        await _showEditDialog();
+      case 'delete':
+        await _showDeleteConfirm();
+    }
   }
 
   Future<void> _showEditDialog() async {
-    final controller = TextEditingController(text: widget.message.content);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('edit_message')),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            hintText: L10n.t('edit_message_hint'),
-            border: OutlineInputBorder(),
-          ),
-          minLines: 3,
-          maxLines: 10,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(L10n.t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(L10n.t('save')),
-          ),
-        ],
-      ),
+    // The message may be gone from the screen when the dialog closes.
+    final index = widget.index;
+    final save = widget.onEdit;
+    final send = widget.onEditAndSend;
+    final dialog = EditMessageDialog(
+      text: widget.message.content,
+      canSend: send != null && widget.message.isUser && !widget.message.localOnly,
+      removes: widget.later,
     );
-    controller.dispose();
-    if (result != null && result.isNotEmpty) {
-      widget.onEdit?.call(widget.index, result);
+    final result = await showDialog<EditedMessage>(
+      context: context,
+      builder: (_) => dialog,
+    );
+    if (result == null || result.text.isEmpty) return;
+    if (result.send) {
+      send?.call(index, result.text);
+    } else {
+      save?.call(index, result.text);
     }
   }
 
   Future<void> _showDeleteConfirm() async {
+    final index = widget.index;
+    final delete = widget.onDelete;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -513,9 +743,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
         ],
       ),
     );
-    if (confirmed == true) {
-      widget.onDelete?.call(widget.index);
-    }
+    if (confirmed == true) delete?.call(index);
   }
 
   @override
@@ -533,14 +761,9 @@ class _MessageBubbleState extends State<_MessageBubble> {
         onEnter: (_) => setState(() => _hovering = true),
         onExit: (_) => setState(() => _hovering = false),
         child: GestureDetector(
-          onSecondaryTapDown: (details) {
-            setState(() => _tapPosition = details.localPosition);
-          },
-          onSecondaryTap: _showContextMenu,
-          onLongPress: () {
-            setState(() => _tapPosition = Offset.zero);
-            _showContextMenu();
-          },
+          onSecondaryTapDown: (details) => _tapPosition = details.globalPosition,
+          onSecondaryTap: () => _showMenuAt(_tapPosition),
+          onLongPressStart: (details) => _showMenuAt(details.globalPosition),
           child: message,
         ),
       ),
@@ -581,6 +804,13 @@ class _MessageBubbleState extends State<_MessageBubble> {
                 child: ChatImage(path: widget.message.imagePath!),
               ),
             ),
+          if (widget.message.hasFile)
+            _FileChip(
+              name: widget.message.fileLabel,
+              readPercent: widget.message.fileReadPercent,
+              ink: ink,
+              gap: widget.message.content.isNotEmpty,
+            ),
           if (widget.message.content.isNotEmpty)
             _MessageMarkdown(
               data: widget.message.content,
@@ -595,63 +825,95 @@ class _MessageBubbleState extends State<_MessageBubble> {
                 turnId: turn.key,
                 files: turn.value,
               ),
-          if (_hovering || (isUser && showTime)) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
+          const SizedBox(height: 4),
+          _actions(context, isUser: isUser, showTime: showTime, color: dim),
+        ],
+      ),
+    );
+  }
+
+  /// The quiet row under a message. It always takes its place, so that the text
+  /// does not move when it appears: under the pointer, for the keyboard, on the
+  /// newest message and on touch devices all the time.
+  Widget _actions(
+    BuildContext context, {
+    required bool isUser,
+    required bool showTime,
+    required Color color,
+  }) {
+    final visible =
+        _hovering || _focused || widget.isLast || isTouchDevice(context);
+    final sent = DateTime.tryParse(widget.message.sentAt) == null
+        ? ''
+        : L10n.t('message_sent_at', {'time': widget.message.sentAt});
+    final time = Tooltip(
+      message: [sent, if (!isUser) _stats].where((s) => s.isNotEmpty).join('\n'),
+      child: Text(
+        widget.message.timestamp,
+        style: TextStyle(fontSize: 10, color: color),
+      ),
+    );
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (showTime && isUser)
+            Padding(padding: const EdgeInsets.only(right: 4), child: time),
+          Opacity(
+            opacity: visible ? 1 : 0,
+            alwaysIncludeSemantics: true,
+            child: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (showTime)
-                  Tooltip(
-                    message: DateTime.tryParse(widget.message.sentAt) == null
-                        ? ''
-                        : L10n.t('message_sent_at', {'time': widget.message.sentAt}),
-                    child: Text(
-                      widget.message.timestamp,
-                      style: TextStyle(fontSize: 10, color: dim),
-                    ),
+                if (!isUser && widget.message.content.isNotEmpty)
+                  MessageActionButton(
+                    key: const Key('message_copy'),
+                    icon: const Icon(Icons.copy),
+                    tooltip: L10n.t('copy'),
+                    color: color,
+                    onTap: (_) => _copy(),
+                  ),
+                if (_canAskAgain)
+                  MessageActionButton(
+                    key: const Key('message_ask_again'),
+                    icon: const Icon(Icons.refresh),
+                    tooltip: L10n.t(isUser ? 'ask_again' : 'ask_again_hint'),
+                    color: color,
+                    onTap: (_) => widget.onAskAgain?.call(widget.index),
                   ),
                 if (!isUser && widget.message.memoryUsed > 0)
-                  _MemoryUsedIndicator(count: widget.message.memoryUsed),
-                if (!isUser && widget.message.tokens > 0)
-                  _MessageStatChip(
-                    icon: Icons.abc_outlined,
-                    label: L10n.t('msg_stats_tokens', {
-                      'n': '${widget.message.tokens}',
+                  MessageActionButton(
+                    key: const Key('message_memories'),
+                    icon: SvgPicture.asset(
+                      'lib/icon/slash/brain.svg',
+                      width: 14,
+                      height: 14,
+                      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                    ),
+                    label: '${widget.message.memoryUsed}',
+                    tooltip: L10n.t('memory_used_tooltip', {
+                      'n': '${widget.message.memoryUsed}',
                     }),
+                    color: color,
+                    onTap: widget.onShowMemories == null || widget.message.localOnly
+                        ? null
+                        : (_) => widget.onShowMemories?.call(widget.index),
                   ),
-                if (!isUser && widget.message.durationSecs > 0)
-                  _MessageStatChip(
-                    icon: Icons.schedule,
-                    label: L10n.t('msg_stats_duration', {
-                      's': widget.message.durationSecs.toStringAsFixed(1),
-                    }),
-                  ),
-                if (!isUser && widget.message.tokensPerSecond > 0)
-                  _MessageStatChip(
-                    icon: Icons.speed,
-                    label: L10n.t('msg_stats_tps', {
-                      'tps': widget.message.tokensPerSecond.toStringAsFixed(2),
-                    }),
-                  ),
-                if (_hovering && !isUser)
-                  GestureDetector(
-                    onTap: () async {
-                      final ok = await copyToClipboard(widget.message.content);
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(L10n.t(ok ? 'copied' : 'copy_failed')),
-                          duration: const Duration(seconds: 1),
-                        ),
-                      );
-                    },
-                    child: Icon(Icons.copy, size: 12, color: dim),
-                  ),
+                MessageActionButton(
+                  key: const Key('message_more'),
+                  icon: const Icon(Icons.more_horiz),
+                  tooltip: L10n.t('message_actions'),
+                  color: color,
+                  onTap: _showMenuAt,
+                ),
+                if (showTime && !isUser)
+                  Padding(padding: const EdgeInsets.only(left: 6), child: time),
               ],
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -967,64 +1229,6 @@ class _TypingIndicator extends StatelessWidget {
                 ),
               ],
             ),
-    );
-  }
-}
-
-/// Tiny "N memories used" marker next to an assistant reply's timestamp.
-/// Deliberately not styled like _AgentStatusBadge's colored pills below —
-/// this rides in the same hover-only metadata row as the timestamp/copy
-/// button (never shown inline with the message text itself), plain
-/// dim-colored icon + number, no background, no border. The point is quiet
-/// confirmation that memory actually contributed to this specific reply
-/// (previously invisible — see LATENCY memory.retrieve log lines, which
-/// only ever reached a terminal, never the UI), not another attention-
-/// grabbing badge competing with the agent tool badges above it.
-class _MemoryUsedIndicator extends StatelessWidget {
-  final int count;
-
-  const _MemoryUsedIndicator({required this.count});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = MemoTheme.of(context).textDim;
-    return Tooltip(
-      message: L10n.t('memory_used_tooltip', {'n': '$count'}),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 11,
-            height: 11,
-            child: SvgPicture.asset(
-              'lib/icon/slash/brain.svg',
-              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-            ),
-          ),
-          const SizedBox(width: 3),
-          Text('$count', style: TextStyle(fontSize: 10, color: color)),
-        ],
-      ),
-    );
-  }
-}
-
-class _MessageStatChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _MessageStatChip({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = MemoTheme.of(context).textDim;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 12, color: color),
-        const SizedBox(width: 3),
-        Text(label, style: TextStyle(fontSize: 10, color: color)),
-      ],
     );
   }
 }

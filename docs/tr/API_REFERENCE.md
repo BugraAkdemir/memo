@@ -22,14 +22,23 @@ Aşağıdaki liste kapsayıcı değildir — v4.6.0 itibarıyla 180+ kayıtlı e
 ### 💬 Sohbet (Chat)
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
-| `/api/send` | `POST` | Standart bir JSON mesajı gönderin. |
+| `/api/send` | `POST` | Standart bir JSON mesajı gönderin. İsteğe bağlı `chat_id`. |
 | `/api/send/stream` | `POST` | SSE (Server-Sent Events) akışlı yanıt. |
+| `/api/send_file/stream` | `POST` | Dosya ya da resimli mesaj (Multipart: `file`, `message`, isteğe bağlı `chat_id`), en çok 50 MB, SSE akışlı. Resim modele resim olarak gider; PDF, .docx ve metin dosyalarının metni okunur, diğerleri açıklamayla reddedilir. Claude Code/Codex sohbetinde dosya o CLI'ye verilir. |
 | `/api/messages` | `GET` | Bir sohbetin geçmişini getir. `chat_id` gönder — göndermezsen çağrı, başka bir istemcinin her an değiştirebileceği genel aktif sohbete işler. `/api/messages/update` ve `/api/messages/delete` de `chat_id` alır. |
+| `/api/messages/truncate` | `POST` | `{chat_id, index}` → `{removed, attachment}` — kişinin `index` sırasındaki mesajını ve sonrasını siler; soru yeniden sorulabilsin diye. Mesaj bir resim ya da belgeyle gönderildiyse `attachment` `{name, data}` olur (base64; belgenin metni), yoksa `null`. Sohbet cevap verirken 409; Claude Code/Codex sohbetinde reddedilir. |
+| `/api/messages/memories?chat_id=&index=` | `GET` | `[{id, kind, text, date, state}]` — bir cevapta kullanılan hafızalar, şu anki hâlleriyle. `kind`: `fact`, `conversation`, `mail`; `state`: boş, `changed`, `gone` (silinmiş ya da birleştirilmiş) ya da `unknown` (hafıza okunamıyor). Hafıza izni gerekir. 5.3 öncesi cevaplarda boştur; onlarda yalnız `memory_used` vardır. |
 | `/api/context?chat_id=` | `GET` | Bağlam göstergesi (v4.6.0): `{provider, model, window, used, used_real, percent, categories:[{key,tokens}], auto_compact_enabled, auto_compact_pct, summarized_messages, limits:[{label,remaining_percent,reset_at}], limits_vendor}`. `used`, sağlayıcı bildirdiyse onun istem + cevap token sayısıdır (`used_real`), yoksa len/3 tahmini; `categories` (`messages`, `summary`, `system`, `memory`, `skills`, `tools`, `current`) Memo'nun kurduğu son istemden gelir ve gerçek sayıya oranlanır. `limits`, bir Abonelikler modeli için hesabın hak pencerelerini listeler (`5h`, `7d` ya da etiketsiz tek bir model rakamı), aksi halde `[]`. Salt okunur; bellekten ve kota önbelleğinden cevap verir, model çağırmaz. |
 | `/api/chats/streaming` | `GET` | `{"chat_ids": [...]}` — şu anda cevap üreten her sohbet (kenar çubuğundaki "hâlâ çalışıyor" göstergesi; arka plan görevlerini, WhatsApp/Telegram cevaplarını ve başka tarayıcı sekmelerini kapsar). |
+| `/api/chats/stop` | `POST` | `{chat_id}` → `{stopped}` — o sohbette ne çalışıyorsa bitirir (cevap, ajan, sırada bekleyen mesaj, Claude Code/Codex işi). Akışı kapatmak bitirmez: istemci ayrılınca tur sürer ve cevabı kaydedilir. Gizli Mod turları istisnadır, bağlantılarıyla birlikte biterler. |
+| `/api/chats/turn?chat_id=` | `GET` | `{running, permission?}` — bu sohbet hâlâ bir cevap üzerinde çalışıyor mu ve beklediği izin sorusu (kalan süresi `wait_secs` olan bir `agent_event`). |
+| `/api/notices` | `GET` | Kendi verinle ilgili, hâlâ çözülmemiş ya da okunmamış sorunlar: `[{id, kind, path?, count?, detail?}]`. `kind`: `config_reset` (config.yaml okunamadı; `path` konumunda saklandı, tüm ayarlar varsayılana döndü), `config_partial` (yalnızca okunamayan değerler döndü), `chats_damaged` (`count` sohbet dosyası okunamadı, saklandı) ya da `chats_not_saved` (bir sohbetin son kaydı başarısız oldu). |
+| `/api/notices/dismiss` | `POST` | `{id}` — bu bildirimi bir daha gösterme. Yalnız yönetici. |
 | `/api/chats` | `GET` | Mevcut tüm oturumları listele. |
 | `/api/chats/new` | `POST` | Yeni bir oturum oluştur. |
 | `/api/chats/delete` | `POST` | `{id, forget_memories}` — oturumu sil; `forget_memories: true` Memo'nun orada öğrendiklerini de siler (30 gün geri alınabilir). |
+| `/api/chats/pin` | `POST` | `{id, pinned}` — sohbeti uygulamadaki listenin en üstünde tut. `/api/chats` onu `pinned` ile işaretler; oradaki sıra son kullanıma göre kalır. |
+| `/api/chats/search?q=` | `GET` | `[{chat_id, title, updated_at, message_index, snippet}]` — bir mesajında bu metin geçen sohbetler; yeniden eskiye, en çok 50, iki harften itibaren. Büyük/küçük harf ve Türkçe harf farkı aranmaz. |
 
 **Sağlayıcı hataları.** Bir `error` parçası (ve kaydedilen mesaj) sağlayıcının ham metni değil, arayüz dilinde düz bir cümledir; HTTP durumu sonda `(HTTP n)` etiketi olarak durur — `App.FriendlyError`, SSE sınırında ve mesaj kaydedilirken uygulanır. Ham metin önce sınıflandırılır (kota kartı yenilenme zamanını ondan okur) ve günlüğe yazılır.
 

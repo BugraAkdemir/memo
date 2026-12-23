@@ -1,14 +1,55 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/friendly_error.dart';
 import '../core/l10n.dart';
+import '../core/text_fold.dart';
 import '../core/theme.dart';
 import '../models/chat.dart';
+import '../models/chat_groups.dart';
+import '../models/memory_lifecycle.dart';
 import '../providers/chat_provider.dart';
 import 'memory/delete_chat_dialog.dart';
 
-/// Chat sidebar — chat list, new chat, incognito toggle.
-class ChatSidebar extends ConsumerWidget {
+/// Opens the chat a person picked from a list. Incognito is off before the other
+/// chat opens, not some time during it.
+Future<void> openChat(WidgetRef ref, String id) async {
+  // Everything is read before the first wait: the drawer that holds the list may
+  // be closed by then.
+  final active = ref.read(activeChatIdProvider.notifier);
+  final incognito = ref.read(incognitoProvider.notifier);
+  final leavesIncognito = ref.read(incognitoProvider);
+  final error = ref.read(errorMessageProvider.notifier);
+  ref.read(cliJustFinishedChatsProvider.notifier).markSeen(id);
+  ref.read(streamingJustFinishedChatsProvider.notifier).markSeen(id);
+  try {
+    if (leavesIncognito) await incognito.toggle();
+    await active.switchTo(id);
+  } catch (e) {
+    error.state = L10n.t('switch_failed', {'e': FriendlyError.describeGeneric(e)});
+  }
+}
+
+/// The "New Chat" button, for every place that has one.
+Future<void> startNewChat(WidgetRef ref) async {
+  final list = ref.read(chatListProvider.notifier);
+  final active = ref.read(activeChatIdProvider.notifier);
+  final incognito = ref.read(incognitoProvider.notifier);
+  final leavesIncognito = ref.read(incognitoProvider);
+  final error = ref.read(errorMessageProvider.notifier);
+  try {
+    if (leavesIncognito) await incognito.toggle();
+    await active.switchTo(await list.createNew());
+  } catch (e) {
+    error.state = L10n.t('switch_failed', {'e': FriendlyError.describeGeneric(e)});
+  }
+}
+
+/// Chat sidebar — new chat, incognito toggle, search and the chat list.
+class ChatSidebar extends ConsumerStatefulWidget {
   const ChatSidebar({super.key, this.onChatSelected});
 
   /// Called after a chat is opened or created — used by AppShell's mobile
@@ -18,14 +59,172 @@ class ChatSidebar extends ConsumerWidget {
   final VoidCallback? onChatSelected;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ChatSidebar> createState() => _ChatSidebarState();
+}
+
+class _ChatSidebarState extends ConsumerState<ChatSidebar> {
+  final _search = TextEditingController();
+  Timer? _searchPause;
+  int _searchGen = 0;
+
+  /// Chats in which a message matches; null while the server has not answered
+  /// for what is typed now.
+  List<ChatSearchHit>? _hits;
+
+  /// The list's own place for the "Undo" message: next to the row that went, on
+  /// top of the phone's drawer, and never over the text field of the chat.
+  final _messages = GlobalKey<ScaffoldMessengerState>();
+
+  String get _query => _search.text.trim();
+
+  @override
+  void dispose() {
+    _searchPause?.cancel();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String _) {
+    _searchPause?.cancel();
+    final gen = ++_searchGen;
+    setState(() => _hits = null);
+    final query = _query;
+    if (query.length < 2) return;
+    // Titles are filtered at once; the messages are asked for when the person
+    // stops typing for a moment.
+    _searchPause = Timer(const Duration(milliseconds: 250), () async {
+      List<ChatSearchHit> hits;
+      try {
+        hits = await ref.read(apiClientProvider).searchChats(query);
+      } catch (e) {
+        debugPrint('chat: search failed: ${FriendlyError.describeGeneric(e)}');
+        hits = const [];
+      }
+      if (!mounted || gen != _searchGen) return;
+      setState(() => _hits = hits);
+    });
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    _onSearchChanged('');
+  }
+
+  void _open(String id) {
+    unawaited(openChat(ref, id));
+    widget.onChatSelected?.call();
+  }
+
+  /// Chats whose bin was pressed and that are not deleted yet.
+  final _deleting = <String>{};
+
+  /// Deletes at once and offers Undo. When Memo kept something of the chat it asks
+  /// first: whether to forget that too is a choice only the person can make.
+  Future<void> _delete(ChatSession chat) async {
+    if (!_deleting.add(chat.id)) return;
+    var forget = false;
+    try {
+      final kept = await _keptOf(chat.id);
+      if (!mounted) return;
+      if (!kept.isEmpty) {
+        final answer = await showDialog<bool>(
+          context: context,
+          builder: (_) => DeleteChatDialog(
+            chatId: chat.id,
+            title: chat.title,
+            kept: kept,
+          ),
+        );
+        if (answer == null || !mounted) return;
+        forget = answer;
+      }
+    } finally {
+      _deleting.remove(chat.id);
+    }
+    unawaited(ref
+        .read(chatDeletionProvider.notifier)
+        .remove(chat.id, forgetMemories: forget));
+    final count = ref.read(chatDeletionProvider).length;
+    _messages.currentState
+      ?..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(count == 1
+            ? L10n.t('chat_deleted')
+            : L10n.t('chats_deleted', {'count': '$count'})),
+        duration: ChatDeletionNotifier.undoTime,
+        persist: false,
+        action: SnackBarAction(
+          label: L10n.t('chat_undo'),
+          textColor: MemoTheme.accent,
+          onPressed: () => ref.read(chatDeletionProvider.notifier).undo(),
+        ),
+      ));
+  }
+
+  /// What Memo keeps of the chat. Only an extra question depends on it: when it
+  /// cannot be asked, the chat can still be deleted.
+  Future<ChatMemories> _keptOf(String id) async {
+    try {
+      return await ref
+          .read(apiClientProvider)
+          .memoriesFromChat(id)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return const ChatMemories();
+    }
+  }
+
+  /// What the list shows, top to bottom.
+  List<_Entry> _entries(List<ChatSession> chats) {
+    final now = DateTime.now();
+    final query = _query;
+    if (query.isEmpty) {
+      return [
+        for (final group in groupChats(chats, now)) ...[
+          _Heading(L10n.t(group.kind.labelKey)),
+          for (final chat in group.chats)
+            _ChatEntry(chat, chatDateLabel(chat, now, under: group.kind)),
+        ],
+      ];
+    }
+    final needle = foldLetters(query);
+    final byTitle = [
+      for (final chat in chats)
+        if (foldLetters(chat.title).contains(needle)) chat,
+    ];
+    final shown = {for (final chat in byTitle) chat.id};
+    final listed = {for (final chat in chats) chat.id: chat};
+    final byMessage = [
+      for (final hit in _hits ?? const <ChatSearchHit>[])
+        if (!shown.contains(hit.chatId) && listed[hit.chatId] != null)
+          _ChatEntry(
+            listed[hit.chatId]!,
+            chatDateLabel(listed[hit.chatId]!, now),
+            snippet: hit.snippet,
+          ),
+    ];
+    return [
+      for (final chat in byTitle) _ChatEntry(chat, chatDateLabel(chat, now)),
+      if (byMessage.isNotEmpty) _Heading(L10n.t('chat_search_in_messages')),
+      ...byMessage,
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final chatListAsync = ref.watch(chatListProvider);
     final activeChatAsync = ref.watch(activeChatIdProvider);
     final isIncognito = ref.watch(incognitoProvider);
+    final deleted = ref.watch(chatDeletionProvider);
     final runningCLIChats = ref.watch(runningCLIChatsProvider).valueOrNull ?? const {};
     final finishedCLIChats = ref.watch(cliJustFinishedChatsProvider);
     final streamingChats = ref.watch(streamingChatsProvider).valueOrNull ?? const {};
     final finishedStreamingChats = ref.watch(streamingJustFinishedChatsProvider);
+
+    // Nothing is left to undo.
+    ref.listen<Set<String>>(chatDeletionProvider, (_, next) {
+      if (next.isEmpty) _messages.currentState?.hideCurrentSnackBar();
+    });
 
     final c = MemoTheme.of(context);
     final design = MemoTheme.design;
@@ -51,21 +250,16 @@ class ChatSidebar extends ConsumerWidget {
         children: [
           // ─── New Chat + Incognito ──────────────────
           Padding(
-            padding:  EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
             child: Row(
               children: [
                 Expanded(
                   child: _ActionButton(
                     icon: Icons.add,
                     label: L10n.t('new_chat'),
-                    onTap: () async {
-                      if (isIncognito) {
-                        ref.read(incognitoProvider.notifier).toggle();
-                      }
-                      final notifier = ref.read(chatListProvider.notifier);
-                      final id = await notifier.createNew();
-                      ref.read(activeChatIdProvider.notifier).switchTo(id);
-                      onChatSelected?.call();
+                    onTap: () {
+                      final selected = widget.onChatSelected;
+                      startNewChat(ref).then((_) => selected?.call());
                     },
                   ),
                 ),
@@ -84,95 +278,103 @@ class ChatSidebar extends ConsumerWidget {
             ),
           ),
 
+          // ─── Search ────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: _SearchField(
+              controller: _search,
+              onChanged: _onSearchChanged,
+              onClear: _clearSearch,
+              onSubmitted: () {
+                final chats = (ref.read(chatListProvider).valueOrNull ?? const <ChatSession>[])
+                    .where((chat) => !ref.read(chatDeletionProvider).contains(chat.id))
+                    .toList();
+                final first = _entries(chats).whereType<_ChatEntry>().firstOrNull;
+                if (_query.isNotEmpty && first != null) _open(first.chat.id);
+              },
+            ),
+          ),
+
           if (!onSheet) const Divider(height: 1),
 
           // ─── Chat List ─────────────────────────────
           Expanded(
-            child: chatListAsync.when(
-              loading: () =>  Center(
-                child: CircularProgressIndicator(
-                  color: MemoTheme.accent,
-                  strokeWidth: 2,
-                ),
-              ),
-              error: (e, _) => Center(
-                child: Padding(
-                  padding:  EdgeInsets.all(16),
-                  child: Text(
-                    L10n.t('connection_error'),
-                    style: TextStyle(color: MemoTheme.of(context).textDim, fontSize: 13),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-              data: (chats) {
-                // Every chat shows here, including ones created from the CLI
-                // (always tagged isAgentChat since it always passes a project
-                // path) — otherwise CLI chat history is invisible in the GUI
-                // outside the separate, agent-only "Ajan" tab. That tab keeps
-                // its own filtered view; this is just no longer exclusive.
-                final normalChats = chats;
-                if (normalChats.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding:  EdgeInsets.all(24),
-                      child: Text(
-                        L10n.t('no_chats'),
-                        style: TextStyle(
-                          color: MemoTheme.of(context).textDim,
-                          fontSize: 13,
-                        ),
-                      ),
+            child: ScaffoldMessenger(
+              key: _messages,
+              child: Scaffold(
+                backgroundColor: Colors.transparent,
+                primary: false,
+                resizeToAvoidBottomInset: false,
+                body: chatListAsync.when(
+                  // A refresh keeps the list (and where it was scrolled to).
+                  skipLoadingOnReload: true,
+                  loading: () =>  Center(
+                    child: CircularProgressIndicator(
+                      color: MemoTheme.accent,
+                      strokeWidth: 2,
                     ),
-                  );
-                }
+                  ),
+                  error: (e, _) => _note(L10n.t('connection_error')),
+                  data: (allChats) {
+                    // Every chat shows here, including ones created from the CLI
+                    // (always tagged isAgentChat since it always passes a project
+                    // path) — otherwise CLI chat history is invisible in the GUI.
+                    final chats = [
+                      for (final chat in allChats)
+                        if (!deleted.contains(chat.id)) chat,
+                    ];
+                    if (chats.isEmpty) return _note(L10n.t('no_chats'));
 
-                final activeId = activeChatAsync.valueOrNull ?? '';
+                    final entries = _entries(chats);
+                    if (entries.isEmpty) {
+                      final searching = _query.length >= 2 && _hits == null;
+                      return searching
+                          ? const SizedBox.shrink()
+                          : _note(L10n.t('chat_search_none'));
+                    }
 
-                return ListView.builder(
-                  padding:  EdgeInsets.symmetric(vertical: 4),
-                  itemCount: normalChats.length,
-                  itemBuilder: (context, index) {
-                    final chat = normalChats[index];
-                    final isActive = chat.id == activeId && !isIncognito;
-                    return _ChatListItem(
-                      chat: chat,
-                      isActive: isActive,
-                      // Combined "busy"/"just finished" signal — a chat can
-                      // be working for several different reasons (a CLI
-                      // job, an ordinary agent turn from a Self-Driving
-                      // task worker or a WhatsApp/Telegram bridge reply,
-                      // another browser tab) and the sidebar shows one
-                      // indicator regardless of which.
-                      isCLIRunning: runningCLIChats.contains(chat.id) ||
-                          streamingChats.contains(chat.id),
-                      isCLIFinished: finishedCLIChats.contains(chat.id) ||
-                          finishedStreamingChats.contains(chat.id),
-                      onTap: (id) {
-                        if (isIncognito) {
-                          ref.read(incognitoProvider.notifier).toggle();
-                        }
-                        ref
-                            .read(activeChatIdProvider.notifier)
-                            .switchTo(id);
-                        ref.read(cliJustFinishedChatsProvider.notifier).markSeen(id);
-                        ref.read(streamingJustFinishedChatsProvider.notifier).markSeen(id);
-                        onChatSelected?.call();
-                      },
-                      onDelete: (id, forgetMemories) async {
-                        ref
-                            .read(chatListProvider.notifier)
-                            .delete(id, forgetMemories: forgetMemories);
-                      },
-                      onRename: (title) async {
-                        ref
-                            .read(chatListProvider.notifier)
-                            .rename(chat.id, title);
+                    final activeId = activeChatAsync.valueOrNull ?? '';
+                    return ListView.builder(
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
+                      itemCount: entries.length,
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        if (entry is _Heading) return _GroupHeading(entry.label);
+                        final item = entry as _ChatEntry;
+                        final chat = item.chat;
+                        return _ChatListItem(
+                          key: ValueKey(chat.id),
+                          chat: chat,
+                          dateLabel: item.date,
+                          snippet: item.snippet,
+                          query: _query,
+                          isActive: chat.id == activeId && !isIncognito,
+                          // Combined "busy"/"just finished" signal — a chat can
+                          // be working for several different reasons (a CLI
+                          // job, an ordinary agent turn from a Self-Driving
+                          // task worker or a WhatsApp/Telegram bridge reply,
+                          // another browser tab) and the sidebar shows one
+                          // indicator regardless of which.
+                          isCLIRunning: runningCLIChats.contains(chat.id) ||
+                              streamingChats.contains(chat.id),
+                          isCLIFinished: finishedCLIChats.contains(chat.id) ||
+                              finishedStreamingChats.contains(chat.id),
+                          onTap: _open,
+                          onDelete: (_) => _delete(chat),
+                          onTogglePin: () => ref
+                              .read(chatListProvider.notifier)
+                              .setPinned(chat.id, !chat.pinned),
+                          onRename: (title) async {
+                            ref
+                                .read(chatListProvider.notifier)
+                                .rename(chat.id, title);
+                          },
+                        );
                       },
                     );
                   },
-                );
-              },
+                ),
+              ),
             ),
           ),
 
@@ -182,25 +384,169 @@ class ChatSidebar extends ConsumerWidget {
       ),
     );
   }
+
+  Widget _note(String text) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            text,
+            style: TextStyle(color: MemoTheme.of(context).textDim, fontSize: 13),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+}
+
+/// A line of the chat list: a heading or a chat.
+sealed class _Entry {
+  const _Entry();
+}
+
+class _Heading extends _Entry {
+  final String label;
+  const _Heading(this.label);
+}
+
+class _ChatEntry extends _Entry {
+  final ChatSession chat;
+  final String date;
+
+  /// The piece of a message that was found by a search.
+  final String? snippet;
+  const _ChatEntry(this.chat, this.date, {this.snippet});
+}
+
+class _GroupHeading extends StatelessWidget {
+  final String label;
+  const _GroupHeading(this.label);
+
+  @override
+  Widget build(BuildContext context) {
+    // On one line with the titles below it: rows are inset cards except in the
+    // flat designs, where they are as wide as the list.
+    final flat = !MemoTheme.design.shadows;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(flat ? 12 : 20, 10, 12, 4),
+      child: Semantics(
+        header: true,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: MemoTheme.of(context).textDim,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+  final VoidCallback onSubmitted;
+
+  const _SearchField({
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+    required this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = MemoTheme.of(context);
+    OutlineInputBorder border(BorderSide side) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+          borderSide: side,
+        );
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onClear},
+      child: TextField(
+        key: const Key('chat_search_field'),
+        controller: controller,
+        onChanged: onChanged,
+        onSubmitted: (_) => onSubmitted(),
+        textInputAction: TextInputAction.search,
+        style: TextStyle(fontSize: 13, color: c.textMain),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: L10n.t('chat_search_hint'),
+          hintStyle: TextStyle(fontSize: 13, color: c.textDim),
+          hintMaxLines: 1,
+          prefixIcon: Icon(Icons.search_rounded, size: 16, color: c.textDim),
+          prefixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          suffixIcon: controller.text.isEmpty
+              ? null
+              : IconButton(
+                  icon: Icon(Icons.close, size: 15, color: c.textDim),
+                  tooltip: L10n.t('chat_search_clear'),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                  onPressed: onClear,
+                ),
+          suffixIconConstraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          contentPadding: const EdgeInsets.symmetric(vertical: 9),
+          filled: true,
+          fillColor: c.bgElement,
+          border: border(BorderSide.none),
+          enabledBorder: border(BorderSide.none),
+          focusedBorder: border(BorderSide(color: MemoTheme.accent, width: 1.5)),
+        ),
+      ),
+    );
+  }
+}
+
+/// [text] with the part that matches [query] in bold.
+TextSpan _highlighted(String text, String query, TextStyle style) {
+  final needle = foldLetters(query);
+  final at = needle.isEmpty ? -1 : foldLetters(text).indexOf(needle);
+  if (at < 0) return TextSpan(text: text, style: style);
+  final end = at + needle.length;
+  return TextSpan(style: style, children: [
+    TextSpan(text: text.substring(0, at)),
+    TextSpan(
+      text: text.substring(at, end),
+      style: const TextStyle(fontWeight: FontWeight.w700),
+    ),
+    TextSpan(text: text.substring(end)),
+  ]);
 }
 
 class _ChatListItem extends StatefulWidget {
   final ChatSession chat;
+  final String dateLabel;
+
+  /// Found by a search in this chat's messages, with what was searched for.
+  final String? snippet;
+  final String query;
   final bool isActive;
   final bool isCLIRunning;
   final bool isCLIFinished;
   final ValueChanged<String> onTap;
-  final void Function(String id, bool forgetMemories) onDelete;
+  final void Function(String id) onDelete;
   final ValueChanged<String> onRename;
+  final VoidCallback onTogglePin;
 
    const _ChatListItem({
+    super.key,
     required this.chat,
+    required this.dateLabel,
+    this.snippet,
+    this.query = '',
     required this.isActive,
     this.isCLIRunning = false,
     this.isCLIFinished = false,
     required this.onTap,
     required this.onDelete,
     required this.onRename,
+    required this.onTogglePin,
   });
 
   @override
@@ -274,6 +620,7 @@ class _ChatListItemState extends State<_ChatListItem> {
         : widget.isActive
             ? c.textMain
             : c.textSecondary;
+    final detailStyle = TextStyle(fontSize: 11, color: inverted ? c.textInverse : c.textDim);
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
@@ -357,6 +704,14 @@ class _ChatListItemState extends State<_ChatListItem> {
                         children: [
                           Row(
                             children: [
+                              if (widget.chat.pinned) ...[
+                                Icon(
+                                  Icons.push_pin,
+                                  size: 12,
+                                  color: inverted ? c.textInverse : c.textDim,
+                                ),
+                                const SizedBox(width: 5),
+                              ],
                               // An agent (project) chat is marked, so one list can hold both kinds.
                               if (widget.chat.isAgentChat) ...[
                                 Tooltip(
@@ -402,11 +757,18 @@ class _ChatListItemState extends State<_ChatListItem> {
                               ],
                             ],
                           ),
-                          if (design.sidebarDetails) ...[
+                          if (widget.snippet != null) ...[
+                            const SizedBox(height: 2),
+                            Text.rich(
+                              _highlighted(widget.snippet!, widget.query, detailStyle),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ] else if (design.sidebarDetails) ...[
                             const SizedBox(height: 2),
                             Text(
-                              L10n.t('message_count_short', {'count': '${widget.chat.msgCount}', 'date': widget.chat.updatedAt}),
-                              style: TextStyle(fontSize: 11, color: c.textDim),
+                              L10n.t('message_count_short', {'count': '${widget.chat.msgCount}', 'date': widget.dateLabel}),
+                              style: detailStyle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -416,10 +778,10 @@ class _ChatListItemState extends State<_ChatListItem> {
               ),
               if ((_hovering || widget.isActive) && !_isEditing)
                 _RowIconButton(
-                  icon: Icons.close,
+                  icon: Icons.delete_outline,
                   color: inverted ? c.textInverse : c.textDim,
                   tooltip: L10n.t('delete'),
-                  onTap: () => _confirmDelete(context),
+                  onTap: () => widget.onDelete(widget.chat.id),
                 ),
               if (_isEditing)
                 Row(
@@ -453,6 +815,20 @@ class _ChatListItemState extends State<_ChatListItem> {
       ),
       items: [
         PopupMenuItem(
+          value: 'pin',
+          child: Row(
+            children: [
+              Icon(
+                widget.chat.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                size: 16,
+                color: MemoTheme.of(context).textMain,
+              ),
+              const SizedBox(width: 8),
+              Text(L10n.t(widget.chat.pinned ? 'chat_unpin' : 'chat_pin')),
+            ],
+          ),
+        ),
+        PopupMenuItem(
           value: 'rename',
           child: Row(
             children: [
@@ -475,23 +851,14 @@ class _ChatListItemState extends State<_ChatListItem> {
       ],
     ).then((value) {
       if (!context.mounted) return;
-      if (value == 'rename') {
+      if (value == 'pin') {
+        widget.onTogglePin();
+      } else if (value == 'rename') {
         _startEditing();
       } else if (value == 'delete') {
-        _confirmDelete(context);
+        widget.onDelete(widget.chat.id);
       }
     });
-  }
-
-  Future<void> _confirmDelete(BuildContext context) async {
-    final forgetMemories = await showDialog<bool>(
-      context: context,
-      builder: (_) =>
-          DeleteChatDialog(chatId: widget.chat.id, title: widget.chat.title),
-    );
-    if (forgetMemories != null) {
-      widget.onDelete(widget.chat.id, forgetMemories);
-    }
   }
 }
 
@@ -558,12 +925,16 @@ class _ActionButton extends StatelessWidget {
             children: [
               Icon(icon, size: 16, color: MemoTheme.of(context).textMuted),
                SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: MemoTheme.of(context).textMuted,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: MemoTheme.of(context).textMuted,
+                  ),
                 ),
               ),
             ],
@@ -650,14 +1021,18 @@ class _SidebarStatusBar extends ConsumerWidget {
             ),
           ),
            SizedBox(width: 8),
-          Text(
-            connAsync.when(
-              loading: () => '...',
-              error: (_, _) => L10n.t('connection_error'),
-              data: (connected) =>
-                  connected ? L10n.t('engine_status') : L10n.t('connection_error'),
+          Flexible(
+            child: Text(
+              connAsync.when(
+                loading: () => '...',
+                error: (_, _) => L10n.t('connection_error'),
+                data: (connected) =>
+                    connected ? L10n.t('engine_status') : L10n.t('connection_error'),
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: MemoTheme.of(context).textDim),
             ),
-            style: TextStyle(fontSize: 11, color: MemoTheme.of(context).textDim),
           ),
         ],
       ),

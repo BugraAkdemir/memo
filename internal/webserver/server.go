@@ -134,11 +134,23 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/chats/rename", s.handleRenameChat)
 	route("/api/chats/active", s.handleActiveChat)
 	route("/api/chats/streaming", s.handleStreamingChats)
+	// Stopping has the same access as sending (ungated), reading the state the
+	// same as the list above.
+	route("/api/chats/stop", s.handleStopChat)
+	route("/api/chats/turn", s.handleChatTurn)
+	// Pinning has the same access as renaming (ungated), searching the same as
+	// listing the chats and reading them.
+	route("/api/chats/pin", s.handlePinChat)
+	route("/api/chats/search", s.handleSearchChats)
 	route("/api/context", s.handleContext)
 	route("/api/messages", s.handleMessages)
 	route("/api/messages/update", s.handleUpdateMessage)
 	route("/api/messages/delete", s.handleDeleteMessage)
 	route("/api/messages/append", s.handleAppendMessage)
+	// Cutting a chat back has the same access as deleting its messages (ungated).
+	// What the memories of an answer say is memory content: strict, see below.
+	route("/api/messages/truncate", s.handleTruncateMessages)
+	route("/api/messages/memories", s.requirePermissionStrict(s.handleMessageMemories, hasMemoryPerm))
 	route("/api/status", s.handleStatus)
 	route("/api/incognito", s.handleIncognito)
 	route("/api/onboarding", s.handleOnboarding)
@@ -314,6 +326,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/sync/now", s.adminOnly(s.handleSyncNow))
 	route("/api/sync/disconnect", s.adminOnly(s.handleSyncDisconnect))
 	route("/api/events", s.handleEvents)
+	// Trouble with the settings file or the chat files. Everybody who can chat may
+	// read it; dismissing is written to the settings: admin-only.
+	route("/api/notices", s.handleNotices)
+	route("/api/notices/dismiss", s.adminOnly(s.handleDismissNotice))
 
 	// Shutdown via HTTP
 	route("/api/shutdown", s.adminOnly(s.handleShutdown))
@@ -400,6 +416,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/projects/permissions/trust", s.requirePermission(s.handleProjectPermissionsTrust, hasAgentPerm))
 	route("/api/agent/enabled", s.requirePermission(s.handleAgentEnabled, hasAgentPerm))
 	route("/api/agent/on-demand-tools", s.requirePermission(s.handleAgentOnDemandTools, hasAgentPerm))
+	route("/api/agent/turn-limit", s.requirePermission(s.handleAgentTurnLimit, hasAgentPerm))
 	route("/api/agent/permission", s.handleAgentPermission)
 	// Only prolongs a question that is already open, so it is as open as answering.
 	route("/api/agent/permission/seen", s.handleAgentPermissionSeen)
@@ -733,6 +750,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Message string `json:"message"`
+		ChatID  string `json:"chat_id"` // optional, see handleSendStream
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -748,7 +766,13 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	var reply string
 	if s.fullBridge != nil {
-		reply = collectChatReply(s.fullBridge.SendMessageStream(r.Context(), req.Message))
+		ctx, private, finish := s.beginChatTurn(r, req.ChatID)
+		defer finish()
+		if req.ChatID != "" && !private {
+			reply = collectChatReply(s.fullBridge.SendMessageStreamTo(ctx, req.ChatID, req.Message))
+		} else {
+			reply = collectChatReply(s.fullBridge.SendMessageStream(ctx, req.Message))
+		}
 	} else {
 		reply = s.bridge.SendMessage(req.Message)
 	}
@@ -785,15 +809,28 @@ func (s *Server) handleSendFile(w http.ResponseWriter, r *http.Request) {
 	// Read into memory: a picture is handed over from there and never written to
 	// the OS temp directory in the clear (see handleSendFileStream).
 	content, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
-	if err != nil || len(content) > maxUploadBytes {
+	if err != nil {
 		http.Error(w, "copy error", http.StatusInternalServerError)
+		return
+	}
+	if len(content) > maxUploadBytes {
+		http.Error(w, "the file is larger than 50 MB", http.StatusRequestEntityTooLarge)
 		return
 	}
 	isImage := detectIsImageBytes(content, header.Filename)
 
+	if sender, ok := s.bridge.(attachmentSender); ok {
+		chatID := r.FormValue("chat_id")
+		ctx, _, finish := s.beginChatTurn(r, chatID)
+		defer finish()
+		writeJSON(w, map[string]string{"reply": collectChatReply(sender.SendAttachmentStream(ctx, chatID, msg, header.Filename, content, isImage))})
+		return
+	}
 	if isImage {
 		if ds, ok := s.bridge.(imageDataStreamSender); ok {
-			writeJSON(w, map[string]string{"reply": collectChatReply(ds.SendMessageWithImageDataStream(r.Context(), msg, header.Filename, content))})
+			ctx, _, finish := s.beginChatTurn(r, "")
+			defer finish()
+			writeJSON(w, map[string]string{"reply": collectChatReply(ds.SendMessageWithImageDataStream(ctx, msg, header.Filename, content))})
 			return
 		}
 		if ds, ok := s.bridge.(imageDataSender); ok {
@@ -818,10 +855,12 @@ func (s *Server) handleSendFile(w http.ResponseWriter, r *http.Request) {
 
 	var reply string
 	if s.fullBridge != nil {
+		ctx, _, finish := s.beginChatTurn(r, "")
+		defer finish()
 		if isImage {
-			reply = collectChatReply(s.fullBridge.SendMessageWithImageStream(r.Context(), msg, tmpFilePath))
+			reply = collectChatReply(s.fullBridge.SendMessageWithImageStream(ctx, msg, tmpFilePath))
 		} else {
-			reply = collectChatReply(s.fullBridge.SendMessageWithFileStream(r.Context(), msg, tmpFilePath))
+			reply = collectChatReply(s.fullBridge.SendMessageWithFileStream(ctx, msg, tmpFilePath))
 		}
 	} else if isImage {
 		reply = s.bridge.SendMessageWithImage(msg, tmpFilePath)
@@ -939,6 +978,7 @@ type chatScopedMessages interface {
 	GetMessagesForChat(chatID string) ([]sessions.ChatMessage, bool)
 	UpdateMessageInChat(chatID string, index int, content string) error
 	DeleteMessageInChat(chatID string, index int) error
+	AppendMessageInChat(chatID, role, content string) error
 }
 
 // handleMessages implements GET /api/messages[?chat_id=…].
@@ -1020,8 +1060,8 @@ func (s *Server) handleUpdateMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"ok": "true"})
 }
 
-// handleAppendMessage persists a message into the active session's history
-// with no LLM turn involved — see App.AppendMessage's doc comment. Its one
+// handleAppendMessage persists a message into chat_id's history (without one,
+// the active session's) with no LLM turn involved — see App.AppendMessage's doc comment. Its one
 // caller today is Live Mode's transcript display (POST /api/messages/
 // append), added alongside messagesProvider.addMessage() so a live
 // conversation's bubbles actually survive a chat switch or app restart,
@@ -1032,6 +1072,7 @@ func (s *Server) handleAppendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		ChatID  string `json:"chat_id"`
 		Role    string `json:"role"`
 		Content string `json:"content"`
 	}
@@ -1043,7 +1084,18 @@ func (s *Server) handleAppendMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "role must be \"user\" or \"assistant\"", http.StatusBadRequest)
 		return
 	}
-	if err := s.bridge.AppendMessage(req.Role, req.Content); err != nil {
+	var err error
+	if req.ChatID != "" {
+		cs, ok := s.bridge.(chatScopedMessages)
+		if !ok {
+			http.Error(w, "chat_id not supported", http.StatusNotImplemented)
+			return
+		}
+		err = cs.AppendMessageInChat(req.ChatID, req.Role, req.Content)
+	} else {
+		err = s.bridge.AppendMessage(req.Role, req.Content)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

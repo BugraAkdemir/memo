@@ -1,5 +1,7 @@
 package truncate
 
+import "unicode/utf8"
+
 // Text truncates s to at most n runes, appending "..." if it was cut.
 // Rune-safe (operates on runes, not bytes) so a cut can't land mid-character
 // and corrupt multi-byte UTF-8 (Turkish ı, ş, ğ, ü, ö, ç, or any non-ASCII
@@ -32,7 +34,7 @@ func EstimateTokens(text string) int {
 // TruncateMessages truncates a message list to fit within maxTokens.
 // Preserves system prompt, drops oldest non-system messages first.
 func TruncateMessages(messages []Message, maxTokens int) []Message {
-	if maxTokens <= 0 || len(messages) <= 1 {
+	if maxTokens <= 0 || len(messages) == 0 {
 		return messages
 	}
 
@@ -51,7 +53,7 @@ func TruncateMessages(messages []Message, maxTokens int) []Message {
 		if sysIdx >= 0 {
 			return []Message{messages[sysIdx]}
 		}
-		return messages[:1]
+		return clippedNewest(messages, budget)
 	}
 
 	start := sysIdx + 1
@@ -90,10 +92,15 @@ func TruncateMessages(messages []Message, maxTokens int) []Message {
 	}
 
 	if keepStart >= len(nonSystem) {
-		if sysIdx >= 0 {
-			return []Message{messages[sysIdx]}
+		// Even the newest message alone is over budget.
+		if sysIdx < 0 {
+			return clippedNewest(messages, budget)
 		}
-		return messages[:1]
+		result := []Message{messages[sysIdx]}
+		if budget >= minClippedTokens {
+			result = append(result, clippedNewest(nonSystem, budget)...)
+		}
+		return result
 	}
 
 	var result []Message
@@ -102,6 +109,49 @@ func TruncateMessages(messages []Message, maxTokens int) []Message {
 	}
 	result = append(result, nonSystem[keepStart:]...)
 	return result
+}
+
+// minClippedTokens is the smallest share of a message still worth sending: a
+// few words of it, not a lone marker.
+const minClippedTokens = 64
+
+const clipMarker = "\n[...]\n"
+
+// clippedNewest is what is left of a conversation whose newest message alone
+// does not fit: that message, with its middle cut out. It used to be the OLDEST
+// message, whole — so "make it shorter" after a long answer reached the model
+// next to the first thing ever said in the chat, and the answer it was about was
+// missing. A tool result keeps the assistant message it belongs to.
+func clippedNewest(messages []Message, budget int) []Message {
+	if budget < minClippedTokens {
+		budget = minClippedTokens
+	}
+	start := len(messages) - 1
+	for start > 0 && messages[start].Role == "tool" {
+		start--
+	}
+	out := append([]Message(nil), messages[start:]...)
+	last := &out[len(out)-1]
+	last.Content = clipMiddle(last.Content, budget*CharsPerTokenEstimate)
+	return out
+}
+
+// clipMiddle shortens s to at most maxBytes, keeping its beginning and its end
+// around a marker and never cutting inside a character.
+func clipMiddle(s string, maxBytes int) string {
+	if len(s) <= maxBytes || maxBytes <= len(clipMarker) {
+		return s
+	}
+	room := maxBytes - len(clipMarker)
+	head := room / 2
+	for head > 0 && !utf8.RuneStart(s[head]) {
+		head--
+	}
+	tail := len(s) - (room - room/2)
+	for tail < len(s) && !utf8.RuneStart(s[tail]) {
+		tail++
+	}
+	return s[:head] + clipMarker + s[tail:]
 }
 
 // Message is a minimal message representation for token-aware truncation.

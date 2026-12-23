@@ -133,8 +133,15 @@ func (a *App) DeleteChat(id string) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
+	// An agent must not go on changing files for a chat nobody can open any more.
+	a.StopChatTurn(id)
 	a.clearWorkingSet(id)
-	return sm.DeleteChat(id)
+	msgs := sm.GetActiveMessagesForSession(id)
+	if err := sm.DeleteChat(id); err != nil {
+		return err
+	}
+	a.removeAttachments(msgs)
+	return nil
 }
 
 // RenameChat changes the title of a session.
@@ -162,7 +169,7 @@ func (a *App) GetMessagesForChat(chatID string) (msgs []sessions.ChatMessage, ok
 	if sm == nil || !sm.SessionExists(chatID) {
 		return nil, false
 	}
-	return sm.GetActiveMessagesForSession(chatID), true
+	return withoutMemories(sm.GetActiveMessagesForSession(chatID)), true
 }
 
 // UpdateMessageInChat is UpdateMessage for an explicit chat.
@@ -180,7 +187,14 @@ func (a *App) DeleteMessageInChat(chatID string, index int) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
-	return sm.DeleteMessageInSession(chatID, index)
+	msgs := sm.GetActiveMessagesForSession(chatID)
+	if err := sm.DeleteMessageInSession(chatID, index); err != nil {
+		return err
+	}
+	if index < len(msgs) {
+		a.removeAttachments(msgs[index : index+1])
+	}
+	return nil
 }
 
 // DeleteMessage removes a message from the active session.
@@ -189,7 +203,7 @@ func (a *App) DeleteMessage(index int) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
-	return sm.DeleteMessage(index)
+	return a.DeleteMessageInChat(sm.GetActiveID(), index)
 }
 
 // AppendMessage appends role/content to the active session's history and
@@ -208,7 +222,25 @@ func (a *App) AppendMessage(role, content string) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
-	sm.AddMessage(role, content, "", "")
+	return a.AppendMessageInChat(sm.GetActiveID(), role, content)
+}
+
+// AppendMessageInChat is AppendMessage for an explicit chat: a live conversation
+// belongs to the chat it was started in, whatever another device opens
+// meanwhile. In Incognito nothing is stored; the transcript used to be written
+// to the open chat although only the memory save was meant to be left out.
+func (a *App) AppendMessageInChat(chatID, role, content string) error {
+	if a.GetIncognito() {
+		return nil
+	}
+	sm := a.getSessionManager()
+	if sm == nil {
+		return fmt.Errorf("no session manager")
+	}
+	if !sm.SessionExists(chatID) {
+		return fmt.Errorf("chat not found: %s", chatID)
+	}
+	sm.AddMessageToSession(chatID, role, content, "", "")
 
 	// A Live Mode conversation is a real conversation — it should feed
 	// long-term (RAG) memory the same way a typed chat turn does, not just
@@ -217,12 +249,11 @@ func (a *App) AppendMessage(role, content string) error {
 	// the most recent user utterance and hand the turn to saveMemoryAsync.
 	// That path already drops empty/error replies, respects MemoryEnabled,
 	// filters pure acks/greetings (BUG-L1 IsLowValueTurn), and skips
-	// near-duplicates — so no extra gating is needed here beyond Incognito,
-	// whose whole contract is "nothing persisted, nothing recalled".
-	if role == "assistant" && content != "" && !a.GetIncognito() {
-		if userMsg := lastUserMessage(sm.GetActiveMessages()); userMsg != "" {
-			if sc, ok := a.memoryScopeForChat(sm.GetActiveID()); ok {
-				a.saveMemoryAsync(sc.InChat(sm.GetActiveID()), userMsg, content)
+	// near-duplicates — so no extra gating is needed here.
+	if role == "assistant" && content != "" {
+		if userMsg := lastUserMessage(sm.GetActiveMessagesForSession(chatID)); userMsg != "" {
+			if sc, ok := a.memoryScopeForChat(chatID); ok {
+				a.saveMemoryAsync(sc.InChat(chatID), userMsg, content)
 			}
 		}
 	}
@@ -388,7 +419,9 @@ func (a *App) generateChatTitleForSession(sessionID string) string {
 func (a *App) ClearHistory() {
 	sm := a.getSessionManager()
 	if sm != nil {
-		sm.DeleteChat(sm.GetActiveID())
+		if err := a.DeleteChat(sm.GetActiveID()); err != nil {
+			logx.Printf("clear history: %v", err)
+		}
 	}
 }
 

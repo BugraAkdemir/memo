@@ -108,7 +108,7 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 				return "", err
 			}
 		}
-		ev := permissionEvent(reqID, toolDef, args, effectiveBase, preview, risk)
+		ev := permissionEvent(ctx, reqID, toolDef, args, effectiveBase, preview, risk)
 
 		// Register the pending request BEFORE emitting the event: a caller's
 		// onEvent handler can answer synchronously (HandleAgentPermission /
@@ -116,7 +116,7 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 		// in pendingPerms. Emitting first left a window where a fast
 		// responder got "permission request not found" — flaky under -race
 		// in CI (TestExecuteToolCall_WaitsForHandlePermissionResponse).
-		req := e.registerPending(reqID, ev)
+		req := e.registerPending(ctx, sessionID, ev)
 		defer e.unregisterPending(reqID)
 
 		e.emitToolCallEvent(sessionID, onEvent, ev)
@@ -180,19 +180,19 @@ func (e *Executor) emitToolCallEvent(sessionID string, onEvent func(AgentEvent),
 	}
 }
 
-// registerPending records a pending permission request; the answer from
-// HandlePermissionResponse arrives on its ResCh. Must be called (and its
-// unregisterPending deferred) before the caller emits the permission_request
-// event — see the call site in ExecuteToolCall.
-func (e *Executor) registerPending(requestID string, ev AgentEvent) *PermissionRequest {
-	req := &PermissionRequest{ID: requestID, Event: ev, ResCh: make(chan PermissionPolicy, 1)}
+// registerPending records a pending permission request of the chat sessionID;
+// the answer from HandlePermissionResponse arrives on its ResCh. Must be called
+// (and its unregisterPending deferred) before the caller emits the
+// permission_request event — see the call site in ExecuteToolCall.
+func (e *Executor) registerPending(ctx context.Context, sessionID string, ev AgentEvent) *PermissionRequest {
+	req := &PermissionRequest{ID: ev.RequestID, Event: ev, SessionID: sessionID, ResCh: make(chan PermissionPolicy, 1)}
+	wait := permissionWait(ctx)
 	e.mu.Lock()
-	wait := permissionWait
 	if e.permWait > 0 {
 		wait = e.permWait
 	}
-	req.deadline = time.Now().Add(wait)
-	e.pendingPerms[requestID] = req
+	req.Deadline = time.Now().Add(wait)
+	e.pendingPerms[ev.RequestID] = req
 	e.mu.Unlock()
 	return req
 }

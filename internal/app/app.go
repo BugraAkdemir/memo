@@ -158,6 +158,8 @@ type App struct {
 	incognitoMu          sync.RWMutex
 	isIncognito          bool
 	incognitoMessages    []api.Message
+	incognitoSession     uint64 // counts Incognito sessions; see incognito_turn.go
+	chatTurns            chatTurns
 	whisperServer        *whisper.Server
 	whisperMu            sync.RWMutex
 	ttsSynthesizer       *tts.Synthesizer
@@ -600,7 +602,9 @@ func (a *App) Startup(ctx context.Context) {
 	if err != nil {
 		logx.Printf("WARN: config: %v", err)
 		a.emitEvent("config_load_error", err.Error())
-		cfg = config.Default()
+		if cfg == nil {
+			cfg = config.Default()
+		}
 	}
 	a.cfg = cfg
 	a.originalBaseURL = cfg.API.BaseURL

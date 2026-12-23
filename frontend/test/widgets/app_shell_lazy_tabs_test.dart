@@ -24,6 +24,7 @@ import 'package:memo_flutter/screens/mail_screen.dart';
 import 'package:memo_flutter/screens/model_store_screen.dart';
 import 'package:memo_flutter/screens/routines_screen.dart';
 import 'package:memo_flutter/screens/swarm_screen.dart';
+import 'package:memo_flutter/widgets/command_palette.dart';
 
 class _ShellFakeAdapter implements HttpClientAdapter {
   final List<String> requestedPaths = [];
@@ -219,6 +220,53 @@ void main() {
         tester.element(find.byType(ModelStoreScreen, skipOffstage: false)),
         same(modelElement),
       );
+
+      await disposeHarness(tester, api, container);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'Ctrl+K opens the command palette, wherever the focus is, but not over another window',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final (_, api, container) = await createHarness();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: AppShell()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      Future<void> ctrlK() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await ctrlK();
+      expect(find.byType(CommandPalette), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(CommandPalette), findsNothing);
+
+      showDialog<void>(
+        context: tester.element(find.byType(ChatScreen)),
+        builder: (_) => const Dialog(child: SizedBox(width: 100, height: 100)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await ctrlK();
+      expect(find.byType(CommandPalette), findsNothing);
 
       await disposeHarness(tester, api, container);
     },

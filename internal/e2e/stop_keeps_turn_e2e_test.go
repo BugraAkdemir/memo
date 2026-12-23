@@ -16,7 +16,7 @@ import (
 // TestAgent_StoppingATurnKeepsWhatItAlreadyDid is the real-connection proof for
 // the stop button on an agent turn. The model has read a file (a tool call
 // that already finished and was shown) and is still working on its next step
-// when the client drops the connection — which is what pressing stop does.
+// when the person presses stop: the client says so and closes its connection.
 // The saved reply used to be the bare "stopped" marker: every tool call the
 // turn had shown vanished with it. Now they stay on the saved message.
 func TestAgent_StoppingATurnKeepsWhatItAlreadyDid(t *testing.T) {
@@ -86,7 +86,8 @@ read:
 	if !sawResult {
 		t.Fatal("stream ended before the tool result")
 	}
-	resp.Body.Close() // the stop button: the client goes away mid-turn
+	h.StopChat(chatID)
+	resp.Body.Close()
 
 	type stored struct {
 		Role        string        `json:"role"`

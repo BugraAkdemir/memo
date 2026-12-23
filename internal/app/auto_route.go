@@ -263,20 +263,19 @@ func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision,
 			return ctx, nil
 		}
 	}
-	need := truncate.EstimateTokens(user) + a.agentToolTokens(chatID) + 4096
+	need := truncate.EstimateTokens(user) + truncate.EstimateTokens(documentFromCtx(ctx)) + a.agentToolTokens(chatID) + 4096
 	if sm := a.getSessionManager(); sm != nil {
 		for _, m := range sm.GetActiveMessagesForSession(chatID) {
 			need += truncate.EstimateTokens(m.Content)
 		}
 	}
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	if incog {
+	if isPrivateTurn(ctx) {
+		a.incognitoMu.RLock()
 		for _, m := range a.incognitoMessages {
 			need += truncate.EstimateTokens(m.GetTextContent())
 		}
+		a.incognitoMu.RUnlock()
 	}
-	a.incognitoMu.RUnlock()
 	code := codeModeActive(ctx) || codingRequest(user)
 	needsTools := forceAgent || codeModeActive(ctx) || a.GetAgentEnabled() || a.GetWebSearchEnabled()
 	all := a.autoRouteCandidates(ctx)
@@ -408,11 +407,7 @@ func (a *App) relayModelRoute(ctx context.Context, inner <-chan api.StreamChunk)
 				trySend(ctx, out, api.StreamChunk{FinishReason: "model_route", Content: string(b)})
 				lastProvider, lastModel = currentProvider, currentModel
 			}
-			select {
-			case out <- chunk:
-			case <-ctx.Done():
-				return
-			}
+			trySend(ctx, out, chunk)
 		}
 	}()
 	return out

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
@@ -12,6 +13,8 @@ import 'package:web/web.dart' as web;
 /// Dio's native byte stream, so parsing downstream is identical on both
 /// platforms.
 ///
+/// [body] is a String (JSON) or a Uint8List (an upload).
+///
 /// [cancelSignal] mirrors Dio's `CancelToken`: when it completes the fetch is
 /// aborted. The returned stream also aborts the fetch if the subscription is
 /// cancelled.
@@ -19,7 +22,7 @@ Stream<List<int>> platformByteStream({
   required String url,
   required String method,
   Map<String, String>? headers,
-  String? body,
+  Object? body,
   Future<void>? cancelSignal,
 }) {
   final abort = web.AbortController();
@@ -44,11 +47,17 @@ Stream<List<int>> platformByteStream({
         headerObj.set(k, v);
       });
 
+      JSAny? payload;
+      if (body is String) {
+        payload = body.toJS;
+      } else if (body is Uint8List) {
+        payload = body.toJS;
+      }
       final init = web.RequestInit(
         method: method,
         headers: headerObj,
         signal: abort.signal,
-        body: body?.toJS,
+        body: payload,
       );
 
       final resp = await web.window.fetch(url.toJS, init).toDart;

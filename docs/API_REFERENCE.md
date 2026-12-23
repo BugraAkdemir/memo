@@ -19,15 +19,24 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 ### 💬 Chat
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/send` | Send a standard JSON message (non-streaming) |
+| `POST` | `/api/send` | Send a standard JSON message (non-streaming). Optional `chat_id` |
 | `POST` | `/api/send/stream` | SSE streaming response. Body: `message`, optional `chat_id`, optional `options` `{auto_permission, web_tools}` — this client's own settings for this one request (they never change a backend-wide flag; absent = follow the backend) |
-| `POST` | `/api/send_file` | File/image message (Multipart) |
+| `POST` | `/api/send_file` | File/image message (Multipart: `file`, `message`, optional `chat_id`), max. 50 MB. Pictures go to the model as pictures; PDF, .docx and text files are read for their text, anything else is refused with a message. In a Claude Code/Codex chat the file is handed to that CLI |
+| `POST` | `/api/send_file/stream` | The same as an SSE stream (what the app uses) |
 | `GET` | `/api/chats` | List all sessions |
 | `POST` | `/api/chats/new` | Create new session |
 | `POST` | `/api/chats/switch` | Switch active session |
 | `POST` | `/api/chats/delete` | `{id, forget_memories}` — delete a session; `forget_memories: true` also deletes what Memo learned in it (restorable for 30 days) |
+| `POST` | `/api/chats/pin` | `{id, pinned}` — keep a chat at the top of the app's chat list. `/api/chats` marks it with `pinned`; its order stays by last use |
+| `GET` | `/api/chats/search?q=` | `[{chat_id, title, updated_at, message_index, snippet}]` — chats with a message that contains the text, newest first, at most 50, from two letters on. Capitals and Turkish letters do not matter |
 | `GET` | `/api/messages` | Get a chat's history. Pass `chat_id` — without it the call acts on the global active chat, which another client can switch at any moment. `/api/messages/update` and `/api/messages/delete` take `chat_id` too |
+| `POST` | `/api/messages/truncate` | `{chat_id, index}` → `{removed, attachment}` — remove the person's message at `index` and everything after it, to ask it again. `attachment` is `{name, data}` (base64) when it came with a picture or document (of a document: its text), else `null`. 409 while the chat is answering, refused for Claude Code/Codex chats |
+| `GET` | `/api/messages/memories?chat_id=&index=` | `[{id, kind, text, date, state}]` — the memories that went into an answer, as they are now. `kind`: `fact`, `conversation`, `mail`; `state`: empty, `changed`, `gone` (deleted or merged) or `unknown` (the memory cannot be read). Needs the memory permission. Empty for answers from before 5.3, which only have `memory_used` |
 | `GET` | `/api/chats/streaming` | `{"chat_ids": [...]}` — every chat that is generating a reply right now (the sidebar's "still working" spinner; covers background tasks, WhatsApp/Telegram replies and other browser tabs) |
+| `POST` | `/api/chats/stop` | `{chat_id}` → `{stopped}` — ends whatever is running in that chat (an answer, an agent, a queued message, a Claude Code/Codex job). Closing the stream does not: a turn goes on when its client leaves and its answer is saved. Incognito turns are the exception, they end with their connection |
+| `GET` | `/api/chats/turn?chat_id=` | `{running, permission?}` — is this chat still working on an answer, and the permission question it is waiting on (an `agent_event` with `wait_secs` left) |
+| `GET` | `/api/notices` | Trouble with your own data that is still unsolved or unread: `[{id, kind, path?, count?, detail?}]`. `kind` is `config_reset` (config.yaml could not be read; it was kept at `path` and every setting is back to its default), `config_partial` (only the unreadable values are), `chats_damaged` (`count` chat files could not be read and were kept) or `chats_not_saved` (the last save of a chat failed) |
+| `POST` | `/api/notices/dismiss` | `{id}` — do not show this notice again. Admin only |
 | `GET` | `/api/status` | System status + memory count |
 | `POST` | `/api/incognito` | Toggle incognito mode |
 | `GET`/`PUT` | `/api/system-prompt` | Get/update system prompt |
@@ -116,6 +125,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/agent/enabled` | Get agent mode status |
 | `PUT` | `/api/agent/enabled` | Enable/disable agent mode |
+| `GET`/`PUT` | `/api/agent/turn-limit` | `{minutes}` — how long one agent answer may take (0 = no limit; Code Mode gets three times as long) |
 | `POST` | `/api/agent/permission` | Respond to a permission request: `{request_id, policy, reason?}`. `policy` is `allow_once`, `allow_session`, `allow_forever` or `deny_once`/`deny_forever`, anything else is a 400, an answer that comes too late a 409; `reason` reaches the agent with a refusal. The request's `agent_event` carries `preview`, `cwd`, `risk` (`outside`, `destructive`, `opaque`), `risk_detail`, `remember` (what "always" covers: `command`, `tool` or nothing) and `wait_secs` |
 | `POST` | `/api/agent/permission/seen` | `{request_id, visible}` → `{wait_secs}`. Says that the question is on a person's screen, so it waits longer (15 min visible, 5 min hidden, otherwise 60 s). An unanswered question lets the agent go on without the step |
 | `GET` | `/api/agent/permissions` | List permanent permissions (`command` and `project` say what a rule covers) |

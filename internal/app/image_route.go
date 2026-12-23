@@ -251,7 +251,7 @@ func (a *App) autoRouteImageTurn(ctx context.Context, messages []api.Message, us
 		msg := a.t(
 			"⚠️ Görsel üretecek bir model yok. Abonelikler'de bir hesapla giriş yap ya da Ayarlar'dan varsayılan bir görsel modeli seç.",
 			"⚠️ There is no model to draw with. Sign in to a subscription, or choose a default image model in Settings.")
-		a.recordStreamError(userMsg, msg, sessionID)
+		a.recordStreamError(ctx, userMsg, msg, sessionID)
 		out <- api.StreamChunk{Error: msg, Done: true}
 		close(out)
 		return out, true

@@ -31,8 +31,11 @@ type PermissionRequest struct {
 	ID    string
 	Event AgentEvent
 	ResCh chan PermissionPolicy
-	// deadline is guarded by Executor.mu; MarkPermissionSeen moves it.
-	deadline time.Time
+	// SessionID is the chat that asked.
+	SessionID string
+	// Deadline is when the question stops waiting. Guarded by Executor.mu;
+	// MarkPermissionSeen moves it.
+	Deadline time.Time
 }
 
 // AgentLogEntry represents an execution step for auditing.
@@ -462,7 +465,7 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 
 	wrappedOnEvent := func(ev AgentEvent) {
 		if ev.Type == EventPermissionRequest && ev.RequestID != "" {
-			req := e.registerPending(ev.RequestID, ev)
+			req := e.registerPending(ctx, sessionID, ev)
 			earlyMu.Lock()
 			early[ev.RequestID] = req
 			earlyMu.Unlock()
@@ -482,7 +485,7 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 		delete(early, requestID)
 		earlyMu.Unlock()
 		if !ok { // the event was not routed through wrappedOnEvent: register now
-			req = e.registerPending(requestID, ev)
+			req = e.registerPending(ctx, sessionID, ev)
 		}
 		defer e.unregisterPending(requestID)
 

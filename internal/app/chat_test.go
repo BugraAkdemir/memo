@@ -292,7 +292,7 @@ func TestSendMessageStreamTo_PerChatLock_OtherChatsNotBlocked(t *testing.T) {
 // test for the memory-usage badge: when buildMessagesForSession retrieves
 // N memories for a turn, the resulting assistant message must end up with
 // ChatMessage.MemoryUsed == N once the stream finishes — the whole point of
-// threading the count through memoryUsedCtxKey (chat.go) to finishStream
+// threading the memories through memoryUsedCtxKey (chat.go) to finishStream
 // (llm.go) without a parameter on every function in between.
 func TestSendMessageStreamTo_MemoryUsed_AnnotatesSavedReply(t *testing.T) {
 	store, err := memory.NewStore(memory.StoreConfig{

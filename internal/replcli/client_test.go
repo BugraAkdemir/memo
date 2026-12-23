@@ -285,6 +285,44 @@ func TestClient_SendStream_OmitsChatIDWhenEmpty(t *testing.T) {
 	}
 }
 
+// Esc and Ctrl+C cancel the request. A turn no longer ends with its connection,
+// so the client has to say that it wants it stopped.
+func TestClient_SendStream_CancelStopsTheTurnOnTheBackend(t *testing.T) {
+	stopped := make(chan string, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/send/stream", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "data: {\"content\":\"a\",\"done\":false}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	mux.HandleFunc("/api/chats/stop", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		stopped <- body["chat_id"]
+		json.NewEncoder(w).Encode(map[string]bool{"stopped": true})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := NewClient(srv.URL).SendStream(ctx, "chat-A", "selam", func(api.StreamChunk) error {
+		cancel()
+		return nil
+	})
+	if err == nil {
+		t.Error("a cancelled stream must report an error")
+	}
+	select {
+	case id := <-stopped:
+		if id != "chat-A" {
+			t.Errorf("stopped chat %q, want chat-A", id)
+		}
+	default:
+		t.Fatal("the backend was not told to stop the turn")
+	}
+}
+
 func TestClient_SendStream_StopsOnCallbackError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		flusher := w.(http.Flusher)

@@ -86,7 +86,8 @@ func (s *Server) handleSendStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	ctx, private, finish := s.beginChatTurn(r, req.ChatID)
+	ctx = agent.WithPermissionWait(ctx, chatPermissionWait)
 	if req.Options != nil {
 		ctx = agent.WithClientOptions(ctx, agent.ClientOptions{
 			AutoPermission: req.Options.AutoPermission,
@@ -102,12 +103,12 @@ func (s *Server) handleSendStream(w http.ResponseWriter, r *http.Request) {
 	// the app sent — the Flutter client always sends chat_id — was written
 	// to the chat's history on disk and the model saw that chat's full
 	// context (found live).
-	if req.ChatID != "" && !s.fullBridge.GetIncognito() {
+	if req.ChatID != "" && !private {
 		ch = s.fullBridge.SendMessageStreamTo(ctx, req.ChatID, req.Message)
 	} else {
 		ch = s.fullBridge.SendMessageStream(ctx, req.Message)
 	}
-	streamSSE(ctx, w, flusher, s.withQuotaSignals(ctx, ch))
+	s.streamChatTurn(w, r, flusher, s.withQuotaSignals(ctx, ch), finish)
 }
 
 // withQuotaSignals passes a chat stream through unchanged except for two
@@ -130,12 +131,17 @@ func (s *Server) withQuotaSignals(ctx context.Context, ch <-chan api.StreamChunk
 	out := make(chan api.StreamChunk, 128)
 	go func() {
 		defer close(out)
-		send := func(c api.StreamChunk) bool {
+		// Read to the end whatever happens: a stopped turn still saves itself
+		// before it closes ch, and closing the app waits for that.
+		send := func(c api.StreamChunk) {
 			select {
 			case out <- c:
-				return true
+				return
+			default:
+			}
+			select {
+			case out <- c:
 			case <-ctx.Done():
-				return false
 			}
 		}
 		for c := range ch {
@@ -153,9 +159,7 @@ func (s *Server) withQuotaSignals(ctx context.Context, ch <-chan api.StreamChunk
 			}
 			if sig != nil {
 				if b, err := json.Marshal(sig); err == nil {
-					if !send(api.StreamChunk{FinishReason: marker, Content: string(b)}) {
-						return
-					}
+					send(api.StreamChunk{FinishReason: marker, Content: string(b)})
 				}
 			}
 			// Classified above on the raw text (the quota card needs the vendor's own
@@ -163,9 +167,7 @@ func (s *Server) withQuotaSignals(ctx context.Context, ch <-chan api.StreamChunk
 			if c.Error != "" {
 				c.Error = s.fullBridge.FriendlyError(c.Error)
 			}
-			if !send(c) {
-				return
-			}
+			send(c)
 		}
 	}()
 	return out
@@ -286,6 +288,13 @@ type imageDataStreamSender interface {
 	SendMessageWithImageDataStream(ctx context.Context, userMsg, name string, data []byte) <-chan api.StreamChunk
 }
 
+// attachmentSender is implemented by bridges that take any upload from memory, for
+// a chat named by the client (App does). Without a chat id a picture sent in one
+// chat ended up in whichever chat another device had opened last.
+type attachmentSender interface {
+	SendAttachmentStream(ctx context.Context, chatID, userMsg, name string, data []byte, picture bool) <-chan api.StreamChunk
+}
+
 func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusMethodNotAllowed)
@@ -299,6 +308,7 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg := r.FormValue("message")
+	chatID := r.FormValue("chat_id") // optional, as in /api/send/stream
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -311,8 +321,12 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	// there (below) and never written to the OS temp directory in the clear; only
 	// other files, which the bridge reads from a path, get a temp file.
 	content, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
-	if err != nil || len(content) > maxUploadBytes {
+	if err != nil {
 		http.Error(w, "copy error", http.StatusInternalServerError)
+		return
+	}
+	if len(content) > maxUploadBytes {
+		http.Error(w, "the file is larger than 50 MB", http.StatusRequestEntityTooLarge)
 		return
 	}
 
@@ -323,8 +337,9 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	// regardless of its actual content.
 	isImage := detectIsImageBytes(content, header.Filename)
 
+	sender, takesUploads := s.fullBridge.(attachmentSender)
 	imageSender, canSendInMemory := s.fullBridge.(imageDataStreamSender)
-	inMemory := isImage && canSendInMemory
+	inMemory := takesUploads || isImage && canSendInMemory
 
 	tmpFilePath := ""
 	if !inMemory {
@@ -354,9 +369,16 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	// A long document takes a while to read: the client knows by now that its
+	// upload has arrived.
+	flusher.Flush()
+
+	ctx, _, finish := s.beginChatTurn(r, chatID)
+	ctx = agent.WithPermissionWait(ctx, chatPermissionWait)
 	var ch <-chan api.StreamChunk
-	if inMemory {
+	if takesUploads {
+		ch = sender.SendAttachmentStream(ctx, chatID, msg, header.Filename, content, isImage)
+	} else if inMemory {
 		ch = imageSender.SendMessageWithImageDataStream(ctx, msg, header.Filename, content)
 	} else if isImage {
 		ch = s.fullBridge.SendMessageWithImageStream(ctx, msg, tmpFilePath)
@@ -364,7 +386,7 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 		ch = s.fullBridge.SendMessageWithFileStream(ctx, msg, tmpFilePath)
 	}
 
-	streamSSE(ctx, w, flusher, s.withQuotaSignals(ctx, ch))
+	s.streamChatTurn(w, r, flusher, s.withQuotaSignals(ctx, ch), finish)
 }
 
 // ─── Backup / Restore (.memo) ─────────────────────────────────────────────────
@@ -2732,6 +2754,40 @@ func (s *Server) handleAgentOnDemandTools(w http.ResponseWriter, r *http.Request
 		}
 		if err := b.SetOnDemandTools(req.Enabled); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	default:
+		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
+	}
+}
+
+type agentTurnLimitBridge interface {
+	GetAgentTurnLimit() int
+	SetAgentTurnLimit(minutes int) error
+}
+
+// handleAgentTurnLimit reads or sets how long one agent answer may take, in
+// minutes (0 = no limit).
+func (s *Server) handleAgentTurnLimit(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.fullBridge.(agentTurnLimitBridge)
+	if !ok {
+		http.Error(w, "bridge not available", http.StatusServiceUnavailable)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, map[string]int{"minutes": b.GetAgentTurnLimit()})
+	case http.MethodPut:
+		var req struct {
+			Minutes *int `json:"minutes"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Minutes == nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		if err := b.SetAgentTurnLimit(*req.Minutes); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})

@@ -213,18 +213,20 @@ func (a *App) CancelCLIJob(chatID string) bool {
 // does its own file/shell work internally and opaquely (yapacam.md §5).
 //
 // The passed-in ctx (normally the HTTP request's) is intentionally NOT what
-// controls the job's lifetime — kept only for signature symmetry with
-// SendMessageStreamTo. The subprocess must survive the user switching chats
-// or closing the app window (the HTTP/SSE connection ending), and only stop
-// on an explicit CancelCLIJob or a real backend shutdown (yapacam.md
-// §2.5/§7), so the job is tied to a.lifecycleCtx instead. Accepted
-// limitation for now: if outCh's buffer (128 chunks) ever fills while no one
-// is reading it (tab closed mid-stream on an unusually long/chatty reply),
-// this goroutine blocks in trySend until the job is cancelled or the app
-// shuts down — the full "reconnect to a live background job" UI (sidebar
-// indicator, yapacam.md §2.5) is what actually closes this gap, not yet
-// built.
+// controls the job's lifetime: it only says whether somebody is still reading.
+// The subprocess must survive the user switching chats or closing the app
+// window (the HTTP/SSE connection ending), and only stop on an explicit
+// CancelCLIJob (the stop button, see StopChatTurn) or a real backend shutdown
+// (yapacam.md §2.5/§7), so the job is tied to a.lifecycleCtx instead. Once the
+// reader is gone the job goes on collecting its reply without sending it: it
+// used to wait for a reader that never came back, and the chat stayed locked
+// ("a CLI job is already running") until Memo was restarted.
 func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) <-chan api.StreamChunk {
+	return a.sendCLITurn(ctx, chatID, userMsg, nil)
+}
+
+// sendCLITurn is SendCLIMessageStream for a message that may come with a file.
+func (a *App) sendCLITurn(ctx context.Context, chatID, userMsg string, file *cliUpload) <-chan api.StreamChunk {
 	sm := a.getSessionManager()
 	if sm == nil || !sm.SessionExists(chatID) {
 		return errStreamChunk(fmt.Sprintf(a.t("sohbet bulunamadı: %s", "chat not found: %s"), chatID))
@@ -255,24 +257,47 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 	// cancel/dismiss could race ahead of it, and a chat re-fetched from disk
 	// (leaving and returning to it) must always show the message the user
 	// actually sent, not just the reply.
-	sm.AddMessageToSession(chatID, "user", userMsg, "", "")
+	prompt, fileDone := userMsg, func() {}
+	if file == nil {
+		sm.AddMessageToSession(chatID, "user", userMsg, "", "")
+	} else {
+		var err error
+		if prompt, fileDone, err = file.place(sm, chatID, userMsg); err != nil {
+			cancel()
+			a.finishCLIJob(chatID)
+			return errStreamChunk(a.t("⚠️ Dosya kaydedilemedi: ", "⚠️ The file could not be saved: ") + err.Error())
+		}
+	}
 
 	outCh := make(chan api.StreamChunk, 128)
+	send := func(chunk api.StreamChunk) {
+		select {
+		case outCh <- chunk:
+			return
+		default:
+		}
+		select {
+		case outCh <- chunk:
+		case <-ctx.Done(): // nobody reads any more
+		case <-cliCtx.Done():
+		}
+	}
 	go func() {
 		defer close(outCh)
 		defer a.finishCLIJob(chatID)
 		defer cancel()
+		defer fileDone()
 		defer recoverStreamPanic(cliCtx, outCh, "SendCLIMessageStream")
 
 		p, err := a.resolveCLIProvider(cliType)
 		if err != nil {
 			sm.AddMessageToSession(chatID, "assistant", "⚠️ "+err.Error(), "", "")
-			trySend(cliCtx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
+			send(api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 			return
 		}
 
 		req := provider.ChatRequest{
-			Messages:        []provider.Message{provider.TextMessage("user", userMsg)},
+			Messages:        []provider.Message{provider.TextMessage("user", prompt)},
 			ResumeSessionID: sm.GetCLISessionID(chatID, cliType),
 			WorkDir:         sm.GetCLIWorkdir(chatID),
 			Model:           sm.GetCLIModel(chatID),
@@ -282,23 +307,26 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 		if err != nil {
 			errMsg := "⚠️ " + err.Error()
 			sm.AddMessageToSession(chatID, "assistant", errMsg, "", "")
-			trySend(cliCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
+			send(api.StreamChunk{Error: errMsg, Done: true})
 			return
 		}
 
 		var fullReply strings.Builder
+		stopped := func() {
+			// Keep whatever the CLI already streamed instead of replacing it
+			// with the bare stop notice (Faz G).
+			if fullReply.Len() > 0 {
+				sm.AddMessageToSession(chatID, "assistant", fullReply.String()+"\n\n"+a.stopMarker(), "", "")
+				a.generateCLIChatTitleIfNew(chatID, sm)
+			} else {
+				a.recordStreamError(cliCtx, userMsg, a.stopMarker(), chatID)
+			}
+			send(api.StreamChunk{Error: a.stopMarker(), Done: true})
+		}
 		for {
 			chunk, ok, ctxDone := recvChunk(cliCtx, ch)
 			if ctxDone {
-				// Keep whatever the CLI already streamed instead of replacing it
-				// with the bare stop notice (Faz G).
-				if fullReply.Len() > 0 {
-					sm.AddMessageToSession(chatID, "assistant", fullReply.String()+"\n\n"+a.stopMarker(), "", "")
-					a.generateCLIChatTitleIfNew(chatID, sm)
-				} else {
-					a.recordStreamError(userMsg, a.stopMarker(), chatID)
-				}
-				trySend(cliCtx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
+				stopped()
 				return
 			}
 			if !ok {
@@ -312,23 +340,33 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 			}
 
 			if chunk.Error != "" {
+				// A stopped CLI ends with an error of its own ("signal: killed").
+				if cliCtx.Err() != nil {
+					stopped()
+					return
+				}
 				errMsg := "⚠️ " + chunk.Error
-				a.recordStreamError(userMsg, errMsg, chatID)
-				trySend(cliCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
+				a.recordStreamError(cliCtx, userMsg, errMsg, chatID)
+				send(api.StreamChunk{Error: errMsg, Done: true})
 				return
 			}
 
 			if chunk.Content != "" {
 				fullReply.WriteString(chunk.Content)
-				trySend(cliCtx, outCh, api.StreamChunk{Content: chunk.Content})
+				send(api.StreamChunk{Content: chunk.Content})
 			}
 
 			if chunk.Done {
 				sm.AddMessageToSession(chatID, "assistant", fullReply.String(), "", "")
 				a.generateCLIChatTitleIfNew(chatID, sm)
-				trySend(cliCtx, outCh, api.StreamChunk{Done: true, FinishReason: chunk.FinishReason})
+				send(api.StreamChunk{Done: true, FinishReason: chunk.FinishReason})
 				return
 			}
+		}
+
+		if cliCtx.Err() != nil {
+			stopped()
+			return
 		}
 
 		// Stream closed without an explicit Done chunk — still must send a
@@ -338,7 +376,7 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 			sm.AddMessageToSession(chatID, "assistant", fullReply.String(), "", "")
 			a.generateCLIChatTitleIfNew(chatID, sm)
 		}
-		trySend(cliCtx, outCh, api.StreamChunk{Done: true, FinishReason: "stop"})
+		send(api.StreamChunk{Done: true, FinishReason: "stop"})
 	}()
 
 	return outCh

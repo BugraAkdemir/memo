@@ -403,6 +403,31 @@ func chatImageDirs() []string {
 	}
 }
 
+// resolveInside follows path to the real file and reports whether that lies in one
+// of dirs. realPath is empty when there is no such file.
+func resolveInside(path string, dirs []string) (realPath string, inside bool) {
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", false
+	}
+	if realPath, err = filepath.Abs(realPath); err != nil {
+		return "", false
+	}
+	for _, dir := range dirs {
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			continue // the directory doesn't exist yet — nothing in it
+		}
+		if root, err = filepath.Abs(root); err != nil {
+			continue
+		}
+		if strings.HasPrefix(realPath, root+string(filepath.Separator)) {
+			return realPath, true
+		}
+	}
+	return realPath, false
+}
+
 // GetImageBase64 reads a chat image and returns it as a data: URI — the way a
 // client that is not on the backend's machine (web, the mobile app, remote
 // access) displays one.
@@ -415,27 +440,9 @@ func chatImageDirs() []string {
 // A relative path is taken as-is (relative to the working directory), which
 // keeps the historical "data/images/…" form working.
 func (a *App) GetImageBase64(path string) string {
-	realPath, err := filepath.EvalSymlinks(path)
-	if err != nil {
+	realPath, allowed := resolveInside(path, chatImageDirs())
+	if realPath == "" {
 		return ""
-	}
-	realPath, err = filepath.Abs(realPath)
-	if err != nil {
-		return ""
-	}
-	allowed := false
-	for _, dir := range chatImageDirs() {
-		root, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			continue // the directory doesn't exist yet — nothing in it to serve
-		}
-		if root, err = filepath.Abs(root); err != nil {
-			continue
-		}
-		if strings.HasPrefix(realPath, root+string(filepath.Separator)) {
-			allowed = true
-			break
-		}
 	}
 	if !allowed {
 		logx.Printf("WARNING: Blocked attempt to read a file outside the chat image directories: %s", path)
@@ -481,7 +488,7 @@ func persistChatImage(src string, data []byte) string {
 func (a *App) WebListChats() interface{} { return a.ListChats() }
 
 // WebGetActiveMessages wraps GetActiveMessages for the webserver bridge.
-func (a *App) WebGetActiveMessages() interface{} { return a.GetActiveMessages() }
+func (a *App) WebGetActiveMessages() interface{} { return withoutMemories(a.GetActiveMessages()) }
 
 // WebCheckConnection wraps CheckConnection for the webserver bridge.
 func (a *App) WebCheckConnection() interface{} { return a.CheckConnection() }

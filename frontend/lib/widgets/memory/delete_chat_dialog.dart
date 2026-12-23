@@ -12,10 +12,14 @@ class DeleteChatDialog extends ConsumerStatefulWidget {
   final String chatId;
   final String title;
 
+  /// What Memo keeps of the chat, when the caller has asked already.
+  final ChatMemories? kept;
+
   const DeleteChatDialog({
     super.key,
     required this.chatId,
     required this.title,
+    this.kept,
   });
 
   @override
@@ -23,13 +27,13 @@ class DeleteChatDialog extends ConsumerStatefulWidget {
 }
 
 class _DeleteChatDialogState extends ConsumerState<DeleteChatDialog> {
-  ChatMemories _kept = const ChatMemories();
+  late ChatMemories _kept = widget.kept ?? const ChatMemories();
   bool _forget = false;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (widget.kept == null) _load();
   }
 
   /// The question is an extra: when it cannot be asked (memory not reachable,

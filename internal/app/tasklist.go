@@ -580,7 +580,7 @@ func (a *App) recordReviewUsage(start time.Time, providerName, model, category s
 	if usage != nil && (usage.PromptTokens > 0 || usage.CompletionTokens > 0) {
 		prompt, completion = usage.PromptTokens, usage.CompletionTokens
 	}
-	a.recordCallLLMUsage(start, providerName, model, category, prompt, completion, usageCacheTokens(usage))
+	a.recordCallLLMUsage(context.Background(), start, providerName, model, category, prompt, completion, usageCacheTokens(usage))
 }
 
 // recordTaskStreamUsage is recordReviewUsage for the streaming sub-agent
@@ -593,7 +593,7 @@ func (a *App) recordTaskStreamUsage(start time.Time, providerName, model, catego
 	if usage != nil && (usage.PromptTokens > 0 || usage.CompletionTokens > 0) {
 		prompt, completion = usage.PromptTokens, usage.CompletionTokens
 	}
-	a.recordCallLLMUsage(start, providerName, model, category, prompt, completion, usageCacheTokens(usage))
+	a.recordCallLLMUsage(context.Background(), start, providerName, model, category, prompt, completion, usageCacheTokens(usage))
 }
 
 // routerProviderName is a best-effort label for a role router whose active

@@ -240,7 +240,7 @@ func (a *App) callAutonomyReplyModel(ctx context.Context, selection twin.ReplyMo
 		return "", fmt.Errorf("invalid autonomy response")
 	}
 	if reply.Usage != nil {
-		a.recordCallLLMUsage(start, selection.Provider, selection.Model, categoryLearning, reply.Usage.PromptTokens, reply.Usage.CompletionTokens, usageCacheTokens(reply.Usage))
+		a.recordCallLLMUsage(ctx, start, selection.Provider, selection.Model, categoryLearning, reply.Usage.PromptTokens, reply.Usage.CompletionTokens, usageCacheTokens(reply.Usage))
 	}
 	return strings.TrimSpace(reply.Content), nil
 }

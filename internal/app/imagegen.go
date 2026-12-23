@@ -138,7 +138,7 @@ func (a *App) streamImageGeneration(ctx context.Context, gen provider.ImageGener
 	}
 	if strings.TrimSpace(prompt) == "" {
 		errMsg := a.t("⚠️ Görsel üretmek için bir açıklama yaz.", "⚠️ Describe the image you want generated.")
-		a.recordStreamError(userMsg, errMsg, sessionID)
+		a.recordStreamError(ctx, userMsg, errMsg, sessionID)
 		trySend(ctx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 		return
 	}
@@ -154,12 +154,17 @@ func (a *App) streamImageGeneration(ctx context.Context, gen provider.ImageGener
 	defer cancel()
 
 	resp, err := gen.GenerateImage(genCtx, provider.ImageRequest{Model: model, Prompt: prompt, Images: images})
+	if err != nil && ctx.Err() != nil { // the person pressed stop
+		a.recordStoppedTurn(ctx, userMsg, sessionID, nil)
+		trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
+		return
+	}
 	if err != nil {
 		if genCtx.Err() == nil && a.GetActiveProvider() == subsProviderName {
 			a.noteSubscriptionError(subsProviderName, model, err.Error())
 		}
 		errMsg := "⚠️ " + err.Error()
-		a.recordStreamError(userMsg, errMsg, sessionID)
+		a.recordStreamError(ctx, userMsg, errMsg, sessionID)
 		trySend(ctx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 		return
 	}
@@ -168,7 +173,7 @@ func (a *App) streamImageGeneration(ctx context.Context, gen provider.ImageGener
 	if err != nil {
 		logx.Printf("IMAGE: %v", err)
 		errMsg := "⚠️ " + a.t("Üretilen görsel kaydedilemedi: ", "Could not save the generated image: ") + err.Error()
-		a.recordStreamError(userMsg, errMsg, sessionID)
+		a.recordStreamError(ctx, userMsg, errMsg, sessionID)
 		trySend(ctx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 		return
 	}

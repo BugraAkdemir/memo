@@ -6,7 +6,7 @@ Stream<List<int>> platformByteStream({
   required String url,
   required String method,
   Map<String, String>? headers,
-  String? body,
+  Object? body,
   Future<void>? cancelSignal,
 }) {
   throw UnsupportedError('platformByteStream is web-only');

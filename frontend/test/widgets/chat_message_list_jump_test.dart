@@ -9,13 +9,80 @@ List<ChatMessage> messages(int count) => List.generate(
   (i) => ChatMessage(role: 'user', content: 'Message $i', timestamp: '$i'),
 );
 
-Widget chat(List<ChatMessage> items) => MaterialApp(
+Widget chat(
+  List<ChatMessage> items, {
+  String chatId = 'c1',
+  String streaming = '',
+}) => MaterialApp(
   home: Scaffold(
-    body: ChatMessageList(messages: items, apiBaseUrl: 'http://localhost:8090'),
+    body: ChatMessageList(
+      messages: items,
+      apiBaseUrl: 'http://localhost:8090',
+      chatId: chatId,
+      streamingContent: streaming,
+    ),
   ),
 );
 
+ScrollController controllerOf(WidgetTester tester) =>
+    tester.widget<ListView>(find.byType(ListView)).controller!;
+
 void main() {
+  testWidgets('a chat opens at its end, and so does the next one', (tester) async {
+    await tester.pumpWidget(chat(messages(60)));
+    await tester.pumpAndSettle();
+    expect(controllerOf(tester).position.extentAfter, lessThan(1));
+    expect(find.text('Message 59'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 900));
+    await tester.pumpAndSettle();
+    expect(find.text('Message 59'), findsNothing);
+    await tester.pumpWidget(chat(messages(60), chatId: 'c2'));
+    await tester.pumpAndSettle();
+    expect(controllerOf(tester).position.extentAfter, lessThan(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('your own message is shown wherever you had scrolled to', (tester) async {
+    await tester.pumpWidget(chat(messages(40)));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 600));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(chat([
+      ...messages(40),
+      const ChatMessage(role: 'user', content: 'My question', timestamp: '40'),
+    ]));
+    await tester.pumpAndSettle();
+    expect(find.text('My question'), findsOneWidget);
+    expect(controllerOf(tester).position.extentAfter, lessThan(1));
+  });
+
+  testWidgets('the view follows an answer until you scroll up', (tester) async {
+    String answer(int lines) => List.generate(lines, (i) => 'line $i').join('\n\n');
+    await tester.pumpWidget(chat(messages(20)));
+    await tester.pumpAndSettle();
+    // Up and back to the end: from there it goes along again.
+    await tester.drag(find.byType(ListView), const Offset(0, 200));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(chat(messages(20), streaming: answer(3)));
+    await tester.pumpAndSettle();
+    // A big piece at once: more than the old "close to the end" limit.
+    await tester.pumpWidget(chat(messages(20), streaming: answer(30)));
+    await tester.pumpAndSettle();
+    expect(controllerOf(tester).position.extentAfter, lessThan(1));
+
+    // A small step up is enough to stay there.
+    await tester.drag(find.byType(ListView), const Offset(0, 45));
+    await tester.pumpAndSettle();
+    final offset = controllerOf(tester).offset;
+    await tester.pumpWidget(chat(messages(20), streaming: answer(60)));
+    await tester.pumpAndSettle();
+    expect(controllerOf(tester).offset, closeTo(offset, 1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('one click returns to the latest message after scrolling up', (
     tester,
   ) async {
@@ -31,7 +98,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(jump, findsOneWidget);
     final before = controller.offset;
-    await tester.pumpWidget(chat(messages(41)));
+    await tester.pumpWidget(chat([
+      ...messages(40),
+      const ChatMessage(role: 'assistant', content: 'An answer', timestamp: '40'),
+    ]));
     await tester.pumpAndSettle();
     expect(controller.offset, closeTo(before, 1));
     expect(jump, findsOneWidget);
@@ -55,11 +125,12 @@ void main() {
       );
       await tester.pumpWidget(chat(items));
       await tester.pumpAndSettle();
+      final controller = controllerOf(tester);
+      expect(controller.position.extentAfter, lessThan(1));
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(L10n.t('chat_jump_to_latest')));
       await tester.pumpAndSettle();
-      final controller = tester
-          .widget<ListView>(find.byType(ListView))
-          .controller!;
       expect(controller.position.extentAfter, lessThan(50));
       expect(find.byTooltip(L10n.t('chat_jump_to_latest')), findsNothing);
     },
@@ -67,6 +138,8 @@ void main() {
 
   testWidgets('scrolling manually cancels an unfinished jump', (tester) async {
     await tester.pumpWidget(chat(messages(80)));
+    await tester.pumpAndSettle();
+    controllerOf(tester).jumpTo(0);
     await tester.pumpAndSettle();
     final jump = find.byTooltip(L10n.t('chat_jump_to_latest'));
     await tester.tap(jump);
@@ -97,6 +170,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(600, 200));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(chat(messages(5)));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 150));
     await tester.pumpAndSettle();
     expect(find.byTooltip(L10n.t('chat_jump_to_latest')), findsOneWidget);
     await tester.binding.setSurfaceSize(const Size(600, 1600));

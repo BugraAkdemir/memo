@@ -13,15 +13,21 @@ import '../models/provider_models.dart';
 import '../widgets/chat_model_selection.dart';
 export '../widgets/chat_model_selection.dart' show providerModelPickerEntries;
 import '../widgets/quota_notice_card.dart';
+import '../widgets/memory/answer_memories_sheet.dart';
 import '../widgets/memory/learned_facts_line.dart';
 import '../widgets/model_picker.dart';
+import '../widgets/orchestra_switch.dart';
 import '../models/model_display.dart';
 import '../providers/chat_provider.dart';
+import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/whatsapp_provider.dart';
+import '../widgets/chat_config_notice.dart';
+import '../widgets/command_palette.dart';
 import '../widgets/chat_sidebar.dart';
 import '../widgets/chat_message_list.dart';
 import '../widgets/chat_input.dart';
+import '../widgets/agent/auto_approve.dart';
 import '../widgets/agent/browser_pane.dart';
 import '../widgets/agent/subagent_pane.dart';
 import '../widgets/agent/undo_agent_edit.dart';
@@ -153,7 +159,7 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
     final landing = activeChat != null &&
         loadedMessages != null &&
         loadedMessages.isEmpty &&
-        !ref.watch(isSendingProvider) &&
+        !ref.watch(chatBusyProvider) &&
         ref.watch(streamingContentProvider).isEmpty &&
         ref.watch(streamingAgentEventsProvider).isEmpty &&
         ref.watch(streamingNarrationProvider).isEmpty &&
@@ -283,19 +289,36 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                 );
               }
 
-              if (messages.isEmpty && !isSending && streamingContent.isEmpty && streamingAgentEvents.isEmpty) {
+              if (messages.isEmpty && !ref.watch(chatBusyProvider) && streamingContent.isEmpty && streamingAgentEvents.isEmpty) {
                 return const Column(
                   children: [
-                    _ChatConfigNoticeBanner(),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: ChatConfigNotice(),
+                    ),
                     Expanded(child: WelcomeView()),
                   ],
                 );
               }
               final taskChatId = ref.watch(activeChatIdProvider).valueOrNull ?? '';
+              final task = taskChatId.isEmpty
+                  ? null
+                  : ref.watch(chatTaskForProvider(taskChatId));
+              // Asking again rewrites the chat: not while something is running in
+              // it, and not where another program keeps the conversation.
+              final canAskAgain = !ref.watch(chatBusyProvider) &&
+                  !isCLIChat &&
+                  !ref.watch(incognitoProvider) &&
+                  task?.running != true &&
+                  task?.awaitingPlan != true &&
+                  !ref.watch(whatsAppChatModeProvider);
               return ChatMessageList(
                 modelRoute: ref.watch(streamingModelRouteProvider),
                 messages: messages,
-                isTyping: isSending,
+                // Also while the chat works without us; a running task shows
+                // that in its own card.
+                isTyping: isSending ||
+                    (task?.running != true && ref.watch(chatWorkingProvider)),
                 streamingContent: streamingContent,
                 streamingThinking: streamingThinking,
                 streamingAgentEvents: streamingAgentEvents,
@@ -304,15 +327,28 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                 streamTiming: ref.watch(streamTimingProvider),
                 isCLIChat: isCLIChat,
                 apiBaseUrl: ref.watch(apiClientProvider).baseUrl,
-                taskActivity: taskChatId.isEmpty
-                    ? null
-                    : ref.watch(chatTaskForProvider(taskChatId)),
+                chatId: taskChatId,
+                taskActivity: task,
                 onEdit: (index, newContent) {
                   ref.read(messagesProvider.notifier).updateMessage(index, newContent);
                 },
                 onDelete: (index) {
                   ref.read(messagesProvider.notifier).deleteMessage(index);
                 },
+                onAskAgain: canAskAgain
+                    ? (index) => ref.read(messagesProvider.notifier).askAgain(index)
+                    : null,
+                onEditAndSend: canAskAgain
+                    ? (index, text) => ref
+                        .read(messagesProvider.notifier)
+                        .askAgain(index, newText: text)
+                    : null,
+                onShowMemories: (index) {
+                  final saved = ref.read(messagesProvider.notifier).savedIndexOf(index);
+                  if (saved == null) return;
+                  showAnswerMemories(context, chatId: taskChatId, index: saved);
+                },
+                onRemember: (text) => rememberMessage(context, ref, text),
               );
             },
           ),
@@ -390,48 +426,6 @@ class _TokenCounter extends ConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Thin strip shown above an empty chat (before the first message is sent)
-/// when a setting that quietly changes how replies behave is in a
-/// non-default state — Minimal Mode ON (identity/persona/web-search prompt
-/// injection off) or Memory OFF (this chat won't be remembered). Both
-/// default states → renders nothing. It disappears the moment the first
-/// message is sent (the empty-state branch in ChatScreen stops rendering).
-class _ChatConfigNoticeBanner extends ConsumerWidget {
-  const _ChatConfigNoticeBanner();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final minimalOn = ref.watch(minimalModeProvider).valueOrNull ?? false;
-    final memoryOn = ref.watch(memoryEnabledProvider).valueOrNull ?? true;
-
-    final notices = <String>[
-      if (minimalOn) L10n.t('chat_notice_minimal_mode_on'),
-      if (!memoryOn) L10n.t('chat_notice_memory_off'),
-    ];
-    if (notices.isEmpty) return const SizedBox.shrink();
-
-    final c = MemoTheme.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      color: MemoTheme.warningOrange.withValues(alpha: 0.12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, size: 15, color: MemoTheme.warningOrange),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              notices.join('  ·  '),
-              style: TextStyle(fontSize: 12, height: 1.35, color: c.textSecondary),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -663,9 +657,12 @@ class QuickModelDropdown extends ConsumerWidget {
   /// almost no room, and they were drawn over each other.
   final double maxWidth;
 
-  Future<void> _openMenu(BuildContext context, WidgetRef ref) async {
-    final button = context.findRenderObject() as RenderBox;
-    final anchor = button.localToGlobal(Offset.zero) & button.size;
+  /// Opens the list under [anchor], or under the widget [context] belongs to.
+  static Future<void> openMenu(BuildContext context, WidgetRef ref, {Rect? anchor}) async {
+    if (anchor == null) {
+      final button = context.findRenderObject() as RenderBox;
+      anchor = button.localToGlobal(Offset.zero) & button.size;
+    }
 
     final api = ref.read(apiClientProvider);
     final c = MemoTheme.of(context);
@@ -760,6 +757,7 @@ class QuickModelDropdown extends ConsumerWidget {
         ref.invalidate(activeChatCLIProviderProvider);
         ref.read(activeProviderTypeProvider.notifier).setActive(pickedModel.provider);
         ref.invalidate(providerListProvider);
+        if (context.mounted && await orchestraStaysOn(context, ref, pickedModel.model)) return;
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -802,6 +800,8 @@ class QuickModelDropdown extends ConsumerWidget {
             chatId: ref.read(activeChatIdProvider).valueOrNull);
         ref.read(activeProviderTypeProvider.notifier).setActive(provider);
         ref.invalidate(activeChatCLIProviderProvider);
+        final name = selected == 'local' ? L10n.t('local_model') : selected;
+        if (context.mounted && await orchestraStaysOn(context, ref, name)) return;
       }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -838,6 +838,10 @@ class QuickModelDropdown extends ConsumerWidget {
       final match = providers.where((p) => p.type == cliType);
       label = match.isNotEmpty ? match.first.name : cliType;
       leadingIcon = Icon(Icons.terminal_rounded, size: 15, color: MemoTheme.accent);
+    } else if (ref.watch(orchestraConfigProvider).valueOrNull?.enabled == true) {
+      // Its own models answer, whatever is picked here.
+      label = L10n.t('orchestra_short');
+      leadingIcon = Icon(Icons.queue_music, size: 15, color: MemoTheme.accent);
     } else if (activeType == kAutoRouteProviderName) {
       label = L10n.t('auto_route');
       leadingIcon = Icon(Icons.auto_awesome_outlined, size: 15, color: MemoTheme.accent);
@@ -863,7 +867,7 @@ class QuickModelDropdown extends ConsumerWidget {
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
-            onTap: () => _openMenu(btnContext, ref),
+            onTap: () => openMenu(btnContext, ref),
             child: Container(
               margin: const EdgeInsets.only(right: 8),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1315,6 +1319,8 @@ class ChatTopBar extends ConsumerWidget {
                     builder: (_) => TasksScreen(initialChatId: activeChatId),
                   ),
                 );
+              case 'approve':
+                switchAutoApprove(context, ref, on: !isAutoPermission);
               case 'undo':
                 handleUndo();
               case 'whatsapp':
@@ -1325,6 +1331,8 @@ class ChatTopBar extends ConsumerWidget {
                     : openBrowserPane(ref);
               case 'export':
                 handleExport();
+              case 'palette':
+                ref.read(commandPaletteRequestProvider.notifier).state++;
             }
           },
           itemBuilder: (_) => [
@@ -1335,6 +1343,19 @@ class ChatTopBar extends ConsumerWidget {
                   leading: Icon(Icons.checklist, size: 18, color: c.textMuted),
                   label: L10n.t('taskloop_title'),
                   isActive: false,
+                ),
+              ),
+            if (isAgentEnabled)
+              PopupMenuItem(
+                value: 'approve',
+                child: _QuickModelMenuRow(
+                  leading: Icon(
+                    Icons.lock_open_rounded,
+                    size: 18,
+                    color: isAutoPermission ? MemoTheme.warningOrange : c.textMuted,
+                  ),
+                  label: L10n.t('auto_approve_menu'),
+                  isActive: isAutoPermission,
                 ),
               ),
             if (isAgentEnabled)
@@ -1381,6 +1402,14 @@ class ChatTopBar extends ConsumerWidget {
               child: _QuickModelMenuRow(
                 leading: Icon(Icons.file_download_outlined, size: 18, color: c.textMuted),
                 label: L10n.t('export_chat'),
+                isActive: false,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'palette',
+              child: _QuickModelMenuRow(
+                leading: Icon(Icons.search_rounded, size: 18, color: c.textMuted),
+                label: '${L10n.t('palette_title')}  ·  $paletteShortcutLabel',
                 isActive: false,
               ),
             ),
@@ -1462,6 +1491,15 @@ class ChatTopBar extends ConsumerWidget {
                 ],
                 if (isAgentEnabled)
                   row(
+                    icon: isAutoPermission ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+                    label: isAutoPermission
+                        ? L10n.t('auto_permission_tooltip')
+                        : L10n.t('auto_approve_menu'),
+                    isActive: isAutoPermission,
+                    onTap: () => switchAutoApprove(context, ref, on: !isAutoPermission),
+                  ),
+                if (isAgentEnabled)
+                  row(
                     icon: Icons.undo,
                     label: L10n.t('agent_undo'),
                     isActive: false,
@@ -1534,7 +1572,9 @@ class ChatTopBar extends ConsumerWidget {
           ],
         ),
       );
-      if (onTap != null) chip = GestureDetector(onTap: onTap, child: chip);
+      if (onTap != null) {
+        chip = InkWell(onTap: onTap, borderRadius: BorderRadius.circular(6), child: chip);
+      }
       chip = Tooltip(message: tooltip, child: chip);
       return flexible && !compactBadges ? Flexible(child: chip) : chip;
     }
@@ -1603,11 +1643,12 @@ class ChatTopBar extends ConsumerWidget {
                 ],
                 if (isAgentEnabled && isAutoPermission) ...[
                   badge(
-                    icon: Icons.auto_awesome,
-                    color: MemoTheme.green,
-                    label: L10n.t('auto_mode_label'),
+                    icon: Icons.lock_open_rounded,
+                    color: MemoTheme.warningOrange,
+                    label: L10n.t('auto_permission_short'),
                     tooltip: L10n.t('auto_permission_tooltip'),
-                    onTap: () => ref.read(agentAutoPermissionProvider.notifier).toggle(),
+                    onTap: () => switchAutoApprove(context, ref, on: false),
+                    flexible: true,
                   ),
                   SizedBox(width: badgeGap),
                 ],

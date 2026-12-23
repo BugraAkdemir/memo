@@ -14,7 +14,7 @@ import '../models/agent.dart';
 import '../models/agent_timeline.dart';
 import '../models/browser_frame.dart';
 import '../models/chat.dart';
-import '../models/provider_models.dart';
+import '../models/chat_turn.dart';
 import '../models/token_usage.dart';
 import 'agent_provider.dart';
 import 'auth_gate_provider.dart';
@@ -242,6 +242,11 @@ class ChatListNotifier extends AsyncNotifier<List<ChatSession>> {
 
   Future<void> delete(String id, {bool forgetMemories = false}) async {
     final api = ref.read(apiClientProvider);
+    // The server stops what is running in a deleted chat; that is not an error
+    // to report here.
+    if (ref.read(activeChatIdProvider).valueOrNull == id) {
+      ref.read(messagesProvider.notifier).detachStream();
+    }
     await api.deleteChat(id, forgetMemories: forgetMemories);
     await refresh();
     // If the deleted chat was active, invalidate activeChatId so it reloads
@@ -255,6 +260,121 @@ class ChatListNotifier extends AsyncNotifier<List<ChatSession>> {
     final api = ref.read(apiClientProvider);
     await api.renameChat(id, title);
     await refresh();
+  }
+
+  Future<void> setPinned(String id, bool pinned) async {
+    try {
+      await ref.read(apiClientProvider).pinChat(id, pinned);
+      await refresh();
+    } catch (e) {
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('chat_pin_failed', {'e': FriendlyError.describeGeneric(e)});
+    }
+  }
+}
+
+/// The chats that were deleted on this screen a moment ago. They are not in the
+/// list any more, but the server is only told when the time to undo is over. An
+/// app that is closed in between keeps the chat.
+final chatDeletionProvider =
+    StateNotifierProvider<ChatDeletionNotifier, Set<String>>(
+        (ref) => ChatDeletionNotifier(ref));
+
+class ChatDeletionNotifier extends StateNotifier<Set<String>> {
+  ChatDeletionNotifier(this._ref) : super(const {}) {
+    // Somebody writes in a chat that is about to go: then it is not garbage.
+    _ref.listen<bool>(isSendingProvider, (_, sending) {
+      if (!sending || state.isEmpty || _ref.read(incognitoProvider)) return;
+      keep(_ref.read(activeChatIdProvider).valueOrNull ?? '');
+    });
+  }
+
+  /// How long "Undo" is offered. The server is told a second later, so that a
+  /// tap on it always counts.
+  static const undoTime = Duration(seconds: 6);
+
+  final Ref _ref;
+  Timer? _timer;
+
+  /// The deleted chats of which Memo is to forget what it learned there, too.
+  final _forget = <String>{};
+
+  /// The deleted chat that was open, and the one that was opened instead.
+  String? _left;
+  String? _shown;
+
+  Future<void> remove(String id, {bool forgetMemories = false}) async {
+    state = {...state, id};
+    if (forgetMemories) _forget.add(id);
+    _timer?.cancel();
+    _timer = Timer(undoTime + const Duration(seconds: 1), () => unawaited(_commit()));
+    // What is on the screen in Incognito is not in this chat: leave it there.
+    if (_ref.read(incognitoProvider) ||
+        _ref.read(activeChatIdProvider).valueOrNull != id) {
+      return;
+    }
+    final next = (_ref.read(chatListProvider).valueOrNull ?? const <ChatSession>[])
+        .where((c) => !state.contains(c.id))
+        .firstOrNull;
+    // The only chat stays open; the server makes a new one when it goes.
+    if (next == null) return;
+    try {
+      await _ref.read(activeChatIdProvider.notifier).switchTo(next.id);
+    } catch (e) {
+      debugPrint('chat: leaving a deleted chat failed: ${FriendlyError.describeGeneric(e)}');
+      return;
+    }
+    if (!mounted) return;
+    if (_left == null || _shown != id) _left = id;
+    _shown = next.id;
+  }
+
+  /// Brings back what was deleted, and the chat that was open.
+  Future<void> undo() async {
+    if (!(_timer?.isActive ?? false)) return;
+    _timer?.cancel();
+    final left = _left;
+    final stayed = _ref.read(activeChatIdProvider).valueOrNull == _shown;
+    _left = _shown = null;
+    _forget.clear();
+    state = const {};
+    if (left == null || !stayed || _ref.read(incognitoProvider)) return;
+    try {
+      await _ref.read(activeChatIdProvider.notifier).switchTo(left);
+    } catch (e) {
+      debugPrint('chat: reopening a chat failed: ${FriendlyError.describeGeneric(e)}');
+    }
+  }
+
+  /// [id] is used again: it is not deleted.
+  void keep(String id) {
+    if (!state.contains(id)) return;
+    _forget.remove(id);
+    state = {...state}..remove(id);
+    if (state.isEmpty) _timer?.cancel();
+  }
+
+  Future<void> _commit() async {
+    _left = _shown = null;
+    final list = _ref.read(chatListProvider.notifier);
+    for (final id in state.toList()) {
+      if (!mounted || !state.contains(id)) continue;
+      try {
+        await list.delete(id, forgetMemories: _forget.remove(id));
+      } catch (e) {
+        if (!mounted) return;
+        _ref.read(errorMessageProvider.notifier).state =
+            L10n.t('chat_delete_failed', {'e': FriendlyError.describeGeneric(e)});
+      }
+      // The list no longer has it, or it could not be deleted and comes back.
+      if (mounted) state = {...state}..remove(id);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 }
 
@@ -274,9 +394,12 @@ class ActiveChatIdNotifier extends AsyncNotifier<String> {
   }
 
   Future<void> switchTo(String id) async {
+    ref.read(chatDeletionProvider.notifier).keep(id);
+    // The chat that is open and answering stays as it is.
+    if (state.valueOrNull == id && ref.read(isSendingProvider)) return;
     final api = ref.read(apiClientProvider);
-    // Cancel any in-flight stream
-    ref.read(messagesProvider.notifier).stopStreaming();
+    // The answer being written goes on without us and is saved in its chat.
+    ref.read(messagesProvider.notifier).detachStream();
     await api.switchChat(id);
     state = AsyncData(id);
     ref.invalidate(messagesProvider);
@@ -305,6 +428,16 @@ final streamingAgentEventsProvider = StateProvider<List<AgentEvent>>(
 /// clears this. A step with no tools is the final answer, which arrives as the
 /// ordinary content and replaces this.
 final streamingNarrationProvider = StateProvider<String>((ref) => '');
+
+/// True while the open chat works on an answer this client is not reading along
+/// with: the chat was left and opened again, the connection broke, or another
+/// device asked. The answer is loaded when it is done.
+final chatWorkingProvider = StateProvider<bool>((ref) => false);
+
+/// The open chat is answering, whether we read along or not.
+final chatBusyProvider = Provider<bool>(
+  (ref) => ref.watch(isSendingProvider) || ref.watch(chatWorkingProvider),
+);
 
 /// Transient pre-token status (e.g. 'web_search') shown in the typing indicator
 /// while the backend works before the first content token arrives.
@@ -423,15 +556,30 @@ final messagesProvider =
     );
 
 class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
-  // Keep routing metadata and cold-load heartbeats even when token-by-token
-  // display is disabled. The content remains buffered until completion.
-  Future<bool> _autoRouteActive(MemoApiClient api) async {
-    try { return await api.getActiveProvider() == kAutoRouteProviderName; }
-    catch (_) { return false; }
-  }
-
   CancelToken? _cancelToken;
   bool _stopped = false;
+
+  /// Counts the sends of this notifier. A send that is no longer the current
+  /// one ([detachStream], or a newer send) must not touch anything any more.
+  int _run = 0;
+
+  /// The current send is an Incognito one: its turn ends with the connection.
+  bool _privateRun = false;
+
+  /// The answer so far while "Streaming" is off and the screen does not show it.
+  String _hiddenReply = '';
+
+  /// The last answer ended with an error or could not be asked for. What waits
+  /// behind it must not be sent on its own then.
+  bool lastTurnFailed = false;
+
+  /// A stop that the server has not confirmed yet. A new message waits for it,
+  /// or the stop could hit the new turn.
+  Future<void>? _stopping;
+
+  Timer? _followTimer;
+  int _followGen = 0;
+
   Timer? _delayedRefreshTimer;
   Timer? _settleTimer;
   int _settleGen = 0;
@@ -515,12 +663,15 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   @override
   Future<List<ChatMessage>> build() async {
     _generation++;
+    lastTurnFailed = false; // that was another chat
     _stopped = false;
     _stoppedSnapshot = null;
     _settleGen++;
     ref.onDispose(() {
       _delayedRefreshTimer?.cancel();
       _settleTimer?.cancel();
+      _followTimer?.cancel();
+      _followGen++;
     });
     // BUG-ONB4: while the auth gate is up, the backend answers 401 — which
     // used to surface as a visible "Bir şeyler ters gitti" over the login
@@ -540,7 +691,9 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         // it: fall back to the backend's active chat, as before.
         _chatId = '';
       }
-      return await _fetch(ref.read(apiClientProvider));
+      final messages = await _fetch(ref.read(apiClientProvider));
+      unawaited(_followRunningTurn(loaded: messages));
+      return messages;
     } on DioException catch (e) {
       // A 401 despite a closed gate means the saved token went stale — the
       // gate's own probe is about to flip back to loginNeeded, which re-runs
@@ -551,20 +704,251 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     }
   }
 
+  /// The server's copy of the chat ([saved]) together with what exists only on
+  /// this screen ([ChatMessage.localOnly]), each where it was.
+  List<ChatMessage> _withLocal(List<ChatMessage> saved) {
+    final shown = state.valueOrNull ?? const <ChatMessage>[];
+    if (!shown.any((m) => m.localOnly)) return saved;
+    final out = <ChatMessage>[];
+    var next = 0;
+    for (final m in shown) {
+      if (m.localOnly) {
+        out.add(m);
+      } else if (next < saved.length) {
+        out.add(saved[next++]);
+      }
+    }
+    return out..addAll(saved.skip(next));
+  }
+
+  /// Where the message at [index] on this screen is in the server's copy, which
+  /// has none of the local ones. Null for a message that is only here.
+  int? _savedIndex(int index) {
+    final shown = state.valueOrNull ?? const <ChatMessage>[];
+    if (index < 0 || index >= shown.length || shown[index].localOnly) return null;
+    return shown.take(index).where((m) => !m.localOnly).length;
+  }
+
+  /// After a failed send: whether the chat has the message all the same (the
+  /// server saves it together with the error). When it has not, its bubble is
+  /// taken away again; the composer gets the text back.
+  Future<bool> _keptAfterFailure(
+    ChatMessage sent,
+    bool Function() abandoned, {
+    required int savedBefore,
+    required bool started,
+  }) async {
+    if (!_privateRun && await refresh(quiet: true)) {
+      if (abandoned()) return true;
+      final saved = (state.valueOrNull ?? const <ChatMessage>[]).where((m) => !m.localOnly);
+      return saved
+          .skip(savedBefore)
+          .any((m) => m.isUser && m.content.trim() == sent.content.trim());
+    }
+    if (abandoned() || (!_privateRun && started)) return true;
+    state = AsyncData([
+      for (final m in state.valueOrNull ?? const <ChatMessage>[])
+        if (!identical(m, sent)) m,
+    ]);
+    return false;
+  }
+
   void addMessage(ChatMessage msg) {
     final current = [...(state.valueOrNull ?? <ChatMessage>[])];
     state = AsyncData([...current, msg]);
   }
 
+  /// Shows that the open chat is still working on an answer we are not reading
+  /// along with, and loads the answer when it is done. Every chat that is opened
+  /// asks once. [assumeRunning]: we were reading along and the connection broke,
+  /// so keep asking until the server can be reached again.
+  Future<void> _followRunningTurn({
+    bool assumeRunning = false,
+    List<ChatMessage> loaded = const [],
+  }) async {
+    final chatId = _chatId;
+    if (chatId.isEmpty) return;
+    final token = ++_followGen;
+    _followTimer?.cancel();
+    final api = ref.read(apiClientProvider);
+    bool stale() => token != _followGen;
+    var seen = assumeRunning;
+    while (true) {
+      ChatTurnState? turn;
+      try {
+        turn = await api.getChatTurn(chatId);
+        if (stale()) return;
+      } catch (e) {
+        if (stale()) return;
+        // The server answered, but not this question: an older version.
+        if (!seen || (e is DioException && e.response != null)) {
+          _setWorking(false);
+          return;
+        }
+      }
+      if (ref.read(isSendingProvider)) {
+        _setWorking(false);
+        return;
+      }
+      if (turn != null) {
+        if (!turn.running) break;
+        seen = true;
+        final question = turn.permission;
+        if (question != null &&
+            question.requestId != null &&
+            !openPermissionRequests.contains(question.requestId)) {
+          ref.read(agentEventBusProvider).emit(question);
+        }
+      }
+      _setWorking(true);
+      final pause = Completer<void>();
+      _followTimer = Timer(const Duration(seconds: 2), pause.complete);
+      await pause.future;
+      if (stale()) return;
+    }
+    // Finished: either while we watched, or between loading the messages and
+    // asking (then the question is the last thing we have).
+    if (seen || (loaded.isNotEmpty && loaded.last.role == 'user')) {
+      final result = await AsyncValue.guard(() => _fetch(api));
+      if (stale()) return;
+      if (result.hasValue && !ref.read(isSendingProvider)) {
+        state = result.whenData(_withLocal);
+      }
+    }
+    _setWorking(false);
+    if (seen) ref.invalidate(chatListProvider);
+  }
+
+  void _setWorking(bool value) {
+    if (value) lastTurnFailed = false;
+    if (ref.read(chatWorkingProvider) != value) {
+      ref.read(chatWorkingProvider.notifier).state = value;
+    }
+  }
+
+  /// The connection broke while an answer was coming in. The answer goes on
+  /// without us, so this is not "could not be sent". Returns false when it
+  /// really was not. [before] is how many messages the chat had, [started]
+  /// whether the server had begun to answer.
+  Future<bool> _recoverLostConnection(
+    bool Function() abandoned, {
+    required int before,
+    required bool started,
+  }) async {
+    if (_chatId.isEmpty || _privateRun) return false;
+    final api = ref.read(apiClientProvider);
+    try {
+      final turn = await api.getChatTurn(_chatId);
+      if (abandoned()) return true;
+      if (!turn.running) {
+        await refresh(quiet: true);
+        if (abandoned()) return true;
+        final now = state.valueOrNull ?? const <ChatMessage>[];
+        final answered =
+            now.length >= before + 2 && now.last.role == 'assistant';
+        if (answered) {
+          _clearLiveAnswer();
+          ref.invalidate(chatListProvider);
+        }
+        return answered;
+      }
+    } catch (e) {
+      if (abandoned()) return true;
+      if (!started || (e is DioException && e.response != null)) return false;
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('chat_connection_lost');
+    }
+    _clearLiveAnswer();
+    ref.read(isSendingProvider.notifier).state = false;
+    _timingEnd();
+    _setWorking(true);
+    unawaited(_followRunningTurn(assumeRunning: true));
+    return true;
+  }
+
+  /// Takes the live answer off the screen.
+  void _clearLiveAnswer() {
+    ref.read(streamingContentProvider.notifier).state = '';
+    ref.read(streamingModelRouteProvider.notifier).state = null;
+    ref.read(streamingThinkingProvider.notifier).state = '';
+    ref.read(streamingAgentEventsProvider.notifier).state = [];
+    ref.read(streamingNarrationProvider.notifier).state = '';
+    ref.read(streamingStatusProvider.notifier).state = '';
+  }
+
+  /// Stops reading along without stopping the answer: another chat is being
+  /// opened. The server goes on writing it and saves it in its chat. The
+  /// connection is closed at the next piece that arrives (a heartbeat comes every
+  /// 10 seconds) and not at once: a message that is still on its way must not be
+  /// torn off.
+  void detachStream() {
+    _run++;
+    _followGen++;
+    _followTimer?.cancel();
+    if (_privateRun) _cancelToken?.cancel();
+    _cancelToken = null;
+    ref.read(isSendingProvider.notifier).state = false;
+    _timingEnd();
+    _clearLiveAnswer();
+    _setWorking(false);
+  }
+
+  /// Ends a private answer that is being written; Incognito is switched off.
+  void stopPrivateStream() {
+    if (_privateRun && ref.read(isSendingProvider)) stopStreaming();
+  }
+
+  /// Tells the server to stop what is running in this chat. Closing the
+  /// connection does not.
+  Future<void> _stopOnServer(String chatId) async {
+    final api = ref.read(apiClientProvider);
+    final run = _run;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        if (await api.stopChat(chatId).timeout(const Duration(seconds: 5))) return;
+      } catch (e) {
+        debugPrint('chat: stop failed: ${FriendlyError.describeGeneric(e)}');
+        return;
+      }
+      // Nothing was running yet: the message may still be on its way.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (_run != run) return;
+    }
+  }
+
+  /// The stop button: ends the answer on the server, whatever kind of turn it is,
+  /// and keeps on screen what was there. See [detachStream] for leaving a chat.
   void stopStreaming() {
+    final chatId = _chatId.isNotEmpty
+        ? _chatId
+        : (ref.read(activeChatIdProvider).valueOrNull ?? '');
+    if (!_privateRun && chatId.isNotEmpty && ref.read(chatBusyProvider)) {
+      final stopping = _stopOnServer(chatId);
+      _stopping = stopping;
+      unawaited(stopping.whenComplete(() {
+        if (identical(_stopping, stopping)) _stopping = null;
+      }));
+    }
+    if (!ref.read(isSendingProvider)) {
+      // We are not reading along: load what the server saved.
+      final following = _followGen;
+      _stopping?.whenComplete(() {
+        if (following == _followGen) {
+          unawaited(_followRunningTurn(assumeRunning: true));
+        }
+      });
+      return;
+    }
+
     _stopped = true;
     final shownText = ref.read(streamingContentProvider);
     final shownStep = ref.read(streamingNarrationProvider);
     final shownThinking = ref.read(streamingThinkingProvider);
     final shownEvents = ref.read(streamingAgentEventsProvider);
-    final shownBody = shownText.isNotEmpty ? shownText : shownStep;
-    if (ref.read(isSendingProvider) &&
-        (shownBody.isNotEmpty || shownThinking.isNotEmpty || shownEvents.isNotEmpty)) {
+    final shownBody = shownText.isNotEmpty
+        ? shownText
+        : (shownStep.isNotEmpty ? shownStep : _hiddenReply);
+    if (shownBody.isNotEmpty || shownThinking.isNotEmpty || shownEvents.isNotEmpty) {
       final route = ref.read(streamingModelRouteProvider);
       final marker = L10n.t('stream_stopped_marker');
       _stoppedSnapshot = ChatMessage(
@@ -574,6 +958,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         agentEvents: shownEvents.isEmpty ? null : List<AgentEvent>.of(shownEvents),
         routeProvider: route?.provider ?? '',
         routeModel: route?.model ?? '',
+        localOnly: _privateRun,
         timestamp: DateTime.now().toIso8601String().substring(11, 19),
       );
     }
@@ -581,12 +966,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     _cancelToken = null;
     ref.read(isSendingProvider.notifier).state = false;
     _timingEnd();
-    ref.read(streamingContentProvider.notifier).state = '';
-    ref.read(streamingModelRouteProvider.notifier).state = null;
-    ref.read(streamingThinkingProvider.notifier).state = '';
-    ref.read(streamingAgentEventsProvider.notifier).state = [];
-          ref.read(streamingNarrationProvider.notifier).state = '';
-    ref.read(streamingStatusProvider.notifier).state = '';
+    _clearLiveAnswer();
   }
 
   /// Ends a turn the user stopped. The stopped answer is put back on screen
@@ -605,6 +985,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       if (kept != null) {
         state = AsyncData([...(state.valueOrNull ?? <ChatMessage>[]), kept]);
       }
+      if (_privateRun) return; // the server keeps nothing of it
     }
     // A new send or a chat switch has taken over the screen: this chain must
     // not write over it.
@@ -614,15 +995,23 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     );
     if (stale()) return;
     if (kept == null) {
-      state = result;
+      if (result.hasValue) state = result.whenData(_withLocal);
+      // Stopped before anything was shown: the server's note about it can come
+      // a moment later.
+      if (attempt < 5 && result.valueOrNull?.lastOrNull?.role == 'user') {
+        _settleTimer?.cancel();
+        _settleTimer = Timer(const Duration(milliseconds: 1200), () {
+          if (!stale()) _settleStoppedTurn(attempt: attempt + 1, token: token);
+        });
+      }
       return;
     }
     final saved = result.valueOrNull;
     if (saved != null && saved.isNotEmpty && saved.last.role == 'assistant') {
-      state = result;
+      state = result.whenData(_withLocal);
       return;
     }
-    if (saved != null) state = AsyncData([...saved, kept]);
+    if (saved != null) state = AsyncData([..._withLocal(saved), kept]);
     if (attempt >= 5) {
       ref.read(errorMessageProvider.notifier).state = L10n.t('stopped_answer_unsaved');
       return;
@@ -636,7 +1025,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     });
   }
 
-  Future<void> refresh() async {
+  /// Loads the chat again and reports whether that worked. When it does not, the
+  /// conversation that is on the screen stays there: the server being away for a
+  /// moment used to replace it with an error page.
+  Future<bool> refresh({bool quiet = false}) async {
     final myGeneration = _generation;
     final result = await AsyncValue.guard(
       () => _fetch(ref.read(apiClientProvider)),
@@ -645,8 +1037,16 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     // see the BUG-H2 guards in sendMessage/sendFile, which are refresh()'s
     // main callers). Writing `state` after a rebuild would touch state that
     // no longer belongs to this call.
-    if (_generation != myGeneration) return;
-    state = result;
+    if (_generation != myGeneration) return false;
+    if (result.hasError && state.hasValue) {
+      if (!quiet) {
+        ref.read(errorMessageProvider.notifier).state =
+            FriendlyError.describeGeneric(result.error!);
+      }
+      return false;
+    }
+    state = result.whenData(_withLocal);
+    return result.hasValue;
   }
 
   /// Poll background main-agent turns without replacing an in-flight user stream.
@@ -661,33 +1061,25 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     }
     // A transient polling failure must not hide an already loaded conversation.
     if (result.hasValue) {
+      final merged = _withLocal(result.requireValue);
       // A stopped turn can be visible locally before the backend saves it.
-      if (_stopped && (result.valueOrNull?.length ?? 0) <
-          (state.valueOrNull?.length ?? 0)) {
+      if (_stopped && merged.length < (state.valueOrNull?.length ?? 0)) {
         return;
       }
-      state = result;
+      state = AsyncData(merged);
     }
   }
 
   Future<void> updateMessage(int index, String newContent) async {
     final api = ref.read(apiClientProvider);
     try {
-      await api.updateMessage(index, newContent, chatId: _chatId);
+      final saved = _savedIndex(index);
+      if (saved != null) {
+        await api.updateMessage(saved, newContent, chatId: _chatId);
+      }
       final current = [...(state.valueOrNull ?? <ChatMessage>[])];
       if (index >= 0 && index < current.length) {
-        current[index] = ChatMessage(
-          role: current[index].role,
-          content: newContent,
-          thinking: current[index].thinking,
-          imagePath: current[index].imagePath,
-          filePath: current[index].filePath,
-          timestamp: current[index].timestamp,
-          agentEvents: current[index].agentEvents,
- memoryUsed: current[index].memoryUsed,
- routeProvider: current[index].routeProvider,
- routeModel: current[index].routeModel,
-        );
+        current[index] = current[index].withContent(newContent);
         state = AsyncData(current);
       }
     } catch (e) {
@@ -699,7 +1091,8 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   Future<void> deleteMessage(int index) async {
     final api = ref.read(apiClientProvider);
     try {
-      await api.deleteMessage(index, chatId: _chatId);
+      final saved = _savedIndex(index);
+      if (saved != null) await api.deleteMessage(saved, chatId: _chatId);
       final current = [...(state.valueOrNull ?? <ChatMessage>[])];
       if (index >= 0 && index < current.length) {
         current.removeAt(index);
@@ -711,13 +1104,84 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     }
   }
 
-  /// Returns true if the message was a memory command (/remember, /forget)
-  /// and was handled locally — caller should NOT send to AI.
-  Future<bool> _handleMemoryCommand(String message, MemoApiClient api) async {
+  /// Where the message at [index] on this screen is in the server's chat, or null
+  /// when the server does not have it (Incognito, /remember).
+  int? savedIndexOf(int index) => _savedIndex(index);
+
+  bool _askingAgain = false;
+
+  /// Asks a question again: the one at [index], or the one that the answer at
+  /// [index] belongs to, with [newText] in place of its text when it was edited.
+  /// The question and everything after it are removed first; its picture or
+  /// document goes out with it once more. What could not be sent goes back into
+  /// the composer.
+  Future<void> askAgain(int index, {String? newText}) async {
+    if (_askingAgain || ref.read(chatBusyProvider) || ref.read(incognitoProvider)) return;
+    final shown = state.valueOrNull ?? const <ChatMessage>[];
+    if (index < 0 || index >= shown.length || _chatId.isEmpty) return;
+    var asked = index;
+    while (asked >= 0 && (!shown[asked].isUser || shown[asked].localOnly)) {
+      asked--;
+    }
+    if (asked < 0) return;
+    final question = shown[asked];
+    final text = (newText ?? question.content).trim();
+    final saved = _savedIndex(asked);
+    if (saved == null || (text.isEmpty && !question.hasImage && !question.hasFile)) return;
+
+    _askingAgain = true;
+    final api = ref.read(apiClientProvider);
+    final chatId = _chatId;
+    final myGeneration = _generation;
+    try {
+      final stopping = _stopping;
+      if (stopping != null) await stopping;
+      // Positions may have moved: another device can write in this chat too.
+      final server = await api.getMessages(chatId: chatId);
+      if (_generation != myGeneration || ref.read(chatBusyProvider)) return;
+      if (saved >= server.length ||
+          !server[saved].isUser ||
+          server[saved].content.trim() != question.content.trim()) {
+        state = AsyncData(_withLocal(server));
+        ref.read(errorMessageProvider.notifier).state = L10n.t('ask_again_changed');
+        return;
+      }
+      final attachment = await api.truncateMessages(saved, chatId: chatId);
+      final draft = ComposerDraft(
+        text: text,
+        fileBytes: attachment?.bytes,
+        fileName: attachment?.name,
+      );
+      if (_generation != myGeneration || ref.read(isSendingProvider)) {
+        // Another chat was opened meanwhile: the question waits in its own.
+        ref.read(composerReturnProvider.notifier).state = (chatId, draft);
+        return;
+      }
+      state = AsyncData(
+          [...(state.valueOrNull ?? const <ChatMessage>[]).take(asked)]);
+      final sent = attachment == null
+          ? await sendMessage(text)
+          : await sendFile(text, fileBytes: attachment.bytes, fileName: attachment.name);
+      if (!sent) ref.read(composerReturnProvider.notifier).state = (chatId, draft);
+    } catch (e) {
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('ask_again_failed', {'e': FriendlyError.describeGeneric(e)});
+      if (_generation == myGeneration && !ref.read(isSendingProvider)) {
+        await refresh(quiet: true); // what the server has now is what counts
+      }
+    } finally {
+      _askingAgain = false;
+    }
+  }
+
+  /// Runs a memory command (/remember, /forget, /insight), which never goes to
+  /// the model. Returns whether it worked, or null when [message] is none. The
+  /// bubbles it shows exist only here: the server's chat does not have them.
+  Future<bool?> _handleMemoryCommand(String message, MemoApiClient api) async {
     final trimmed = message.trim();
     if (trimmed.startsWith('/remember ')) {
       final content = trimmed.substring('/remember '.length).trim();
-      if (content.isEmpty) return false;
+      if (content.isEmpty) return null;
       try {
         final saved = await api.rememberInChat(content, _chatId);
         final String answer;
@@ -739,16 +1203,18 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         final current = state.valueOrNull ?? [];
         state = AsyncData([
           ...current,
-          ChatMessage(role: 'user', content: trimmed, timestamp: ts),
+          ChatMessage(role: 'user', content: trimmed, timestamp: ts, localOnly: true),
           ChatMessage(
             role: 'assistant',
             content: answer,
             timestamp: ts,
+            localOnly: true,
           ),
         ]);
       } catch (e) {
         ref.read(errorMessageProvider.notifier).state =
-            '${L10n.t('memory_save_failed')}: ${FriendlyError.describeGeneric(e)}';
+            L10n.t('memory_cmd_save_failed', {'e': FriendlyError.describeGeneric(e)});
+        return false;
       }
       return true;
     }
@@ -757,34 +1223,41 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       final current = state.valueOrNull ?? [];
       state = AsyncData([
         ...current,
-        ChatMessage(role: 'user', content: trimmed, timestamp: ts),
+        ChatMessage(role: 'user', content: trimmed, timestamp: ts, localOnly: true),
       ]);
       try {
         final lang = L10n.locale == MemoLocale.en ? 'en' : 'tr';
         final insight = await api.generateSelfInsight(lang: lang);
         state = AsyncData([
           ...state.valueOrNull ?? current,
-          ChatMessage(role: 'assistant', content: insight, timestamp: ts),
+          ChatMessage(role: 'assistant', content: insight, timestamp: ts, localOnly: true),
         ]);
       } catch (e) {
-        ref.read(errorMessageProvider.notifier).state = 'Insight generation failed: ${FriendlyError.describeGeneric(e)}';
+        ref.read(errorMessageProvider.notifier).state =
+            L10n.t('insight_failed', {'e': FriendlyError.describeGeneric(e)});
       }
       return true;
     }
     if (trimmed.startsWith('/forget ')) {
       final pattern = trimmed.substring('/forget '.length).trim();
-      if (pattern.isEmpty) return false;
+      if (pattern.isEmpty) return null;
       // Nothing is deleted here: the app shell opens ForgetDialog, which
       // shows what matches and lets the person choose.
       ref.read(forgetRequestProvider.notifier).state = pattern;
       return true;
     }
-    return false;
+    return null;
   }
 
-  Future<void> sendMessage(String message) async {
-    if (ref.read(isSendingProvider)) return;
+  /// Sends [message] to the open chat. False when it did not get there: the text
+  /// belongs back into the composer then.
+  Future<bool> sendMessage(String message) async {
+    if (ref.read(isSendingProvider)) return false;
     final myGeneration = _generation;
+    final myRun = ++_run;
+    // A chat switch, a rebuild or a newer send has taken over: this call must not
+    // touch anything any more.
+    bool abandoned() => _generation != myGeneration || _run != myRun;
     // Claim the sending state synchronously, right after the guard check,
     // with no `await` in between — otherwise two sendMessage() calls fired
     // back-to-back (double Enter press, OS key-repeat while Enter is held,
@@ -805,14 +1278,23 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     _stoppedSnapshot = null;
     _settleGen++; // a stopped turn still settling must not write over this send
     _settleTimer?.cancel();
-    _cancelToken = CancelToken();
+    final cancelToken = CancelToken();
+    _cancelToken = cancelToken;
+    _privateRun = ref.read(incognitoProvider);
+    _hiddenReply = '';
+    lastTurnFailed = false;
+    _followGen++; // nothing to follow: we read along ourselves
+    _followTimer?.cancel();
+    _setWorking(false);
     final api = ref.read(apiClientProvider);
 
     // Intercept /remember and /forget before sending to AI
-    if (await _handleMemoryCommand(message, api)) {
+    final command = await _handleMemoryCommand(message, api);
+    if (command != null) {
+      if (abandoned()) return true;
       ref.read(isSendingProvider.notifier).state = false;
       _timingEnd();
-      return;
+      return command;
     }
 
     // Reset the token counter for this new turn.
@@ -824,12 +1306,20 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       role: 'user',
       content: message,
       timestamp: timestamp,
+      localOnly: _privateRun,
     );
 
     final current = state.valueOrNull ?? [];
+    final savedBefore = current.where((m) => !m.localOnly).length;
     state = AsyncData([...current, userMsg]);
+    var started = false; // the server has begun to answer
+    var ended = false; // and has said that it is done
 
     try {
+      // Read before the wait: the message belongs to the chat it was typed in.
+      final activeChatId = ref.read(activeChatIdProvider).valueOrNull;
+      final stopping = _stopping;
+      if (stopping != null) await stopping;
       final streamingEnabled = ref.read(streamingEnabledProvider);
       String fullReply = '';
       ModelRoute? modelRoute;
@@ -841,8 +1331,8 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       // 'generated_image' marker chunk. Null on every ordinary text turn.
       String? generatedImagePath;
 
-      final activeChatId = ref.read(activeChatIdProvider).valueOrNull;
-      final cliProvider = activeChatId != null
+      // A private message never goes to a CLI chat: that would save it there.
+      final cliProvider = activeChatId != null && !_privateRun
           ? await api.getChatCLIProvider(activeChatId)
           : '';
 
@@ -854,9 +1344,12 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         final stream = api.sendCLIMessageStream(
           activeChatId,
           message,
-          cancelToken: _cancelToken,
+          cancelToken: cancelToken,
         );
         await for (final chunk in stream) {
+          if (abandoned()) break;
+          started = true;
+          if (chunk.done) ended = true;
           _timingTouch();
           if (chunk.stats != null) {
             finalStats = chunk.stats;
@@ -868,9 +1361,13 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               // the last step, which was showing the same words.
               ref.read(streamingNarrationProvider.notifier).state = '';
             }
-          ref.read(streamingContentProvider.notifier).state = fullReply;
+          if (streamingEnabled) {
+            ref.read(streamingContentProvider.notifier).state = fullReply;
+          } else {
+            _hiddenReply = fullReply;
+          }
         }
-        if (_generation != myGeneration) return;
+        if (abandoned()) return true;
         if (_stopped) {
           _stopped = false;
           // Clear the overlay synchronously (before any await) — touching
@@ -880,13 +1377,16 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ref.read(streamingContentProvider.notifier).state = '';
           ref.read(streamingModelRouteProvider.notifier).state = null;
           await _settleStoppedTurn();
-          return;
+          return true;
         }
-      } else if (streamingEnabled || await _autoRouteActive(api)) {
+      } else {
+        // "Streaming" off only changes what is shown: the text appears when it is
+        // complete. The request is the same, or an agent's permission questions
+        // would reach nobody and long answers would run into a timeout.
         final stream = api.sendMessageStream(
           message,
           chatId: activeChatId,
-          cancelToken: _cancelToken,
+          cancelToken: cancelToken,
         );
 
         // Backend budgets up to 5 minutes for a single generation (local model
@@ -908,6 +1408,9 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
                 : L10n.t('error_server_timeout')),
           ),
         )) {
+          if (abandoned()) break;
+          started = true;
+          if (chunk.done) ended = true;
           // Any chunk — the backend's periodic heartbeat included — proves
           // the turn is alive; a heartbeat carries nothing else.
           final hasGenToken =
@@ -968,8 +1471,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               final ev = AgentEvent.fromJson(json.decode(chunk.content));
               if (ev.type == 'narration_delta') {
                 // The model's current step, as it is being written.
-                ref.read(streamingNarrationProvider.notifier).state +=
-                    ev.content ?? '';
+                if (streamingEnabled) {
+                  ref.read(streamingNarrationProvider.notifier).state +=
+                      ev.content ?? '';
+                }
               } else {
                 if (ev.type == 'narration') {
                   // The step is over and tools follow: its text now lives in
@@ -1012,6 +1517,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             }
             if (chunk.content.isNotEmpty) {
               fullReply += chunk.content;
+              if (!streamingEnabled) _hiddenReply = fullReply;
               contentDirty = true;
               // The final answer has arrived; it replaces the live text of
               // the last step, which was showing the same words.
@@ -1042,7 +1548,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             }
           }
         }
-        if (_generation == myGeneration && streamingEnabled && !_stopped) {
+        if (!abandoned() && streamingEnabled && !_stopped) {
           if (contentDirty) {
             ref.read(streamingContentProvider.notifier).state = fullReply;
           }
@@ -1052,33 +1558,36 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         }
 
         // A chat switch mid-stream (ActiveChatIdNotifier.switchTo) calls
-        // stopStreaming() then ref.invalidate(messagesProvider) — this
-        // bumps _generation (whether or not Riverpod reuses this same
-        // object), but Riverpod doesn't cancel the coroutine, so execution
-        // reaches here regardless. Touching a shared provider like
-        // isSendingProvider below would clobber whatever the newly-active
-        // chat's own send is doing (BUG-H2). Bail before touching anything
-        // once that's happened.
-        if (_generation != myGeneration) return;
+        // detachStream() then ref.invalidate(messagesProvider); Riverpod
+        // doesn't cancel this coroutine, so execution reaches here
+        // regardless. Touching a shared provider like isSendingProvider
+        // below would clobber whatever the newly-active chat's own send is
+        // doing (BUG-H2). Bail before touching anything once that's happened.
+        if (abandoned()) return true;
 
         if (_stopped) {
           _stopped = false;
           // Clear synchronously before awaiting — see the matching comment in
           // the CLI branch above. Backend persists the partial (Faz G).
-          ref.read(streamingContentProvider.notifier).state = '';
-          ref.read(streamingModelRouteProvider.notifier).state = null;
-          ref.read(streamingThinkingProvider.notifier).state = '';
-          ref.read(streamingAgentEventsProvider.notifier).state = [];
-          ref.read(streamingNarrationProvider.notifier).state = '';
-          ref.read(streamingStatusProvider.notifier).state = '';
+          _clearLiveAnswer();
           await _settleStoppedTurn();
-          return;
+          return true;
         }
-      } else {
-        fullReply = await api.sendMessage(message);
       }
 
-      if (_generation != myGeneration) return;
+      // The stream broke off without its last chunk: the connection is gone, the
+      // turn is not.
+      if (!ended &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return true;
+      }
+      if (abandoned()) return true;
+      if (!ended && !started) {
+        lastTurnFailed = true;
+        return await _keptAfterFailure(userMsg, abandoned,
+            savedBefore: savedBefore, started: false);
+      }
 
       // Append final assistant message to the list
       final list = [...(state.valueOrNull ?? <ChatMessage>[])];
@@ -1099,6 +1608,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             routeModel: modelRoute?.model ?? '',
             imagePath: generatedImagePath,
             timestamp: timestamp,
+            localOnly: _privateRun,
             agentEvents: finalAgentEvents.isNotEmpty ? finalAgentEvents : null,
             memoryUsed: memoryUsed,
             tokens: finalStats?.completionTokens ?? 0,
@@ -1123,11 +1633,21 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       _delayedRefreshTimer = Timer(const Duration(seconds: 2), () {
         if (_generation == myGeneration) ref.invalidate(chatListProvider);
       });
+      return true;
     } catch (e) {
-      if (_generation != myGeneration) return;
+      if (abandoned()) return true;
       _stopped = false;
-      ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Mesaj gönderilemedi (${FriendlyError.describeGeneric(e)})';
+      if (e is! TurnFailedException &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return true;
+      }
+      lastTurnFailed = true;
+      // Stopped on another device: the chat says so itself.
+      if (e is! TurnFailedException || !e.wasStopped) {
+        ref.read(errorMessageProvider.notifier).state =
+            '${L10n.t('error')}: ${L10n.t('message_send_failed')} (${FriendlyError.describeGeneric(e)})';
+      }
       _refreshOnEntitlementError(e);
       ref.read(streamingContentProvider.notifier).state = '';
       ref.read(streamingModelRouteProvider.notifier).state = null;
@@ -1145,10 +1665,11 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       // was invisible until the next full reload pulled it in. refresh()
       // pulls it in immediately, matching every other terminal path above
       // (_stopped, the CLI branch) which already call it.
-      await refresh();
+      return await _keptAfterFailure(userMsg, abandoned,
+          savedBefore: savedBefore, started: started);
     } finally {
-      _cancelToken = null;
-      if (_generation == myGeneration) {
+      if (identical(_cancelToken, cancelToken)) _cancelToken = null;
+      if (!abandoned()) {
         ref.read(isSendingProvider.notifier).state = false;
         _timingEnd();
       }
@@ -1176,20 +1697,31 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   /// fileBytes is expected to be non-null; fileName is required either
   /// way since desktop's own basename is derived from filePath but web
   /// has nothing else to derive it from.
-  Future<String> sendFile(
+  ///
+  /// False when the file did not get to the chat, as in [sendMessage].
+  Future<bool> sendFile(
     String message, {
     String? filePath,
     Uint8List? fileBytes,
     String? fileName,
   }) async {
-    if (ref.read(isSendingProvider)) return '';
+    if (ref.read(isSendingProvider)) return false;
     final myGeneration = _generation;
+    final myRun = ++_run;
+    bool abandoned() => _generation != myGeneration || _run != myRun; // see sendMessage
 
     _stopped = false;
     _stoppedSnapshot = null;
     _settleGen++; // a stopped turn still settling must not write over this send
     _settleTimer?.cancel();
-    _cancelToken = CancelToken();
+    final cancelToken = CancelToken();
+    _cancelToken = cancelToken;
+    _privateRun = ref.read(incognitoProvider);
+    _hiddenReply = '';
+    lastTurnFailed = false;
+    _followGen++; // nothing to follow: we read along ourselves
+    _followTimer?.cancel();
+    _setWorking(false);
     final api = ref.read(apiClientProvider);
 
     _userTurnEpoch++;
@@ -1204,166 +1736,184 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         fileName ?? (filePath != null ? p.basename(filePath) : 'file');
     final ext = resolvedFileName.split('.').last.toLowerCase();
     final isImage = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].contains(ext);
-    final displayMsg = message.isEmpty
-        ? '*(${L10n.t('file_sent_marker', {'name': resolvedFileName})})*'
-        : '$message\n*(${L10n.t('file_attached_marker', {'name': resolvedFileName})})*';
 
     final userMsg = ChatMessage(
       role: 'user',
-      content: displayMsg,
+      content: message,
       imagePath: isImage ? filePath : null,
+      // A picture without a path (web) has nothing to show yet but its name.
+      fileName: isImage && filePath != null ? '' : resolvedFileName,
+      localOnly: _privateRun,
       timestamp: DateTime.now().toIso8601String().substring(11, 19),
     );
 
     final current = state.valueOrNull ?? [];
+    final savedBefore = current.where((m) => !m.localOnly).length;
     state = AsyncData([...current, userMsg]);
+    var started = false;
+    var ended = false;
 
     try {
+      // Read before the wait: the file belongs to the chat it was attached in.
+      final activeChatId = ref.read(activeChatIdProvider).valueOrNull;
+      final stopping = _stopping;
+      if (stopping != null) await stopping;
       final streamingEnabled = ref.read(streamingEnabledProvider);
       String fullReply = '';
       ModelRoute? modelRoute;
       String fullThinking = '';
       List<AgentEvent> finalAgentEvents = [];
+      int memoryUsed = 0;
       MessageStats? finalStats;
+      String? generatedImagePath; // see sendMessage
 
-      if (streamingEnabled || await _autoRouteActive(api)) {
-        final stream = api.sendFileStream(
-          message,
-          filePath: filePath,
-          fileBytes: fileBytes,
-          fileName: resolvedFileName,
-          cancelToken: _cancelToken,
-        );
+      final stream = api.sendFileStream(
+        message,
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: resolvedFileName,
+        chatId: activeChatId,
+        cancelToken: cancelToken,
+      );
 
-        final isAgentMode = ref.read(agentEnabledProvider);
+      final isAgentMode = ref.read(agentEnabledProvider);
 
-        await for (final chunk in stream.timeout(
-          const Duration(seconds: 300),
-          onTimeout: (sink) => sink.addError(
-            Exception(isAgentMode
-                ? L10n.t('error_agent_timeout')
-                : L10n.t('error_server_timeout')),
-          ),
-        )) {
-          _timingTouch();
-          if (chunk.stats != null) {
-            finalStats = chunk.stats;
-          }
-          if (chunk.finishReason == 'heartbeat') continue;
-          // The allowance ran out / is running low: a metadata marker, never
-          // reply text (see internal/models/quota_signal.go).
-          if (chunk.finishReason == 'quota_exhausted' || chunk.finishReason == 'quota_low') {
-            ref.read(quotaNoticeProvider.notifier).showFromMarker(
-                  ref.read(activeChatIdProvider).valueOrNull ?? '',
-                  chunk.content,
-                );
-            continue;
-          }
-          if (chunk.finishReason == 'model_route') {
-            try {
-              final data = json.decode(chunk.content);
-              if (data is Map<String, dynamic>) {
-                final parsed = ModelRoute.fromJson(data);
-                if (parsed.model.isNotEmpty) {
-                  modelRoute = parsed;
-                  ref.read(streamingModelRouteProvider.notifier).state = parsed;
-                }
+      await for (final chunk in stream.timeout(
+        const Duration(seconds: 300),
+        onTimeout: (sink) => sink.addError(
+          Exception(isAgentMode
+              ? L10n.t('error_agent_timeout')
+              : L10n.t('error_server_timeout')),
+        ),
+      )) {
+        if (abandoned()) break;
+        started = true;
+        if (chunk.done) ended = true;
+        _timingTouch();
+        if (chunk.stats != null) {
+          finalStats = chunk.stats;
+        }
+        if (chunk.finishReason == 'heartbeat') continue;
+        // The allowance ran out / is running low: a metadata marker, never
+        // reply text (see internal/models/quota_signal.go).
+        if (chunk.finishReason == 'quota_exhausted' || chunk.finishReason == 'quota_low') {
+          ref.read(quotaNoticeProvider.notifier).showFromMarker(
+                ref.read(activeChatIdProvider).valueOrNull ?? '',
+                chunk.content,
+              );
+          continue;
+        }
+        if (chunk.finishReason == 'model_route') {
+          try {
+            final data = json.decode(chunk.content);
+            if (data is Map<String, dynamic>) {
+              final parsed = ModelRoute.fromJson(data);
+              if (parsed.model.isNotEmpty) {
+                modelRoute = parsed;
+                ref.read(streamingModelRouteProvider.notifier).state = parsed;
               }
-            } catch (_) {}
-          } else if (chunk.finishReason == 'status') {
-            ref.read(streamingStatusProvider.notifier).state = chunk.content;
-          } else if (chunk.finishReason == 'activity' || chunk.finishReason == 'usage') {
-            try {
-              final decoded = json.decode(chunk.content);
-              if (decoded is Map<String, dynamic> && chunk.finishReason == 'usage') {
-                ref.read(tokenUsageProvider.notifier).state =
-                    TokenUsage.fromJson(decoded);
-              }
-            } catch (e) {
-              debugPrint('chat_provider: malformed activity/usage SSE chunk: $e');
             }
-          } else if (chunk.finishReason == 'agent_event') {
-            try {
-              final ev = AgentEvent.fromJson(json.decode(chunk.content));
-              if (ev.type == 'narration_delta') {
-                // The model's current step, as it is being written.
+          } catch (_) {}
+        } else if (chunk.finishReason == 'status') {
+          ref.read(streamingStatusProvider.notifier).state = chunk.content;
+        } else if (chunk.finishReason == 'activity' || chunk.finishReason == 'usage') {
+          try {
+            final decoded = json.decode(chunk.content);
+            if (decoded is Map<String, dynamic> && chunk.finishReason == 'usage') {
+              ref.read(tokenUsageProvider.notifier).state =
+                  TokenUsage.fromJson(decoded);
+            }
+          } catch (e) {
+            debugPrint('chat_provider: malformed activity/usage SSE chunk: $e');
+          }
+        } else if (chunk.finishReason == 'agent_event') {
+          try {
+            final ev = AgentEvent.fromJson(json.decode(chunk.content));
+            if (ev.type == 'narration_delta') {
+              // The model's current step, as it is being written.
+              if (streamingEnabled) {
                 ref.read(streamingNarrationProvider.notifier).state +=
                     ev.content ?? '';
-              } else {
-                if (ev.type == 'narration') {
-                  // The step is over and tools follow: its text now lives in
-                  // the timeline, in order with them.
-                  ref.read(streamingNarrationProvider.notifier).state = '';
-                }
-                if (ev.type == 'permission_request') {
-                  ref.read(agentEventBusProvider).emit(ev);
-                }
-                final currentEvents = foldAgentEvent(
-                    ref.read(streamingAgentEventsProvider), ev);
-                _applyBrowserPaneEvent(ref, ev);
-                ref.read(streamingAgentEventsProvider.notifier).state =
-                    currentEvents;
-                finalAgentEvents = currentEvents;
               }
-            } catch (e) {
-              debugPrint('chat_provider: malformed agent_event SSE chunk: $e');
+            } else {
+              if (ev.type == 'narration') {
+                // The step is over and tools follow: its text now lives in
+                // the timeline, in order with them.
+                ref.read(streamingNarrationProvider.notifier).state = '';
+              }
+              if (ev.type == 'permission_request') {
+                ref.read(agentEventBusProvider).emit(ev);
+              }
+              final currentEvents = foldAgentEvent(
+                  ref.read(streamingAgentEventsProvider), ev);
+              _applyBrowserPaneEvent(ref, ev);
+              ref.read(streamingAgentEventsProvider.notifier).state =
+                  currentEvents;
+              finalAgentEvents = currentEvents;
             }
-          } else if (chunk.finishReason == 'browser_frame') {
-            try {
-              ref.read(browserFrameProvider.notifier).state =
-                  BrowserFrame.fromJson(json.decode(chunk.content));
-            } catch (e) {
-              debugPrint('chat_provider: malformed browser_frame SSE chunk: $e');
-            }
+          } catch (e) {
+            debugPrint('chat_provider: malformed agent_event SSE chunk: $e');
+          }
+        } else if (chunk.finishReason == 'browser_frame') {
+          try {
+            ref.read(browserFrameProvider.notifier).state =
+                BrowserFrame.fromJson(json.decode(chunk.content));
+          } catch (e) {
+            debugPrint('chat_provider: malformed browser_frame SSE chunk: $e');
+          }
+        } else if (chunk.finishReason == 'memory_used') {
+          memoryUsed = int.tryParse(chunk.content) ?? 0;
+        } else if (chunk.finishReason == 'generated_image') {
+          generatedImagePath = chunk.content;
+        } else {
+          if (ref.read(streamingStatusProvider).isNotEmpty) {
+            ref.read(streamingStatusProvider.notifier).state = '';
+          }
+          fullReply += chunk.content;
+          if (chunk.content.isNotEmpty) {
+            // The final answer has arrived; it replaces the live text of
+            // the last step, which was showing the same words.
+            ref.read(streamingNarrationProvider.notifier).state = '';
+          }
+          fullThinking += chunk.thinking ?? '';
+          if (streamingEnabled) {
+            ref.read(streamingContentProvider.notifier).state = fullReply;
+            ref.read(streamingThinkingProvider.notifier).state = fullThinking;
           } else {
-            if (ref.read(streamingStatusProvider).isNotEmpty) {
-              ref.read(streamingStatusProvider.notifier).state = '';
-            }
-            fullReply += chunk.content;
-            if (chunk.content.isNotEmpty) {
-              // The final answer has arrived; it replaces the live text of
-              // the last step, which was showing the same words.
-              ref.read(streamingNarrationProvider.notifier).state = '';
-            }
-            fullThinking += chunk.thinking ?? '';
-            if (streamingEnabled) {
-              ref.read(streamingContentProvider.notifier).state = fullReply;
-              ref.read(streamingThinkingProvider.notifier).state = fullThinking;
-            }
+            _hiddenReply = fullReply;
           }
         }
-
-        // See the matching guard + comment in sendMessage() (BUG-H2): this
-        // call's generation may already be stale by the time execution
-        // resumes here (chat switched away from mid-stream).
-        if (_generation != myGeneration) return '';
-
-        if (_stopped) {
-          _stopped = false;
-          // Clear synchronously before awaiting — see the matching comment in
-          // the CLI branch above. Backend persists the partial (Faz G).
-          ref.read(streamingContentProvider.notifier).state = '';
-          ref.read(streamingModelRouteProvider.notifier).state = null;
-          ref.read(streamingThinkingProvider.notifier).state = '';
-          ref.read(streamingAgentEventsProvider.notifier).state = [];
-          ref.read(streamingNarrationProvider.notifier).state = '';
-          ref.read(streamingStatusProvider.notifier).state = '';
-          await _settleStoppedTurn();
-          return '';
-        }
-      } else {
-        fullReply = await api.sendFile(
-          message,
-          filePath: filePath,
-          fileBytes: fileBytes,
-          fileName: resolvedFileName,
-        );
       }
 
-      if (_generation != myGeneration) return '';
+      // See the matching guard + comment in sendMessage() (BUG-H2).
+      if (abandoned()) return true;
+
+      if (_stopped) {
+        _stopped = false;
+        // Clear synchronously before awaiting — see the matching comment in
+        // the CLI branch above. Backend persists the partial (Faz G).
+        _clearLiveAnswer();
+        await _settleStoppedTurn();
+        return true;
+      }
+
+      if (!ended &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return true;
+      }
+      if (abandoned()) return true;
+      if (!ended && !started) {
+        lastTurnFailed = true;
+        return await _keptAfterFailure(userMsg, abandoned,
+            savedBefore: savedBefore, started: false);
+      }
 
       final list = [...(state.valueOrNull ?? <ChatMessage>[])];
-      if (fullReply.isNotEmpty || fullThinking.isNotEmpty || finalAgentEvents.isNotEmpty) {
+      if (fullReply.isNotEmpty ||
+          fullThinking.isNotEmpty ||
+          finalAgentEvents.isNotEmpty ||
+          generatedImagePath != null) {
         list.add(
           ChatMessage(
             role: 'assistant',
@@ -1372,6 +1922,9 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             routeProvider: modelRoute?.provider ?? '',
             routeModel: modelRoute?.model ?? '',
             timestamp: DateTime.now().toIso8601String().substring(11, 19),
+            localOnly: _privateRun,
+            imagePath: generatedImagePath,
+            memoryUsed: memoryUsed,
             agentEvents: finalAgentEvents.isNotEmpty ? finalAgentEvents : null,
             tokens: finalStats?.completionTokens ?? 0,
             durationSecs: finalStats?.totalDuration ?? 0.0,
@@ -1388,13 +1941,21 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ref.read(streamingNarrationProvider.notifier).state = '';
       ref.read(streamingStatusProvider.notifier).state = '';
 
-      await refresh();
+      if (!_privateRun) await refresh(quiet: true);
       ref.invalidate(chatListProvider);
-      return fullReply;
+      return true;
     } catch (e) {
-      if (_generation != myGeneration) return '';
-      ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Dosya gönderilemedi (${FriendlyError.describeGeneric(e)})';
+      if (abandoned()) return true;
+      if (e is! TurnFailedException &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return true;
+      }
+      lastTurnFailed = true;
+      if (e is! TurnFailedException || !e.wasStopped) {
+        ref.read(errorMessageProvider.notifier).state =
+            '${L10n.t('error')}: ${L10n.t('file_send_failed')} (${FriendlyError.describeGeneric(e)})';
+      }
       _refreshOnEntitlementError(e);
       ref.read(streamingContentProvider.notifier).state = '';
       ref.read(streamingModelRouteProvider.notifier).state = null;
@@ -1406,11 +1967,11 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       // stream's error chunk is the backend's own terminal message for this
       // turn, already persisted — pull it in now instead of leaving it
       // invisible until the next reload.
-      await refresh();
-      return '';
+      return await _keptAfterFailure(userMsg, abandoned,
+          savedBefore: savedBefore, started: started);
     } finally {
-      _cancelToken = null;
-      if (_generation == myGeneration) {
+      if (identical(_cancelToken, cancelToken)) _cancelToken = null;
+      if (!abandoned()) {
         ref.read(isSendingProvider.notifier).state = false;
         _timingEnd();
       }
@@ -1434,6 +1995,54 @@ final forgetRequestProvider = StateProvider<String?>((ref) => null);
 /// suggestions). The input consumes it, fills the field, then clears it back
 /// to null.
 final composerDraftProvider = StateProvider<String?>((ref) => null);
+
+/// What is in the composer of a chat and not sent yet: text and one attachment.
+class ComposerDraft {
+  final String text;
+  final String? filePath;
+  final Uint8List? fileBytes;
+  final String? fileName;
+
+  const ComposerDraft({this.text = '', this.filePath, this.fileBytes, this.fileName});
+
+  bool get isEmpty => text.trim().isEmpty && filePath == null && fileBytes == null;
+
+  /// This draft with [later] after it. There is room for one attachment.
+  ComposerDraft before(ComposerDraft later) {
+    if (later.isEmpty) return this;
+    final file = filePath != null || fileBytes != null ? this : later;
+    return ComposerDraft(
+      text: [text, later.text].where((t) => t.trim().isNotEmpty).join('\n\n'),
+      filePath: file.filePath,
+      fileBytes: file.fileBytes,
+      fileName: file.fileName,
+    );
+  }
+}
+
+/// One-shot: a message that did not get to its chat (the first value) and goes
+/// back into the composer. The input consumes it and clears it back to null.
+final composerReturnProvider = StateProvider<(String, ComposerDraft)?>((ref) => null);
+
+/// A message that was written while Memo was still answering. It is sent when the
+/// answer is finished and its chat is open.
+class QueuedMessage {
+  final String chatId;
+  final String text;
+
+  /// Written in Incognito: it never goes into an ordinary chat, nor the other way
+  /// round.
+  final bool private;
+
+  const QueuedMessage({required this.chatId, required this.text, this.private = false});
+}
+
+/// The messages that wait, oldest first. Only in memory.
+final queuedMessagesProvider = StateProvider<List<QueuedMessage>>((ref) => const []);
+
+/// The unsent drafts of the chats that are not open, by chat id. Only in memory,
+/// and never one that was written in Incognito.
+final chatDraftsProvider = StateProvider<Map<String, ComposerDraft>>((ref) => const {});
 
 // ─── Incognito Mode ─────────────────────────────────────────────
 
@@ -1470,6 +2079,9 @@ class IncognitoNotifier extends StateNotifier<bool> {
   }
 
   Future<void> toggle() async {
+    // A private answer that is still being written belongs to the mode that is
+    // being left.
+    if (state) _ref.read(messagesProvider.notifier).stopPrivateStream();
     final previous = state;
     state = !state;
     try {
@@ -1478,7 +2090,7 @@ class IncognitoNotifier extends StateNotifier<bool> {
       debugPrint('chat: incognito toggle error: ${FriendlyError.describeGeneric(e)}');
       state = previous;
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Gizli mod değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('incognito_toggle_failed', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }

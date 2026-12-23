@@ -78,7 +78,7 @@ func (a *App) callBriefingModel(ctx context.Context, selection twin.ReplyModel, 
 		return "", err
 	}
 	if usage.PromptTokens > 0 || usage.CompletionTokens > 0 {
-		a.recordCallLLMUsage(start, selection.Provider, selection.Model, categoryLearning, usage.PromptTokens, usage.CompletionTokens, usageCacheTokens(&usage))
+		a.recordCallLLMUsage(ctx, start, selection.Provider, selection.Model, categoryLearning, usage.PromptTokens, usage.CompletionTokens, usageCacheTokens(&usage))
 	}
 	return out, nil
 }

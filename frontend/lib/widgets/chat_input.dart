@@ -13,6 +13,7 @@ import '../core/l10n.dart';
 import '../core/mention_style.dart';
 import '../core/platform_capabilities.dart';
 import '../core/theme.dart';
+import 'agent/auto_approve.dart';
 import 'file_mention_popup.dart';
 import 'glass_surface.dart';
 import '../models/agent.dart';
@@ -34,6 +35,7 @@ import '../providers/tasklist_provider.dart';
 import '../providers/voice_mode_provider.dart';
 import '../providers/whatsapp_provider.dart';
 import 'orchestra_config_dialog.dart';
+import 'orchestra_switch.dart';
 import 'slash_menu.dart';
 import 'chat_model_selection.dart';
 import 'model_picker.dart';
@@ -75,6 +77,11 @@ class _PopupDismissIntent extends Intent {
 /// the text box lost the keyboard right after a file was picked.
 class _PopupTabIntent extends Intent {
   const _PopupTabIntent();
+}
+
+/// Shift+Tab in the composer of an agent: auto-approve on or off.
+class _AutoApproveIntent extends Intent {
+  const _AutoApproveIntent();
 }
 
 class _PopupCallbackAction<T extends Intent> extends CallbackAction<T> {
@@ -142,6 +149,73 @@ class _ChatInputState extends ConsumerState<ChatInput> {
   Uint8List? _pickedImageBytes;
   String? _pickedFileName;
 
+  /// What was in the composer when Incognito was switched off. As long as it is
+  /// still that text it is not kept for later (see [_switchDraft]).
+  String? _privateText;
+
+  ComposerDraft get _draft => ComposerDraft(
+        text: _controller.text,
+        filePath: _pickedImagePath,
+        fileBytes: _pickedImageBytes,
+        fileName: _pickedFileName,
+      );
+
+  void _clearPicked() {
+    _pickedImagePath = null;
+    _pickedImageBytes = null;
+    _pickedFileName = null;
+  }
+
+  void _showDraft(ComposerDraft draft) {
+    setState(() {
+      _pickedImagePath = draft.filePath;
+      _pickedImageBytes = draft.fileBytes;
+      _pickedFileName = draft.fileName;
+    });
+    _controller.value = TextEditingValue(
+      text: draft.text,
+      selection: TextSelection.collapsed(offset: draft.text.length),
+    );
+  }
+
+  /// The one composer serves every chat. What was typed or attached in the chat
+  /// that is being left stays with that chat: it used to be deleted (the text) or
+  /// to go out with the next message of the other chat (the file).
+  void _switchDraft(String from, String to) {
+    final drafts = {...ref.read(chatDraftsProvider)};
+    final left = _draft;
+    final private = ref.read(incognitoProvider) ||
+        (_privateText != null && _privateText == left.text);
+    final chats = ref.read(chatListProvider).valueOrNull ?? const <ChatSession>[];
+    final deleted = chats.isNotEmpty && !chats.any((c) => c.id == from);
+    if (left.isEmpty || private || deleted) {
+      drafts.remove(from);
+    } else {
+      drafts[from] = left;
+    }
+    _privateText = null;
+    _showDraft(drafts.remove(to) ?? const ComposerDraft());
+    // This runs inside a provider's listener, where no other provider may change.
+    Future.microtask(() {
+      if (mounted) ref.read(chatDraftsProvider.notifier).state = drafts;
+    });
+  }
+
+  /// Gives back what could not be sent: to the composer of the chat it was meant
+  /// for, in front of what was typed there meanwhile.
+  void _restoreDraft(String chatId, ComposerDraft draft) {
+    if (!mounted) return;
+    if ((ref.read(activeChatIdProvider).valueOrNull ?? '') == chatId) {
+      _showDraft(draft.before(_draft));
+    } else if (chatId.isNotEmpty) {
+      final drafts = ref.read(chatDraftsProvider);
+      ref.read(chatDraftsProvider.notifier).state = {
+        ...drafts,
+        chatId: draft.before(drafts[chatId] ?? const ComposerDraft()),
+      };
+    }
+  }
+
   static const _imageExtensions = {
     'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif',
   };
@@ -185,6 +259,89 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       _pickedFileName = file.name;
     });
     _focusNode.requestFocus();
+  }
+
+  Timer? _queueTimer;
+
+  /// Keeps an eye on the messages that wait for this chat's answer to finish.
+  void _watchQueue() {
+    _queueTimer ??= Timer.periodic(
+      const Duration(milliseconds: 400),
+      (_) => _sendNextQueued(),
+    );
+  }
+
+  /// Memo is still answering: the message waits instead of being refused.
+  void _queueMessage(String chatId, String text, {required bool hasFile}) {
+    final live = ref.read(liveRealtimeSessionProvider).status;
+    if (chatId.isEmpty ||
+        ref.read(whatsAppChatModeProvider) ||
+        live == LiveRealtimeSessionStatus.connecting ||
+        live == LiveRealtimeSessionStatus.connected) {
+      return;
+    }
+    if (hasFile) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(L10n.t('queued_no_attachment'))),
+      );
+      return;
+    }
+    ref.read(queuedMessagesProvider.notifier).state = [
+      ...ref.read(queuedMessagesProvider),
+      QueuedMessage(chatId: chatId, text: text, private: ref.read(incognitoProvider)),
+    ];
+    _controller.clear();
+    _dismissPopup();
+    _focusNode.requestFocus();
+    _watchQueue();
+  }
+
+  void _sendNextQueued() {
+    final chatId = ref.read(activeChatIdProvider).valueOrNull ?? '';
+    final queue = ref.read(queuedMessagesProvider);
+    final next = queue.where((q) => q.chatId == chatId).firstOrNull;
+    if (next == null) {
+      _queueTimer?.cancel();
+      _queueTimer = null;
+      return;
+    }
+    final task = ref.read(chatTaskForProvider(chatId));
+    if (ref.read(chatBusyProvider) ||
+        ref.read(messagesProvider).isLoading ||
+        (task != null && (task.running || task.awaitingPlan))) {
+      return;
+    }
+    // After an error, or in another mode than it was written in, the person
+    // decides what becomes of it.
+    final failed = ref.read(messagesProvider.notifier).lastTurnFailed;
+    if (failed ||
+        next.private != ref.read(incognitoProvider) ||
+        ref.read(whatsAppChatModeProvider)) {
+      _takeBackQueued(afterFailure: failed);
+      return;
+    }
+    ref.read(queuedMessagesProvider.notifier).state = [
+      for (final q in queue)
+        if (!identical(q, next)) q,
+    ];
+    unawaited(_deliver(chatId, ComposerDraft(text: next.text)));
+  }
+
+  /// Puts what waits (or only [one] of it) back into the composer.
+  void _takeBackQueued({QueuedMessage? one, bool afterFailure = false}) {
+    final chatId = ref.read(activeChatIdProvider).valueOrNull ?? '';
+    bool taken(QueuedMessage q) => one == null ? q.chatId == chatId : identical(q, one);
+    final queue = ref.read(queuedMessagesProvider);
+    final texts = [for (final q in queue) if (taken(q)) q.text];
+    if (texts.isEmpty) return;
+    ref.read(queuedMessagesProvider.notifier).state = [
+      for (final q in queue)
+        if (!taken(q)) q,
+    ];
+    final waited = ComposerDraft(text: texts.join('\n\n'));
+    final typed = _draft;
+    // What failed is older than what waited behind it, what is being typed newer.
+    _showDraft(afterFailure ? typed.before(waited) : waited.before(typed));
   }
 
   bool _whatsappStopped = false;
@@ -269,13 +426,13 @@ class _ChatInputState extends ConsumerState<ChatInput> {
   void initState() {
     super.initState();
     _controller.addListener(_onTextChanged);
+    if (ref.read(queuedMessagesProvider).isNotEmpty) _watchQueue();
     HardwareKeyboard.instance.addHandler(_handleHardwareKeyEvent);
   }
 
   /// Ctrl+Tab: cycle Code Mode's plan/auto/build sub-mode if Code Mode is on
-  /// for the active chat — app-wide, like Shift+Tab's auto-permission
-  /// toggle (app_shell.dart), deliberately NOT gated on the composer having
-  /// focus (a user reasonably expects a mode-switch chord to work regardless
+  /// for the active chat — app-wide, deliberately NOT gated on the composer
+  /// having focus (a user reasonably expects a mode-switch chord to work regardless
   /// of whether they've clicked into the text field first). Plain Tab:
   /// confirm the file-mention/template popup if one is open — this part
   /// DOES require composer focus, since a popup is always tied to it —
@@ -319,8 +476,8 @@ class _ChatInputState extends ConsumerState<ChatInput> {
 
     if (!_focusNode.hasFocus) return false;
 
-    // Shift+Tab (no Ctrl) is reserved app-wide for the auto-permission
-    // toggle (app_shell.dart's _ToggleAutoPermissionIntent) — never claim it.
+    // Shift+Tab (no Ctrl) is the auto-approve switch (_AutoApproveIntent) —
+    // never claim it.
     if (HardwareKeyboard.instance.isShiftPressed) return false;
 
     if (_popupHasRows) {
@@ -509,6 +666,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     _controller.dispose();
     _focusNode.dispose();
     _whatsappCancelToken?.cancel();
+    _queueTimer?.cancel();
     super.dispose();
   }
 
@@ -682,7 +840,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       }
     }
 
-    if (ref.read(isSendingProvider)) return;
+    if (ref.read(chatBusyProvider)) {
+      _queueMessage(sendChatId, text, hasFile: hasPickedFile);
+      return;
+    }
 
     final before = widget.beforeSend;
     if (before != null && !await before()) return;
@@ -690,13 +851,14 @@ class _ChatInputState extends ConsumerState<ChatInput> {
 
     // WhatsApp chat mode — route to WhatsApp stream when active
     if (ref.read(whatsAppChatModeProvider)) {
+      if (hasPickedFile) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(L10n.t('whatsapp_no_attachment'))),
+        );
+        return;
+      }
       _controller.clear();
       _dismissPopup();
-      setState(() {
-        _pickedImagePath = null;
-        _pickedImageBytes = null;
-        _pickedFileName = null;
-      });
       await _sendWhatsApp(text);
       return;
     }
@@ -727,25 +889,29 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       return;
     }
 
+    final draft = _draft;
     _controller.clear();
     _dismissPopup();
-    final fileName = _pickedFileName;
-    setState(() {
-      _pickedImagePath = null;
-      _pickedImageBytes = null;
-      _pickedFileName = null;
-    });
+    setState(_clearPicked);
+    await _deliver(sendChatId, draft);
+    if (mounted) _focusNode.requestFocus();
+  }
 
+  /// Sends [draft] to the open chat, [chatId]. What does not get there comes back
+  /// into the composer.
+  Future<void> _deliver(String chatId, ComposerDraft draft) async {
+    final text = draft.text.trim();
+    var sent = false;
     try {
-      if (hasPickedFile) {
-        await ref.read(messagesProvider.notifier).sendFile(
+      if (draft.filePath != null || draft.fileBytes != null) {
+        sent = await ref.read(messagesProvider.notifier).sendFile(
               text,
-              filePath: imagePath,
-              fileBytes: imageBytes,
-              fileName: fileName,
+              filePath: draft.filePath,
+              fileBytes: draft.fileBytes,
+              fileName: draft.fileName,
             );
       } else {
-        await ref.read(messagesProvider.notifier).sendMessage(text);
+        sent = await ref.read(messagesProvider.notifier).sendMessage(text);
       }
     } catch (e) {
       if (mounted) {
@@ -755,28 +921,17 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       }
     }
 
-    if (!mounted) return;
-    _focusNode.requestFocus();
+    if (mounted && !sent) _restoreDraft(chatId, draft);
   }
 
   /// Routes typed [text] into an open native Live Mode session
   /// (liveRealtimeSessionProvider.injectText) instead of the normal
-  /// sendMessage() path — see _send()'s branch above. Mirrors a spoken
-  /// utterance's own display+persistence exactly (ChatMessage via
-  /// messagesProvider.addMessage(), then apiClientProvider.appendMessage()
-  /// to actually survive a chat switch/app restart — see
-  /// live_realtime_session_provider.dart's _handleControlFrame, the same
-  /// two calls in the same order) so a typed aside looks and behaves
-  /// identically to something the user said out loud.
+  /// sendMessage() path — see _send()'s branch above. A typed aside is shown
+  /// and saved exactly like something the user said out loud (recordLine).
   void _sendToLiveMode(String text) {
-    final timestamp = DateTime.now().toIso8601String();
-    ref.read(messagesProvider.notifier).addMessage(ChatMessage(role: 'user', content: text, timestamp: timestamp));
-    unawaited(
-      ref.read(apiClientProvider).appendMessage('user', text).catchError((Object e) {
-        debugPrint('live mode text: failed to persist message: $e');
-      }),
-    );
-    ref.read(liveRealtimeSessionProvider.notifier).injectText(text);
+    ref.read(liveRealtimeSessionProvider.notifier)
+      ..recordLine('user', text)
+      ..injectText(text);
   }
 
   Future<void> _sendWhatsApp(String text) async {
@@ -1042,10 +1197,13 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         ref.invalidate(activeChatCLIProviderProvider);
         ref.invalidate(providerListProvider);
       }
+      final name = initial
+          .firstWhere((entry) => entry.value == selected)
+          .title;
+      final forCLI = selectedProvider != null &&
+          ProviderDefaults.isCLIType(selectedProvider.type);
+      if (!forCLI && mounted && await orchestraStaysOn(context, ref, name)) return;
       if (mounted) {
-        final name = initial
-            .firstWhere((entry) => entry.value == selected)
-            .title;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(L10n.t('switched_to', {'name': name})),
@@ -1238,13 +1396,47 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         : ref.watch(chatTaskForProvider(sdChatId));
     final taskLocksInput =
         sdTask != null && (sdTask.running || sdTask.awaitingPlan);
+    // The chat may also be answering without us reading along (it was opened
+    // again in the middle of an answer): it can be stopped just the same.
+    final isBusy =
+        isSending || (ref.watch(chatWorkingProvider) && !taskLocksInput);
+
+    final whatsAppMode = ref.watch(whatsAppChatModeProvider);
+    final queued = [
+      for (final q in ref.watch(queuedMessagesProvider))
+        if (q.chatId == sdChatId) q,
+    ];
 
     ref.listen(activeChatIdProvider, (prev, next) {
       final prevId = prev?.valueOrNull ?? '';
       final nextId = next.valueOrNull ?? '';
-      if (prevId != nextId) {
-        _controller.clear();
+      // No id yet, or none for a moment: what is typed stays where it is.
+      if (prevId != nextId && prevId.isNotEmpty && nextId.isNotEmpty) {
+        _switchDraft(prevId, nextId);
+        _watchQueue();
       }
+    });
+    ref.listen(incognitoProvider, (prev, next) {
+      if (prev == true && !next && !_draft.isEmpty) _privateText = _controller.text;
+      if (prev == null || prev == next) return;
+      // What waits was written for the mode that is being left. This runs inside a
+      // provider's listener, where no other provider may change.
+      Future.microtask(() {
+        if (!mounted) return;
+        _takeBackQueued();
+        if (prev && !next && !_draft.isEmpty) _privateText = _controller.text;
+      });
+    });
+
+    // A question that was to be asked again and could not be sent.
+    ref.listen(composerReturnProvider, (_, next) {
+      if (next == null) return;
+      final (chatId, draft) = next;
+      // This runs inside a provider's listener, where no other provider may change.
+      Future.microtask(() {
+        _restoreDraft(chatId, draft);
+        if (mounted) ref.read(composerReturnProvider.notifier).state = null;
+      });
     });
 
     // Starter text pushed from the welcome screen — fill the field and focus.
@@ -1312,6 +1504,11 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         // rebuilt from scratch, its text field lost the keyboard focus, and the
         // person had to click it again after typing "@".
         popup ?? const SizedBox.shrink(),
+        for (final waiting in queued)
+          _QueuedMessageRow(
+            text: waiting.text,
+            onCancel: () => _takeBackQueued(one: waiting),
+          ),
         // Image preview
         if (_pickedImagePath != null || _pickedImageBytes != null)
           Container(
@@ -1374,11 +1571,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   padding: EdgeInsets.zero,
                   constraints: BoxConstraints(),
                   color: MemoTheme.of(context).textDim,
-                  onPressed: () => setState(() {
-                    _pickedImagePath = null;
-                    _pickedImageBytes = null;
-                    _pickedFileName = null;
-                  }),
+                  onPressed: () => setState(_clearPicked),
                 ),
               ],
             ),
@@ -1439,6 +1632,9 @@ class _ChatInputState extends ConsumerState<ChatInput> {
             final whisperEnabled =
                 ref.watch(whisperEnabledProvider).valueOrNull ?? false;
             final recState = ref.watch(recordingProvider);
+            // A Claude Code / Codex chat never goes through Orchestra.
+            final orchestraHere = orchestraEnabled &&
+                (ref.watch(activeChatCLIProviderProvider).valueOrNull ?? '').isEmpty;
             final caps = resolveModelInputCapabilities(
               activeProvider:
                   ref.watch(activeProviderTypeProvider).valueOrNull ?? '',
@@ -1449,23 +1645,23 @@ class _ChatInputState extends ConsumerState<ChatInput> {
               localStatus: ref.watch(modelStatusOnceProvider).valueOrNull,
               localModels:
                   ref.watch(localModelsProvider).valueOrNull ?? const [],
-              orchestraEnabled: orchestraEnabled,
+              orchestraEnabled: orchestraHere,
             );
             final actions = <Widget>[
-              if (caps.supportsImages) ...[
+              if (caps.supportsImages || orchestraHere) ...[
                 _InputIconButton(
                   icon: Icons.image_outlined,
-                  tooltip: L10n.t('attach_image'),
-                  disabled: false,
+                  tooltip: L10n.t(orchestraHere ? 'orchestra_not_available' : 'attach_image'),
+                  disabled: orchestraHere,
                   onTap: () => _pickAttachment(FileType.image),
                 ),
                 const SizedBox(width: 4),
               ],
-              if (caps.supportsFiles) ...[
+              if (caps.supportsFiles || orchestraHere) ...[
                 _InputIconButton(
                   icon: Icons.attach_file,
-                  tooltip: L10n.t('attach_file'),
-                  disabled: false,
+                  tooltip: L10n.t(orchestraHere ? 'orchestra_not_available' : 'attach_file'),
+                  disabled: orchestraHere,
                   onTap: () => _pickAttachment(FileType.any),
                 ),
                 const SizedBox(width: 4),
@@ -1478,28 +1674,8 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                     : L10n.t('orchestra_toggle_off'),
                 disabled: false,
                 iconColor: orchestraEnabled ? MemoTheme.accent : null,
-                onTap: () async {
-                  if (orchestraEnabled) {
-                    // Already enabled → open config dialog
-                    _showOrchestraConfig();
-                  } else {
-                    // Toggle on with a single tap
-                    try {
-                      final api = ref.read(apiClientProvider);
-                      final current = await api.getOrchestraConfig();
-                      await api.updateOrchestraConfig(current.copyWith(enabled: true));
-                      ref.invalidate(orchestraConfigProvider);
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(L10n.t('orchestra_enable_failed', {'e': FriendlyError.describeGeneric(e)})),
-                          ),
-                        );
-                      }
-                    }
-                  }
-                },
+                onTap: () => switchOrchestra(context, ref, on: !orchestraEnabled),
+                onLongPress: _showOrchestraConfig,
               ),
               // Mic toggle for voice keyboard — shown only when Whisper STT is
               // enabled (or a capture/transcription is actively in flight).
@@ -1686,6 +1862,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                       // used to confirm a popup (see _tabConfirmedPopup); any other
                       // Tab is not claimed and keeps its normal focus traversal.
                       SingleActivator(LogicalKeyboardKey.tab): _PopupTabIntent(),
+                      SingleActivator(LogicalKeyboardKey.tab, shift: true): _AutoApproveIntent(),
                     },
                     child: Actions(
                       actions: {
@@ -1718,6 +1895,19 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                           isEnabledWhen: () => _tabConfirmedPopup,
                           onInvoke: (_) {
                             _tabConfirmedPopup = false;
+                            return null;
+                          },
+                        ),
+                        // Only here, and only where an agent answers: in any
+                        // other field Shift+Tab goes to the previous one.
+                        _AutoApproveIntent: _PopupCallbackAction<_AutoApproveIntent>(
+                          isEnabledWhen: () => !_isCLIChat && ref.read(agentEnabledProvider),
+                          onInvoke: (_) {
+                            switchAutoApprove(
+                              context,
+                              ref,
+                              on: !ref.read(agentAutoPermissionProvider),
+                            );
                             return null;
                           },
                         ),
@@ -1773,7 +1963,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   ));
 
             // ─── Send / Stop / Pause-task Button ──────
-            final showStop = isSending || taskLocksInput;
+            final showStop = isBusy || taskLocksInput;
             // Round in the designs whose bar is a rounded card.
             final sendRadius = BorderRadius.circular(
               switch (MemoTheme.design.messages) {
@@ -1781,14 +1971,16 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                 _ => MemoTheme.radiusSm,
               },
             );
-            final send = AnimatedContainer(
+            final sendOrStop = AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 child: Material(
                   color: showStop ? MemoTheme.red : MemoTheme.accent,
                   borderRadius: sendRadius,
                   child: InkWell(
-                    onTap: isSending
+                    onTap: isBusy
                         ? () {
+                              // Stopping is also the end of what waits.
+                              _takeBackQueued();
                               _whatsappStopped = true;
                               _whatsappCancelToken?.cancel();
                               ref
@@ -1808,7 +2000,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                       height: MemoTheme.design.shadows ? 42 : 36,
                       child: showStop
                           ? Icon(
-                              taskLocksInput && !isSending
+                              taskLocksInput && !isBusy
                                   ? Icons.pause_rounded
                                   : Icons.stop_rounded,
                               size: 22,
@@ -1823,6 +2015,28 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   ),
                 ),
               );
+
+            // While Memo answers, Enter lets the message wait. The keyboard of a
+            // phone has no such key, so there is a button too.
+            final send = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isBusy && !taskLocksInput && !whatsAppMode)
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _controller,
+                    builder: (context, value, _) => value.text.trim().isEmpty
+                        ? const SizedBox.shrink()
+                        : IconButton(
+                            key: const Key('queue_message'),
+                            tooltip: L10n.t('queued_send_later'),
+                            onPressed: _send,
+                            icon: const Icon(Icons.schedule_send_outlined, size: 20),
+                            color: MemoTheme.accent,
+                          ),
+                  ),
+                sendOrStop,
+              ],
+            );
 
             // New-chat screen: the text on top, then one row with the actions on the
             // left and the model picker + send on the right, at any width.
@@ -2000,10 +2214,14 @@ class _InputIconButton extends StatelessWidget {
   final bool disabled;
   final Color? iconColor;
 
+  /// Also the right mouse button.
+  final VoidCallback? onLongPress;
+
   const _InputIconButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.onLongPress,
     this.disabled = false,
     this.iconColor,
   });
@@ -2014,6 +2232,8 @@ class _InputIconButton extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: disabled ? null : onTap,
+        onLongPress: disabled ? null : onLongPress,
+        onSecondaryTap: disabled ? null : onLongPress,
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.all(8),
@@ -2254,6 +2474,47 @@ class _OpenRouterModelDialogState extends State<_OpenRouterModelDialog> {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A message that waits for the answer to finish, above the composer.
+class _QueuedMessageRow extends StatelessWidget {
+  const _QueuedMessageRow({required this.text, required this.onCancel});
+
+  final String text;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = MemoTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Row(
+        children: [
+          Icon(Icons.schedule, size: 14, color: c.textMuted),
+          const SizedBox(width: 6),
+          Text(
+            L10n.t('queued_label'),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textMuted),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text.replaceAll('\n', ' '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: c.textMain),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 16),
+            color: c.textMuted,
+            tooltip: L10n.t('queued_cancel'),
+            onPressed: onCancel,
           ),
         ],
       ),

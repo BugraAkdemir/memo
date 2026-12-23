@@ -1,3 +1,5 @@
+import 'provider_config.dart';
+
 /// Orchestra mode configuration — mirrors Go `orchestra.OrchestraConfig`
 class OrchestraConfig {
   final bool enabled;
@@ -30,6 +32,18 @@ class OrchestraConfig {
       'chief_model': chiefModel,
       'roles': roles.map((r) => r.toJson()).toList(),
     };
+  }
+
+  /// Whether the chief and every role that is on have a model that can be used:
+  /// the local one, or one of a provider that is set up. Like the server, a
+  /// provider is found by its name, or by its type.
+  bool isReady(List<ProviderConfig> providers) {
+    bool usable(String provider, String model) =>
+        model.isNotEmpty &&
+        (provider == 'local' ||
+            providers.any((p) => p.enabled && (p.name == provider || p.type == provider)));
+    return usable(chiefType, chiefModel) &&
+        roles.where((r) => r.enabled).every((r) => usable(r.modelType, r.modelName));
   }
 
   OrchestraConfig copyWith({

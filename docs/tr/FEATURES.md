@@ -109,10 +109,16 @@ Ayarlar › Hafıza, Memo'nun senin hakkında bildikleriyle açılır; en üstte
 - **Düşünme Durumu**: İlk token gelmeden önce görsel geri bildirim sağlayan nabız atan bir "Memo düşünüyor..." durumu.
 - **İmleç Arayüzü**: Stream'i takip eden yanıp sönen terminal-tarzı bir imleç (`▊`).
 - **Asla donmuş görünmez (v4.6.0)**: bir tur sürerken altta, geçerli evreyi ve her saniye ilerleyen bir süreyi gösteren bir ilerleme satırı durur ("Model düşünüyor · 0:45") ve bir araç bittikten sonra da hareket etmeye devam eder. 30 saniye boyunca hiçbir şey gelmezse turuncu bir "sunucudan haber yok" uyarısına döner. Backend, sessiz kaldığı her 10 saniyede bir `heartbeat` parçası gönderir; böylece uzun, sessiz bir düşünme evresi kopmuş bağlantı sanılmaz.
-- **Uzunlukla değil sessizlikle biter (v4.6.0)**: düz bir sohbet cevabı yalnızca hiçbir şey gelmeden 300 saniye geçince (ilk kelimeyi beklemek dahil) ya da 30 dakikalık bir güvenlik sınırında kesilir — hâlâ akan uzun cevapları kesip "durduruldu" diye kaydeden sabit 300 sn toplam sınırıyla değil. Zaman aşımı olarak işaretlenir ve o ana kadar gelen metin saklanır. Ajan turları kendi 1200 sn bütçesini korur.
+- **Cevap, sohbetine aittir**: başka bir sohbet aç, telefonu kilitle ya da Wi-Fi'ı kaybet, Memo yazmaya devam eder; sohbet çalıştığını gösterir, geri döndüğünde cevabın tamamı oradadır. Bu sırada sorulan izin sorusu 10 dakikaya kadar bekler ve sohbeti açınca gösterilir. Bir cevabı yalnızca durdur düğmesi bitirir (Claude Code / Codex sohbetlerinde de). Gizli Mod cevapları bağlantılarıyla birlikte biter, çünkü onlardan hiçbir şey kaydedilmez.
+- **Yeniden sor**: en yeni cevabın altındaki "Tekrar dene" (hata vermiş ya da durdurulmuş olsa da) onun yerine yenisini yazdırır. Eski bir soruyu düzenleyip "Kaydet ve gönder" dersen düzeltilmiş soru yanıtlanır; ondan sonrası silinir ve pencere bunu söyler. Resim ya da belge sorusuyla birlikte yeniden gider. Her cevapta, telefonda da, kopyala düğmesi vardır.
+- **Cevapta hangi hafızalar kullanılmış, gör**: cevabın altındaki beyin simgesine dokun; o cevabın arkasındaki hafızaları tarihleriyle oku, yanlışı orada düzelt ya da unuttur. Her mesajın menüsündeki "Bunu hatırla" o mesajı hafızaya kaydeder.
+- **Memo yazarken sen de yaz**: Enter sonraki mesajı sıraya koyar; cevap bitince gönderilir, o ana kadar geri alınabilir.
+- **Uzunlukla değil sessizlikle biter (v4.6.0)**: düz bir sohbet cevabı yalnızca hiçbir şey gelmeden 300 saniye geçince (ilk kelimeyi beklemek dahil) ya da 30 dakikalık bir güvenlik sınırında kesilir — hâlâ akan uzun cevapları kesip "durduruldu" diye kaydeden sabit 300 sn toplam sınırıyla değil. Zaman aşımı olarak işaretlenir ve o ana kadar gelen metin saklanır. Ajan turlarının kendi süre sınırı vardır (20 dakika, Kod Modu'nda üç katı; Ayarlar › Genel, 0 = sınırsız); sınıra ulaşan tur yaptığını korur ve bunu söyler.
 - **Bağlam halkası (v4.6.0)**: sohbetin altındaki motor şeridinde bir halka, modelin bağlam penceresinin ne kadar dolu olduğunu gösterir (sıkıştırma noktasına yaklaştıkça turuncu, sonra kırmızı); tıklayınca kullanılan / pencere, parçalı bir çubuk, mesajlar, özetlenmiş eski konuşma, sistem istemi, hafıza, skill'ler, araç tanımları ve yeni mesaj için birer satır, boş alan ve otomatik sıkıştırma payı — ve bir Abonelikler modelinde hesabın kullanım sayaçları (Codex/Claude için 5 saatlik oturum ve haftalık, Antigravity için modelin kendi rakamı) yenilenme süresiyle birlikte — içeren bir pencere açılır. Boyut, sağlayıcı bildirdiyse onun istem + cevap token sayısıdır (parçalar ona oranlanır), yoksa `~` tahmini. `GET /api/context`.
 - **Her sağlayıcıda %90'da otomatik sıkıştırma (v4.6.0)**: tüm istem — sistem istemi, araç şeması, geçmiş ve yeni mesaj — modelin gerçek penceresinin `CompactThresholdPct` (varsayılan 90; kayıtlı 60 taşınır) oranına ulaşınca ya da sağlayıcının önceki turdaki kendi sayısı zaten oradaysa, geçmişin en eski ~%60'ı tek bir özet mesaja sıkıştırılır, kalanı olduğu gibi durur. Yerel, API ve Abonelikler modellerinde aynı kural (Minimal Mod atlar: Memo'nun kendi model çağrısı yapmama sözü var). Ajan araç şeması artık API turlarında da geçmişin payından düşülüyor.
 - **Okunabilir sağlayıcı hataları (v4.6.0)**: başarısız bir istek, `⚠️ [custom] status 400: … request ID …` yerine arayüz dilinde bir cümleyle ve küçük bir HTTP etiketiyle anlatılır — güvenlik reddi, biten kullanım hakkı, hız sınırı, yanlış/süresi dolmuş anahtar (Abonelikler: "yeniden giriş yap"), yasak, bilinmeyen model, fazla uzun konuşma, zaman aşımı, çöken sağlayıcı, ağ yok, diğer retler. Bir hatanın insanın okuduğu şeye dönüştüğü yerde uygulanır (SSE parçası ve kaydedilen mesaj); böylece kota kartı, görev döngüsü ve yeniden denemeler ham metni görmeye devam eder; ham metin günlüğe yazılır.
+- **Bir sohbeti yeniden bulmak**: liste günlere göre gruplanır, sohbetler üste sabitlenebilir, arama kutusu başlıkları ve mesajların içindeki kelimeleri bulur. Silinen bir sohbet altı saniye boyunca geri getirilebilir.
+- **Komut paleti**: Ctrl+K (Mac'te Cmd+K) ya da menüdeki "Ara ve komutlar" bir sohbeti, ayar sayfasını ya da komutu bulur: yeni sohbet, Gizli Mod, başka model, başka tasarım, açık ya da koyu.
 - **Hâlâ çalışan diğer sohbetler** kenar çubuğunda aynı küçük döneni (ve bir "az önce bitti" işaretini) gösterir — arka plan görevleri, WhatsApp/Telegram cevapları ve ikinci bir tarayıcı sekmesi dahil.
 - **Sohbetteki görseller** sunucuda saklanır ve sunucu üzerinden yüklenir; yalnızca sunucunun yanındaki masaüstü uygulamada değil, web sürümünde ve telefonlarda da görünür.
 
@@ -221,6 +227,7 @@ Memo, tam bilgisayar kontrolüne sahip bir yapay zeka ajanı olarak davranır:
 - **Değişen dosyalar kartı:** dosya değiştiren bir yanıt, değişen dosyaların listesiyle biter (eklenen ve silinen satırlar); farklar bir dokunuşla açılır, hepsi ya da tek dosya geri alınabilir.
 - **Geri alma sohbete aittir:** dosyanın adını söyler ve önce sorar, sonradan değişmiş bir dosyanın üzerine asla yazmaz (ikisini de saklayabilirsin), silinen dosya ve klasörleri de geri getirir. Kabuk komutlarını kapsamaz.
 - **6 Politika Tipi:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever.
+- **Oto-onay:** ajan, sen kapatana kadar bütün sohbetlerde sormadan çalışır. Açılmadan önce uygulama bir kez daha sorar (sohbet menüsü ya da mesaj kutusunda Shift+Tab); etiketine dokununca kapanır.
 - **Oturum Kalıcılığı:** İzinler `data/permissions.json`'da saklanır.
 - **Argüman Hash'leme:** İzin eşleştirme için SHA-256 hash'leme.
 
@@ -301,6 +308,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 ### Frontend Kontrolleri
 - **Ayarlar Sekmesi:** Aç/kapa, şef modeli yapılandır, rollere model ata.
 - **Yapılandırma Dialog'u:** Model seçimi, sistem promptu düzenleme, özel rol desteğiyle rol editörü.
+- **Mesaj kutusundaki düğme:** ilk dokunuş Orchestra'nın ne yaptığını ve her mesajın birkaç model çağrısı yaptığını söyler; açıkken bir dokunuş hemen kapatır (Geri al ile), uzun basış ya da sağ tık ayarları açar
 - **Slash Komutu:** `/orchestra on`, `/orchestra off`, `/orchestra config`, `/orchestra status`.
 
 ---
@@ -312,7 +320,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - **Base64 İşleme**: Yerel, güvenli görsel encoding.
 
 ### Dosya Bağlamlaştırma
-- **Belge İndeksleme**: Belirli bir görev için yapay zekaya anında devasa bağlam vermek üzere kod dosyaları (.go, .js, .py) ya da belgeler (.md, .txt) ekleyin.
+- **Sohbette belgeler**: PDF, Word (.docx) ya da herhangi bir metin/kod dosyası (.md, .txt, .csv, .json, .go, .py …) ekleyin. Memo metnini okur, dosya o sohbetin sonraki sorularında da elinin altında kalır ve sohbetle birlikte silinir. Belge modelin bir seferde alabileceğinden uzunsa sohbet ne kadarının okunduğunu söyler. Taranmış PDF'te metin yoktur: sayfaları resim olarak ekleyin.
 
 ### Yerel STT (Konuşma-Metin)
 - **Çevrimdışı Transkripsiyon**: Uygulama içinde doğrudan sesli mesaj kaydedin.

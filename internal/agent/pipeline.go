@@ -682,7 +682,7 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 					}
 
 					reqID := generateID()
-					ev := permissionEvent(reqID, toolDef, args, basePath, preview, risk)
+					ev := permissionEvent(ctx, reqID, toolDef, args, basePath, preview, risk)
 					onEvent(ev)
 
 					policy, err := permissionWaitFn(reqID, ev)

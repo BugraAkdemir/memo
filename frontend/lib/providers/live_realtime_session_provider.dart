@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -128,6 +128,12 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
   int _generation = 0;
   bool _micMuted = false;
 
+  /// The chat the conversation was started in and whether it was started in
+  /// Incognito. Both are fixed for the whole conversation: another chat may be
+  /// opened, here or on another device, while it goes on.
+  String _chatId = '';
+  bool _private = false;
+
   bool get isActive =>
       state.status == LiveRealtimeSessionStatus.connecting || state.status == LiveRealtimeSessionStatus.connected;
 
@@ -155,6 +161,7 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
 
     final myGeneration = ++_generation;
     _micMuted = false; // every fresh session starts with the mic live
+    beginTranscript();
     state = const LiveRealtimeSessionState(status: LiveRealtimeSessionStatus.connecting);
     try {
       final baseUrl = _ref.read(apiClientProvider).baseUrl;
@@ -249,6 +256,40 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
     }
   }
 
+  @visibleForTesting
+  void beginTranscript() {
+    _chatId = _ref.read(activeChatIdProvider).valueOrNull ?? '';
+    _private = _ref.read(incognitoProvider);
+  }
+
+  /// Shows one line of the live conversation and saves it in the chat the
+  /// conversation belongs to — nowhere, when it was started in Incognito.
+  ///
+  /// messagesProvider.addMessage() alone only updates in-memory client state:
+  /// found live, it looked permanent but vanished on a chat switch or app
+  /// restart, since nothing had ever told the backend about it. Saving is
+  /// best-effort: a transient network hiccup must not interrupt the live
+  /// conversation the user is in the middle of.
+  void recordLine(String role, String text) {
+    if ((_ref.read(activeChatIdProvider).valueOrNull ?? '') == _chatId &&
+        _ref.read(incognitoProvider) == _private) {
+      _ref.read(messagesProvider.notifier).addMessage(
+            ChatMessage(
+              role: role,
+              content: text,
+              timestamp: DateTime.now().toIso8601String(),
+              localOnly: _private,
+            ),
+          );
+    }
+    if (_private) return;
+    unawaited(
+      _ref.read(apiClientProvider).appendMessage(role, text, chatId: _chatId).catchError((Object e) {
+        debugPrint('live realtime: failed to persist transcript message: $e');
+      }),
+    );
+  }
+
   void _handleControlFrame(String raw) {
     try {
       final frame = LiveModeSessionControlFrame.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -273,24 +314,7 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
         // bubbles stay in the chat's history permanently once added, not
         // cleared when the session ends — see docs/plans/PLAN_live_mode_v2.md's
         // follow-up plan.
-        final role = frame.role == 'model' ? 'assistant' : 'user';
-        _ref.read(messagesProvider.notifier).addMessage(
-              ChatMessage(role: role, content: frame.transcript!, timestamp: DateTime.now().toIso8601String()),
-            );
-        // The addMessage() above alone only updates in-memory client state
-        // — found live: it looked permanent but vanished on a chat switch
-        // or app restart, since nothing had ever told the backend about it
-        // (unlike e.g. chat_input.dart's WhatsApp bubbles, whose real
-        // persistence comes from the actual network call to the backend,
-        // not the optimistic local echo). This is the real persistence
-        // half. Best-effort/fire-and-forget: a transient network hiccup
-        // here shouldn't interrupt the live conversation the user is in
-        // the middle of.
-        unawaited(
-          _ref.read(apiClientProvider).appendMessage(role, frame.transcript!).catchError((Object e) {
-            debugPrint('live realtime: failed to persist transcript message: $e');
-          }),
-        );
+        recordLine(frame.role == 'model' ? 'assistant' : 'user', frame.transcript!);
       }
       // function_call frames: no UI consumer (the backend resolves
       // function calls and voice-based permission prompting itself — see
@@ -336,8 +360,8 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
   /// the live model actually receive it — requested by the user alongside
   /// the rest of this session's Live Mode work. chat_input.dart is the one
   /// caller: it also mirrors the text into the chat as a normal user
-  /// bubble via messagesProvider.addMessage()/appendMessage(), the same
-  /// display+persistence path a spoken transcript goes through.
+  /// bubble via [recordLine], the same display+persistence path a spoken
+  /// transcript goes through.
   void injectText(String text) {
     _channel?.sink.add(jsonEncode({'type': 'inject_text', 'text': text}));
   }

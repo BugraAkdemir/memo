@@ -2,11 +2,8 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"memo/internal/logx"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +12,7 @@ import (
 	"memo/internal/agent/tools"
 	"memo/internal/api"
 	"memo/internal/identity"
+	"memo/internal/memory"
 	moodpkg "memo/internal/mood"
 	"memo/internal/taskloop"
 )
@@ -84,7 +82,10 @@ func (a *App) ToggleIncognito(enabled bool) {
 	a.incognitoMu.Lock()
 	a.isIncognito = enabled
 	a.incognitoMessages = nil
+	a.incognitoSession++
 	a.incognitoMu.Unlock()
+	// The conversation is gone, and with it the only place an answer could go.
+	a.chatTurns.stop(privateTurnChat, errTurnStopped)
 	if enabled {
 		logx.Info("Entered Incognito Mode")
 	} else {
@@ -92,26 +93,28 @@ func (a *App) ToggleIncognito(enabled bool) {
 	}
 }
 
-func (a *App) handleIncognito(userMsg string, b64 string) string {
+// handleIncognito answers one private message. ctx carries the privacy decision
+// (withPrivacyDecided).
+func (a *App) handleIncognito(ctx context.Context, userMsg string, b64 string) string {
 	if a.GetActiveProvider() == AutoRouteProvider {
-		return drainToReplyWith(a.handleIncognitoStream(context.Background(), userMsg, b64), a.FriendlyError)
+		return drainToReplyWith(a.handleIncognitoStream(ctx, userMsg, b64), a.FriendlyError)
 	}
-	a.incognitoMu.Lock()
-	if b64 != "" {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewMultimodalMessage("user", userMsg, b64))
+	msgs := a.beginIncognitoTurn(ctx, incognitoUserMessage(userMsg, b64))
+
+	reply := a.callLLM(ctx, msgs, categoryChat)
+	if isLLMErrorReply(reply) {
+		a.endIncognitoTurn(ctx, "")
 	} else {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("user", userMsg))
+		a.endIncognitoTurn(ctx, reply)
 	}
-	msgs := []api.Message{api.NewTextMessage("system", a.cfg.Identity.IncognitoPrompt)}
-	msgs = append(msgs, a.incognitoMessages...)
-	a.incognitoMu.Unlock()
-
-	reply := a.callLLM(context.Background(), msgs, categoryChat)
-
-	a.incognitoMu.Lock()
-	a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("assistant", reply))
-	a.incognitoMu.Unlock()
 	return reply
+}
+
+func incognitoUserMessage(userMsg, b64 string) api.Message {
+	if b64 != "" {
+		return api.NewMultimodalMessage("user", userMsg, b64)
+	}
+	return api.NewTextMessage("user", userMsg)
 }
 
 // drainToReply collapses a stream started via a.streamMu-guarded routing
@@ -186,11 +189,9 @@ func drainToReplyWith(ch <-chan api.StreamChunk, friendly func(string) string) s
 // gone, not just moved.
 func (a *App) SendMessage(userMsg string) string {
 	logx.Printf(">> SendMessage: %q", userMsg)
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		return a.handleIncognito(userMsg, "")
+	ctx := a.withPrivacyDecided(context.Background())
+	if isPrivateTurn(ctx) {
+		return a.handleIncognito(ctx, userMsg, "")
 	}
 
 	sm := a.getSessionManager()
@@ -213,7 +214,7 @@ func (a *App) SendMessage(userMsg string) string {
 	// Flutter agent screen does not force on when you switch back into an
 	// existing agent chat.
 	forceAgent := sm != nil && sm.IsAgentChat(chatID)
-	ch := a.sendMessageStreamCore(context.Background(), chatID, userMsg, forceAgent)
+	ch := a.sendMessageStreamCore(ctx, chatID, userMsg, forceAgent)
 	return drainToReplyWith(ch, a.FriendlyError)
 }
 
@@ -234,10 +235,8 @@ func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.
 		return ch
 	}
 
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
+	ctx = a.withPrivacyDecided(ctx)
+	if isPrivateTurn(ctx) {
 		if !a.streamMu.TryLock() {
 			errCh := make(chan api.StreamChunk, 1)
 			errCh <- api.StreamChunk{Error: a.busyNotice(), Done: true}
@@ -299,9 +298,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// persisted state, and checkAmbientNudgeOutcome would persist a
 	// confidence adjustment back to it — both are exactly the kind of
 	// cross-session leakage Incognito Mode promises not to have.
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
+	incog := isPrivateTurn(ctx)
 
 	// Code Mode suppresses every Memo-initiated side call and injection, the
 	// proactive nudge (and its LLM call) included.
@@ -629,7 +626,17 @@ func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string,
 	if ctx, answered = a.memoryRequestForTurn(ctx, chatID, userMsg); answered != nil {
 		return answered
 	}
-	a.observerRecorder.RecordMessage(userMsg)
+	return a.sendTurn(ctx, chatID, userMsg, forceAgent, nil)
+}
+
+// sendTurn is sendMessageStreamCore for a message that may carry a picture or a
+// document (att, nil without one). One path for all of them: a picture used to
+// skip the Code Mode setup and the tools of a project chat, so "fix this" with a
+// screenshot was answered by a model that could not touch a file.
+func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent bool, att *turnAttachment) <-chan api.StreamChunk {
+	if strings.TrimSpace(userMsg) != "" {
+		a.observerRecorder.RecordMessage(userMsg)
+	}
 
 	// Code Mode: a coding-tuned preset resolved per chat. Attached to ctx here
 	// so buildMessagesForSession / routeStream / finishStream can all consult
@@ -662,14 +669,22 @@ func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string,
 	// Intent extraction (calendar/habit detection) can fire its own LLM call
 	// on the shared local inference slot, competing with this turn's reply.
 	// Minimal Mode and Code Mode both promise "no Memo-initiated side work".
-	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode {
+	if (a.identity == nil || !a.identity.GetMinimalMode()) && !codeMode && att == nil {
 		goRecover("processMessageIntent", func() { a.processMessageIntent(userMsg, "chat", "", time.Now()) })
 	}
 
 	sm := a.getSessionManager()
-	var memUsed int
+	var images []string
+	if att != nil {
+		if att.isPicture() {
+			images = []string{att.dataURL()}
+		} else {
+			ctx = withDocument(ctx, att.fitDocument(a.documentTokens(ctx)))
+		}
+	}
+	var memUsed []memory.MemoryResult
 	var routeErr error
-	ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, false, forceAgent)
+	ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, len(images) > 0, forceAgent)
 	if routeErr != nil {
 		return a.subscriptionTextRouteError(ctx, routeErr, userMsg, chatID)
 	}
@@ -677,8 +692,11 @@ func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string,
 	// is built, so the turn it was called in already carries its instructions.
 	var skillUses []skillUse
 	ctx, skillUses = a.skillsForTurn(ctx, chatID, userMsg)
-	messages := a.buildMessagesForSession(ctx, chatID, userMsg, nil, &memUsed)
-	if sm != nil {
+	messages := a.buildMessagesForSession(ctx, chatID, userMsg, images, &memUsed)
+	imagePath, filePath := "", ""
+	if att != nil {
+		imagePath, filePath = att.save(sm, chatID, userMsg)
+	} else if sm != nil {
 		sm.AddMessageToSession(chatID, "user", userMsg, "", "")
 	}
 	// Carried via ctx (rather than adding a parameter to routeStream/
@@ -686,14 +704,14 @@ func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string,
 	// unchanged) so finishStream can pick it up and attach it to the
 	// saved assistant reply without every intermediate function needing
 	// to know or forward it — see memoryUsedCtxKey's doc comment.
-	if memUsed > 0 {
+	if len(memUsed) > 0 {
 		ctx = context.WithValue(ctx, memoryUsedCtxKey{}, memUsed)
 	}
 
-	inner := a.routeStream(ctx, messages, userMsg, "", "", chatID, forceAgent)
+	inner := a.routeStream(ctx, messages, userMsg, imagePath, filePath, chatID, forceAgent)
 	// "Using skill X" goes out ahead of everything else the turn streams.
 	inner = prependChunks(ctx, inner, skillNoticeChunks(skillUses))
-	if memUsed <= 0 {
+	if len(memUsed) == 0 {
 		return inner
 	}
 	// A live counterpart to the ctx-carried value above: that one only
@@ -707,323 +725,22 @@ func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string,
 	go func() {
 		defer close(out)
 		defer recoverPanic("sendMessageStreamCore/memory_used")
-		trySend(ctx, out, api.StreamChunk{FinishReason: "memory_used", Content: strconv.Itoa(memUsed)})
+		trySend(ctx, out, api.StreamChunk{FinishReason: "memory_used", Content: strconv.Itoa(len(memUsed))})
 		forwardStream(ctx, inner, out)
 	}()
 	return out
 }
 
-// SendMessageWithImageStream sends a user message together with an image file.
-func (a *App) SendMessageWithImageStream(ctx context.Context, userMsg string, imagePath string) <-chan api.StreamChunk {
-	logx.Printf(">> VisionStream: %q with image %s", userMsg, imagePath)
-
-	imgData, err := readImageFile(imagePath)
-	if err != nil {
-		ch := make(chan api.StreamChunk, 1)
-		ch <- api.StreamChunk{Error: "⚠️ Cannot read image: " + err.Error(), Done: true}
-		close(ch)
-		return ch
-	}
-	return a.SendMessageWithImageDataStream(ctx, userMsg, imagePath, imgData)
-}
-
-// SendMessageWithImageDataStream is SendMessageWithImageStream for a picture that
-// is already in memory — the upload handlers use it so a picture a person sends
-// never touches the disk in the clear (not even in the OS temp directory for the
-// length of the turn): the only copy written is the sealed one persistChatImage
-// keeps. name is the uploaded file's name (its extension names the stored copy).
-func (a *App) SendMessageWithImageDataStream(ctx context.Context, userMsg string, name string, imgData []byte) <-chan api.StreamChunk {
-	imagePath := name
-	mime := detectMime(imagePath, imgData)
-	b64 := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(imgData)
-
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		if !a.streamMu.TryLock() {
-			return busyStreamChan(a.busyNotice())
-		}
-		innerCh := a.handleIncognitoStream(ctx, userMsg, b64)
-		out := make(chan api.StreamChunk, 128)
-		go func() {
-			defer close(out)
-			defer a.streamMu.Unlock()
-			defer recoverPanic("forwardStream")
-			forwardStream(ctx, innerCh, out)
-		}()
-		return out
-	}
-
-	// Captured once, up front — see the matching comment in
-	// sendMessageStreamInner (BUG-H1).
-	sm := a.getSessionManager()
-	var chatID string
-	if sm != nil {
-		chatID = sm.GetActiveID()
-	}
-
-	start := func(ctx context.Context) <-chan api.StreamChunk {
-		release, ok := a.lockAttachmentChatStream(ctx, chatID)
-		if !ok {
-			return busyStreamChan(a.busyNotice())
-		}
-
-		innerCh, ok := a.runLockedAutoRouteSetup(ctx, "SendMessageWithImageStream/setup", release, func() <-chan api.StreamChunk {
-			// buildMessagesForSession (not a hand-rolled system+history+user list) so
-			// image messages get the same mood directive, web search context, and
-			// token-aware history truncation as plain text ones — the manual
-			// construction this replaced skipped all three (BUG-QL5).
-			var routeErr error
-			ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, true, false)
-			if routeErr != nil {
-				return a.subscriptionTextRouteError(ctx, routeErr, userMsg, chatID)
-			}
-			msgs := a.buildMessagesForSession(ctx, chatID, userMsg, []string{b64}, nil)
-			stored := persistChatImage(imagePath, imgData)
-			if sm != nil {
-				sm.AddMessageToSession(chatID, "user", userMsg, stored, "")
-			}
-			return a.routeStream(ctx, msgs, userMsg, stored, "", chatID, false)
-		})
-		if !ok {
-			return busyStreamChan(a.busyNotice())
-		}
-
-		out := make(chan api.StreamChunk, 128)
-		go func() {
-			defer close(out)
-			defer release()
-			defer recoverPanic("forwardStream")
-			forwardStreamReleasing(ctx, innerCh, out, release)
-		}()
-		return out
-	}
-	if a.chatSubAgents != nil {
-		// The caller may release/reuse its upload buffer once this returns.
-		// Preserve the exact picture encoded above until the queued turn persists it.
-		imgData = append([]byte(nil), imgData...)
-		return a.queueChatStream(ctx, chatID, start)
-	}
-	return start(ctx)
-}
-
-// SendMessageWithFileStream attaches a file's content to the message.
-func (a *App) SendMessageWithFileStream(ctx context.Context, userMsg string, filePath string) <-chan api.StreamChunk {
-	logx.Printf(">> FileStream: %q with %s", userMsg, filePath)
-
-	content, err := os.ReadFile(filePath)
-	if err != nil {
-		ch := make(chan api.StreamChunk, 1)
-		ch <- api.StreamChunk{Error: "⚠️ Cannot read file: " + err.Error(), Done: true}
-		close(ch)
-		return ch
-	}
-
-	fileName := filepath.Base(filePath)
-	fileContent := string(content)
-	if len(fileContent) > 10000 {
-		fileContent = fileContent[:10000] + "\n\n... (truncated, file too large)"
-	}
-
-	combined := fmt.Sprintf("%s\n\n--- File: %s ---\n%s", userMsg, fileName, fileContent)
-
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		if !a.streamMu.TryLock() {
-			return busyStreamChan(a.busyNotice())
-		}
-		innerCh := a.handleIncognitoStream(ctx, combined, "")
-		out := make(chan api.StreamChunk, 128)
-		go func() {
-			defer close(out)
-			defer a.streamMu.Unlock()
-			defer recoverPanic("forwardStream")
-			forwardStream(ctx, innerCh, out)
-		}()
-		return out
-	}
-
-	// Captured once, up front — see the matching comment in
-	// sendMessageStreamInner (BUG-H1).
-	sm := a.getSessionManager()
-	var chatID string
-	if sm != nil {
-		chatID = sm.GetActiveID()
-	}
-
-	start := func(ctx context.Context) <-chan api.StreamChunk {
-		release, ok := a.lockAttachmentChatStream(ctx, chatID)
-		if !ok {
-			return busyStreamChan(a.busyNotice())
-		}
-
-		innerCh, ok := a.runLockedAutoRouteSetup(ctx, "SendMessageWithFileStream/setup", release, func() <-chan api.StreamChunk {
-			var routeErr error
-			ctx, routeErr = a.prepareAutoRoute(ctx, chatID, combined, false, false)
-			if routeErr != nil {
-				return a.subscriptionTextRouteError(ctx, routeErr, combined, chatID)
-			}
-			messages := a.buildMessagesForSession(ctx, chatID, combined, nil, nil)
-			if sm != nil {
-				sm.AddMessageToSession(chatID, "user", userMsg, "", filePath)
-			}
-			return a.routeStream(ctx, messages, userMsg, "", filePath, chatID, false)
-		})
-		if !ok {
-			return busyStreamChan(a.busyNotice())
-		}
-
-		out := make(chan api.StreamChunk, 128)
-		go func() {
-			defer close(out)
-			defer release()
-			defer recoverPanic("forwardStream")
-			forwardStreamReleasing(ctx, innerCh, out, release)
-		}()
-		return out
-	}
-	if a.chatSubAgents != nil {
-		return a.queueChatStream(ctx, chatID, start)
-	}
-	return start(ctx)
-}
-
+// handleIncognitoStream is handleIncognito as a stream.
 func (a *App) handleIncognitoStream(ctx context.Context, userMsg string, b64 string) <-chan api.StreamChunk {
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, "", userMsg, b64 != "", false)
 	if routeErr != nil {
 		return a.subscriptionTextRouteError(ctx, routeErr, userMsg, "")
 	}
-	a.incognitoMu.Lock()
-	if b64 != "" {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewMultimodalMessage("user", userMsg, b64))
-	} else {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("user", userMsg))
-	}
-	msgs := []api.Message{api.NewTextMessage("system", a.cfg.Identity.IncognitoPrompt)}
-	msgs = append(msgs, a.incognitoMessages...)
-	a.incognitoMu.Unlock()
+	msgs := a.beginIncognitoTurn(ctx, incognitoUserMessage(withDocumentText(ctx, userMsg), b64))
 
 	return a.relayModelRoute(ctx, activityRelay(a.callLLMStream(ctx, msgs, userMsg, "", "", "")))
-}
-
-// SendMessageWithImage sends a vision message (non-streaming). Same
-// SendMessageStream/routeStream routing as SendMessage — see its doc
-// comment for why this replaced a direct callLLM call (this function had
-// the identical agent-skipping bug).
-func (a *App) SendMessageWithImage(userMsg string, imagePath string) string {
-	logx.Printf(">> Vision: %q with image %s", userMsg, imagePath)
-
-	imgData, err := readImageFile(imagePath)
-	if err != nil {
-		return "⚠️ Cannot read image: " + err.Error()
-	}
-	return a.SendMessageWithImageData(userMsg, imagePath, imgData)
-}
-
-// SendMessageWithImageData is SendMessageWithImage for a picture already in memory
-// (see SendMessageWithImageDataStream for why).
-func (a *App) SendMessageWithImageData(userMsg string, name string, imgData []byte) string {
-	imagePath := name
-	mime := detectMime(imagePath, imgData)
-	b64 := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(imgData)
-
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		return a.handleIncognito(userMsg, b64)
-	}
-
-	sm := a.getSessionManager()
-	var chatID string
-	if sm != nil {
-		chatID = sm.GetActiveID()
-	}
-
-	release, ok := a.lockChatStream(chatID)
-	if !ok {
-		return a.busyNotice()
-	}
-	defer release()
-
-	ctx, routeErr := a.prepareAutoRoute(context.Background(), chatID, userMsg, true, false)
-	if routeErr != nil {
-		return "⚠️ " + routeErr.Error()
-	}
-	msgs := a.buildMessagesForSession(ctx, chatID, userMsg, []string{b64}, nil)
-	stored := persistChatImage(imagePath, imgData)
-	if sm != nil {
-		sm.AddMessageToSession(chatID, "user", userMsg, stored, "")
-	}
-
-	ch := a.routeStream(ctx, msgs, userMsg, stored, "", chatID, false)
-	reply := drainToReplyWith(ch, a.FriendlyError)
-
-	// Cosmetic only: finishStream (inside the drain above) already recorded
-	// the raw reply to session history/memory before this substitution runs,
-	// same trade-off the streaming vision path (SendMessageWithImageStream)
-	// already has — it never had this substitution at all.
-	if strings.Contains(reply, "image input is not supported") || strings.Contains(reply, "mmproj") {
-		reply = a.t("⚠️ Bu model görsel/resim desteklemiyor. Resim gönderebilmek için vision destekli bir model kullanmalısınız (örn: LLaVA, BakLLaVA, Llama Vision gibi).", "⚠️ This model does not support image input. Use a vision-capable model to send images (e.g. LLaVA, BakLLaVA, Llama Vision).")
-	}
-	return reply
-}
-
-// SendMessageWithFile sends a file-attached message (non-streaming). Same
-// SendMessageStream/routeStream routing as SendMessage — see its doc
-// comment for why this replaced a direct callLLM call (this function had
-// the identical agent-skipping bug).
-func (a *App) SendMessageWithFile(userMsg string, filePath string) string {
-	logx.Printf(">> File: %q with %s", userMsg, filePath)
-
-	content, err := os.ReadFile(filePath)
-	if err != nil {
-		return "⚠️ Cannot read file: " + err.Error()
-	}
-
-	fileName := filepath.Base(filePath)
-	fileContent := string(content)
-
-	if len(fileContent) > 10000 {
-		fileContent = fileContent[:10000] + "\n\n... (truncated, file too large)"
-	}
-
-	combined := fmt.Sprintf("%s\n\n--- File: %s ---\n%s", userMsg, fileName, fileContent)
-
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		return a.handleIncognito(combined, "")
-	}
-
-	sm := a.getSessionManager()
-	var chatID string
-	if sm != nil {
-		chatID = sm.GetActiveID()
-	}
-
-	release, ok := a.lockChatStream(chatID)
-	if !ok {
-		return a.busyNotice()
-	}
-	defer release()
-
-	ctx, routeErr := a.prepareAutoRoute(context.Background(), chatID, combined, false, false)
-	if routeErr != nil {
-		return "⚠️ " + routeErr.Error()
-	}
-	messages := a.buildMessagesForSession(ctx, chatID, combined, nil, nil)
-	if sm != nil {
-		sm.AddMessageToSession(chatID, "user", userMsg, "", filePath)
-	}
-
-	ch := a.routeStream(ctx, messages, userMsg, "", filePath, chatID, false)
-	return drainToReplyWith(ch, a.FriendlyError)
 }
 
 // updateMoodAsync duygu skorunu arka planda asenkron günceller.

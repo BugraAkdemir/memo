@@ -54,7 +54,7 @@ class RecordingNotifier extends StateNotifier<RecordingState> {
     } catch (e) {
       debugPrint('recording: start error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Kayıt başlatılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('recording_start_failed', {'e': FriendlyError.describeGeneric(e)});
       state = RecordingState.idle;
       return null;
     }
@@ -89,7 +89,7 @@ class RecordingNotifier extends StateNotifier<RecordingState> {
     } catch (e) {
       debugPrint('recording: transcribe error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Ses metne dönüştürülemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('recording_text_failed', {'e': FriendlyError.describeGeneric(e)});
       state = RecordingState.idle;
       return null;
     }

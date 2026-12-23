@@ -117,7 +117,7 @@ func (a *App) resolveAgentProviderForContext(ctx context.Context) (*provider.Rou
 func (a *App) subscriptionTextRouteError(ctx context.Context, err error, userMsg, sessionID string) <-chan api.StreamChunk {
 	out := make(chan api.StreamChunk, 1)
 	msg := "⚠️ " + err.Error()
-	a.recordStreamError(userMsg, msg, sessionID)
+	a.recordStreamError(ctx, userMsg, msg, sessionID)
 	out <- api.StreamChunk{Error: msg, Done: true}
 	close(out)
 	return out

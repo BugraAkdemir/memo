@@ -19,12 +19,11 @@ var (
 	ErrPermissionClosed = errors.New("not found or already answered")
 )
 
+// How long a question waits once a client shows it to a person; before that it is
+// permissionWait(ctx).
 const (
-	// permissionWait is how long a question waits when no client has shown it to
-	// a person: a phone channel, Live Mode, a client that went away.
-	permissionWait = 60 * time.Second
-	// permissionWaitHidden applies once a client shows the question but its
-	// window is hidden, permissionWaitSeen while the window is on screen.
+	// permissionWaitHidden: the client's window is hidden, permissionWaitSeen: it
+	// is on screen.
 	permissionWaitHidden = 5 * time.Minute
 	permissionWaitSeen   = 15 * time.Minute
 )
@@ -54,7 +53,7 @@ func commandRisk(toolName string, args json.RawMessage, basePath string) tools.C
 }
 
 // permissionEvent builds the question a person sees.
-func permissionEvent(reqID string, def ToolDef, args json.RawMessage, basePath, preview string, risk tools.CommandRisk) AgentEvent {
+func permissionEvent(ctx context.Context, reqID string, def ToolDef, args json.RawMessage, basePath, preview string, risk tools.CommandRisk) AgentEvent {
 	return AgentEvent{
 		Type:        EventPermissionRequest,
 		RequestID:   reqID,
@@ -66,7 +65,7 @@ func permissionEvent(reqID string, def ToolDef, args json.RawMessage, basePath, 
 		Risk:        risk.Kind,
 		RiskDetail:  risk.Detail,
 		Remember:    RememberScope(def.Name, risk),
-		WaitSecs:    int(permissionWait / time.Second),
+		WaitSecs:    int(permissionWait(ctx) / time.Second),
 	}
 }
 
@@ -122,7 +121,7 @@ func (e *Executor) awaitPermission(ctx context.Context, req *PermissionRequest) 
 func (e *Executor) permissionTimeLeft(req *PermissionRequest) time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return time.Until(req.deadline)
+	return time.Until(req.Deadline)
 }
 
 // MarkPermissionSeen prolongs a question that is in front of a person and
@@ -139,10 +138,10 @@ func (e *Executor) MarkPermissionSeen(requestID string, visible bool) (time.Dura
 		return 0, fmt.Errorf("permission request %s: %w", requestID, ErrPermissionClosed)
 	}
 	// Only ever later: hiding the window must not cut the time short.
-	if until := time.Now().Add(wait); until.After(req.deadline) {
-		req.deadline = until
+	if until := time.Now().Add(wait); until.After(req.Deadline) {
+		req.Deadline = until
 	}
-	return time.Until(req.deadline), nil
+	return time.Until(req.Deadline), nil
 }
 
 // HandlePermissionAnswer is HandlePermissionResponse with what the person wrote

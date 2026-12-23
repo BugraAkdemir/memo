@@ -9,10 +9,13 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'l10n.dart';
 import 'sse_stream.dart';
 import '../models/agent.dart';
+import '../models/answer_memory.dart';
 import '../models/browser_frame.dart';
 import '../models/browser_install_progress.dart';
 import '../models/chat.dart';
+import '../models/chat_turn.dart';
 import '../models/cli_command.dart';
+import '../models/data_notice.dart';
 import '../models/gpu_info.dart';
 import '../models/image_config.dart';
 import '../models/live_mode_config.dart';
@@ -254,12 +257,6 @@ class MemoApiClient {
 
   // ─── Chat ───────────────────────────────────────────────────────
 
-  /// Send a message and get the full reply (non-streaming).
-  Future<String> sendMessage(String message) async {
-    final res = await _dio.post('/api/send', data: {'message': message});
-    return res.data['reply'] as String? ?? '';
-  }
-
   /// One SSE request, yielding decoded text lines (the `data: ` prefix is left
   /// intact — callers strip it).
   ///
@@ -278,6 +275,7 @@ class MemoApiClient {
     required String path,
     required String method,
     Object? jsonBody,
+    FormData? form,
     CancelToken? cancelToken,
     Duration? dioReceiveTimeout,
   }) async* {
@@ -287,20 +285,26 @@ class MemoApiClient {
         if (v != null) headers[k] = v.toString();
       });
       if (method == 'GET') headers.remove('content-type');
+      Object? body = jsonBody == null ? null : jsonEncode(jsonBody);
+      if (form != null) {
+        headers.removeWhere((k, _) => k.toLowerCase() == 'content-type');
+        headers['content-type'] = 'multipart/form-data; boundary=${form.boundary}';
+        body = await form.readAsBytes();
+      }
       final base = _dio.options.baseUrl;
       final url = '${base.endsWith('/') ? base.substring(0, base.length - 1) : base}$path';
       yield* platformByteStream(
         url: url,
         method: method,
         headers: headers,
-        body: jsonBody == null ? null : jsonEncode(jsonBody),
+        body: body,
         cancelSignal: cancelToken?.whenCancel.then<void>((_) {}),
       ).transform(utf8.decoder).transform(const LineSplitter());
       return;
     }
     final response = await _dio.request(
       path,
-      data: jsonBody,
+      data: form ?? jsonBody,
       options: Options(
         method: method,
         responseType: ResponseType.stream,
@@ -355,7 +359,7 @@ class MemoApiClient {
 
         final err = data['error'];
         if (err is String && err.isNotEmpty) {
-          throw Exception(err);
+          throw TurnFailedException(err);
         }
         if (data['content'] != null ||
             data['thinking'] != null ||
@@ -368,6 +372,7 @@ class MemoApiClient {
             stats: data['stats'] is Map<String, dynamic>
                 ? MessageStats.fromJson(data['stats'] as Map<String, dynamic>)
                 : null,
+            done: data['done'] == true,
           );
         }
         if (data['done'] == true) {
@@ -410,12 +415,13 @@ class MemoApiClient {
         }
         final err = data['error'];
         if (err is String && err.isNotEmpty) {
-          throw Exception(err);
+          throw TurnFailedException(err);
         }
         if (data['content'] != null || data['finish_reason'] != null) {
           yield StreamChunk(
             content: data['content'] as String? ?? '',
             finishReason: data['finish_reason'] as String?,
+            done: data['done'] == true,
           );
         }
         if (data['done'] == true) break;
@@ -621,6 +627,24 @@ class MemoApiClient {
     return ids is List ? ids.cast<String>() : const [];
   }
 
+  /// Ends whatever is running in [chatId]: an answer, an agent, a message that
+  /// still waits in line, a Claude Code / Codex job. Closing a stream does not.
+  /// False when nothing was running.
+  Future<bool> stopChat(String chatId) async {
+    final res = await _dio.post('/api/chats/stop', data: {'chat_id': chatId});
+    final data = res.data;
+    return data is Map && data['stopped'] == true;
+  }
+
+  /// Whether [chatId] is working on an answer, and what it is waiting for.
+  Future<ChatTurnState> getChatTurn(String chatId) async {
+    final res = await _dio.get(
+      '/api/chats/turn',
+      queryParameters: {'chat_id': chatId},
+    );
+    return ChatTurnState.fromJson(_guard<Map<String, dynamic>>(res.data));
+  }
+
   /// Get recent background events (chat:done, memory:saved, memory:error,
   /// etc.) from the backend's ring buffer — used by the bug-report tab to
   /// optionally attach the last few errors to a report.
@@ -630,6 +654,21 @@ class MemoApiClient {
       return (_guard<List>(res.data)).cast<Map<String, dynamic>>();
     }
     return [];
+  }
+
+  /// Trouble with the settings or chat files the person should know about.
+  Future<List<DataNotice>> getNotices() async {
+    final res = await _dio.get('/api/notices');
+    final data = res.data;
+    if (data is! List) return const [];
+    return [
+      for (final n in data)
+        if (n is Map<String, dynamic>) DataNotice.fromJson(n),
+    ];
+  }
+
+  Future<void> dismissNotice(String id) async {
+    await _dio.post('/api/notices/dismiss', data: {'id': id});
   }
 
   /// Get all chats list.
@@ -726,6 +765,22 @@ class MemoApiClient {
     await _dio.post('/api/chats/rename', data: {'id': id, 'title': title});
   }
 
+  /// Keep a chat at the top of the list, or let it go.
+  Future<void> pinChat(String id, bool pinned) async {
+    await _dio.post('/api/chats/pin', data: {'id': id, 'pinned': pinned});
+  }
+
+  /// The chats with a message that contains [query] (two letters or more).
+  Future<List<ChatSearchHit>> searchChats(String query) async {
+    final res = await _dio.get('/api/chats/search', queryParameters: {'q': query});
+    final data = res.data;
+    if (data is! List) return const [];
+    return [
+      for (final e in data)
+        if (e is Map) ChatSearchHit.fromJson(Map<String, dynamic>.from(e)),
+    ];
+  }
+
   /// Get active chat ID.
   Future<String> getActiveChatId() async {
     final res = await _dio.get('/api/chats/active');
@@ -770,14 +825,67 @@ class MemoApiClient {
     });
   }
 
-  /// Appends role/content to the active session's history and persists it
-  /// — no LLM turn involved. Live Mode's transcript display is the one
+  /// Removes the person's message at [index] of [chatId] and everything after
+  /// it, so that it can be asked again. Returns the picture or document it came
+  /// with (of a document: its text), or null.
+  Future<RepeatAttachment?> truncateMessages(int index, {required String chatId}) async {
+    final res = await _dio.post(
+      '/api/messages/truncate',
+      data: {'chat_id': chatId, 'index': index},
+    );
+    final data = res.data;
+    final attachment = data is Map ? data['attachment'] : null;
+    if (attachment is! Map || attachment['name'] is! String || attachment['data'] is! String) {
+      return null;
+    }
+    return RepeatAttachment(
+      name: attachment['name'] as String,
+      bytes: base64Decode(attachment['data'] as String),
+    );
+  }
+
+  /// The memories that went into the answer at [index] of [chatId]. Needs the
+  /// memory permission.
+  Future<List<AnswerMemory>> getAnswerMemories(String chatId, int index) async {
+    final res = await _dio.get(
+      '/api/messages/memories',
+      queryParameters: {'chat_id': chatId, 'index': index},
+    );
+    final data = res.data;
+    if (data is! List) return const [];
+    return [
+      for (final e in data)
+        if (e is Map) AnswerMemory.fromJson(Map<String, dynamic>.from(e)),
+    ];
+  }
+
+  /// Saves [text] into the memory that [chatId] reads. Returns '' when it was
+  /// saved, else why not: 'memory_off' or 'no_project'.
+  Future<String> rememberText(String text, {required String chatId}) async {
+    final res = await _dio.post(
+      '/api/memory/explicit/save',
+      data: {'content': text, if (chatId.isNotEmpty) 'chat_id': chatId},
+    );
+    final data = res.data;
+    if (data is Map && data['ok'] == false) {
+      final reason = data['reason'];
+      return reason is String && reason.isNotEmpty ? reason : 'memory_off';
+    }
+    return '';
+  }
+
+  /// Appends role/content to [chatId]'s history (without one, the active
+  /// session's) and persists it — no LLM turn involved. Live Mode's transcript display is the one
   /// caller today (live_realtime_session_provider.dart): messagesProvider.
   /// addMessage() alone only updates in-memory client state, which looked
   /// permanent but vanished on a chat switch or app restart since nothing
   /// had told the backend about it — this is the real persistence half.
-  Future<void> appendMessage(String role, String content) async {
-    await _dio.post('/api/messages/append', data: {'role': role, 'content': content});
+  Future<void> appendMessage(String role, String content, {String? chatId}) async {
+    await _dio.post('/api/messages/append', data: {
+      'role': role,
+      'content': content,
+      if (chatId != null && chatId.isNotEmpty) 'chat_id': chatId,
+    });
   }
 
   /// Export current chat as markdown.
@@ -2014,53 +2122,32 @@ class MemoApiClient {
 
   // ─── File Upload ────────────────────────────────────────────────
 
-  /// Exactly one of [filePath] (desktop's real filesystem path) or
-  /// [fileBytes] (web, which has no filesystem to point a path at — see
-  /// chat_input.dart's picker handlers) is expected to be non-null.
-  Future<String> sendFile(
-    String message, {
-    String? filePath,
-    Uint8List? fileBytes,
-    String? fileName,
-  }) async {
-    final formData = FormData.fromMap({
-      'message': message,
-      'file': filePath != null
-          ? await MultipartFile.fromFile(filePath, filename: fileName)
-          : MultipartFile.fromBytes(fileBytes!, filename: fileName),
-    });
-    final res = await _dio.post('/api/send_file', data: formData);
-    return res.data['reply'] as String? ?? '';
-  }
-
-  /// Send a file (image or document) with SSE streaming. See [sendFile]'s
-  /// doc comment for the filePath/fileBytes split.
+  /// Send a file (image or document) with SSE streaming. Exactly one of
+  /// [filePath] (desktop's real filesystem path) or [fileBytes] (web, which has
+  /// no filesystem to point a path at — see chat_input.dart's picker handlers)
+  /// is expected to be non-null. [chatId] as in [sendMessageStream].
   Stream<StreamChunk> sendFileStream(
     String message, {
     String? filePath,
     Uint8List? fileBytes,
     String? fileName,
+    String? chatId,
     CancelToken? cancelToken,
   }) async* {
     try {
       final formData = FormData.fromMap({
         'message': message,
+        if (chatId != null && chatId.isNotEmpty) 'chat_id': chatId,
         'file': filePath != null
             ? await MultipartFile.fromFile(filePath, filename: fileName)
             : MultipartFile.fromBytes(fileBytes!, filename: fileName),
       });
-      final response = await _dio.post(
-        '/api/send_file/stream',
-        data: formData,
-        options: Options(responseType: ResponseType.stream),
+      final lineStream = _sseLines(
+        path: '/api/send_file/stream',
+        method: 'POST',
+        form: formData,
         cancelToken: cancelToken,
       );
-
-      final stream = response.data.stream;
-      final lineStream = stream
-          .cast<List<int>>()
-          .transform(utf8.decoder)
-          .transform(const LineSplitter());
 
       await for (final line in lineStream) {
         if (!line.startsWith('data: ')) continue;
@@ -2079,7 +2166,7 @@ class MemoApiClient {
 
         final err = data['error'];
         if (err is String && err.isNotEmpty) {
-          throw Exception(err);
+          throw TurnFailedException(err);
         }
         if (data['content'] != null ||
             data['thinking'] != null ||
@@ -2092,6 +2179,7 @@ class MemoApiClient {
             stats: data['stats'] is Map<String, dynamic>
                 ? MessageStats.fromJson(data['stats'] as Map<String, dynamic>)
                 : null,
+            done: data['done'] == true,
           );
         }
         if (data['done'] == true) {
@@ -2734,6 +2822,18 @@ class MemoApiClient {
     await _dio.put('/api/agent/on-demand-tools', data: {'enabled': enabled});
   }
 
+  /// How long one agent answer may take, in minutes (0 = no limit).
+  Future<int> getAgentTurnLimit() async {
+    final res = await _dio.get('/api/agent/turn-limit');
+    final minutes = _guard<Map<String, dynamic>>(res.data)['minutes'];
+    if (minutes is! int) throw Exception('turn limit missing');
+    return minutes;
+  }
+
+  Future<void> setAgentTurnLimit(int minutes) async {
+    await _dio.put('/api/agent/turn-limit', data: {'minutes': minutes});
+  }
+
   /// Send permission response. [reason] is what the person wrote next to a
   /// refusal; the agent reads it.
   Future<void> handleAgentPermission(
@@ -3205,7 +3305,7 @@ class MemoApiClient {
           final data = json.decode(jsonStr) as Map<String, dynamic>;
           final err = data['error'] as String?;
           if (err != null && err.isNotEmpty) {
-            throw Exception(err);
+            throw TurnFailedException(err);
           }
           yield StreamChunk.fromJson(data);
         } on FormatException {

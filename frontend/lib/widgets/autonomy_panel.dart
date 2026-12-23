@@ -21,6 +21,8 @@ class AutonomyPanel extends StatelessWidget {
   final ValueChanged<String>? onResolve;
   final Map<String, dynamic> briefing;
   final String timezone;
+  final int? timezoneOffset;
+  final ValueChanged<String>? onTimezone;
   final List<Map<String, dynamic>> briefings;
   final List<Map<String, dynamic>> auditLog;
   final ValueChanged<Map<String, dynamic>>? onBriefing;
@@ -45,6 +47,8 @@ class AutonomyPanel extends StatelessWidget {
     this.onResolve,
     this.briefing = const {},
     this.timezone = '',
+    this.timezoneOffset,
+    this.onTimezone,
     this.briefings = const [],
     this.auditLog = const [],
     this.onBriefing,
@@ -317,6 +321,8 @@ class AutonomyPanel extends StatelessWidget {
           BriefingPanel(
             settings: briefing,
             timezone: timezone,
+            timezoneOffset: timezoneOffset,
+            onTimezone: onTimezone,
             briefings: briefings,
             busy: busy,
             onSettings: onBriefing!,

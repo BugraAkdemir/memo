@@ -3838,6 +3838,12 @@ class MemoApiClient {
     return TwinState.fromJson(Map<String, dynamic>.from(_guard<Map>(res.data)));
   }
 
+  /// The unread briefing or meeting note and the promises that are due.
+  Future<Map<String, dynamic>> getTwinReminders() async {
+    final res = await _dio.get('/api/twin/reminders');
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
+  }
+
   Future<dynamic> callTwin(String operation, Map<String, dynamic> args) async {
     final res = await _dio.post('/api/twin/$operation', data: args);
     return res.data;

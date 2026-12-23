@@ -20,6 +20,37 @@ func (*twinEventFixture) GetEvents() []map[string]string {
 		{"seq": "3", "name": "autonomy:action_executed", "data": `{"id":"one","state":"sent","code":12}`},
 	}
 }
+
+type briefingEventFixture struct{ fakeTwinBridge }
+
+func (*briefingEventFixture) GetEvents() []map[string]string {
+	return []map[string]string{{"seq": "1", "name": "autonomy:briefing", "data": `{"key":"meeting:7","kind":"meeting","title":"private title"}`}}
+}
+
+// Briefings and due promises were dropped here, so no client ever heard of them.
+func TestTwinEventsAnnounceBriefings(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(New(&briefingEventFixture{}).handleTwinEvents))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	resp, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	scan := bufio.NewScanner(resp.Body)
+	for scan.Scan() {
+		if data, ok := strings.CutPrefix(scan.Text(), "data: "); ok {
+			if data != `{"key":"meeting:7","kind":"meeting"}` {
+				t.Fatalf("data = %s", data)
+			}
+			return
+		}
+	}
+	t.Fatal("the briefing was not announced")
+}
+
 func TestTwinApprovalSSEFiltersPrivateDataAndResumes(t *testing.T) {
 	s := New(&twinEventFixture{})
 	server := httptest.NewServer(http.HandlerFunc(s.handleTwinEvents))

@@ -6,6 +6,7 @@ import 'package:memo_flutter/widgets/setup/briefing_step.dart';
 import 'package:memo_flutter/widgets/setup/embedding_step.dart';
 import 'package:memo_flutter/widgets/setup/local_model_step.dart';
 import 'package:memo_flutter/widgets/setup/mail_model_step.dart';
+import 'package:memo_flutter/widgets/timezone_picker.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/models/provider_config.dart';
 import 'package:memo_flutter/models/twin.dart';

@@ -30,6 +30,7 @@ import '../providers/mail_provider.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/memo_mascot.dart';
 import '../widgets/pause_strip.dart';
+import '../widgets/twin_reminder_card.dart';
 import '../widgets/llama_installer_view.dart';
 import '../widgets/backend_unreachable_view.dart';
 import '../widgets/auth_gate_overlay.dart';
@@ -466,6 +467,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 const VersionBanner(),
                 const ProactiveSuggestionBanner(),
                 const CalendarNoticeCard(),
+                const TwinReminderCard(),
                 const MessageReadingNotice(),
                 // Phone-only first screen; renders nothing on desktop/web and
                 // once an address has been saved. Last so it covers everything.

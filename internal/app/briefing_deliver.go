@@ -16,18 +16,18 @@ import (
 // still be sent or retried. A briefing from yesterday is not news.
 const briefingDeliveryWindow = 6 * time.Hour
 
-// deliverMorningBriefings sends every recent morning briefing to the channels
-// the owner chose. The recipient is always the owner's own account on that
+// deliverBriefings sends every recent morning briefing to the channels the owner
+// chose, and meeting notes as well when they asked for that. The recipient is always the owner's own account on that
 // channel; no address ever comes from the settings text or from a mail.
 //
 // Each (briefing, channel) send is claimed before it starts, so a second tick, a
 // restart or a crash cannot send it twice, and only a send known to have failed
 // is retried. It returns how many sends went out.
-func (a *App) deliverMorningBriefings(ctx context.Context, store *twin.Store, set twin.BriefingSettings, now time.Time) int {
+func (a *App) deliverBriefings(ctx context.Context, store *twin.Store, set twin.BriefingSettings, now time.Time) int {
 	if len(set.Channels) == 0 {
 		return 0
 	}
-	recent, err := store.Briefings(ctx, 3)
+	recent, err := store.Briefings(ctx, 10)
 	if err != nil {
 		logx.Printf("briefing: delivery could not list briefings: %v", err)
 		return 0
@@ -35,10 +35,15 @@ func (a *App) deliverMorningBriefings(ctx context.Context, store *twin.Store, se
 	lang := a.GetUILanguage()
 	sent := 0
 	for _, b := range recent {
-		if b.Kind != "morning" || now.Sub(b.CreatedAt) > briefingDeliveryWindow {
+		wanted, window := set.Morning, briefingDeliveryWindow
+		if b.Kind == "meeting" {
+			// A note is worth nothing once the meeting has begun.
+			wanted, window = set.NotesToChannels && set.PreMeeting, time.Duration(set.PreMeetingMinutes)*time.Minute
+		}
+		if !wanted || now.Sub(b.CreatedAt) > window {
 			continue
 		}
-		subject, body := autonomy.RenderMorningBriefing(b, lang)
+		subject, body := autonomy.RenderBriefing(b, lang)
 		for _, ch := range set.Channels {
 			won, err := store.ClaimBriefingDelivery(ctx, b.Key, ch, now)
 			if err != nil {
@@ -70,6 +75,24 @@ func (a *App) deliverMorningBriefings(ctx context.Context, store *twin.Store, se
 		}
 	}
 	return sent
+}
+
+// deliverPromise sends a promise whose date has come to the chosen channels. The
+// caller has claimed it, so there is one attempt; the app shows it in any case.
+func (a *App) deliverPromise(ctx context.Context, prefs twin.Preferences, c twin.Commitment) {
+	if !prefs.Briefing.NotesToChannels {
+		return
+	}
+	loc, err := time.LoadLocation(prefs.Timezone)
+	if err != nil {
+		loc = time.Local
+	}
+	subject, body := autonomy.RenderPromise(c, loc, a.GetUILanguage())
+	for _, ch := range prefs.Briefing.Channels {
+		if err := a.sendBriefing(ctx, ch, prefs.Briefing, subject, body); err != nil {
+			logx.Printf("briefing: %s promise reminder: %v", ch, err)
+		}
+	}
 }
 
 // sendBriefing sends one briefing to the owner on one channel.

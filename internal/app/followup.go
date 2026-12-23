@@ -115,6 +115,7 @@ func (a *App) runPromiseScan(ctx context.Context, now time.Time) (int, error) {
 		// The ambient event bus never carries the promise text or the contact.
 		raw, _ := json.Marshal(map[string]string{"id": c.ID})
 		a.emitEvent("autonomy:promise_due", string(raw))
+		a.deliverPromise(ctx, prefs, c)
 		announced++
 	}
 	return announced, nil

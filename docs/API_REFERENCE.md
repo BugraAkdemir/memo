@@ -341,7 +341,7 @@ Every mail route needs an admin session except `stats`; `settings` is readable b
 | `GET`/`PUT` | `/api/message-reading` | Whether an AI model may read what others write: `whatsapp_plans`, `mail_ai`, `mail_memory`; the answer also names the models and says whether the one-time notice is open (`told: true` closes it). Admin only |
 
 ### 🪞 Digital Twin (admin only) — see [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md)
-One route per operation under `/api/twin/{operation}`. `state` and `activity` are `GET`; every other operation is a `POST` with a JSON body of at most 32 KB and unknown fields are rejected. An unknown operation answers `404`.
+One route per operation under `/api/twin/{operation}`. `state`, `activity` and `reminders` are `GET`; every other operation is a `POST` with a JSON body of at most 32 KB and unknown fields are rejected. An unknown operation answers `404`.
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -355,6 +355,8 @@ One route per operation under `/api/twin/{operation}`. `state` and `activity` ar
 | `POST` | `/api/twin/approve_action` · `/send_action` · `/hold_action` · `/cancel_action` | Owner decisions on a prepared reply. A second approval answers `409` |
 | `POST` | `/api/twin/twin_commitments` · `/resolve_commitment` | List open "waiting on" and "my promise" records; mark one done |
 | `POST` | `/api/twin/briefing_read` | `{key}` — mark a briefing card as read |
+| `GET` | `/api/twin/reminders` | What to show the owner now: `briefing` (the newest unread card of today, or a meeting note until the meeting begins) and `promises` whose date has come |
+| `POST` | `/api/twin/reminder_seen` | `{id}` — close a promise's reminder; the promise stays open |
 | `POST` | `/api/twin/check_availability` · `/git_project_status` · `/dev_status` | Read-only evidence tools: masked free/busy, a registered project's git state, unfinished work across projects |
 | `POST` | `/api/twin/task_from_action` | Turn a message into an idle Self-Driving task, only on the owner's request |
 

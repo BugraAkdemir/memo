@@ -27,6 +27,7 @@ var twinOperations = []string{
 	"contact_timeline", "check_availability", "git_project_status",
 	"twin_commitments", "dev_status",
 	"resolve_commitment", "task_from_action", "briefing_read",
+	"reminders", "reminder_seen",
 }
 
 func isTwinOperation(op string) bool {
@@ -55,7 +56,7 @@ func (s *Server) handleTwin(w http.ResponseWriter, r *http.Request) {
 		op = strings.TrimPrefix(r.URL.Path, "/api/v1/twin/")
 	}
 	raw := json.RawMessage(`{}`)
-	if op == "state" || op == "activity" {
+	if op == "state" || op == "activity" || op == "reminders" {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(405)
 			return

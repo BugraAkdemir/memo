@@ -282,6 +282,16 @@ class _BriefingContentEditorState extends State<BriefingContentEditor> {
                     },
             ),
           ),
+        SwitchListTile(
+          key: const ValueKey('briefing-notes-to-channels'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(L10n.t('briefing_notes_to_channels')),
+          value: _s['notes_to_channels'] == true && channels.isNotEmpty,
+          onChanged: widget.busy || channels.isEmpty
+              ? null
+              : (v) => _set('notes_to_channels', v),
+        ),
         const SizedBox(height: 16),
         _heading(L10n.t('briefing_model_title')),
         Text(L10n.t('briefing_model_help'), style: theme.textTheme.bodySmall),

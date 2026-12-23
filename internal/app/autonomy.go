@@ -252,17 +252,27 @@ func (a *App) autonomyReplyProvider(selection twin.ReplyModel) (provider.Provide
 	return selected, nil
 }
 
-func (a *App) callMailScorer(ctx context.Context, system, user string) (string, error) {
+// checkMailScorer says why no model can judge background mail, or nil.
+func (a *App) checkMailScorer() error {
 	cfg := a.decisionSettings()
 	if !cfg.DecisionEnabled {
-		return "", fmt.Errorf("decision model disabled")
+		return fmt.Errorf("decision model disabled")
 	}
 	selected, err := a.decisionProviderConfig(cfg.DecisionProvider, cfg.DecisionModel)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if provider.IsOptInOnly(selected.Type) {
-		return "", fmt.Errorf("web chats cannot score background mail")
+		return fmt.Errorf("web chats cannot score background mail")
+	}
+	return nil
+}
+
+func (a *App) mailScorerReady() bool { return a.checkMailScorer() == nil }
+
+func (a *App) callMailScorer(ctx context.Context, system, user string) (string, error) {
+	if err := a.checkMailScorer(); err != nil {
+		return "", err
 	}
 	return a.callDecisionModelWithin(ctx, mailScorerTimeout, system, user, 16)
 }

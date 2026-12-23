@@ -137,7 +137,7 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/message-reading` | `GET`/`PUT` | Başkalarının yazdıklarını bir yapay zekâ modeli okuyabilir mi: `whatsapp_plans`, `mail_ai`, `mail_memory`; yanıt modelleri ve tek seferlik bildirimin açık olup olmadığını da söyler (`told: true` kapatır). Yalnız yönetici |
 
 ### 🪞 Dijital İkiz (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md)
-`/api/twin/{işlem}` altında işlem başına bir rota. `state` ve `activity` `GET`'tir; diğer her işlem en çok 32 KB'lık bir JSON gövdeli `POST`'tur ve bilinmeyen alanlar reddedilir. Bilinmeyen işlem `404` döner.
+`/api/twin/{işlem}` altında işlem başına bir rota. `state`, `activity` ve `reminders` `GET`'tir; diğer her işlem en çok 32 KB'lık bir JSON gövdeli `POST`'tur ve bilinmeyen alanlar reddedilir. Bilinmeyen işlem `404` döner.
 
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
@@ -151,6 +151,8 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/twin/approve_action` · `/send_action` · `/hold_action` · `/cancel_action` | `POST` | Hazırlanmış bir yanıt üzerinde sahip kararları. İkinci onay `409` döner |
 | `/api/twin/twin_commitments` · `/resolve_commitment` | `POST` | Açık "bekliyorum" ve "sözüm var" kayıtlarını listele; birini bitti işaretle |
 | `/api/twin/briefing_read` | `POST` | `{key}` — bir brifing kartını okundu işaretle |
+| `/api/twin/reminders` | `GET` | Sahibe şimdi gösterilecekler: `briefing` (bugünün okunmamış en yeni kartı ya da toplantı başlayana kadar toplantı notu) ve günü gelen `promises` |
+| `/api/twin/reminder_seen` | `POST` | `{id}` — bir sözün hatırlatmasını kapat; söz açık kalır |
 | `/api/twin/check_availability` · `/git_project_status` · `/dev_status` | `POST` | Salt-okunur kanıt araçları: maskeli boş/dolu, kayıtlı bir projenin git durumu, projelerdeki yarım işler |
 | `/api/twin/task_from_action` | `POST` | Bir mesajı, yalnız sahibi isterse, boşta bir Self-Driving görevine dönüştür |
 

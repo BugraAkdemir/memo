@@ -8,6 +8,7 @@ import '../models/twin.dart';
 import 'task_from_message_dialog.dart';
 import 'autonomy_panel.dart';
 import 'briefing_content_editor.dart';
+import 'timezone_picker.dart';
 import '../providers/chat_provider.dart';
 import '../providers/mail_provider.dart';
 import '../providers/telegram_provider.dart';
@@ -38,9 +39,9 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
   String _policy = 'default';
   final _name = TextEditingController();
   final _address = TextEditingController();
-  final _timezone = TextEditingController();
-  final _start = TextEditingController();
-  final _end = TextEditingController();
+  Map<String, dynamic> _zone = const {};
+  String _start = '09:00';
+  String _end = '18:00';
   String _channel = 'mail';
   List<TwinAlias> _aliases = [];
   List<dynamic>? _timeline;
@@ -106,7 +107,7 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
     _approvalChanges?.cancel();
     _approvalCancelToken?.cancel();
     _approvalTimer?.cancel();
-    for (final c in [_name, _address, _timezone, _start, _end]) {
+    for (final c in [_name, _address]) {
       c.dispose();
     }
     super.dispose();
@@ -149,9 +150,13 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
     if (!mounted) return;
     setState(() {
       _state = state;
-      _timezone.text = state.preferences['timezone'] as String;
-      _start.text = state.preferences['work_start'] as String;
-      _end.text = state.preferences['work_end'] as String;
+      _zone = {
+        'timezone': state.preferences['timezone'],
+        if (state.preferences['timezone_set'] is bool)
+          'timezone_set': state.preferences['timezone_set'],
+      };
+      _start = state.preferences['work_start'] as String;
+      _end = state.preferences['work_end'] as String;
       _inspect = state.preferences['allow_project_inspection'] == true;
       if (!state.projects.any((p) => p['id'] == _project)) _project = null;
     });
@@ -557,6 +562,36 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
     );
   }
 
+  Widget _hourTile(String label, String value, ValueChanged<String> onPicked) =>
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(L10n.t(label)),
+        trailing: Text(value, style: Theme.of(context).textTheme.titleMedium),
+        onTap: _busy
+            ? null
+            : () async {
+                final parts = value.split(':');
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay(
+                    hour: int.tryParse(parts.first) ?? 9,
+                    minute: int.tryParse(parts.last) ?? 0,
+                  ),
+                  builder: (context, child) => MediaQuery(
+                    data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+                    child: child!,
+                  ),
+                );
+                if (picked == null || !mounted) return;
+                setState(
+                  () => onPicked(
+                    '${picked.hour.toString().padLeft(2, '0')}:'
+                    '${picked.minute.toString().padLeft(2, '0')}',
+                  ),
+                );
+              },
+      );
+
   Widget _preferences() => ListView(
     padding: const EdgeInsets.all(24),
     children: [
@@ -567,20 +602,22 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
       const SizedBox(height: 8),
       Text(L10n.t('twin_preferences_help')),
       const SizedBox(height: 20),
-      TextField(
-        controller: _timezone,
-        decoration: InputDecoration(labelText: L10n.t('twin_timezone')),
+      Text(
+        L10n.t('setup_timezone_title'),
+        style: Theme.of(context).textTheme.labelLarge,
       ),
-      const SizedBox(height: 16),
-      TextField(
-        controller: _start,
-        decoration: InputDecoration(labelText: L10n.t('twin_work_start')),
+      const SizedBox(height: 4),
+      TimezonePicker(
+        preferences: _zone,
+        offsetMinutes: _zone['timezone'] == _state!.preferences['timezone']
+            ? _state!.timezoneOffset
+            : null,
+        enabled: !_busy,
+        onChanged: (zone) => setState(() => _zone = timezonePreferences(zone)),
       ),
-      const SizedBox(height: 16),
-      TextField(
-        controller: _end,
-        decoration: InputDecoration(labelText: L10n.t('twin_work_end')),
-      ),
+      const SizedBox(height: 12),
+      _hourTile('twin_work_start', _start, (v) => _start = v),
+      _hourTile('twin_work_end', _end, (v) => _end = v),
       const SizedBox(height: 20),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
@@ -592,9 +629,9 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
         'save',
         () => _run(() async {
           await ref.read(apiClientProvider).callTwin('preferences', {
-            'timezone': _timezone.text.trim(),
-            'work_start': _start.text.trim(),
-            'work_end': _end.text.trim(),
+            ..._zone,
+            'work_start': _start,
+            'work_end': _end,
             'allow_project_inspection': _inspect,
             'autonomy': _state!.preferences['autonomy'] ?? {},
             // Saving working hours must not silently switch the radar off.
@@ -648,6 +685,14 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
         ? Map<String, dynamic>.from(_state!.preferences['briefing'] as Map)
         : {},
     timezone: '${_state!.preferences['timezone'] ?? ''}',
+    timezoneOffset: _state!.timezoneOffset,
+    onTimezone: (zone) => _run(() async {
+      await ref.read(apiClientProvider).callTwin('preferences', {
+        ..._state!.preferences,
+        ...timezonePreferences(zone),
+      });
+      await _refresh();
+    }),
     briefings: _state!.briefings,
     auditLog: _state!.auditLog,
     onTask: _openTask,

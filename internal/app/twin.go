@@ -201,7 +201,12 @@ func (a *App) CallTwin(ctx context.Context, operation string, raw json.RawMessag
 			Commitments []waitingView                `json:"commitments"`
 			Briefings   []twin.Briefing              `json:"briefings"`
 			AuditLog    []twin.AuditEntry            `json:"audit_log"`
-		}{selection, actions, contacts, p, a.twinProjects(), waitingViews(waiting), briefings, auditLog}, nil
+			// How far the owner's zone is ahead of UTC now, so a client can tell
+			// that it shows another time.
+			TimezoneOffset int `json:"timezone_offset_minutes"`
+			// Without a decision model no reply is ever sent by itself.
+			DecisionReady bool `json:"decision_ready"`
+		}{selection, actions, contacts, p, a.twinProjects(), waitingViews(waiting), briefings, auditLog, p.UTCOffsetMinutes(time.Now()), a.mailScorerReady()}, nil
 	case "twin_commitments":
 		var args struct {
 			ContactID string `json:"contact_id"`
@@ -305,6 +310,20 @@ func (a *App) CallTwin(ctx context.Context, operation string, raw json.RawMessag
 			return nil, err
 		}
 		err := s.MarkBriefingRead(ctx, args.Key)
+		return map[string]bool{"ok": err == nil}, err
+	case "reminders":
+		return a.twinReminders(ctx, s, time.Now())
+	case "reminder_seen":
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := decodeTwin(raw, &args); err != nil {
+			return nil, err
+		}
+		if args.ID == "" {
+			return nil, twin.ErrInvalid
+		}
+		err := s.ClosePromiseReminder(ctx, args.ID)
 		return map[string]bool{"ok": err == nil}, err
 	case "resolve_commitment":
 		var args struct {

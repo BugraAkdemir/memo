@@ -8,6 +8,15 @@ import (
 	"time"
 )
 
+// twinEventNames are the changes the owner's clients hear about: prepared
+// replies, a new briefing or meeting note, a promise whose date has come.
+var twinEventNames = map[string]bool{
+	"autonomy:action_pending":  true,
+	"autonomy:action_executed": true,
+	"autonomy:briefing":        true,
+	"autonomy:promise_due":     true,
+}
+
 // Owner-only SSE notifications reuse the existing sequenced event ring. A
 // reconnect fetches authoritative activity; this bounded stream is a change
 // signal, never a durable message queue or a source of private draft contents.
@@ -72,16 +81,18 @@ func (s *Server) handleTwinEvents(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			cursor = seq
-			if event["name"] != "autonomy:action_pending" && event["name"] != "autonomy:action_executed" {
+			if !twinEventNames[event["name"]] {
 				continue
 			}
 			// Re-encode an allow-list even if another emitter adds private fields later.
 			var signal struct {
-				ID    string `json:"id"`
-				State string `json:"state"`
+				ID    string `json:"id,omitempty"`
+				State string `json:"state,omitempty"`
 				Code  int64  `json:"code,omitempty"`
+				Key   string `json:"key,omitempty"` // of a briefing
+				Kind  string `json:"kind,omitempty"`
 			}
-			if err = json.Unmarshal([]byte(event["data"]), &signal); err != nil || signal.ID == "" {
+			if err = json.Unmarshal([]byte(event["data"]), &signal); err != nil || (signal.ID == "" && signal.Key == "") {
 				continue
 			}
 			raw, err := json.Marshal(signal)

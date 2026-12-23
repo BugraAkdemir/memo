@@ -59,7 +59,7 @@ func TestTwinHTTPRequiresAdminForReadsAndWrites(t *testing.T) {
 	s := New(stub)
 	for _, op := range twinOperations {
 		req := httptest.NewRequest("POST", "/api/twin/"+op, strings.NewReader(`{}`))
-		if op == "state" || op == "activity" {
+		if op == "state" || op == "activity" || op == "reminders" {
 			req.Method = "GET"
 		}
 		req.Header.Set("X-Memo-Token", "user-session")
@@ -112,7 +112,7 @@ func TestEveryTwinOperationIsServedAndTheListHasTheStepSevenOnes(t *testing.T) {
 		f := &fakeTwinBridge{}
 		s := New(f)
 		method, body := "POST", `{}`
-		if op == "state" || op == "activity" {
+		if op == "state" || op == "activity" || op == "reminders" {
 			method, body = "GET", ""
 		}
 		w := httptest.NewRecorder()

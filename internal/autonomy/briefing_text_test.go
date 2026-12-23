@@ -20,8 +20,8 @@ func renderFixture() twin.Briefing {
 	}
 }
 
-func TestRenderMorningBriefingInTurkishAndEnglish(t *testing.T) {
-	subject, body := RenderMorningBriefing(renderFixture(), "tr")
+func TestRenderBriefingInTurkishAndEnglish(t *testing.T) {
+	subject, body := RenderBriefing(renderFixture(), "tr")
 	if subject != "Memo · Sabah brifingi · 2026-11-07" {
 		t.Fatalf("subject: %q", subject)
 	}
@@ -30,7 +30,7 @@ func TestRenderMorningBriefingInTurkishAndEnglish(t *testing.T) {
 			t.Errorf("tr body misses %q:\n%s", want, body)
 		}
 	}
-	_, body = RenderMorningBriefing(renderFixture(), "en")
+	_, body = RenderBriefing(renderFixture(), "en")
 	for _, want := range []string{"Today's meetings", "Sent: 2", "Cancelled: 1"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("en body misses %q:\n%s", want, body)
@@ -41,13 +41,13 @@ func TestRenderMorningBriefingInTurkishAndEnglish(t *testing.T) {
 	}
 }
 
-func TestRenderMorningBriefingKeepsUnknownCodesVisibleAndCustomItemsUnbulleted(t *testing.T) {
+func TestRenderBriefingKeepsUnknownCodesVisibleAndCustomItemsUnbulleted(t *testing.T) {
 	b := twin.Briefing{Title: "d", Sections: []twin.BriefingSection{
 		{Heading: "future_section", Items: []string{"x"}},
 		{Heading: "overnight", Counts: map[string]int{"new_state": 3}},
 		{Heading: "custom", Label: "Mine", Items: []string{"plain line"}},
 	}}
-	_, body := RenderMorningBriefing(b, "en")
+	_, body := RenderBriefing(b, "en")
 	for _, want := range []string{"future_section", "new_state: 3", "Mine\nplain line"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q:\n%s", want, body)
@@ -58,8 +58,8 @@ func TestRenderMorningBriefingKeepsUnknownCodesVisibleAndCustomItemsUnbulleted(t
 	}
 }
 
-func TestRenderMorningBriefingAllClear(t *testing.T) {
-	_, body := RenderMorningBriefing(twin.Briefing{Title: "d", Sections: []twin.BriefingSection{{Heading: "all_clear", Items: []string{}}}}, "tr")
+func TestRenderBriefingAllClear(t *testing.T) {
+	_, body := RenderBriefing(twin.Briefing{Title: "d", Sections: []twin.BriefingSection{{Heading: "all_clear", Items: []string{}}}}, "tr")
 	if !strings.Contains(body, "Bugün için bekleyen bir şey yok.") {
 		t.Fatalf("all clear: %s", body)
 	}

@@ -1487,7 +1487,7 @@ class L10n {
     'memory_stats_pinned': 'Sabitlenmiş',
     'memory_stats_pinned_tokens': 'Sabit Token',
     'memory_stats_this_week': 'Bu Hafta',
-    'memory_stats_expiring': 'Süresi Dolacak',
+    'memory_stats_expiring': 'Son silinen',
     'memory_stats_most_accessed': 'En Çok Erişilen Anılar',
 
     'tab_memory_import': 'Hafızayı İçe Aktar',
@@ -4792,7 +4792,7 @@ class L10n {
     'memory_stats_pinned': 'Pinned',
     'memory_stats_pinned_tokens': 'Pinned Tokens',
     'memory_stats_this_week': 'This Week',
-    'memory_stats_expiring': 'Expiring',
+    'memory_stats_expiring': 'Recently deleted',
     'memory_stats_most_accessed': 'Most Accessed Memories',
 
     'tab_memory_import': 'Import Memory',

@@ -23,19 +23,28 @@ import (
 // structurally different process (no model file, no ctx-size/gpu-layers,
 // no HTTP health endpoint), so it doesn't fit Server's already-large Start
 // signature. Reuses llama package's exported low-level process-management
-// primitives (NewSysProcAttr, KillByPort, ForceKillCmd, ProcessSignalTerm)
+// primitives (NewSysProcAttr, ClaimPort, ForceKillCmd, ProcessSignalTerm)
 // instead of duplicating that platform-specific logic.
 type RPCWorker struct {
 	mu       sync.RWMutex
 	cmd      *exec.Cmd
-	port     int
+	port     int // where rpc-server listens (moves when wantPort is taken)
+	wantPort int // where it was asked to listen; names its record (llama.RecordEngine)
 	waitDone chan struct{}
 	logFile  *os.File
 }
 
 // NewRPCWorker creates a new rpc-server manager bound to the given port.
 func NewRPCWorker(port int) *RPCWorker {
-	return &RPCWorker{port: port}
+	return &RPCWorker{port: port, wantPort: port}
+}
+
+// Port is the port rpc-server really listens on. It differs from the configured
+// one when another program was using that.
+func (w *RPCWorker) Port() int {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.port
 }
 
 // Start launches rpc-server on w's configured port, binding 0.0.0.0 so a
@@ -59,10 +68,12 @@ func (w *RPCWorker) Start(binaryPath string, threads int) error {
 	// llama.Server.Start's own unconditional pre-flight port clear: no
 	// Pdeathsig is set here either (see llama.NewSysProcAttr's doc comment,
 	// same reasoning — incompatible with Setpgid), so a crashed parent Memo
-	// process can orphan this one too.
-	if err := llama.KillByPort(w.port); err != nil {
-		logx.Printf("swarm: could not clear port %d before starting rpc-server: %v", w.port, err)
+	// process can orphan this one too. Another program's port is left alone.
+	port, err := llama.ClaimPort(w.wantPort)
+	if err != nil {
+		return fmt.Errorf("swarm: %w", err)
 	}
+	w.port = port
 
 	args := []string{"--host", "0.0.0.0", "--port", fmt.Sprintf("%d", w.port)}
 	if threads > 0 {
@@ -76,7 +87,7 @@ func (w *RPCWorker) Start(binaryPath string, threads int) error {
 		w.logFile.Close()
 		w.logFile = nil
 	}
-	logPath := config.DataPath(fmt.Sprintf("rpc-server-%d.log", w.port))
+	logPath := config.DataPath(fmt.Sprintf("rpc-server-%d.log", w.wantPort))
 	if f, ferr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); ferr == nil {
 		w.logFile = f
 		w.cmd.Stdout = f
@@ -95,6 +106,7 @@ func (w *RPCWorker) Start(binaryPath string, threads int) error {
 		return fmt.Errorf("swarm: rpc-server start failed: %w", err)
 	}
 
+	llama.RecordEngine(w.wantPort, w.cmd.Process.Pid)
 	logx.Printf("swarm: rpc-server started (PID %d, port %d)", w.cmd.Process.Pid, w.port)
 	logx.GoRecover("swarm.RPCWorker.monitor", w.monitor)
 	return nil
@@ -112,6 +124,7 @@ func (w *RPCWorker) monitor() {
 	}
 
 	err := cmd.Wait()
+	llama.ForgetEngine(w.wantPort, cmd.Process.Pid)
 
 	w.mu.Lock()
 	if done != nil {

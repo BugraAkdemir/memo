@@ -33,12 +33,12 @@ type ServerStatus struct {
 type Server struct {
 	mu        sync.RWMutex
 	cmd       *exec.Cmd
-	port      int
+	port      int // where the engine listens (moves when wantPort is taken)
+	wantPort  int // where it was asked to listen; names its record (llama.RecordEngine)
 	modelPath string
 	language  string
 	stopping  bool
 	waitDone  chan struct{}
-	portPid   int
 
 	// lastBinaryPath/lastModelPath/lastLanguage/lastPort are the exact
 	// arguments the most recent successful Start() call was given —
@@ -57,7 +57,7 @@ func NewServer(port int) *Server {
 	if port <= 0 {
 		port = 9877
 	}
-	return &Server{port: port}
+	return &Server{port: port, wantPort: port}
 }
 
 func (s *Server) Start(binaryPath, modelPath, language string, port int) error {
@@ -102,9 +102,9 @@ func (s *Server) startLocked(binaryPath, modelPath, language string, port int) e
 		lang = "auto"
 	}
 
-	actualPort := port
-	if actualPort <= 0 {
-		actualPort = s.port
+	wantPort := port
+	if wantPort <= 0 {
+		wantPort = s.wantPort
 	}
 
 	// Clear the port before spawning — the same pre-flight llama.Server.Start
@@ -120,11 +120,14 @@ func (s *Server) startLocked(binaryPath, modelPath, language string, port int) e
 	// nothing below reports an error and voice input is silently dead until
 	// the machine reboots. Confirmed live on a user's machine: an orphaned
 	// whisper-server with PPID 1 holding :9877 with no Memo backend running
-	// at all. Safe to call unconditionally — killByPort no-ops on a free port.
-	if err := s.killByPort(actualPort); err != nil {
-		logx.Printf("whisper: could not clear port %d before starting: %v", actualPort, err)
+	// at all. Only such a leftover of Memo's own is stopped; when another
+	// program uses the port, whisper-server moves to a free one.
+	actualPort, err := llama.ClaimPort(wantPort)
+	if err != nil {
+		return fmt.Errorf("whisper: %w", err)
 	}
 
+	s.wantPort = wantPort
 	s.port = actualPort
 	s.language = lang
 
@@ -172,7 +175,7 @@ func (s *Server) startLocked(binaryPath, modelPath, language string, port int) e
 	// Windows: end with the backend however it ends (procjob); no-op elsewhere.
 	procjob.Bind(s.cmd.Process, "whisper-server")
 
-	s.portPid = s.cmd.Process.Pid
+	llama.RecordEngine(s.wantPort, s.cmd.Process.Pid)
 	s.lastBinaryPath, s.lastModelPath, s.lastLanguage, s.lastPort = binaryPath, modelPath, language, port
 
 	logx.Printf("whisper: server started (PID %d, port %d)", s.cmd.Process.Pid, s.port)
@@ -216,19 +219,9 @@ func (s *Server) Stop() error {
 	s.stopping = true
 
 	if s.cmd == nil || s.cmd.Process == nil {
-		if s.port > 0 {
-			if s.portPid > 0 {
-				if err := killPID(s.portPid); err != nil {
-					logx.Printf("whisper: kill stored PID %d: %v, trying port discovery", s.portPid, err)
-				} else {
-					s.portPid = 0
-					return nil
-				}
-			}
-			if err := s.killByPort(s.port); err != nil {
-				return fmt.Errorf("whisper: stop by port: %w", err)
-			}
-		}
+		// Only an engine an earlier run left behind can still be there; anybody
+		// else's program on the port is not ours to stop.
+		llama.StopRecordedEngine(s.wantPort)
 		return nil
 	}
 
@@ -244,41 +237,11 @@ func (s *Server) Stop() error {
 		s.forceKill()
 	}
 
+	llama.ForgetEngine(s.wantPort, s.cmd.Process.Pid)
 	s.cmd = nil
 	s.modelPath = ""
-	s.portPid = 0
+	s.port = s.wantPort
 	return nil
-}
-
-func (s *Server) killByPort(port int) error {
-	pid := s.pidOnPort(port)
-	if pid <= 0 {
-		logx.Printf("whisper: nothing found on port %d", port)
-		return nil
-	}
-
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return fmt.Errorf("find process %d: %w", pid, err)
-	}
-
-	logx.Printf("whisper: killing external PID %d on port %d", pid, port)
-	processSignalTerm(proc)
-
-	for i := 0; i < 6; i++ {
-		time.Sleep(500 * time.Millisecond)
-		if !processIsAlive(proc) {
-			logx.Printf("whisper: process %d exited cleanly", pid)
-			return nil
-		}
-	}
-	logx.Printf("whisper: force-killing PID %d", pid)
-	proc.Kill()
-	return nil
-}
-
-func (s *Server) pidOnPort(port int) int {
-	return pidListeningOnPort(port)
 }
 
 func (s *Server) forceKill() {
@@ -333,6 +296,7 @@ func (s *Server) monitor() {
 	stopping := s.stopping
 	binaryPath, modelPath, language, port := s.lastBinaryPath, s.lastModelPath, s.lastLanguage, s.lastPort
 	if !stopping {
+		llama.ForgetEngine(s.wantPort, cmd.Process.Pid)
 		s.cmd = nil
 		s.modelPath = ""
 	}

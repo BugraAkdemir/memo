@@ -15,7 +15,9 @@ import (
 // memo.exe is the delicate one — `memo --kill` IS a memo.exe, so an
 // unfiltered taskkill would terminate this process partway through the sweep.
 // The "PID ne <self>" filter excludes it; every other image name can never be
-// this process, so they need no filter.
+// this process, so they need no filter. The model servers are not in the list: a
+// llama-server.exe may be the person's own, and Memo's are stopped from their
+// records before this (llama.StopAllRecordedEngines) or end with the backend.
 //
 // /T takes each match's child tree down with it, which matters for a backend
 // that spawned llama-server before being killed. Failures are ignored on
@@ -38,8 +40,6 @@ func killMemoProcesses() {
 		// memo-backend.exe), and the Subscriptions sidecar is cli-proxy-api.exe
 		// (internal/cliproxy/locate.go); neither was stopped before.
 		{"backend (desktop)", "memo-backend.exe", nil},
-		{"llama-server", "llama-server.exe", nil},
-		{"whisper-server", "whisper-server.exe", nil},
 		{"Subscriptions sidecar", "cli-proxy-api.exe", nil},
 		{"masaüstü / desktop app", "memo_flutter.exe", nil},
 	}

@@ -198,9 +198,9 @@ func (a *App) GetEmbeddingModelStatus() llama.ServerStatus {
 // function Startup() wired up otherwise, so memory silently embeds through
 // the wrong model until something explicitly calls StartEmbeddingModel.
 //
-// Deliberately does not go through Start() — that calls killByPort first,
-// which would kill a perfectly good, already-running server just to
-// relaunch an identical one.
+// Deliberately does not go through Start() — that stops a
+// recorded leftover first, which would kill a perfectly good, already-running
+// server just to relaunch an identical one.
 func (a *App) reconnectEmbeddingIfAlreadyRunning() {
 	if a.llamaEmbedServer.IsRunning() {
 		return // already tracked by this process — nothing to reconnect

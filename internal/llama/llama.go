@@ -35,15 +35,16 @@ type ServerStatus struct {
 type Server struct {
 	mu        sync.RWMutex
 	cmd       *exec.Cmd
-	port      int
+	port      int // where the engine listens (moves when wantPort is taken)
+	wantPort  int // where it was asked to listen; names its record (port.go) and its log
 	ctxSize   int
 	modelPath string
 	gpu       GPUInfo
 	isolated  bool // private per-turn server; never kill/discover processes by port
 	stopping  bool
 	waitDone  chan struct{} // Closed when the process actually exits
-	portPid        int           // Last known PID for the port (fallback when cmd is nil)
-	logFile        *os.File      // llama-server's own stdout/stderr, never the REPL's
+
+	logFile        *os.File // llama-server's own stdout/stderr, never the REPL's
 	logPath        string
 	logStartOffset int64
 
@@ -74,8 +75,9 @@ func NewServer(port, ctxSize int) *Server {
 		ctxSize = 8192
 	}
 	return &Server{
-		port:    port,
-		ctxSize: ctxSize,
+		port:     port,
+		wantPort: port,
+		ctxSize:  ctxSize,
 	}
 }
 
@@ -202,32 +204,31 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 	// accept anything typed into a free-text field, with no bound at all)
 	// crashed llama-server outright at startup instead of failing cleanly.
 	actualCtx = clampContextSize(modelPath, actualCtx)
-	actualPort := port
-	if actualPort <= 0 {
-		actualPort = s.port
+	wantPort := port
+	if wantPort <= 0 {
+		wantPort = s.wantPort
 	}
+	actualPort := wantPort
 
-	// If something is already listening on this port, clear it before
-	// binding. This is deliberately unconditional (every attempt, not just
-	// retries): Pdeathsig is not used on Linux (see newSysProcAttr) so a
-	// llama-server whose parent Memo process died abnormally (crash, kill
-	// -9, OOM) is orphaned and keeps the port forever. Without this
-	// pre-flight check, a fresh Server here has no memory of that orphan —
-	// cmd.Start() succeeds at the OS level, but llama-server itself fails
-	// to bind and exits within ~1s; WaitReady sees the exit almost
-	// immediately, and the resulting Stop() only SIGTERMs *this* attempt's
-	// own (already-dead) PID, since s.cmd is non-nil by then — it never
-	// reaches killByPort's port-discovery fallback. Every retry repeats the
-	// identical failure and the orphan is left running until reboot. Safe
-	// to call every time: killByPort is a no-op when the port is free.
+	// Clear an engine Memo left behind on this port before binding. This is
+	// deliberately unconditional (every attempt, not just retries): Pdeathsig
+	// is not used on Linux (see newSysProcAttr) so a llama-server whose parent
+	// Memo process died abnormally (crash, kill -9, OOM) is orphaned and keeps
+	// the port forever. Without this pre-flight check cmd.Start() succeeds at
+	// the OS level, but llama-server itself fails to bind and exits within
+	// ~1s, and every retry repeats the identical failure. When the port belongs
+	// to a program that is not Memo's, the engine moves to a free port instead
+	// (ClaimPort): everything reads the address from GetBaseURL.
 	if !s.isolated {
-		if err := s.killByPort(actualPort); err != nil {
-			logx.Printf("llama: could not clear port %d before starting: %v", actualPort, err)
+		claimed, err := ClaimPort(wantPort)
+		if err != nil {
+			return fmt.Errorf("llama: %w", err)
 		}
-
+		actualPort = claimed
 	}
 
 	// Update active state
+	s.wantPort = wantPort
 	s.port = actualPort
 	s.ctxSize = actualCtx
 
@@ -335,7 +336,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 		s.logFile.Close()
 		s.logFile = nil
 	}
-	logPath := config.DataPath(fmt.Sprintf("llama-%d.log", actualPort))
+	logPath := config.DataPath(fmt.Sprintf("llama-%d.log", wantPort))
 	var logOffset int64
 	if st, statErr := os.Stat(logPath); statErr == nil {
 		logOffset = st.Size()
@@ -358,7 +359,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 
 	s.cmd.Env = engineEnv(bin)
 
-	// Setpgid puts the child in its own process group so forceKill/killByPort
+	// Setpgid puts the child in its own process group so forceKill
 	// can signal the whole tree without affecting the parent Memo process.
 	// None of the platform newSysProcAttr() implementations set Pdeathsig —
 	// it's incompatible with Setpgid in Go (runtime thread reuse triggers
@@ -376,7 +377,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 	// Windows: end with the backend however it ends (procjob); no-op elsewhere.
 	procjob.Bind(s.cmd.Process, "llama-server")
 
-	s.portPid = s.cmd.Process.Pid
+	RecordEngine(s.wantPort, s.cmd.Process.Pid)
 
 	logx.Printf("llama: server started (PID %d, port %d, GPU layers: %d)",
 		s.cmd.Process.Pid, s.port, actualGPU)
@@ -446,22 +447,10 @@ func (s *Server) Stop() error {
 	}()
 
 	if s.cmd == nil || s.cmd.Process == nil {
-		if s.isolated {
-			return nil
-		}
-		// No tracked cmd — try last known PID first, then port discovery.
-		if s.port > 0 {
-			if s.portPid > 0 {
-				if err := killPID(s.portPid); err != nil {
-					logx.Printf("llama: kill stored PID %d: %v, trying port discovery", s.portPid, err)
-				} else {
-					s.portPid = 0
-					return nil
-				}
-			}
-			if err := s.killByPort(s.port); err != nil {
-				return fmt.Errorf("llama: stop by port: %w", err)
-			}
+		// Nothing this process started is running. An engine an earlier run left
+		// behind is on record; whatever else answers on the port is not ours.
+		if !s.isolated {
+			StopRecordedEngine(s.wantPort)
 		}
 		return nil
 	}
@@ -481,18 +470,11 @@ func (s *Server) Stop() error {
 		s.forceKill()
 	}
 
+	ForgetEngine(s.wantPort, s.cmd.Process.Pid)
 	s.cmd = nil
 	s.modelPath = ""
-	s.portPid = 0
+	s.port = s.wantPort
 	return nil
-}
-
-// killByPort finds the PID listening on the given TCP port and kills it.
-// Uses lsof (primary) or fuser (fallback) to locate the process. Delegates
-// to the package-level KillByPort (process_export.go), which is also
-// exposed for other packages in this module to reuse.
-func (s *Server) killByPort(port int) error {
-	return KillByPort(port)
 }
 
 // forceKill sends SIGKILL to the process (and its group if possible).
@@ -538,8 +520,10 @@ func (s *Server) monitor(cmd *exec.Cmd, waitDone chan struct{}) {
 	} else {
 		logx.Printf("llama: server exited unexpectedly (exit 0)")
 	}
+	ForgetEngine(s.wantPort, cmd.Process.Pid)
 	s.cmd = nil
 	s.modelPath = ""
+	s.port = s.wantPort
 	if hook := s.exitHook; hook != nil {
 		go hook(err) // never under s.mu: the hook must not be able to deadlock the server
 	}

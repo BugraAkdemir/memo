@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"memo/internal/logx"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -16,7 +17,7 @@ import (
 // "neither tool installed" failure mode that motivated the Linux rewrite is
 // not a realistic risk here.
 func pidListeningOnPort(port int) int {
-	out, err := exec.Command("lsof", "-ti", fmt.Sprintf("tcp:%d", port)).Output()
+	out, err := exec.Command("lsof", "-ti", fmt.Sprintf("tcp:%d", port), "-sTCP:LISTEN").Output()
 	if err == nil {
 		for _, line := range strings.Fields(string(out)) {
 			pid := 0
@@ -44,4 +45,16 @@ func pidListeningOnPort(port int) int {
 	}
 
 	return 0
+}
+
+// processPath returns the executable pid runs, "" when the process is gone.
+func processPath(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	out, err := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

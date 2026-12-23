@@ -13,8 +13,8 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"memo/internal/config"
+	"memo/internal/fileutil"
 	"memo/internal/replcli"
-	"memo/internal/updater"
 )
 
 // checkState is how one line of memo doctor came out.
@@ -72,7 +72,7 @@ func runDoctorCommand(args []string) int {
 
 	cfg, cfgErr := readConfigOnly(config.ConfigFilePath())
 	return printDoctor(os.Stdout, runDoctorChecks(ctx, client, doctorEnv{
-		port: *port, cfg: cfg, cfgErr: cfgErr, free: updater.FreeBytes, portBusy: portInUse,
+		port: *port, cfg: cfg, cfgErr: cfgErr, free: fileutil.FreeBytes, portBusy: portInUse,
 	}))
 }
 

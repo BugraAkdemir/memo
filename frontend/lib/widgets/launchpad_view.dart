@@ -8,7 +8,7 @@ class LaunchpadView extends StatelessWidget {
   final VoidCallback onNavigateAgent;
   final VoidCallback onNavigateWhatsApp;
   final VoidCallback onNavigateCalendar;
-  final VoidCallback onNavigateModels;
+  final VoidCallback onSetUpTeam;
   final bool whatsAppConnected;
 
   const LaunchpadView({
@@ -17,7 +17,7 @@ class LaunchpadView extends StatelessWidget {
     required this.onNavigateAgent,
     required this.onNavigateWhatsApp,
     required this.onNavigateCalendar,
-    required this.onNavigateModels,
+    required this.onSetUpTeam,
     this.whatsAppConnected = false,
   });
 
@@ -27,7 +27,9 @@ class LaunchpadView extends StatelessWidget {
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(48),
+        padding: EdgeInsets.all(
+          MediaQuery.sizeOf(context).width < 600 ? 16 : 48,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -55,7 +57,14 @@ class LaunchpadView extends StatelessWidget {
                     color: c.textDim,
                   ),
             ),
-            const SizedBox(height: 36),
+            const SizedBox(height: 16),
+            // Nobody has to choose one of the cards to get on.
+            TextButton(
+              key: const Key('launchpad_close'),
+              onPressed: onStartChat,
+              child: Text(L10n.t('launchpad_just_chat')),
+            ),
+            const SizedBox(height: 20),
             Wrap(
               spacing: 16,
               runSpacing: 16,
@@ -72,22 +81,22 @@ class LaunchpadView extends StatelessWidget {
                   icon: Icons.smart_toy_rounded,
                   title: L10n.t('launchpad_agent_title'),
                   description: L10n.t('launchpad_agent_desc'),
-                  actionLabel: L10n.t('launchpad_start_chat'),
+                  actionLabel: L10n.t('launchpad_start_agent'),
                   onTap: onNavigateAgent,
                 ),
                 _FeatureCard(
                   icon: Icons.diversity_3_rounded,
                   title: L10n.t('launchpad_orchestra_title'),
                   description: L10n.t('launchpad_orchestra_desc'),
-                  actionLabel: L10n.t('launchpad_start_chat'),
-                  onTap: onNavigateModels,
+                  actionLabel: L10n.t('launchpad_set_up_team'),
+                  onTap: onSetUpTeam,
                 ),
                 _FeatureCard(
                   icon: Icons.message_rounded,
                   title: L10n.t('launchpad_whatsapp_title'),
                   description: L10n.t('launchpad_whatsapp_desc'),
                   actionLabel: whatsAppConnected
-                      ? L10n.t('launchpad_start_chat')
+                      ? L10n.t('launchpad_open_wa')
                       : L10n.t('launchpad_connect_wa'),
                   onTap: onNavigateWhatsApp,
                 ),
@@ -95,7 +104,7 @@ class LaunchpadView extends StatelessWidget {
                   icon: Icons.calendar_month_rounded,
                   title: L10n.t('launchpad_calendar_title'),
                   description: L10n.t('launchpad_calendar_desc'),
-                  actionLabel: L10n.t('launchpad_start_chat'),
+                  actionLabel: L10n.t('launchpad_open_calendar'),
                   onTap: onNavigateCalendar,
                 ),
               ],

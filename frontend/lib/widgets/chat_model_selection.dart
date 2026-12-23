@@ -91,6 +91,25 @@ Future<String> selectNonCLIChatModel(
   return provider;
 }
 
+/// What happened after "Local" was picked, in words: the backend starts the
+/// model it remembers, which takes a moment, and there may be none at all.
+Future<String> localModelSwitchMessage(MemoApiClient api) async {
+  try {
+    final status = await api.getModelStatus();
+    if (!status.running) {
+      final name = status.starting.isNotEmpty
+          ? status.starting
+          : status.nextModel;
+      return name.isEmpty
+          ? L10n.t('local_model_none_yet')
+          : L10n.t('model_starting_status', {'name': name});
+    }
+  } catch (_) {
+    // The switch itself worked; only the detail is missing.
+  }
+  return L10n.t('switched_to', {'name': L10n.t('local_model')});
+}
+
 /// Show saved IDs and the legacy current model, never the vendor catalog.
 /// Subscriptions use their separate live-account model list.
 List<ModelPickerEntry> providerModelPickerEntries(

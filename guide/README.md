@@ -18,13 +18,14 @@ technical reference (architecture, file-by-file internals), see the
 1. **Install and launch.** The first run walks you through a short setup
    wizard:
    - **Language & Theme** — Turkish/English, Light/Dark/System.
+   - **Model** — the only step that is needed. Memo looks at your hardware
+     (RAM, GPU) and marks the way that suits it: on this computer (one
+     suggested model, one button), a free cloud key, or a subscription you
+     already pay for. From then on every page has a **Start chatting**
+     button; everything below can be done later in Settings.
    - **Assistant Persona** — pick a starting style (Normal, Fun, Formal,
      Technical, Creative, Kanka/"buddy", or write your own system prompt
      from scratch). You can change this any time from Settings later.
-   - **Model recommendation** — Memo looks at your hardware (RAM, GPU) and
-     suggests a local chat model + a small memory/embedding model, with a
-     one-click "download these" button, or you can skip straight to
-     **connecting an external API provider** instead.
    - **Starting preferences** — two independent toggles: *Proactive
      Learning* (Memo may notice a habit and suggest something, entirely
      local, nothing saved while it's off) and *Minimal Mode* (strips
@@ -38,9 +39,10 @@ technical reference (architecture, file-by-file internals), see the
 2. If your GPU needs a specific llama.cpp build, Memo detects it and offers
    a one-click install — or you can skip this and add a cloud provider
    instead, no local model required at all.
-3. First screen after setup is a "what do you want to do" picker: **Chat**,
-   **Agent**, **Orchestra**, **WhatsApp**, **Calendar** — each opens
-   straight into that mode.
+3. **Start chatting** opens a first chat that introduces Memo. After the last
+   page of the setup you see an overview instead: **Chat**, **Agent**,
+   **Orchestra**, **WhatsApp**, **Calendar** — each opens what it names, and
+   **Just start chatting** closes it.
 
 ## 2. Basic chat
 
@@ -69,9 +71,11 @@ memory embeddings, cloud for chat, for example):
 - Search Hugging Face for a GGUF model right inside the app.
 - Memo shows a compatibility badge based on your detected RAM/VRAM before
   you download.
-- Background download manager with real progress, pause/resume.
-- Hit "Start Model" once downloaded — a local `llama-server` process
-  starts and Memo talks to it directly, no data leaves your machine.
+- Background download manager with real progress. A broken connection or a
+  restart costs nothing: the download continues where it stopped.
+- Once it is downloaded, just write: Memo starts the model with your first
+  message, no data leaves your machine. "Start Model" switches to another one
+  and sets its context size.
 
 ### External providers (Settings → API Providers)
 Click "Add Provider" and pick a type. As of this release, 12 provider

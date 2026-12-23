@@ -940,12 +940,15 @@ func guiSearchDirs(exePath string) []string {
 	return dirs
 }
 
-func guiBinaryName() string {
-	switch runtime.GOOS {
+func guiBinaryName() string { return guiBinaryNameFor(runtime.GOOS) }
+
+func guiBinaryNameFor(goos string) string {
+	switch goos {
 	case "windows":
 		return "memo_flutter.exe"
 	case "darwin":
-		return "Memo.app/Contents/MacOS/memo_flutter"
+		// PRODUCT_NAME in frontend/macos/Runner/Configs/AppInfo.xcconfig.
+		return "Memo.app/Contents/MacOS/Memo"
 	default:
 		return "memo_flutter"
 	}

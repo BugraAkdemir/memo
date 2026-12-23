@@ -17,6 +17,7 @@ data/sessions/
 data/bin/
 data/agent-backups/*
 data/sync_token.json
+data/engine-*.pid
 data/providers.json
 data/tts_providers.json
 data/stt_providers.json

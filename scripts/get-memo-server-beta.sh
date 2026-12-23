@@ -394,12 +394,12 @@ case ":$PATH:" in
     *)
         for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
             if [ -f "$rc" ] && ! grep -q '\.local/bin' "$rc" 2>/dev/null; then
-                echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$rc"
+                printf '\n%s\n' 'export PATH="$HOME/.local/bin:$PATH" # added by Memo' >> "$rc"
             fi
         done
         if [ -d "$HOME/.config/fish" ] && ! grep -rq '\.local/bin' "$HOME/.config/fish/config.fish" 2>/dev/null; then
             mkdir -p "$HOME/.config/fish"
-            echo 'fish_add_path $HOME/.local/bin' >> "$HOME/.config/fish/config.fish"
+            printf '\n%s\n' 'fish_add_path $HOME/.local/bin # added by Memo' >> "$HOME/.config/fish/config.fish"
         fi
         ;;
 esac
@@ -425,6 +425,10 @@ if [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && $IS_UPDATE && 
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     if systemctl --user restart memo.service >/dev/null 2>&1; then
         echo -e "  ${GREEN}▸${NC} Restarted — now running the updated version."
+        if ! loginctl --no-ask-password enable-linger "$(whoami)" >/dev/null 2>&1; then
+            echo -e "  ${YELLOW}⚠${NC}  It stops when you log out (close SSH). Run this once to keep it running:"
+            echo -e "    ${CYAN}sudo loginctl enable-linger $(whoami)${NC}"
+        fi
     else
         echo -e "  ${YELLOW}⚠${NC}  Could not restart it automatically — run this yourself:"
         echo -e "    ${CYAN}systemctl --user restart memo${NC}"
@@ -432,7 +436,7 @@ if [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && $IS_UPDATE && 
     echo ""
 elif [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && ! $IS_UPDATE; then
     echo -e "${BOLD}Run Memo as a background service (systemd --user)?${NC}"
-    echo -e "It'll auto-restart if it crashes, and can be set to survive a reboot."
+    echo -e "It restarts if it crashes, keeps running after you log out and starts with the machine."
     echo ""
     answer=""
     # Reading from /dev/tty, not stdin: this script is normally invoked as
@@ -455,7 +459,6 @@ elif [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && ! $IS_UPDATE
             echo -e "  ${YELLOW}Open Memo in a browser or in the phone app and create your account there."
             echo -e "  It asks for a setup code, so that nobody else on your network can be first.${NC}"
         fi
-        echo -e "  For it to also start on boot without a login session: ${CYAN}loginctl enable-linger $(whoami)${NC}"
     else
         echo -e "  ${YELLOW}Skipped — you can run this manually anytime: memo service install${NC}"
     fi

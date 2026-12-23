@@ -75,3 +75,37 @@ func TestRegisteredChatSwitchAndDecisionSelection(t *testing.T) {
 	}
 
 }
+
+// Older installers wrote a switched-off entry without a key for every known
+// provider. The first real key for one takes its place; the model written in
+// the template was never the person's choice.
+func TestUpdateProviderReplacesAnEmptyTemplate(t *testing.T) {
+	a := newSendMessageTestApp(t, &capturedRequests{})
+	ctx, cancel := context.WithCancel(context.Background())
+	a.lifecycleCtx = ctx
+	t.Cleanup(cancel)
+	if err := a.providerCfgMgr.Set(provider.ProviderConfig{Type: provider.ProviderGroq, Name: "Groq", Model: "retired-model"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.UpdateProvider(provider.ProviderConfig{Type: provider.ProviderGroq, Name: "Groq", BaseURL: "http://127.0.0.1:1", APIKey: "k", Model: "new-model", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, p := range a.providerCfgMgr.GetAll() {
+		if p.Name != "Groq" {
+			continue
+		}
+		found++
+		if !p.Enabled || p.Model != "new-model" {
+			t.Fatalf("the key did not replace the template: %+v", p)
+		}
+		for _, m := range p.Models {
+			if m.ID == "retired-model" {
+				t.Fatalf("the template's model was kept: %+v", p.Models)
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("%d entries named Groq, want 1", found)
+	}
+}

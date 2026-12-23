@@ -3,7 +3,6 @@
 package whisper
 
 import (
-	"fmt"
 	"memo/internal/logx"
 	"os"
 	"os/exec"
@@ -35,12 +34,4 @@ func forceKillCmd(cmd *exec.Cmd, waitDone chan struct{}) {
 			logx.Printf("whisper: WARNING — process may not have exited cleanly")
 		}
 	}
-}
-
-func killPID(pid int) error {
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return fmt.Errorf("find %d: %w", pid, err)
-	}
-	return processSignalTerm(proc)
 }

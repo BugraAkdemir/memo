@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
@@ -8,8 +9,9 @@ import '../core/theme.dart';
 import '../models/local_model.dart';
 import '../providers/models_provider.dart';
 import '../providers/chat_provider.dart';
+import '../providers/provider_provider.dart';
 
-/// Dialog to configure model launch settings (ctx size, gpu layers, port) and start it.
+/// Dialog to configure model launch settings (ctx size, gpu layers) and start it.
 class ModelConfigDialog extends ConsumerStatefulWidget {
   final LocalModel model;
 
@@ -24,14 +26,16 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
   // (unknown — the backend's GGUF parser didn't recognize this model's
   // architecture) and the slider therefore has nothing real to bound itself
   // against.
-  final _ctxSizeController = TextEditingController(text: '4096');
+  late final TextEditingController _ctxSizeController;
   late int _ctxSize;
+  // Memo picks the size (largest that fits the model and the free memory) until
+  // the person chooses one. The choice is saved per model by the backend.
+  late bool _ctxAuto;
   // Empty = "auto": let the backend size n_gpu_layers from the model vs. VRAM
   // (chat) or run on CPU (embedding, the deliberate default). A hardcoded
   // number here used to be sent verbatim, bypassing that detection entirely —
   // every model started with exactly 33 layers regardless of GPU or size.
   final _gpuLayersController = TextEditingController();
-  final _portController = TextEditingController(text: '8081');
 
   bool _starting = false;
   String? _selectedEmbeddingPath;
@@ -41,10 +45,14 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
   @override
   void initState() {
     super.initState();
-    // Default to 4096 (the previous hardcoded default) or the model's own
-    // max, whichever is smaller — never start above what's known-safe.
+    // Never above the model's own max. 8192 is only where the slider starts when
+    // the person switches automatic off.
     final maxContext = widget.model.maxContext;
-    _ctxSize = maxContext > 0 ? (4096 < maxContext ? 4096 : maxContext) : 4096;
+    final chosen = widget.model.ctxSize;
+    _ctxAuto = chosen <= 0;
+    _ctxSize = _ctxAuto ? 8192 : chosen;
+    if (maxContext > 0 && _ctxSize > maxContext) _ctxSize = maxContext;
+    _ctxSizeController = TextEditingController(text: '$_ctxSize');
     WidgetsBinding.instance.addPostFrameCallback((_) => _preselectEmbedding());
   }
 
@@ -90,7 +98,6 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
   void dispose() {
     _ctxSizeController.dispose();
     _gpuLayersController.dispose();
-    _portController.dispose();
     super.dispose();
   }
 
@@ -98,9 +105,12 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
     // widget.model.maxContext == 0 falls back to the free-text field
     // (_ConfigField below); otherwise the slider owns _ctxSize directly and
     // has already structurally clamped it to widget.model.maxContext.
-    final ctx = widget.model.maxContext > 0
+    // 0 and -1 both mean automatic; -1 also forgets an earlier choice.
+    final ctx = _ctxAuto
+        ? (widget.model.ctxSize > 0 ? -1 : 0)
+        : widget.model.maxContext > 0
         ? _ctxSize
-        : (int.tryParse(_ctxSizeController.text) ?? 4096);
+        : (int.tryParse(_ctxSizeController.text) ?? 0);
     final isEmbeddingModel = widget.model.isEmbedding;
     // Empty field => auto: -1 tells the backend to size GPU offload itself
     // for a chat model; embedding models default to CPU (0), matching the
@@ -110,7 +120,6 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
     final gpuLayers = gpuLayersText.isEmpty
         ? gpuAutoDefault
         : (int.tryParse(gpuLayersText) ?? gpuAutoDefault);
-    final port = int.tryParse(_portController.text) ?? 8081;
 
     setState(() {
       _starting = true;
@@ -118,6 +127,9 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
           '⏳ ${isEmbeddingModel ? L10n.t('start_embedding') : L10n.t('start_model')}...';
     });
 
+    // Whoever starts a chat model wants its answers, so it takes over from the
+    // provider that was selected; the snackbar offers the way back.
+    var replacedProvider = '';
     try {
       if (isEmbeddingModel) {
         await ref
@@ -131,9 +143,14 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
             .startModel(
               path: widget.model.path,
               ctxSize: ctx,
-              port: port,
               gpuLayers: gpuLayers,
             );
+        ref.invalidate(localModelsProvider);
+        ref.invalidate(modelStatusProvider);
+        replacedProvider = await ref.read(activeProviderTypeProvider.future);
+        if (replacedProvider.isNotEmpty) {
+          await ref.read(activeProviderTypeProvider.notifier).setActive('');
+        }
 
         // 2. Start embedding model if selected and main model is not an embedding model
         if (_selectedEmbeddingPath != null) {
@@ -167,20 +184,32 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
             }
           }
         }
-
-        // Refresh status after chat model start
-        ref.invalidate(modelStatusProvider);
       }
 
       if (mounted) {
         final messenger = ScaffoldMessenger.of(context);
+        final providers = ref.read(activeProviderTypeProvider.notifier);
         Navigator.of(context).pop();
         messenger.showSnackBar(
           SnackBar(
             content: Text(
-              '✅ ${widget.model.filename} ${L10n.t('starting')}...',
+              isEmbeddingModel
+                  ? '✅ ${widget.model.filename} ${L10n.t('starting')}...'
+                  : L10n.t('model_now_answers', {
+                      'name': p.basenameWithoutExtension(
+                        widget.model.filename,
+                      ),
+                    }),
             ),
             backgroundColor: MemoTheme.green,
+            duration: Duration(seconds: replacedProvider.isEmpty ? 4 : 8),
+            action: replacedProvider.isEmpty
+                ? null
+                : SnackBarAction(
+                    label: L10n.t('model_answers_undo'),
+                    textColor: MemoTheme.of(context).textInverse,
+                    onPressed: () => providers.setActive(replacedProvider),
+                  ),
           ),
         );
       }
@@ -205,6 +234,14 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
     final models = ref.watch(localModelsProvider).valueOrNull ?? [];
     final embeddingModels = models.where((m) => m.isEmbedding).toList();
     final isEmbeddingModel = widget.model.isEmbedding;
+    final status = ref.watch(modelStatusProvider).valueOrNull;
+    final replaces =
+        !isEmbeddingModel &&
+            (status?.running ?? false) &&
+            status!.modelPath.isNotEmpty &&
+            status.modelPath != widget.model.path
+        ? p.basenameWithoutExtension(status.modelPath)
+        : '';
 
     return Dialog(
       backgroundColor: MemoTheme.of(context).bgApp,
@@ -237,15 +274,63 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
+            if (replaces.isNotEmpty) ...[
+              SizedBox(height: 6),
+              Text(
+                L10n.t('model_replaces_running', {'name': replaces}),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: MemoTheme.of(context).textDim,
+                ),
+              ),
+            ],
             SizedBox(height: 24),
 
             if (!isEmbeddingModel) ...[
+              Text(
+                L10n.t('ctx_size'),
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              ),
+              SizedBox(height: 4),
+              Text(
+                L10n.t('ctx_size_desc'),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: MemoTheme.of(context).textDim,
+                ),
+              ),
+              SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      L10n.t('ctx_size_auto'),
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  Switch(
+                    key: const Key('ctx_size_auto'),
+                    value: _ctxAuto,
+                    activeThumbColor: MemoTheme.accent,
+                    onChanged: _starting
+                        ? null
+                        : (v) => setState(() => _ctxAuto = v),
+                  ),
+                ],
+              ),
+              if (_ctxAuto)
+                Text(
+                  L10n.t('ctx_size_auto_desc'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: MemoTheme.of(context).textDim,
+                  ),
+                )
               // Context Size — bounded by the model's own real max when
               // known (see LocalModel.maxContext's doc comment); falls back
               // to a free-text field only when that couldn't be determined.
-              if (widget.model.maxContext > 0)
+              else if (widget.model.maxContext > 0)
                 _ContextSizeSlider(
-                  label: L10n.t('ctx_size'),
                   value: _ctxSize,
                   max: widget.model.maxContext,
                   onChanged: (v) => setState(() => _ctxSize = v),
@@ -254,7 +339,7 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
                 _ConfigField(
                   label: L10n.t('ctx_size'),
                   controller: _ctxSizeController,
-                  hint: '4096',
+                  hint: '8192',
                 ),
                 SizedBox(height: 4),
                 Text(
@@ -277,15 +362,6 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
               style: TextStyle(fontSize: 11, color: MemoTheme.of(context).textDim),
             ),
             SizedBox(height: 16),
-
-            if (!isEmbeddingModel) ...[
-              // Port
-              _ConfigField(
-                label: L10n.t('port'),
-                controller: _portController,
-                hint: '8081',
-              ),
-            ],
 
             // Embedding Model Selector — only show when starting a chat model
             if (!isEmbeddingModel) ...[
@@ -504,7 +580,6 @@ class _ModelConfigDialogState extends ConsumerState<ModelConfigDialog> {
 /// cleanly). A plain [Slider]'s own `max` makes an out-of-range value
 /// structurally unreachable, not just discouraged by a hint string.
 class _ContextSizeSlider extends StatelessWidget {
-  final String label;
   final int value;
   final int max;
   final ValueChanged<int> onChanged;
@@ -512,7 +587,6 @@ class _ContextSizeSlider extends StatelessWidget {
   static const _minContext = 512;
 
   const _ContextSizeSlider({
-    required this.label,
     required this.value,
     required this.max,
     required this.onChanged,
@@ -528,21 +602,9 @@ class _ContextSizeSlider extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 2,
-            children: [
-              Text(label, style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
-              Text(
-                L10n.t('ctx_size_of_max', {'cur': '$value', 'max': '$max'}),
-                style: TextStyle(fontSize: 12, color: MemoTheme.of(context).textDim),
-              ),
-            ],
-          ),
+        Text(
+          L10n.t('ctx_size_of_max', {'cur': '$value', 'max': '$max'}),
+          style: TextStyle(fontSize: 12, color: MemoTheme.of(context).textDim),
         ),
         Slider(
           value: value.toDouble().clamp(sliderMin.toDouble(), max.toDouble()),

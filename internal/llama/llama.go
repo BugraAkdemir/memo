@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -29,23 +30,29 @@ type ServerStatus struct {
 	GPU       GPUInfo `json:"gpu"`
 	// CtxSize is the context window the running server was started with.
 	CtxSize int `json:"ctx_size,omitempty"`
+	// Starting names the model that is being loaded (Running is false then).
+	Starting string `json:"starting,omitempty"`
+	// NextModel names the model the next chat message starts, when none runs.
+	NextModel string `json:"next_model,omitempty"`
 }
 
 // Server manages a llama-server subprocess.
 type Server struct {
 	mu        sync.RWMutex
 	cmd       *exec.Cmd
-	port      int
+	port      int // where the engine listens (moves when wantPort is taken)
+	wantPort  int // where it was asked to listen; names its record (port.go) and its log
 	ctxSize   int
 	modelPath string
 	gpu       GPUInfo
 	isolated  bool // private per-turn server; never kill/discover processes by port
 	stopping  bool
 	waitDone  chan struct{} // Closed when the process actually exits
-	portPid        int           // Last known PID for the port (fallback when cmd is nil)
-	logFile        *os.File      // llama-server's own stdout/stderr, never the REPL's
+
+	logFile        *os.File // llama-server's own stdout/stderr, never the REPL's
 	logPath        string
 	logStartOffset int64
+	lastExit       atomic.Value // string: how the last process ended (ClassifyExit)
 
 	exitHook func(err error) // called on an exit nobody asked for (see SetExitHook)
 }
@@ -74,8 +81,9 @@ func NewServer(port, ctxSize int) *Server {
 		ctxSize = 8192
 	}
 	return &Server{
-		port:    port,
-		ctxSize: ctxSize,
+		port:     port,
+		wantPort: port,
+		ctxSize:  ctxSize,
 	}
 }
 
@@ -87,7 +95,8 @@ func NewIsolatedServer(port, ctxSize int) *Server {
 }
 
 // Start launches llama-server with the given model file and configuration.
-// If gpuLayers is -1, it auto-detects maximum capacity. If port/ctxSize are 0, they use defaults.
+// If gpuLayers is -1, it auto-detects maximum capacity. If port is 0 it uses the default, if ctxSize
+// is 0 the largest window that fits in the free memory (see ctxsize.go).
 // Set embedding=true only for dedicated embedding models; chat models must NOT get --embedding.
 func (s *Server) Start(binaryPath, modelPath string, ctxSize, port, gpuLayers int, embedding bool, mode string) error {
 	return s.startInternal(binaryPath, modelPath, ctxSize, port, gpuLayers, embedding, mode, nil)
@@ -140,7 +149,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 		ensureEngineExecutable(bin)
 	}
 	if err != nil {
-		return fmt.Errorf("Llama.cpp motoru (llama-server) bulunamadı. Lütfen motorun kurulu olduğundan emin olun veya Ayarlar -> Llama kısmından yolu kontrol edin. (Hata: %w)", err)
+		return &StartupError{Reason: ReasonEngineMissing, text: "engine not found", cause: err}
 	}
 
 	// Detect GPU
@@ -168,13 +177,29 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 			"PATH, or set llama.engine_mode (nvidia|amd) in config.yaml to force it.")
 	}
 
+	// The context window comes before the GPU layers: it takes memory too.
+	actualCtx := ctxSize
+	if actualCtx <= 0 {
+		actualCtx = 8192
+		if !embedding {
+			actualCtx = defaultContextFor(modelPath, s.gpu)
+		}
+	}
+	// Defense in depth: clamp to the model's own trained context length,
+	// independent of whatever the caller (a UI slider, an older client, a
+	// direct API call) already validated or didn't. Without this, a value
+	// exceeding what the model can actually support (the frontend used to
+	// accept anything typed into a free-text field, with no bound at all)
+	// crashed llama-server outright at startup instead of failing cleanly.
+	actualCtx = clampContextSize(modelPath, actualCtx)
+
 	// Apply overrides
 	actualGPU := gpuLayers
 	if actualGPU < 0 {
 		// "auto" — size from the model file vs. VRAM, not just a flat VRAM
 		// bucket (see autoGPULayers), so a model that fits entirely gets
 		// fully offloaded instead of being capped at the bucket's layer count.
-		actualGPU = autoGPULayers(modelPath, s.gpu)
+		actualGPU = autoGPULayers(modelPath, s.gpu, actualCtx)
 		// A GPU that only exists because a Vulkan backend plugin sits in the cpu
 		// folder is invisible to the sysfs/nvidia-smi detection above, whose
 		// figures (e.g. the 512 MB carve-out of an APU) would size a partial
@@ -191,43 +216,31 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 	if mode == "cpu" {
 		actualGPU = 0
 	}
-	actualCtx := ctxSize
-	if actualCtx <= 0 {
-		actualCtx = 8192
+	wantPort := port
+	if wantPort <= 0 {
+		wantPort = s.wantPort
 	}
-	// Defense in depth: clamp to the model's own trained context length,
-	// independent of whatever the caller (a UI slider, an older client, a
-	// direct API call) already validated or didn't. Without this, a value
-	// exceeding what the model can actually support (the frontend used to
-	// accept anything typed into a free-text field, with no bound at all)
-	// crashed llama-server outright at startup instead of failing cleanly.
-	actualCtx = clampContextSize(modelPath, actualCtx)
-	actualPort := port
-	if actualPort <= 0 {
-		actualPort = s.port
-	}
+	actualPort := wantPort
 
-	// If something is already listening on this port, clear it before
-	// binding. This is deliberately unconditional (every attempt, not just
-	// retries): Pdeathsig is not used on Linux (see newSysProcAttr) so a
-	// llama-server whose parent Memo process died abnormally (crash, kill
-	// -9, OOM) is orphaned and keeps the port forever. Without this
-	// pre-flight check, a fresh Server here has no memory of that orphan —
-	// cmd.Start() succeeds at the OS level, but llama-server itself fails
-	// to bind and exits within ~1s; WaitReady sees the exit almost
-	// immediately, and the resulting Stop() only SIGTERMs *this* attempt's
-	// own (already-dead) PID, since s.cmd is non-nil by then — it never
-	// reaches killByPort's port-discovery fallback. Every retry repeats the
-	// identical failure and the orphan is left running until reboot. Safe
-	// to call every time: killByPort is a no-op when the port is free.
+	// Clear an engine Memo left behind on this port before binding. This is
+	// deliberately unconditional (every attempt, not just retries): Pdeathsig
+	// is not used on Linux (see newSysProcAttr) so a llama-server whose parent
+	// Memo process died abnormally (crash, kill -9, OOM) is orphaned and keeps
+	// the port forever. Without this pre-flight check cmd.Start() succeeds at
+	// the OS level, but llama-server itself fails to bind and exits within
+	// ~1s, and every retry repeats the identical failure. When the port belongs
+	// to a program that is not Memo's, the engine moves to a free port instead
+	// (ClaimPort): everything reads the address from GetBaseURL.
 	if !s.isolated {
-		if err := s.killByPort(actualPort); err != nil {
-			logx.Printf("llama: could not clear port %d before starting: %v", actualPort, err)
+		claimed, err := ClaimPort(wantPort)
+		if err != nil {
+			return fmt.Errorf("llama: %w", err)
 		}
-
+		actualPort = claimed
 	}
 
 	// Update active state
+	s.wantPort = wantPort
 	s.port = actualPort
 	s.ctxSize = actualCtx
 
@@ -335,7 +348,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 		s.logFile.Close()
 		s.logFile = nil
 	}
-	logPath := config.DataPath(fmt.Sprintf("llama-%d.log", actualPort))
+	logPath := config.DataPath(fmt.Sprintf("llama-%d.log", wantPort))
 	var logOffset int64
 	if st, statErr := os.Stat(logPath); statErr == nil {
 		logOffset = st.Size()
@@ -358,7 +371,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 
 	s.cmd.Env = engineEnv(bin)
 
-	// Setpgid puts the child in its own process group so forceKill/killByPort
+	// Setpgid puts the child in its own process group so forceKill
 	// can signal the whole tree without affecting the parent Memo process.
 	// None of the platform newSysProcAttr() implementations set Pdeathsig —
 	// it's incompatible with Setpgid in Go (runtime thread reuse triggers
@@ -376,7 +389,7 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 	// Windows: end with the backend however it ends (procjob); no-op elsewhere.
 	procjob.Bind(s.cmd.Process, "llama-server")
 
-	s.portPid = s.cmd.Process.Pid
+	RecordEngine(s.wantPort, s.cmd.Process.Pid)
 
 	logx.Printf("llama: server started (PID %d, port %d, GPU layers: %d)",
 		s.cmd.Process.Pid, s.port, actualGPU)
@@ -394,12 +407,14 @@ func (s *Server) WaitReady(timeout time.Duration) error {
 }
 
 // WaitReadyContext also lets an intentional stop cancel an in-flight model load.
-func (s *Server) WaitReadyContext(ctx context.Context, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+// It returns the caller's context error when that ended the wait and a
+// *StartupError with the reason otherwise.
+func (s *Server) WaitReadyContext(parent context.Context, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	deadline := time.Now().Add(timeout)
 	s.mu.Lock()
-	port := s.port
+	port, exited := s.port, s.waitDone
 	s.mu.Unlock()
 	url := fmt.Sprintf("http://127.0.0.1:%d/v1/models", port)
 
@@ -407,10 +422,22 @@ func (s *Server) WaitReadyContext(ctx context.Context, timeout time.Duration) er
 
 	for time.Now().Before(deadline) {
 		if !s.IsRunning() {
-			if tail := s.StartupFailureTail(); tail != "" {
+			if err := parent.Err(); err != nil {
+				return err
+			}
+			// Let monitor note how the process ended before asking for it.
+			if exited != nil {
+				select {
+				case <-exited:
+				case <-time.After(time.Second):
+				}
+			}
+			tail := s.StartupFailureTail()
+			if tail != "" {
 				logx.Printf("llama: startup failure output:\n%s", tailLogLines(tail, 12))
 			}
-			return fmt.Errorf("llama: server process exited during startup")
+			exit, _ := s.lastExit.Load().(string)
+			return startupFailure(tail, exit)
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
@@ -426,12 +453,18 @@ func (s *Server) WaitReadyContext(ctx context.Context, timeout time.Duration) er
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			if err := parent.Err(); err != nil {
+				return err
+			}
+			return startTimeout(timeout)
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
 
-	return fmt.Errorf("llama: server failed to become ready within %v", timeout)
+	if err := parent.Err(); err != nil {
+		return err
+	}
+	return startTimeout(timeout)
 }
 
 // Stop gracefully shuts down the llama-server.
@@ -446,22 +479,10 @@ func (s *Server) Stop() error {
 	}()
 
 	if s.cmd == nil || s.cmd.Process == nil {
-		if s.isolated {
-			return nil
-		}
-		// No tracked cmd — try last known PID first, then port discovery.
-		if s.port > 0 {
-			if s.portPid > 0 {
-				if err := killPID(s.portPid); err != nil {
-					logx.Printf("llama: kill stored PID %d: %v, trying port discovery", s.portPid, err)
-				} else {
-					s.portPid = 0
-					return nil
-				}
-			}
-			if err := s.killByPort(s.port); err != nil {
-				return fmt.Errorf("llama: stop by port: %w", err)
-			}
+		// Nothing this process started is running. An engine an earlier run left
+		// behind is on record; whatever else answers on the port is not ours.
+		if !s.isolated {
+			StopRecordedEngine(s.wantPort)
 		}
 		return nil
 	}
@@ -481,18 +502,11 @@ func (s *Server) Stop() error {
 		s.forceKill()
 	}
 
+	ForgetEngine(s.wantPort, s.cmd.Process.Pid)
 	s.cmd = nil
 	s.modelPath = ""
-	s.portPid = 0
+	s.port = s.wantPort
 	return nil
-}
-
-// killByPort finds the PID listening on the given TCP port and kills it.
-// Uses lsof (primary) or fuser (fallback) to locate the process. Delegates
-// to the package-level KillByPort (process_export.go), which is also
-// exposed for other packages in this module to reuse.
-func (s *Server) killByPort(port int) error {
-	return KillByPort(port)
 }
 
 // forceKill sends SIGKILL to the process (and its group if possible).
@@ -511,6 +525,7 @@ func (s *Server) monitor(cmd *exec.Cmd, waitDone chan struct{}) {
 	}
 
 	err := cmd.Wait()
+	s.lastExit.Store(ClassifyExit(err))
 
 	// Signal that the process has exited BEFORE acquiring s.mu. Stop() may be
 	// holding s.mu while blocked on <-s.waitDone; if we waited for the lock here
@@ -538,8 +553,10 @@ func (s *Server) monitor(cmd *exec.Cmd, waitDone chan struct{}) {
 	} else {
 		logx.Printf("llama: server exited unexpectedly (exit 0)")
 	}
+	ForgetEngine(s.wantPort, cmd.Process.Pid)
 	s.cmd = nil
 	s.modelPath = ""
+	s.port = s.wantPort
 	if hook := s.exitHook; hook != nil {
 		go hook(err) // never under s.mu: the hook must not be able to deadlock the server
 	}
@@ -603,6 +620,8 @@ func (s *Server) pingPort() bool {
 
 // GetBaseURL returns the OpenAI-compatible API base URL.
 func (s *Server) GetBaseURL() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return fmt.Sprintf("http://127.0.0.1:%d/v1", s.port)
 }
 
@@ -963,8 +982,10 @@ func findMmproj(modelPath string) string {
 	return gguf.FindMmproj(modelPath)
 }
 
-// StartupFailureTail returns the log output written by the most recent Start
-// attempt (up to 8 KiB), or "" if no log file was recorded.
+// StartupFailureTail returns the end (up to 8 KiB) of what the most recent Start
+// attempt wrote to the log, or "" if no log file was recorded. The end, because
+// the engine prints pages about the computer and the model first and the reason
+// it gives up last.
 func (s *Server) StartupFailureTail() string {
 	s.mu.RLock()
 	path := s.logPath
@@ -978,12 +999,16 @@ func (s *Server) StartupFailureTail() string {
 		return ""
 	}
 	defer f.Close()
+	const tailBytes = 8192
+	if fi, err := f.Stat(); err == nil && fi.Size()-tailBytes > offset {
+		offset = fi.Size() - tailBytes
+	}
 	if offset > 0 {
 		if _, err := f.Seek(offset, io.SeekStart); err != nil {
 			return ""
 		}
 	}
-	b, err := io.ReadAll(io.LimitReader(f, 8192))
+	b, err := io.ReadAll(io.LimitReader(f, tailBytes))
 	if err != nil {
 		return ""
 	}
@@ -1007,12 +1032,16 @@ func IsGPUStartupFailure(logOutput string) bool {
 		"cuda error",
 		"hip error",
 		"out of vram",
+		"erroroutofdevicememory",
 	} {
 		if strings.Contains(lower, sig) {
 			return true
 		}
 	}
-	return false
+	// "unable to allocate Vulkan0 buffer": the graphics memory is too small. The
+	// same sentence about the CPU buffer is about main memory, where a second
+	// attempt on the CPU cannot do better.
+	return strings.Contains(lower, "unable to allocate") && !strings.Contains(lower, "unable to allocate cpu")
 }
 
 func tailLogLines(s string, maxLines int) string {

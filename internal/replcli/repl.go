@@ -657,11 +657,17 @@ func (s *session) modelSummary() string {
 		}
 		return name
 	}
-	if status, err := s.client.ModelStatus(s.ctx); err == nil && status.Running {
-		if status.ModelName != "" {
+	if status, err := s.client.ModelStatus(s.ctx); err == nil {
+		switch {
+		case status.Running && status.ModelName != "":
 			return status.ModelName
+		case status.Running:
+			return t("local_model")
+		case status.Starting != "":
+			return fmt.Sprintf(t("model_loading"), status.Starting)
+		case status.NextModel != "":
+			return fmt.Sprintf(t("model_starts_with_message"), status.NextModel)
 		}
-		return t("local_model")
 	}
 	return t("model_not_loaded_hint")
 }
@@ -717,6 +723,11 @@ func (s *session) handleChunk(chunk api.StreamChunk) error {
 	case "status":
 		s.stopSpinner()
 		s.endLine()
+		if name, ok := strings.CutPrefix(chunk.Content, "model_starting:"); ok {
+			// The message waits for the local model (internal/app/local_model.go).
+			fmt.Fprintln(s.out, dim(fmt.Sprintf(t("model_loading"), name)))
+			return nil
+		}
 		fmt.Fprintln(s.out, dim(fmt.Sprintf("[%s]", chunk.Content)))
 	case "agent_event":
 		var ev AgentEvent

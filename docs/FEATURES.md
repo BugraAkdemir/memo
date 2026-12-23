@@ -35,7 +35,7 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - Projects can be linked (`related: [[memo]]`) — a graph edge in Obsidian, and a "Related project" label for MCP agents. `memo notes vault <dir>` shows everything inside an Obsidian vault. Details: [MEMORY_NOTES.md](MEMORY_NOTES.md).
 
 ### Model-Agnostic Engine
-- **Internal Llama-Server**: Powered by `llama.cpp` for high-performance GGUF inference.
+- **Internal Llama-Server**: Powered by `llama.cpp` for high-performance GGUF inference. The model starts by itself, with your first message or when Memo opens, and its context size follows the model and the free memory unless you set it.
 - **Dedicated Embedding Server**: A second internal server runs specifically for memory indexing, ensuring chat performance remains untouched.
 - **Cross-Mode Architecture**: Use external API providers (OpenAI, Claude, Gemini) for chat while a tiny local model handles embeddings — both run independently.
 - **External Provider Support**: Seamlessly connects to LM-Studio or any OpenAI-compatible local API (Port 1234/8081).
@@ -326,7 +326,7 @@ Multiple AI models collaborate as a team:
 
 ### Local STT (Speech-to-Text)
 - **Offline Transcription**: Record voice messages directly in the app.
-- **Bundled Engine**: Uses a localized environment (Vosk/Whisper equivalent) for zero-latency, private transcription.
+- **Local Engine**: whisper.cpp transcribes on your computer. The first time you switch voice input on (Settings → General → Features) its speech model (488 MB) is downloaded once, with visible progress; it stays off when it cannot work. Where there is no engine (Docker, macOS), add a speech-to-text provider in Live Mode instead.
 
 ---
 
@@ -435,7 +435,7 @@ Everything in this section is **off by default**; nothing is read, drafted or se
 - Settings live in the twin preferences (`twin.db`), not `config.yaml`.
 
 ## 13. 🧭 Setup Wizard v2 (v5.0)
-A guided flow for everything that used to need a trip to Settings: language and appearance → **model connection** (required: local, API key or subscription) → embedding model → persona → mail → **mail reply model** (required once mail exists) → decision model → memory and learning → voice and images → channels → **daily briefing** → privacy and backup → summary and check. Progress is read from the real app state, so it resumes where you left off; every step opens from the side list; it can be re-run from Settings → General without losing a custom persona. See [`SETUP_WIZARD.md`](SETUP_WIZARD.md).
+A guided flow for everything that used to need a trip to Settings: language and appearance → **model connection** (the one required step: on this computer with one suggested download, a free cloud key, or a subscription you already pay for; skipped by people who only want Memo for a coding agent) → embedding model → persona → mail → **mail reply model** (required once mail exists) → decision model → memory and learning → voice and images → channels → **daily briefing** → privacy and backup → summary and check. As soon as a model can answer, every page offers **Start chatting**. What is done is read from the real app state and the open page is kept, so it resumes where you left off; every step opens from the side list; it can be re-run from Settings → General without losing a custom persona. See [`SETUP_WIZARD.md`](SETUP_WIZARD.md).
 
 ## 14. 🧩 One Chat List, Live Agent, Sub-agents (v5.0)
 - **One chat list.** The Agent tab is gone; an agent chat is a chat with a project folder, marked with a robot. New chats start on a **Chat | Agent** screen with a centred composer; a blank chat is reused instead of piling up.

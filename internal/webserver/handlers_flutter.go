@@ -567,11 +567,12 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	if err := s.fullBridge.UninstallMemo(req.KeepMemory); err != nil {
-		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
+	backup, err := s.fullBridge.UninstallMemo(req.KeepMemory)
+	if err != nil {
+		writeWordedError(w, err)
 		return
 	}
-	writeJSON(w, map[string]string{"status": "ok"})
+	writeJSON(w, map[string]string{"status": "ok", "memory_backup": backup})
 }
 
 // ─── System Prompt ──────────────────────────────────────────────
@@ -952,6 +953,13 @@ func (s *Server) handleOnboarding(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// speechProviderBridge says whether an external speech-to-text provider is
+// enabled: voice input then works with the local engine switched off. Optional,
+// like agentChatNoActivate.
+type speechProviderBridge interface {
+	HasSTTProvider() bool
+}
+
 func (s *Server) handleWhisperEnabled(w http.ResponseWriter, r *http.Request) {
 	if s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusNotImplemented)
@@ -959,7 +967,11 @@ func (s *Server) handleWhisperEnabled(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, map[string]bool{"enabled": s.fullBridge.GetWhisperEnabled()})
+		res := map[string]bool{"enabled": s.fullBridge.GetWhisperEnabled()}
+		if p, ok := s.fullBridge.(speechProviderBridge); ok {
+			res["provider"] = p.HasSTTProvider()
+		}
+		writeJSON(w, res)
 	case http.MethodPut:
 		var req struct {
 			Enabled bool `json:"enabled"`
@@ -969,13 +981,27 @@ func (s *Server) handleWhisperEnabled(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.SetWhisperEnabled(req.Enabled); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeWordedError(w, err)
 			return
 		}
 		writeJSON(w, map[string]string{"ok": "true"})
 	default:
 		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleWhisperStatus says what voice input is doing: the first time it is
+// switched on, its speech model is downloaded before it is on.
+func (s *Server) handleWhisperStatus(w http.ResponseWriter, r *http.Request) {
+	if s.fullBridge == nil {
+		http.Error(w, "not available", http.StatusNotImplemented)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, s.fullBridge.VoiceInputStatus())
 }
 
 func (s *Server) handleMemoryEnabled(w http.ResponseWriter, r *http.Request) {
@@ -1939,7 +1965,7 @@ func (s *Server) handleModelImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.ImportLocalModel(req.Path); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
@@ -1961,10 +1987,28 @@ func (s *Server) handleModelStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.StartLocalModel(req.Path, req.CtxSize, req.Port, req.GPULayers); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
+}
+
+// wordedErrorHeader carries the stable code of an error whose text is already
+// a sentence for the person, in the UI language: a client that sees it can show
+// the text as it is instead of guessing from its words.
+const wordedErrorHeader = "X-Memo-Error-Code"
+
+func writeWordedError(w http.ResponseWriter, err error) {
+	writeWordedErrorStatus(w, err, http.StatusInternalServerError)
+}
+
+func writeWordedErrorStatus(w http.ResponseWriter, err error, status int) {
+	var worded interface{ ErrorCode() string }
+	if errors.As(err, &worded) {
+		w.Header().Set("Access-Control-Expose-Headers", wordedErrorHeader)
+		w.Header().Set(wordedErrorHeader, worded.ErrorCode())
+	}
+	http.Error(w, err.Error(), status)
 }
 
 func (s *Server) handleModelStop(w http.ResponseWriter, r *http.Request) {
@@ -2049,7 +2093,7 @@ func (s *Server) handleModelSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	results, err := s.fullBridge.SearchModels(req.Query)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedErrorStatus(w, err, http.StatusBadGateway)
 		return
 	}
 	writeJSON(w, results)
@@ -2065,7 +2109,11 @@ func (s *Server) handleModelFiles(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing repo param", http.StatusBadRequest)
 		return
 	}
-	files := s.fullBridge.GetModelFiles(repoID)
+	files, err := s.fullBridge.GetModelFiles(repoID)
+	if err != nil {
+		writeWordedErrorStatus(w, err, http.StatusBadGateway)
+		return
+	}
 	if files == nil {
 		writeJSON(w, []struct{}{})
 		return
@@ -2088,7 +2136,7 @@ func (s *Server) handleModelDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.DownloadModel(req.RepoID, req.Filename, req.ExpectedSize); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
@@ -2138,10 +2186,20 @@ func (s *Server) handleLlamaInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.InstallLlamaServer(); err != nil {
-		http.Error(w, fmt.Sprintf("install failed: %v", err), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
+}
+
+// handleLlamaInstallStatus tells how far the installation is that
+// handleLlamaInstall started.
+func (s *Server) handleLlamaInstallStatus(w http.ResponseWriter, r *http.Request) {
+	if s.fullBridge == nil {
+		http.Error(w, "not available", http.StatusNotImplemented)
+		return
+	}
+	writeJSON(w, s.fullBridge.LlamaInstallStatus())
 }
 
 func (s *Server) handleLlamaSkip(w http.ResponseWriter, r *http.Request) {
@@ -2660,10 +2718,25 @@ func (s *Server) handleActiveProvider(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.fullBridge.SetActiveProvider(req.Provider)
-		writeJSON(w, map[string]string{"ok": "true"})
+		res := map[string]string{"ok": "true"}
+		if req.Provider == "" {
+			// The person switched to the local model: have it ready.
+			if l, ok := s.fullBridge.(localModelStarter); ok {
+				if name := l.StartRememberedLocalModel(); name != "" {
+					res["starting_model"] = name
+				}
+			}
+		}
+		writeJSON(w, res)
 	default:
 		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
 	}
+}
+
+// localModelStarter is implemented by a bridge that can start the local model it
+// remembers. Optional, like agentChatNoActivate.
+type localModelStarter interface {
+	StartRememberedLocalModel() string
 }
 
 // ─── Orchestra Handlers ──────────────────────────────────────────────

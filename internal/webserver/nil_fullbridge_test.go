@@ -50,6 +50,7 @@ func TestHandlers_NoFullBridge(t *testing.T) {
 		{"MemoryLearnedUndo", http.MethodPost, "/api/memory/learned/undo", s.handleMemoryLearnedUndo, http.StatusMethodNotAllowed},
 		{"MemoryRestore", http.MethodPost, "/api/memory/deleted/restore", s.handleMemoryRestore, http.StatusMethodNotAllowed},
 		{"MemoryPurge", http.MethodPost, "/api/memory/deleted/purge", s.handleMemoryPurge, http.StatusMethodNotAllowed},
+		{"WhisperStatus", http.MethodGet, "/api/whisper/status", s.handleWhisperStatus, http.StatusNotImplemented},
 		{"ModelSearch", http.MethodPost, "/api/models/search", s.handleModelSearch, http.StatusMethodNotAllowed},
 		{"ModelFiles", http.MethodGet, "/api/models/files", s.handleModelFiles, http.StatusNotImplemented},
 		{"LlamaConfigGet", http.MethodGet, "/api/models/config", s.handleLlamaConfigGet, http.StatusNotImplemented},

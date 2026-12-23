@@ -1,7 +1,12 @@
 package llama
 
 import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"math"
 	"memo/internal/logx"
 	"os"
 	"os/exec"
@@ -9,6 +14,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
+	"unicode/utf16"
 
 	"memo/internal/config"
 )
@@ -209,54 +217,131 @@ func detectAMD() (GPUInfo, bool) {
 
 // ─── Windows AMD Detection ──────────────────────────────────────────
 
+// windowsGPUQuery lists the display adapters Windows has now (wmi) and what the
+// drivers wrote down about their memory (registry), as JSON.
+//
+// It runs in Windows PowerShell 5.1, the one every Windows has: nothing newer may
+// be used (ConvertTo-Csv -NoHeader is PowerShell 7 only, which is why Radeon cards
+// were never found). AdapterRAM is a 32-bit figure and stops at 4 GB, so the
+// driver's own 64-bit figure is read as well.
+const windowsGPUQuery = `$ErrorActionPreference = 'SilentlyContinue'
+$wmi = @(Get-CimInstance Win32_VideoController | ForEach-Object {
+  [pscustomobject]@{ name = [string]$_.Name; bytes = [uint64]$_.AdapterRAM } })
+$key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*'
+$registry = @(Get-ItemProperty $key | Where-Object { $_.DriverDesc } | ForEach-Object {
+  $size = $_.'HardwareInformation.qwMemorySize'
+  if ($size -is [byte[]]) { $size = [BitConverter]::ToUInt64($size, 0) }
+  [pscustomobject]@{ name = [string]$_.DriverDesc; bytes = [uint64]$size } })
+ConvertTo-Json -Compress -Depth 4 -InputObject @{ wmi = $wmi; registry = $registry }`
+
+// windowsGPUTimeout bounds the query; a cold PowerShell takes a few seconds.
+const windowsGPUTimeout = 8 * time.Second
+
+// windowsAMD caches a card that was found: cards do not come and go while Memo
+// runs, and every query starts a PowerShell.
+var windowsAMD atomic.Pointer[GPUInfo]
+
 func detectAMDWindows() (GPUInfo, bool) {
-	// Use PowerShell to query WMI for video controllers
-	cmd := exec.Command("powershell", "-NoProfile", "-Command",
-		"Get-CimInstance Win32_VideoController | Select-Object Name, AdapterRAM | ConvertTo-Csv -NoHeader")
+	if found := windowsAMD.Load(); found != nil {
+		return *found, true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), windowsGPUTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(windowsGPUQuery))
+	hideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		logx.Printf("GPU: PowerShell WMI query failed: %v", err)
+		logx.Printf("GPU: PowerShell display adapter query failed: %v", err)
 		return GPUInfo{}, false
 	}
+	name, vram, ok := parseWindowsAMD(out)
+	if !ok {
+		return GPUInfo{}, false
+	}
+	layers := recommendLayers(vram)
+	logx.Printf("GPU detected: AMD %s (%d MB VRAM, recommending %d layers)", name, vram, layers)
+	info := GPUInfo{
+		Type:        GPUTypeAMD,
+		Name:        name,
+		VRAM:        vram,
+		GPULayers:   layers,
+		Description: fmt.Sprintf("%s — %d MB VRAM — DirectML/Vulkan acceleration", name, vram),
+	}
+	windowsAMD.Store(&info)
+	return info, true
+}
 
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		// CSV format: "Name","AdapterRAM"
-		parts := strings.Split(line, ",")
-		if len(parts) < 1 {
-			continue
-		}
-		name := strings.Trim(parts[0], "\" ")
-		if !strings.Contains(strings.ToLower(name), "amd") &&
-			!strings.Contains(strings.ToLower(name), "radeon") &&
-			!strings.Contains(strings.ToLower(name), "advanced micro devices") {
-			continue
-		}
+// encodePowerShell is the form -EncodedCommand takes (base64 of UTF-16LE): the
+// script arrives as written, without any quoting on the way.
+func encodePowerShell(script string) string {
+	units := utf16.Encode([]rune(script))
+	raw := make([]byte, 0, len(units)*2)
+	for _, u := range units {
+		raw = append(raw, byte(u), byte(u>>8))
+	}
+	return base64.StdEncoding.EncodeToString(raw)
+}
 
-		vram := 0
-		if len(parts) >= 2 {
-			vramStr := strings.Trim(parts[1], "\" ")
-			if v, err := strconv.ParseInt(vramStr, 10, 64); err == nil {
-				vram = int(v / (1024 * 1024)) // bytes → MB
+// windowsAdapter is one display adapter in windowsGPUQuery's output.
+type windowsAdapter struct {
+	Name  string `json:"name"`
+	Bytes uint64 `json:"bytes"`
+}
+
+// windowsAdapters reads a list the way PowerShell 5.1 may write it: an array, a
+// lone object, or an array wrapped in {"value": [...], "Count": n}.
+type windowsAdapters []windowsAdapter
+
+func (l *windowsAdapters) UnmarshalJSON(data []byte) error {
+	var list []windowsAdapter
+	if err := json.Unmarshal(data, &list); err == nil {
+		*l = list
+		return nil
+	}
+	var one struct {
+		windowsAdapter
+		Value []windowsAdapter `json:"value"`
+	}
+	if err := json.Unmarshal(data, &one); err != nil {
+		return err
+	}
+	*l = one.Value
+	if one.Name != "" {
+		*l = append(*l, one.windowsAdapter)
+	}
+	return nil
+}
+
+// parseWindowsAMD picks the AMD card with the most memory from windowsGPUQuery's
+// output: a PC with a Radeon card usually has a Radeon in the processor as well.
+// Only adapters Windows has now count; the registry also remembers removed cards
+// and is asked for the memory alone.
+func parseWindowsAMD(out []byte) (name string, vramMB int, ok bool) {
+	var found struct {
+		WMI      windowsAdapters `json:"wmi"`
+		Registry windowsAdapters `json:"registry"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(out), &found); err != nil {
+		logx.Printf("GPU: display adapter list could not be read: %v", err)
+		return "", 0, false
+	}
+	for _, a := range found.WMI {
+		lower := strings.ToLower(a.Name)
+		if !strings.Contains(lower, "amd") && !strings.Contains(lower, "radeon") &&
+			!strings.Contains(lower, "advanced micro devices") {
+			continue
+		}
+		size := a.Bytes
+		for _, r := range found.Registry {
+			if strings.EqualFold(strings.TrimSpace(r.Name), strings.TrimSpace(a.Name)) && r.Bytes > size {
+				size = r.Bytes
 			}
 		}
-
-		layers := recommendLayers(vram)
-		logx.Printf("GPU detected: AMD %s (%d MB VRAM, recommending %d layers)", name, vram, layers)
-		return GPUInfo{
-			Type:        GPUTypeAMD,
-			Name:        name,
-			VRAM:        vram,
-			GPULayers:   layers,
-			Description: fmt.Sprintf("%s — %d MB VRAM — DirectML/Vulkan acceleration", name, vram),
-		}, true
+		if mb := int(size / (1024 * 1024)); !ok || mb > vramMB {
+			name, vramMB, ok = strings.TrimSpace(a.Name), mb, true
+		}
 	}
-
-	return GPUInfo{}, false
+	return name, vramMB, ok
 }
 
 // readSysfsFile reads the first matching sysfs file via a glob pattern.
@@ -428,22 +513,39 @@ func detectAppleSilicon() (GPUInfo, bool) {
 // "fits" guess makes llama-server OOM at load, a wrong "doesn't fit" only
 // costs some speed — so the headroom margin is generous and any uncertainty
 // (no VRAM figure, unreadable model file) falls back to the bucket.
-func autoGPULayers(modelPath string, gpu GPUInfo) int {
+//
+// ctxSize is the context window the model starts with: a long one takes more
+// memory than the flat allowance for it below.
+func autoGPULayers(modelPath string, gpu GPUInfo, ctxSize int) int {
 	bucket := gpu.GPULayers
 	if gpu.VRAM <= 0 {
 		return bucket
 	}
-	fi, err := os.Stat(modelPath)
-	if err != nil || fi.Size() <= 0 {
+	m := readModelMemory(modelPath)
+	if m.sizeMB <= 0 {
 		return bucket
 	}
-	modelMB := float64(fi.Size()) / (1024 * 1024)
+	if gpu.Type == GPUTypeMetal {
+		// Apple's figure is the whole computer's memory, not a card's own: only
+		// a share of it is the graphics side's to use (see metalMemoryShare).
+		usable := float64(gpu.VRAM) * metalMemoryShare
+		if m.neededMB(ctxSize) <= usable {
+			return 999
+		}
+		return recommendLayers(int(usable))
+	}
 	// weights ×1.25 (KV cache + compute/context buffers + allocator slack)
 	// plus a flat 1 GB floor so tiny models on tiny cards still keep a real
 	// margin.
-	needed := modelMB*1.25 + 1024
+	needed := math.Max(m.sizeMB*1.25+1024, m.neededMB(ctxSize))
 	if needed < float64(gpu.VRAM) {
 		return 999
+	}
+	if gpu.VRAM < minDedicatedVRAMMB {
+		// The figure of integrated graphics is the slice of main memory reserved
+		// for them. A few layers there cost speed (measured on an APU: 10.5 tokens
+		// a second with 8 layers, 13 with none).
+		return 0
 	}
 	return bucket
 }

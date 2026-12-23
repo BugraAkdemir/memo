@@ -1,6 +1,6 @@
 /// GPU info — mirrors Go `llama.GPUInfo`
 class GPUInfo {
-  final String type; // "nvidia", "amd", "cpu"
+  final String type; // "nvidia", "amd", "metal", "cpu"
   final String name;
   final int vramMb;
   final int recommendedLayers;
@@ -53,6 +53,13 @@ class ServerStatus {
   final int pid;
   final GPUInfo gpu;
 
+  /// Name of the chat model that is being loaded, '' when none is.
+  final String starting;
+
+  /// Name of the chat model the next message starts, '' when one runs already
+  /// or there is none on this computer.
+  final String nextModel;
+
   const ServerStatus({
     this.running = false,
     this.modelPath = '',
@@ -60,7 +67,14 @@ class ServerStatus {
     this.port = 0,
     this.pid = 0,
     this.gpu = const GPUInfo(),
+    this.starting = '',
+    this.nextModel = '',
   });
+
+  /// Whether a message sent to the local model gets an answer: one runs, one is
+  /// loading, or one is started by the message.
+  bool get canAnswer =>
+      running || starting.isNotEmpty || nextModel.isNotEmpty;
 
   factory ServerStatus.fromJson(Map<String, dynamic> json) => ServerStatus(
         running: json['running'] as bool? ?? false,
@@ -71,6 +85,8 @@ class ServerStatus {
         gpu: json['gpu'] != null
             ? GPUInfo.fromJson(json['gpu'] as Map<String, dynamic>)
             : const GPUInfo(),
+        starting: json['starting'] as String? ?? '',
+        nextModel: json['next_model'] as String? ?? '',
       );
 }
 

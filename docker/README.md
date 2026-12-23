@@ -1,18 +1,12 @@
 # Memo on CasaOS / Docker
 
-This is a **backend-only** image: Memo's headless Go REST API. There's no
-Flutter GUI in it (that stays a separate, dart:io-based desktop app), but the
-backend now serves its own small, built-in browser client — open
-`http://<casaos-ip>:8090` in any browser and you get a chat screen plus the
-handful of settings you need before anything else is possible (starting/
-stopping the local model, connecting a provider). See "Open it in a browser"
-under step 4.
+This image is Memo as a server: the Go backend with Memo's web app inside. Open
+`http://<casaos-ip>:8090` in any browser and you get the same app as on the
+desktop, compiled for the web, starting with the setup: create an account,
+connect a model, chat.
 
-For everything else — memory, identity, orchestra, calendar, WhatsApp, and
-so on — point the full Flutter desktop app at this container instead
-(Settings → Remote Access, same as step 4 below); once it's connected, it can
-manage the whole backend remotely with no extra code on this side. The
-built-in browser client is intentionally not a port of that app.
+The desktop and phone apps can use this container as well (Settings → Remote
+Access, step 4 below); memory, chats and settings are then the same everywhere.
 
 ## 1. The image is already built for you
 
@@ -35,22 +29,18 @@ first boot is the realistic choice on this class of hardware anyway. Voice
 transcription (Whisper) isn't bundled — the model wasn't shipped in the image
 to keep it small; that feature stays unavailable in this deployment for now.
 
-**arm64 status:** the image itself is built and pushed for arm64 (native, on
-GitHub's hosted arm64 runner — see the workflow), but `x-casaos.architectures`
-in `docker-compose.yml` still only lists `amd64` until someone actually boots
-it on real ARM hardware and confirms it works end to end (CasaOS uses that
-field to decide which architectures to even offer the app on — listing one
-that was never live-tested risks shipping something silently broken to every
-CasaOS/ARM user at once). If you're testing this on a Raspberry Pi: `docker
-pull ghcr.io/bugraakdemir/memo-backend:latest` already gets you the arm64
-image directly (Docker resolves the manifest automatically), you don't need
-to wait for that flag — just report back whether it actually works.
+**arm64:** built on GitHub's arm64 runners and offered by CasaOS like amd64.
+Reports from a real Raspberry Pi or ARM NAS are welcome in the issues.
 
 ### Building your own image instead
 
-Only needed for a fork, or testing a local change you haven't pushed:
+Only needed for a fork, or testing a local change you haven't pushed. The web app
+has to be built first (needs Flutter), otherwise the browser shows a page that
+says it is missing:
 
 ```bash
+(cd frontend && flutter build web --release)
+cp -r frontend/build/web/* internal/webserver/webapp/
 docker build -t <your-registry>/memo-backend:latest .
 docker push <your-registry>/memo-backend:latest
 ```

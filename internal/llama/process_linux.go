@@ -31,6 +31,20 @@ func pidListeningOnPort(port int) int {
 	return findPidForInode(inode)
 }
 
+// processPath returns the executable pid runs, "" when the process is gone or
+// belongs to somebody else.
+func processPath(pid int) string {
+	if pid <= 0 {
+		return ""
+	}
+	path, err := os.Readlink(filepath.Join("/proc", strconv.Itoa(pid), "exe"))
+	if err != nil {
+		return ""
+	}
+	// The kernel appends this after an update replaced the file.
+	return strings.TrimSuffix(path, " (deleted)")
+}
+
 // findListenInode scans /proc/net/tcp and /proc/net/tcp6 for a socket in
 // LISTEN state bound to port, returning its inode number (as a string, to
 // match directly against the "socket:[N]" fd symlink target).

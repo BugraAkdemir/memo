@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
+import 'friendly_error.dart';
 import 'l10n.dart';
 import 'sse_stream.dart';
 import '../models/agent.dart';
@@ -26,6 +27,7 @@ import '../models/orchestra_config.dart';
 import '../models/project_status.dart';
 import '../models/provider_config.dart';
 import '../models/context_report.dart';
+import '../models/engine_install.dart';
 import '../models/provider_models.dart';
 import '../models/subscriptions.dart';
 import '../models/server_browse_entry.dart';
@@ -40,6 +42,7 @@ import '../models/tts_provider_config.dart';
 import '../models/stt_provider_config.dart';
 import '../models/tts_voice.dart';
 import '../models/usage_stats.dart';
+import '../models/voice_input.dart';
 import '../models/mail.dart';
 
 /// Result of GET /api/setup/status — the unauthenticated first-run probe.
@@ -1148,6 +1151,28 @@ class MemoApiClient {
     return res.data['enabled'] as bool? ?? false;
   }
 
+  /// Whether an external speech-to-text provider is switched on: voice input
+  /// then works without the engine on this computer.
+  Future<bool> hasSpeechProvider() async {
+    final res = await _dio.get('/api/whisper/enabled');
+    final data = res.data;
+    return data is Map && data['provider'] == true;
+  }
+
+  /// What voice input on this computer is doing: the first time it is switched
+  /// on its speech model is downloaded before it is on.
+  Future<VoiceInputStatus> getVoiceInputStatus() async {
+    try {
+      final res = await _dio.get('/api/whisper/status');
+      return VoiceInputStatus.fromJson(_guard<Map<String, dynamic>>(res.data));
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) rethrow;
+      // A server older than this app only knows on and off.
+      final enabled = await getWhisperEnabled();
+      return VoiceInputStatus(state: enabled ? 'ready' : 'off', enabled: enabled);
+    }
+  }
+
   Future<void> setWhisperEnabled(bool enabled) async {
     await _dio.put('/api/whisper/enabled', data: {'enabled': enabled});
   }
@@ -1623,10 +1648,11 @@ class MemoApiClient {
     await _dio.post('/api/models/import', data: {'path': path});
   }
 
+  /// Starts [path] in place of the running chat model. [ctxSize] 0 keeps what
+  /// was chosen for this model before, -1 goes back to automatic.
   Future<void> startModel({
     required String path,
-    int ctxSize = 4096,
-    int port = 8081,
+    int ctxSize = 0,
     int gpuLayers = -1,
   }) async {
     try {
@@ -1635,21 +1661,28 @@ class MemoApiClient {
         data: {
           'path': path,
           'ctx_size': ctxSize,
-          'port': port,
           'gpu_layers': gpuLayers,
         },
         // The backend blocks this whole request until llama-server reports
         // ready (StartLocalModel's WaitReady budget is 180s — a large model
         // on a slow disk can genuinely take close to that on its first,
-        // OS-file-cache-cold load). The default 120s receiveTimeout would
-        // fire first and throw a "failed to start" DioException while the
-        // backend is still successfully loading it in the background —
-        // override with margin above the backend's own budget.
-        options: Options(receiveTimeout: const Duration(seconds: 200)),
+        // OS-file-cache-cold load — and the same again when the graphics card
+        // refuses the model and it is loaded on the CPU). The default 120s
+        // receiveTimeout would fire first and throw a "failed to start"
+        // DioException while the backend is still successfully loading it in
+        // the background — override with margin above the backend's own budget.
+        options: Options(receiveTimeout: const Duration(seconds: 390)),
       );
     } on DioException catch (e) {
-      throw Exception(_extractErrorMessage(e));
+      throw _wordedException(e) ?? Exception(_extractErrorMessage(e));
     }
+  }
+
+  /// The backend's own sentence for the person, null when [e] carries none.
+  WordedException? _wordedException(DioException e) {
+    final code = e.response?.headers.value(wordedErrorHeader) ?? '';
+    if (code.isEmpty) return null;
+    return WordedException(_extractErrorMessage(e).trim(), code: code);
   }
 
   String _extractErrorMessage(DioException e) {
@@ -1666,7 +1699,11 @@ class MemoApiClient {
   }
 
   Future<void> stopModel() async {
-    await _dio.post('/api/models/stop');
+    try {
+      await _dio.post('/api/models/stop');
+    } on DioException catch (e) {
+      throw Exception(_extractErrorMessage(e).trim());
+    }
   }
 
   Future<ServerStatus> getModelStatus() async {
@@ -1688,6 +1725,7 @@ class MemoApiClient {
     double? topP,
     int? maxTokens,
     String? effortLevel,
+    bool? chatAutoStart,
   }) async {
     final data = <String, dynamic>{};
     if (engineMode != null) data['engine_mode'] = engineMode;
@@ -1698,6 +1736,7 @@ class MemoApiClient {
     if (topP != null) data['top_p'] = topP;
     if (maxTokens != null) data['max_tokens'] = maxTokens;
     if (effortLevel != null) data['effort_level'] = effortLevel;
+    if (chatAutoStart != null) data['chat_auto_start'] = chatAutoStart;
 
     await _dio.put('/api/models/config', data: data);
   }
@@ -1805,13 +1844,14 @@ class MemoApiClient {
     return res.data['installed'] as bool? ?? false;
   }
 
+  /// Starts installing the engine; [getEngineInstallStatus] tells how it goes.
   Future<void> installLlamaServer() async {
-    // Installation can take 5-10+ minutes when compiling from source.
-    // Override the default 120s timeout with 15 minutes for this call only.
-    await _dio.post(
-      '/api/models/llama/install',
-      options: Options(receiveTimeout: const Duration(minutes: 15)),
-    );
+    await _dio.post('/api/models/llama/install');
+  }
+
+  Future<EngineInstallStatus> getEngineInstallStatus() async {
+    final res = await _dio.get('/api/models/llama/install/status');
+    return EngineInstallStatus.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
   Future<void> skipLlamaGPUInstall() async {
@@ -2141,20 +2181,31 @@ class MemoApiClient {
 
   /// Fully remove Memo: CLI entry points plus everything under the data
   /// directory (config, sessions, engine binaries), optionally preserving
-  /// the memory database.
-  Future<void> uninstallMemo({required bool keepMemory}) async {
-    await _dio.post('/api/uninstall', data: {'keep_memory': keepMemory});
+  /// the memory database. Resolves to the folder the memory was saved in,
+  /// null when there was nothing to save; throws, with nothing deleted, when
+  /// the memory could not be saved.
+  Future<String?> uninstallMemo({required bool keepMemory}) async {
+    final res = await _dio.post('/api/uninstall', data: {'keep_memory': keepMemory});
+    final data = res.data;
+    final backup = data is Map ? data['memory_backup'] : null;
+    return backup is String && backup.isNotEmpty ? backup : null;
   }
 
   // ─── Transcription ───────────────────────────────────────────────
 
   Future<String> transcribeAudio(Uint8List audioData) async {
-    final res = await _dio.post(
-      '/api/transcribe',
-      data: audioData,
-      options: Options(contentType: 'application/octet-stream'),
-    );
-    return res.data['text'] as String? ?? '';
+    try {
+      final res = await _dio.post(
+        '/api/transcribe',
+        data: audioData,
+        options: Options(contentType: 'application/octet-stream'),
+      );
+      return res.data['text'] as String? ?? '';
+    } on DioException catch (e) {
+      final worded = _wordedException(e);
+      if (worded == null) rethrow;
+      throw worded;
+    }
   }
 
   // ─── TTS (Voice Live Mode, Faz 1 — see docs/plans/PLAN_voice_live_mode_faz1.md) ──

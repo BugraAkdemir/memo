@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart' show debugPrint, defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../core/api_client.dart';
 import '../core/appearance.dart';
 import '../core/backend_url.dart';
 import '../core/l10n.dart';
+import '../core/local_session_state.dart';
 import '../core/platform_capabilities.dart';
 import '../models/browser_install_progress.dart';
 import '../models/dev_gateway.dart';
@@ -17,6 +19,7 @@ import '../models/live_mode_engine_config.dart';
 import '../models/minimal_mode_overrides.dart';
 import '../models/subscriptions.dart';
 import '../models/usage_stats.dart';
+import '../models/voice_input.dart';
 import 'auth_gate_provider.dart';
 import 'chat_provider.dart';
 import 'gate_guard.dart';
@@ -85,33 +88,52 @@ class LlamaSettings {
   final String engineMode;
   final String binaryPath;
   final int port;
-  final int ctxSize;
   final double temperature;
   final double topP;
   final int maxTokens;
   final String effortLevel;
 
+  /// Start the local model of the last session when Memo opens.
+  final bool chatAutoStart;
+
   const LlamaSettings({
     required this.engineMode,
     required this.binaryPath,
     required this.port,
-    required this.ctxSize,
     this.temperature = 0.7,
     this.topP = 0.9,
     this.maxTokens = 0,
     this.effortLevel = '',
+    this.chatAutoStart = true,
   });
+
+  LlamaSettings copyWith({
+    String? engineMode,
+    double? temperature,
+    double? topP,
+    int? maxTokens,
+    bool? chatAutoStart,
+  }) => LlamaSettings(
+    engineMode: engineMode ?? this.engineMode,
+    binaryPath: binaryPath,
+    port: port,
+    temperature: temperature ?? this.temperature,
+    topP: topP ?? this.topP,
+    maxTokens: maxTokens ?? this.maxTokens,
+    effortLevel: effortLevel,
+    chatAutoStart: chatAutoStart ?? this.chatAutoStart,
+  );
 
   factory LlamaSettings.fromJson(Map<String, dynamic> json) {
     return LlamaSettings(
       engineMode: json['engine_mode'] ?? 'auto',
       binaryPath: json['binary_path'] ?? '',
       port: json['port'] ?? 8081,
-      ctxSize: json['ctx_size'] ?? 4096,
       temperature: (json['temperature'] as num?)?.toDouble() ?? 0.7,
       topP: (json['top_p'] as num?)?.toDouble() ?? 0.9,
       maxTokens: json['max_tokens'] as int? ?? 0,
       effortLevel: json['effort_level'] ?? '',
+      chatAutoStart: json['chat_auto_start'] as bool? ?? true,
     );
   }
 }
@@ -143,11 +165,11 @@ class LlamaSettingsNotifier extends AsyncNotifier<LlamaSettings> {
           engineMode: settings.engineMode,
           binaryPath: settings.binaryPath,
           port: settings.port,
-          ctxSize: settings.ctxSize,
           temperature: settings.temperature,
           topP: settings.topP,
           maxTokens: settings.maxTokens,
           effortLevel: settings.effortLevel,
+          chatAutoStart: settings.chatAutoStart,
         );
     state = AsyncData(settings);
   }
@@ -229,8 +251,18 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
 
   Future<void> completeSetup() async {
     await _prefs.setBool('memo_setup_complete', true);
+    if (!(_prefs.getBool('memo_setup_rerun') ?? false)) {
+      await _prefs.setBool(firstChatPrefsKey, true);
+    }
     // A finished re-run is no longer a re-run.
     await _prefs.remove('memo_setup_rerun');
+    await _prefs.remove(setupDraftPrefsKey);
+    if (_prefs.getString('memo_locale') == null) {
+      // The whole setup was read in this language, so it is the chosen one. Saved
+      // like a choice, it also reaches the backend, which writes in it too.
+      final read = L10n.locale;
+      await _ref.read(localeProvider.notifier).setLocale(read);
+    }
     state = true;
     try {
       await _ref.read(apiClientProvider).setOnboardingComplete(true);
@@ -244,6 +276,7 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
     // Remembered so the wizard can tell a re-run from a first run and not
     // overwrite the persona and theme the user already chose.
     await _prefs.setBool('memo_setup_rerun', true);
+    await _prefs.remove(setupDraftPrefsKey); // from its first page
     state = false;
     try {
       await _ref.read(apiClientProvider).setOnboardingComplete(false);
@@ -252,6 +285,22 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
     }
   }
 }
+
+/// Where the app goes when the setup closes.
+enum AfterSetup {
+  /// The overview of what Memo can do, on the first run.
+  launchpad,
+
+  /// Straight into a chat.
+  chat,
+
+  /// The page that connects coding agents, for somebody who wants Memo for them.
+  agents,
+}
+
+final afterSetupProvider = StateProvider<AfterSetup>(
+  (ref) => AfterSetup.launchpad,
+);
 
 // ─── Launchpad Seen ─────────────────────────────────────────────
 
@@ -977,10 +1026,13 @@ class BrowserKeepAliveNotifier extends AsyncNotifier<bool> {
 
 // ─── Whisper (STT) Enabled ─────────────────────────────────────
 //
-// whisper-server ships with every install but defaults off (see
-// WhisperConfig.Enabled's doc comment on the Go side) — this toggle is the
-// only way to turn it on, so unlike most Settings toggles it directly
-// starts/stops a ~500MB-RAM process rather than just flipping a flag.
+// Off by default: it keeps a ~500MB model in memory, and the first time that model
+// is downloaded. Unlike most toggles this one does not take effect at once, so the
+// notifier follows the backend until voice input is on or has failed.
+
+/// What voice input on this computer is doing, null while that is not known.
+/// Written by [WhisperEnabledNotifier].
+final voiceInputStatusProvider = StateProvider<VoiceInputStatus?>((ref) => null);
 
 final whisperEnabledProvider =
     AsyncNotifierProvider<WhisperEnabledNotifier, bool>(
@@ -990,31 +1042,81 @@ final whisperEnabledProvider =
 class WhisperEnabledNotifier extends AsyncNotifier<bool> {
   // See MemoryEnabledNotifier._toggling above — same fast-double-tap race.
   bool _toggling = false;
+  bool _following = false;
+  bool _alive = true;
 
   @override
   Future<bool> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     // BUG-ONB6: see LlamaSettingsNotifier's comment above.
     if (authGateBlocked(ref.read(authGateProvider).valueOrNull)) return false;
-    return ref.read(apiClientProvider).getWhisperEnabled();
+    final status = await ref.read(apiClientProvider).getVoiceInputStatus();
+    if (!_alive) return status.enabled;
+    ref.read(voiceInputStatusProvider.notifier).state = status;
+    if (status.busy) Future.microtask(follow);
+    return status.enabled;
   }
 
+  /// Switches voice input on or off; while its model is being downloaded, off
+  /// means stopping that.
   Future<void> toggle() async {
     if (_toggling) return;
     _toggling = true;
     final current = state.valueOrNull ?? false;
-    final next = !current;
-    state = AsyncData(next);
+    final busy = ref.read(voiceInputStatusProvider)?.busy ?? false;
     try {
-      await ref.read(apiClientProvider).setWhisperEnabled(next);
+      await ref.read(apiClientProvider).setWhisperEnabled(!(current || busy));
+      if (_alive) await _refresh();
     } catch (e) {
-      state = AsyncData(current);
+      if (!_alive) return;
       ref.read(errorMessageProvider.notifier).state =
           L10n.t('err_whisper_toggle', {'e': FriendlyError.describeGeneric(e)});
     } finally {
       _toggling = false;
     }
+    if (_alive) unawaited(follow());
+  }
+
+  Future<VoiceInputStatus> _refresh() async {
+    final status = await ref.read(apiClientProvider).getVoiceInputStatus();
+    if (_alive) {
+      ref.read(voiceInputStatusProvider.notifier).state = status;
+      state = AsyncData(status.enabled);
+    }
+    return status;
+  }
+
+  /// Keeps the status fresh while a download or a start is going on, also when
+  /// the settings are closed: the microphone appears when it is done.
+  Future<void> follow() async {
+    if (_following) return;
+    _following = true;
+    try {
+      while (_alive && (ref.read(voiceInputStatusProvider)?.busy ?? false)) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (_alive) await _refresh();
+      }
+    } catch (e) {
+      debugPrint('settings: voice input: ${FriendlyError.describeGeneric(e)}');
+    } finally {
+      _following = false;
+    }
   }
 }
+
+/// Whether an external speech-to-text provider is switched on. With one, the
+/// microphone works although the engine on this computer is off. Read by the
+/// message box, so a failure stays silent.
+final speechProviderEnabledProvider = FutureProvider<bool>((ref) async {
+  if (authGateBlocked(ref.read(authGateProvider).valueOrNull)) return false;
+  try {
+    return await ref.read(apiClientProvider).hasSpeechProvider();
+  } catch (e) {
+    debugPrint('settings: speech provider: ${FriendlyError.describeGeneric(e)}');
+    return false;
+  }
+});
 
 // ─── Minimal Mode ──────────────────────────────────────────────
 //
@@ -1329,13 +1431,30 @@ class LocaleNotifier extends StateNotifier<MemoLocale> {
 
   static MemoLocale _initLocale(SharedPreferences prefs) {
     final saved = prefs.getString('memo_locale');
-    // Only an explicit 'tr' selects Turkish — an unset key falls through
-    // to English, matching L10n's own default (flipped 2026-08-13; see
-    // the doc comment there). A user who already chose Turkish keeps it.
+    if (saved == null) {
+      // Nobody has chosen yet: speak the language of the device (Turkish or
+      // English). Not on an installation that was set up before this existed —
+      // its owner is used to English, the default until then. Remembered in a
+      // key of its own, because "memo_locale" means "the person chose this".
+      final follow =
+          (prefs.getBool(_followDeviceKey) ?? false) ||
+          !(prefs.getBool('memo_setup_complete') ?? false);
+      if (follow) {
+        unawaited(prefs.setBool(_followDeviceKey, true));
+        final locale = localeForDevice(PlatformDispatcher.instance.locale);
+        L10n.setLocale(locale);
+        return locale;
+      }
+    }
     final locale = saved == 'tr' ? MemoLocale.tr : MemoLocale.en;
     L10n.setLocale(locale);
     return locale;
   }
+
+  static const _followDeviceKey = 'memo_locale_follows_device';
+
+  static MemoLocale localeForDevice(Locale device) =>
+      device.languageCode == 'tr' ? MemoLocale.tr : MemoLocale.en;
 
   Future<void> setLocale(MemoLocale locale) async {
     await _prefs.setString('memo_locale', locale == MemoLocale.en ? 'en' : 'tr');

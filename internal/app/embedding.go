@@ -201,9 +201,9 @@ func (a *App) GetEmbeddingModelStatus() llama.ServerStatus {
 // function Startup() wired up otherwise, so memory silently embeds through
 // the wrong model until something explicitly calls StartEmbeddingModel.
 //
-// Deliberately does not go through Start() — that calls killByPort first,
-// which would kill a perfectly good, already-running server just to
-// relaunch an identical one.
+// Deliberately does not go through Start() — that stops a
+// recorded leftover first, which would kill a perfectly good, already-running
+// server just to relaunch an identical one.
 func (a *App) reconnectEmbeddingIfAlreadyRunning() {
 	if a.llamaEmbedServer.IsRunning() {
 		return // already tracked by this process — nothing to reconnect
@@ -350,7 +350,7 @@ func (a *App) startupEmbeddingModel() {
 		// Imported/downloaded embedding models need not use the bundled default's filename.
 		if a.embeddingPath == "" && a.modelStore != nil {
 			for _, m := range a.modelStore.ListLocalModels() {
-				if m.IsEmbedding {
+				if m.IsEmbedding && m.MissingParts == 0 {
 					modelPath = m.Path
 					break
 				}
@@ -358,15 +358,10 @@ func (a *App) startupEmbeddingModel() {
 		}
 	}
 	if _, err := os.Stat(modelPath); os.IsNotExist(err) {
-		if repoID == "" || a.embeddingPath != "" {
+		if repoID == "" || a.embeddingPath != "" || a.modelStore == nil {
 			return
 		}
-		logx.Printf("Downloading embedding model: %s/%s ...", repoID, filename)
-		a.emitEvent("memory:downloading", filename)
-		if err := a.downloadFile(ctx, repoID, filename, modelPath); err != nil {
-			if ctx.Err() == nil {
-				logx.Printf("WARN: failed to download embedding model: %v", err)
-			}
+		if !a.fetchMemoryModel(ctx, repoID, filename) || !isRegularFile(modelPath) {
 			return
 		}
 	}

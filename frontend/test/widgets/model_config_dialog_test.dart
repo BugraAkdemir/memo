@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/friendly_error.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/gpu_info.dart';
 import 'package:memo_flutter/models/local_model.dart';
+import 'package:memo_flutter/models/provider_config.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
+import 'package:memo_flutter/providers/provider_provider.dart';
 import 'package:memo_flutter/widgets/model_config_dialog.dart';
 
 class _StubLocalModelsNotifier extends LocalModelsNotifier {
@@ -18,15 +21,88 @@ class _StubLocalModelsNotifier extends LocalModelsNotifier {
   Future<List<LocalModel>> build() async => _models;
 }
 
+/// Records what the dialog asks the backend for.
 class _Api extends MemoApiClient {
-  _Api(this.runningEmbedding) : super(baseUrl: 'http://memo.test');
+  _Api({this.active = '', this.startError, this.runningEmbedding = ''})
+      : super(baseUrl: 'http://memo.test');
   final String runningEmbedding;
+  String active;
+  final Object? startError;
+  final startedCtx = <int>[];
+
+  @override
+  Future<void> startModel({
+    required String path,
+    int ctxSize = 0,
+    int gpuLayers = -1,
+  }) async {
+    if (startError != null) throw startError!;
+    startedCtx.add(ctxSize);
+  }
 
   @override
   Future<ServerStatus> getEmbeddingStatus() async => ServerStatus(
         running: runningEmbedding.isNotEmpty,
         modelPath: runningEmbedding,
       );
+
+  @override
+  Future<String> getActiveProvider() async => active;
+
+  @override
+  Future<void> setActiveProvider(String type) async => active = type;
+}
+
+class _NoProviders extends ProviderListNotifier {
+  @override
+  Future<List<ProviderConfig>> build() async => const [];
+}
+
+/// The dialog opened the way the Models screen does it, so it can close itself.
+Future<void> _openDialog(
+  WidgetTester tester,
+  _Api api, {
+  LocalModel model = _chatModel,
+  ServerStatus status = const ServerStatus(),
+}) async {
+  tester.view.physicalSize = const Size(1280, 900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        providerListProvider.overrideWith(_NoProviders.new),
+        localModelsProvider.overrideWith(() => _StubLocalModelsNotifier([model])),
+        modelStatusProvider.overrideWith((ref) => Stream.value(status)),
+        activeProviderTypeProvider.overrideWith(
+          () => _ActiveFrom(api),
+        ),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => ModelConfigDialog(model: model),
+              ),
+              child: const Icon(Icons.play_arrow),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.byIcon(Icons.play_arrow));
+  await tester.pumpAndSettle();
+}
+
+class _ActiveFrom extends ActiveProviderNotifier {
+  _ActiveFrom(this.api);
+  final _Api api;
+  @override
+  Future<String> build() async => api.active;
 }
 
 const _otherEmbedding = LocalModel(
@@ -77,7 +153,10 @@ Future<void> _pumpDialog(
         localModelsProvider.overrideWith(
           () => _StubLocalModelsNotifier(localModels),
         ),
-        apiClientProvider.overrideWithValue(_Api(runningEmbedding)),
+        apiClientProvider.overrideWithValue(_Api(runningEmbedding: runningEmbedding)),
+        modelStatusProvider.overrideWith(
+          (ref) => Stream.value(const ServerStatus()),
+        ),
       ],
       child: const MaterialApp(
         home: Scaffold(
@@ -121,6 +200,87 @@ void main() {
       );
       expect(find.text(L10n.t('no_embedding_model')), findsOneWidget);
     }
+  });
+
+  testWidgets('starting a model makes it answer, and undo gives the provider back',
+      (tester) async {
+    final api = _Api(active: 'openai');
+    await _openDialog(tester, api);
+    await tester.tap(find.widgetWithText(ElevatedButton, L10n.t('start_model')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ModelConfigDialog), findsNothing);
+    expect(api.active, '');
+    expect(
+      find.text(L10n.t('model_now_answers', {
+        'name': 'LFM2.5-24B-A2B-UD-IQ3_XXS',
+      })),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text(L10n.t('model_answers_undo')));
+    await tester.pumpAndSettle();
+    expect(api.active, 'openai');
+  });
+
+  testWidgets('the size is automatic until the person chooses one', (tester) async {
+    final api = _Api();
+    await _openDialog(tester, api);
+    expect(find.byType(Slider), findsNothing);
+    await tester.tap(find.widgetWithText(ElevatedButton, L10n.t('start_model')));
+    await tester.pumpAndSettle();
+    expect(api.startedCtx, [0]);
+    // No provider was replaced, so there is nothing to undo.
+    expect(find.text(L10n.t('model_answers_undo')), findsNothing);
+  });
+
+  testWidgets('a saved size is shown, and automatic forgets it', (tester) async {
+    final api = _Api();
+    const model = LocalModel(
+      repoId: 'r',
+      filename: 'm.gguf',
+      size: 1,
+      path: '/tmp/m.gguf',
+      isEmbedding: false,
+      maxContext: 40960,
+      ctxSize: 12288,
+    );
+    await _openDialog(tester, api, model: model);
+    expect(
+      find.text(L10n.t('ctx_size_of_max', {'cur': '12288', 'max': '40960'})),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('ctx_size_auto')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ElevatedButton, L10n.t('start_model')));
+    await tester.pumpAndSettle();
+    expect(api.startedCtx, [-1]);
+  });
+
+  testWidgets('says which running model it replaces', (tester) async {
+    await _openDialog(
+      tester,
+      _Api(),
+      status: const ServerStatus(running: true, modelPath: '/tmp/qwen.gguf'),
+    );
+    expect(
+      find.text(L10n.t('model_replaces_running', {'name': 'qwen'})),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a failed start shows the reason the backend gives and changes nothing',
+      (tester) async {
+    final api = _Api(
+      active: 'openai',
+      startError: const WordedException('The model file is damaged.', code: 'model_damaged'),
+    );
+    await _openDialog(tester, api);
+    await tester.tap(find.widgetWithText(ElevatedButton, L10n.t('start_model')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The model file is damaged.'), findsOneWidget);
+    expect(find.byType(ModelConfigDialog), findsOneWidget);
+    expect(api.active, 'openai');
   });
 
   testWidgets('embedding dropdown renders cleanly with long filenames',

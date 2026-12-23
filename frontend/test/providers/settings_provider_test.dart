@@ -1,9 +1,12 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 
 /// Builds a ProviderContainer wired to a fresh, in-memory SharedPreferences
@@ -20,6 +23,41 @@ Future<ProviderContainer> _containerWith(Map<String, Object> initial) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('first language', () {
+    tearDown(() => L10n.setLocale(MemoLocale.en));
+
+    test('Turkish on a Turkish device, English on any other', () {
+      expect(LocaleNotifier.localeForDevice(const Locale('tr', 'TR')), MemoLocale.tr);
+      expect(LocaleNotifier.localeForDevice(const Locale('en')), MemoLocale.en);
+      expect(LocaleNotifier.localeForDevice(const Locale('de', 'DE')), MemoLocale.en);
+    });
+
+    test('a new installation follows the device, one that was set up before '
+        'keeps English, a choice always wins', () async {
+      Future<bool> follows(Map<String, Object> saved) async {
+        final container = await _containerWith(saved);
+        addTearDown(container.dispose);
+        container.read(localeProvider);
+        await Future<void>.delayed(Duration.zero);
+        return container.read(prefsProvider).getBool('memo_locale_follows_device') ?? false;
+      }
+
+      expect(await follows({}), isTrue);
+      expect(await follows({'memo_setup_complete': true}), isFalse);
+      expect(await follows({'memo_locale': 'tr'}), isFalse);
+      expect(L10n.locale, MemoLocale.tr);
+    });
+
+    test('finishing the setup keeps the language it was read in', () async {
+      final container = await _containerWith({});
+      addTearDown(container.dispose);
+      L10n.setLocale(MemoLocale.tr);
+      await container.read(setupCompleteProvider.notifier).completeSetup();
+      expect(container.read(prefsProvider).getString('memo_locale'), 'tr');
+      expect(L10n.locale, MemoLocale.tr);
+    });
+  });
 
   group('SetupCompleteNotifier', () {
     test('defaults to false when nothing stored', () async {
@@ -70,6 +108,27 @@ void main() {
 
       await container.read(setupCompleteProvider.notifier).completeSetup();
       expect(prefs.getBool('memo_setup_rerun') ?? false, false);
+    });
+
+    test('a finished setup leaves no half-done answers, and a new run starts '
+        'at its first page', () async {
+      final container = await _containerWith({'memo_setup_draft': '{}'});
+      addTearDown(container.dispose);
+      final prefs = container.read(prefsProvider);
+      final setup = container.read(setupCompleteProvider.notifier);
+
+      await setup.completeSetup();
+      expect(prefs.getString('memo_setup_draft'), isNull);
+      // Only the very first run introduces Memo in the first chat.
+      expect(prefs.getBool('memo_first_chat'), true);
+      await prefs.remove('memo_first_chat');
+      await setup.resetSetup();
+      await setup.completeSetup();
+      expect(prefs.getBool('memo_first_chat'), isNull);
+
+      await prefs.setString('memo_setup_draft', '{}');
+      await setup.resetSetup();
+      expect(prefs.getString('memo_setup_draft'), isNull);
     });
   });
 

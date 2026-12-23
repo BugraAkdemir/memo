@@ -161,6 +161,7 @@ type App struct {
 	chatTurns            chatTurns
 	whisperServer        *whisper.Server
 	whisperMu            sync.RWMutex
+	voiceInput           voiceInputState // speech model download and engine start (voice_input.go)
 	ttsSynthesizer       *tts.Synthesizer
 	ttsFillerCache       *tts.FillerCache
 	ttsMu                sync.RWMutex
@@ -224,6 +225,13 @@ type App struct {
 	embeddingPaused  bool               // cfgMu; engine update temporarily owns the embedding process
 	embeddingPath    string             // embeddingMu; last successfully started model, for crash recovery
 	embeddingLayers  int                // embeddingMu
+	localModel       localModelState    // what the chat engine runs or loads (local_model.go)
+	// The download of the memory model (memory_model.go).
+	memoryModelFailures int       // embeddingMu; failed downloads in a row
+	memoryModelNext     time.Time // embeddingMu; not before this
+	setupSeen           atomic.Bool
+	startedAt           time.Time
+	engineInstall       engineInstallState // installation of the engine (engine_install.go)
 	// swarmServer is a separate llama-server used only as the Memo Swarm
 	// coordinator. Kept independent of llamaServer so starting/stopping a
 	// swarm never tears down the user's normal chat model (and vice versa).
@@ -602,6 +610,7 @@ func goRecover(label string, fn func()) {
 // any other method.
 func (a *App) Startup(ctx context.Context) {
 	a.lifecycleCtx, a.lifecycleCancel = context.WithCancel(ctx)
+	a.startedAt = time.Now()
 
 	// Logged here (rather than from the database package's init()) so a
 	// caller that redirects log output before calling Startup — like the
@@ -734,6 +743,7 @@ func (a *App) Startup(ctx context.Context) {
 	// An app update may have bundled engines newer than the ones downloaded
 	// earlier; those must not keep shadowing them. Quick, and before any engine starts.
 	a.pruneDownloadedEngines()
+	a.dropFallbackEngine()
 
 	a.modelStore = modelstore.New(cfg.Llama.ModelsDir)
 	a.llamaServer = llama.NewServer(cfg.Llama.Port, cfg.Llama.CtxSize)
@@ -823,6 +833,8 @@ func (a *App) Startup(ctx context.Context) {
 			routecatalog.Shared().Ensure(ctx)
 		})
 	}
+	// The local chat model of the last session, once it is known who answers.
+	goRecover("autoStartLocalModel", a.autoStartLocalModel)
 	// Subscriptions: if a vendor account is already signed in, bring the
 	// bundled CLIProxyAPI sidecar up in the background and (re)register its
 	// provider with the sidecar's current port/key. Never blocks startup.

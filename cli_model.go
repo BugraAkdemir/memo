@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"memo/internal/gguf"
 	"memo/internal/replcli"
 )
 
@@ -67,24 +68,27 @@ func runModelCommand(args []string) int {
 			fmt.Fprintln(os.Stderr, "kullanım / usage: memo model download <repo> <dosya adı/filename> [--size N]")
 			return 1
 		}
-		// Downloading can legitimately take minutes on a slow connection or a
+		// Downloading can legitimately take hours on a slow connection or a
 		// large file — the short 10s ctx above is for the initial "queue it"
 		// call only; a separate, much longer one guards the polling loop.
-		dlCtx, dlCancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		dlCtx, dlCancel := context.WithTimeout(context.Background(), 24*time.Hour)
 		defer dlCancel()
-		return modelDownloadCmd(dlCtx, client, positional[0], positional[1], *size)
+		// A model in several files is listed under its first one.
+		return modelDownloadCmd(dlCtx, client, positional[0], gguf.Parts(positional[1])[0], *size)
 	case "start":
 		if len(positional) != 1 {
 			fmt.Fprintln(os.Stderr, "kullanım / usage: memo model start <path> [--ctx N] [--model-port N] [--gpu N]")
 			return 1
 		}
-		return modelStartCmd(ctx, client, positional[0], *ctxSize, *modelPort, *gpuLayers)
+		// Loading takes minutes on a slow disk; the client sets its own limit, the
+		// short ctx above would give up on a load that is going well.
+		return modelStartCmd(context.Background(), client, positional[0], *ctxSize, *modelPort, *gpuLayers)
 	case "start-embedding":
 		if len(positional) != 1 {
 			fmt.Fprintln(os.Stderr, "kullanım / usage: memo model start-embedding <path> [--gpu N]")
 			return 1
 		}
-		return modelStartEmbeddingCmd(ctx, client, positional[0], *gpuLayers)
+		return modelStartEmbeddingCmd(context.Background(), client, positional[0], *gpuLayers)
 	default:
 		printModelUsage()
 		return 1

@@ -25,6 +25,25 @@ void main() {
       expect(canFinishSetup(s), isTrue);
     });
 
+    test('a chat model that is still downloading frees "next", not "start"', () {
+      const s = SetupSnapshot(chatModelDownloading: true);
+      expect(blocksNextStep(SetupStepId.model, s), isFalse);
+      expect(canFinishSetup(s), isFalse);
+      expect(blocksNextStep(SetupStepId.model, const SetupSnapshot()), isTrue);
+    });
+
+    test('Memo for a coding agent only needs no model', () {
+      const s = SetupSnapshot(agentsOnly: true);
+      expect(requiredSteps(s), isEmpty);
+      expect(canFinishSetup(s), isTrue);
+      expect(blocksNextStep(SetupStepId.model, s), isFalse);
+      expect(stepState(SetupStepId.model, s), SetupStepState.optional);
+      expect(
+        summaryStateOf(SetupStepId.model, s, const {SetupStepId.model}),
+        SetupSummaryState.skipped,
+      );
+    });
+
     test('an embedding model alone is not a chat model', () {
       const s = SetupSnapshot(hasEmbeddingModel: true);
       expect(canFinishSetup(s), isFalse);
@@ -138,4 +157,95 @@ void main() {
       );
     },
   );
+
+  group('the summary', () {
+    const everything = {...SetupStepId.values};
+
+    test('opening a page never counts as done where the app knows better', () {
+      const s = SetupSnapshot(hasActiveProvider: true);
+      for (final id in [
+        SetupStepId.embedding,
+        SetupStepId.mail,
+        SetupStepId.briefing,
+      ]) {
+        expect(
+          summaryStateOf(id, s, everything),
+          SetupSummaryState.skipped,
+          reason: id.name,
+        );
+      }
+      expect(
+        summaryStateOf(SetupStepId.voiceImage, s, everything),
+        SetupSummaryState.reviewed,
+      );
+      expect(
+        summaryStateOf(SetupStepId.voiceImage, s, const {}),
+        SetupSummaryState.skipped,
+      );
+      expect(
+        summaryStateOf(SetupStepId.languageTheme, s, const {}),
+        SetupSummaryState.done,
+      );
+    });
+
+    test('a download on its way is neither missing nor skipped', () {
+      const s = SetupSnapshot(
+        chatModelDownloading: true,
+        embeddingDownloading: true,
+      );
+      for (final id in [SetupStepId.model, SetupStepId.embedding]) {
+        expect(
+          summaryStateOf(id, s, const {}),
+          SetupSummaryState.downloading,
+          reason: id.name,
+        );
+      }
+      expect(
+        summaryStateOf(SetupStepId.model, const SetupSnapshot(), const {}),
+        SetupSummaryState.missing,
+      );
+    });
+  });
+
+  group('SetupDraft', () {
+    test('keeps the page, what was looked at and the unfinished answers', () {
+      final back = SetupDraft.decode(
+        const SetupDraft(
+          step: SetupStepId.voiceImage,
+          visited: {SetupStepId.model, SetupStepId.persona},
+          connection: setupAgents,
+          name: 'Ada "L"',
+          persona: 'custom',
+          customPersona: 'be short\nplease',
+        ).encode(),
+      );
+      expect(back.step, SetupStepId.voiceImage);
+      expect(back.visited, {
+        SetupStepId.languageTheme,
+        SetupStepId.model,
+        SetupStepId.persona,
+      });
+      expect(back.connection, setupAgents);
+      expect(back.name, 'Ada "L"');
+      expect(back.persona, 'custom');
+      expect(back.customPersona, 'be short\nplease');
+    });
+
+    test('starts at the first page when it cannot be read', () {
+      for (final raw in [
+        null,
+        '',
+        'not json',
+        '[1]',
+        '{"step":"a page of the future","visited":[7,"gone"],"connection":"wire","name":3}',
+      ]) {
+        final draft = SetupDraft.decode(raw);
+        expect(draft.step, SetupStepId.languageTheme, reason: '$raw');
+        expect(draft.visited, {SetupStepId.languageTheme}, reason: '$raw');
+        expect(draft.name, '', reason: '$raw');
+        expect(draft.persona, isNull, reason: '$raw');
+        expect(draft.connection, isNull, reason: '$raw');
+      }
+    });
+  });
 }

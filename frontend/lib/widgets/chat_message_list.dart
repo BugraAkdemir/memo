@@ -1215,11 +1215,9 @@ class _TypingIndicator extends StatelessWidget {
                 const SizedBox(width: 10),
                 Flexible(
                   child: Text(
-                    statusText == 'web_search'
-                        ? L10n.t('searching_web')
-                        : (statusText == 'fetch_page'
-                              ? L10n.t('reading_page')
-                              : L10n.t('thinking')),
+                    statusText.isEmpty
+                        ? L10n.t('thinking')
+                        : streamPhaseLabel(statusText: statusText),
                     style: TextStyle(
                       fontSize: 13,
                       fontStyle: FontStyle.italic,

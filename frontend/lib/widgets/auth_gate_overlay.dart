@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api_client.dart' show minPasswordLength;
 import '../core/clipboard_copy.dart';
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
@@ -13,6 +14,7 @@ import '../providers/permissions_provider.dart';
 import '../providers/settings_provider.dart';
 import 'backend_unreachable_view.dart';
 import 'clear_saved_sign_in_button.dart';
+import 'telemetry_details.dart';
 
 /// App-wide gate: shows the first-run setup screen or the login screen
 /// whenever the backend requires a credential the app doesn't have yet.
@@ -368,7 +370,15 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
                 L10n.t('auth_gate_privacy_note'),
                 style: TextStyle(color: theme.textDim, height: 1.5, fontSize: 13),
               ),
-              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const Key('auth_gate_telemetry_details'),
+                  onPressed: () => showTelemetryDetails(context, withPreview: false),
+                  child: Text(L10n.t('setup_pref_telemetry_details')),
+                ),
+              ),
+              const SizedBox(height: 16),
               Text(
                 L10n.t('auth_gate_other_devices_question'),
                 style: TextStyle(

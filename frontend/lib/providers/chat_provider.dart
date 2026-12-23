@@ -19,6 +19,7 @@ import '../models/token_usage.dart';
 import 'agent_provider.dart';
 import 'auth_gate_provider.dart';
 import 'gate_guard.dart';
+import 'models_provider.dart';
 import 'provider_provider.dart';
 import 'settings_provider.dart';
 import 'quota_notice_provider.dart';
@@ -556,6 +557,17 @@ final messagesProvider =
     );
 
 class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
+  /// The status bar reads the model status every 30 seconds; a message that
+  /// starts the local model must not leave it behind.
+  void _noteStatus(String status) {
+    final before = ref.read(streamingStatusProvider);
+    ref.read(streamingStatusProvider.notifier).state = status;
+    if (before.startsWith('model_starting:') !=
+        status.startsWith('model_starting:')) {
+      ref.invalidate(modelStatusProvider);
+    }
+  }
+
   CancelToken? _cancelToken;
   bool _stopped = false;
 
@@ -1460,7 +1472,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             } catch (_) {}
           } else if (chunk.finishReason == 'status') {
             // Pre-token status (e.g. web_search) — show in the typing line.
-            ref.read(streamingStatusProvider.notifier).state = chunk.content;
+            _noteStatus(chunk.content);
           } else if (chunk.finishReason == 'activity') {
             // Orchestra plan/specialist progress — no UI consumes this
             // anymore (the old right-side activity panel was removed), so
@@ -1521,9 +1533,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             generatedImagePath = chunk.content;
           } else {
             // First real content — clear any pre-token status (e.g. web_search).
-            if (ref.read(streamingStatusProvider).isNotEmpty) {
-              ref.read(streamingStatusProvider.notifier).state = '';
-            }
+            if (ref.read(streamingStatusProvider).isNotEmpty) _noteStatus('');
             if (chunk.content.isNotEmpty) {
               fullReply += chunk.content;
               if (!streamingEnabled) _hiddenReply = fullReply;
@@ -1824,7 +1834,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             }
           } catch (_) {}
         } else if (chunk.finishReason == 'status') {
-          ref.read(streamingStatusProvider.notifier).state = chunk.content;
+          _noteStatus(chunk.content);
         } else if (chunk.finishReason == 'activity' || chunk.finishReason == 'usage') {
           try {
             final decoded = json.decode(chunk.content);
@@ -1875,9 +1885,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         } else if (chunk.finishReason == 'generated_image') {
           generatedImagePath = chunk.content;
         } else {
-          if (ref.read(streamingStatusProvider).isNotEmpty) {
-            ref.read(streamingStatusProvider.notifier).state = '';
-          }
+          if (ref.read(streamingStatusProvider).isNotEmpty) _noteStatus('');
           fullReply += chunk.content;
           if (chunk.content.isNotEmpty) {
             // The final answer has arrived; it replaces the live text of
@@ -2052,6 +2060,8 @@ final queuedMessagesProvider = StateProvider<List<QueuedMessage>>((ref) => const
 /// The unsent drafts of the chats that are not open, by chat id. Only in memory,
 /// and never one that was written in Incognito.
 final chatDraftsProvider = StateProvider<Map<String, ComposerDraft>>((ref) => const {});
+/// Raised to put the cursor into the chat input.
+final composerFocusRequestProvider = StateProvider<int>((ref) => 0);
 
 // ─── Incognito Mode ─────────────────────────────────────────────
 

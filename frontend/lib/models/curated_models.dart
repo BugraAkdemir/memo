@@ -68,9 +68,8 @@ const curatedModels = <CuratedModel>[
   // ── Qwen / Alibaba — official GGUF releases ──────────────────────
   // Sizes are the single-file Q4_K_M (or, where Qwen publishes only that,
   // Q8_0) from each repo's own file listing, checked 2026-11-10. Qwen 2.5 7B
-  // and 14B were dropped then: their Q4_K_M is split into parts, which
-  // pickRecommendedFile skips, so 7B fell back to a q3 file and 14B had no
-  // downloadable file at all. Qwen 3 4B/8B/14B replace them.
+  // and 14B were dropped then: their Q4_K_M is split into parts, which Memo
+  // could not download yet. Qwen 3 4B/8B/14B replace them.
   CuratedModel(
     repoId: 'Qwen/Qwen3-14B-GGUF',
     name: 'Qwen 3 14B',
@@ -170,17 +169,40 @@ enum FitLevel { good, ok, warn }
 class HardwareFit {
   final FitLevel level;
   final String label;
-  const HardwareFit(this.level, this.label);
+
+  /// It runs, but every answer takes long on this computer.
+  final bool slow;
+  const HardwareFit(this.level, this.label, {this.slow = false});
 }
 
+/// Graphics memory below this is the slice of main memory a processor's own
+/// graphics reserve, not a card that runs a model (the backend uses the same
+/// line, internal/llama/ctxsize.go).
+const kDedicatedVramMb = 2048;
+
+/// What a computer without a graphics card still answers with at a pleasant
+/// speed. Measured: about 13 tokens a second with a 2.4 GB model on a Ryzen 5;
+/// the time per token grows with the size of the file.
+const kComfortableCpuBytes = 3000000000;
+
 /// Conservative, hardware-aware verdict on whether a model of [sizeBytes] is a
-/// good match. Prefers VRAM when a GPU is present, falls back to system RAM,
-/// then to absolute-size tiers when neither is known. Language is deliberately
-/// hedged ("may be insufficient") because the heuristic is approximate.
+/// good match: does it fit in memory, and is it fast enough to enjoy. Prefers
+/// VRAM when a real GPU is present, falls back to system RAM, then to
+/// absolute-size tiers when neither is known. Language is deliberately hedged
+/// ("may be insufficient") because the heuristic is approximate.
 HardwareFit hardwareFit(int sizeBytes, GPUInfo gpu) {
   final gb = sizeBytes / 1e9;
 
-  if (gpu.hasGpu && gpu.vramMb > 0) {
+  if (gpu.type == 'metal' && gpu.vramMb > 0) {
+    // Apple's figure is all of the computer's memory. macOS lets the graphics
+    // side use about two thirds, and the conversation needs room there too.
+    final ramGb = gpu.vramMb / 1024;
+    if (gb < 0.5 * ramGb) return HardwareFit(FitLevel.good, L10n.t('fit_gpu_fast'));
+    if (gb < 0.6 * ramGb) return HardwareFit(FitLevel.ok, L10n.t('fit_gpu_cpu'));
+    return HardwareFit(FitLevel.warn, L10n.t('fit_insufficient'));
+  }
+
+  if (gpu.hasGpu && gpu.vramMb >= kDedicatedVramMb) {
     final vramGb = gpu.vramMb / 1024;
     if (gb < 0.85 * vramGb) return HardwareFit(FitLevel.good, L10n.t('fit_gpu_fast'));
     if (gb < 1.4 * vramGb) return HardwareFit(FitLevel.ok, L10n.t('fit_gpu_cpu'));
@@ -188,9 +210,12 @@ HardwareFit hardwareFit(int sizeBytes, GPUInfo gpu) {
 
   if (gpu.ramTotalMb > 0) {
     final ramGb = gpu.ramTotalMb / 1024;
+    if (gb >= 0.75 * ramGb) return HardwareFit(FitLevel.warn, L10n.t('fit_insufficient'));
+    if (sizeBytes > kComfortableCpuBytes) {
+      return HardwareFit(FitLevel.ok, L10n.t('fit_cpu_slow'), slow: true);
+    }
     if (gb < 0.5 * ramGb) return HardwareFit(FitLevel.good, L10n.t('fit_good'));
-    if (gb < 0.75 * ramGb) return HardwareFit(FitLevel.ok, L10n.t('fit_cpu_ok'));
-    return HardwareFit(FitLevel.warn, L10n.t('fit_insufficient'));
+    return HardwareFit(FitLevel.ok, L10n.t('fit_cpu_ok'));
   }
 
   if (gb < 3) return HardwareFit(FitLevel.ok, L10n.t('fit_most'));
@@ -223,6 +248,20 @@ CuratedModel recommendedChatModel(GPUInfo gpu) {
   }
   return chatModels.last;
 }
+
+/// Whether a model on this computer is the way to begin with: one fits that is
+/// pleasantly fast and better than the smallest there is, whose answers would be
+/// a poor first impression.
+bool localAnswersWell(GPUInfo gpu) {
+  final best = recommendedChatModel(gpu);
+  return hardwareFit(best.approxBytes, gpu).level == FitLevel.good &&
+      curatedModels.any((m) => m.kind == ModelKind.chat && m.approxBytes < best.approxBytes);
+}
+
+/// Minutes a download of [bytes] takes at [megabits] a second, an ordinary home
+/// connection.
+int downloadMinutes(int bytes, {int megabits = 50}) =>
+    (bytes * 8 / (megabits * 1000000) / 60).ceil();
 
 /// Whether Memo knows enough about this machine to judge a model's fit.
 bool hardwareKnown(GPUInfo gpu) => (gpu.hasGpu && gpu.vramMb > 0) || gpu.ramTotalMb > 0;
@@ -288,17 +327,23 @@ QuantInfo quantInfo(String filename) {
 }
 
 /// Picks the best default GGUF from a repo's file list: prefer the balanced
-/// Q4_K_M, otherwise the highest-priority quant. Skips multi-part split files
-/// (those are left to advanced users). Returns null if no single-file GGUF.
+/// Q4_K_M, otherwise the highest-priority quant, and one file over several of the
+/// same quant. Returns null when there is no model file.
 GGUFFile? pickRecommendedFile(List<GGUFFile> files) {
-  final ggufs = files
-      .where((f) => f.filename.toLowerCase().endsWith('.gguf'))
-      .where((f) => !RegExp(r'-\d{5}-of-\d{5}').hasMatch(f.filename.toLowerCase()))
-      .toList();
-  if (ggufs.isEmpty) return null;
-  for (final f in ggufs) {
-    if (f.filename.toLowerCase().contains('q4_k_m')) return f;
+  GGUFFile? best;
+  for (final f in files) {
+    if (!f.filename.toLowerCase().endsWith('.gguf') || f.isProjector) continue;
+    // A single part of a model: a backend that knows about parts never lists one.
+    if (f.parts == 1 && _splitPart.hasMatch(f.filename.toLowerCase())) continue;
+    if (best == null) {
+      best = f;
+      continue;
+    }
+    final better =
+        quantInfo(f.filename).priority - quantInfo(best.filename).priority;
+    if (better > 0 || (better == 0 && f.parts < best.parts)) best = f;
   }
-  ggufs.sort((a, b) => quantInfo(b.filename).priority.compareTo(quantInfo(a.filename).priority));
-  return ggufs.first;
+  return best;
 }
+
+final _splitPart = RegExp(r'-\d{5}-of-\d{5}\.gguf$');

@@ -136,14 +136,9 @@ func (s *Server) handleMCPClients(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// fromThisComputer: connecting an agent edits files of the person at this
-// computer, so a phone or another PC may neither do nor see it.
-func fromThisComputer(r *http.Request) bool {
-	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r)
-}
-
 // handleMCPAgents: GET lists the coding agents found on this computer or
-// connected, with "local": false and no agents for a caller elsewhere.
+// connected, with "local": false and no agents for a caller elsewhere: connecting
+// one edits files of the person at this computer.
 func (s *Server) handleMCPAgents(w http.ResponseWriter, r *http.Request) {
 	ab, ok := s.bridge.(mcpAgentBridge)
 	if !ok {

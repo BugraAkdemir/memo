@@ -151,7 +151,7 @@ func TestAutoGPULayers(t *testing.T) {
 
 	t.Run("model fits comfortably -> offload everything", func(t *testing.T) {
 		// 2 GB model, 8 GB card: 2048*1.25 + 1024 = 3584 < 8192.
-		got := autoGPULayers(writeModel(t, 2048), GPUInfo{VRAM: 8192, GPULayers: 33})
+		got := autoGPULayers(writeModel(t, 2048), GPUInfo{VRAM: 8192, GPULayers: 33}, 8192)
 		if got != 999 {
 			t.Errorf("autoGPULayers = %d, want 999 (full offload)", got)
 		}
@@ -159,21 +159,48 @@ func TestAutoGPULayers(t *testing.T) {
 
 	t.Run("model does not fit -> fall back to the VRAM bucket", func(t *testing.T) {
 		// 7 GB model, 8 GB card: 7168*1.25 + 1024 = 9984 > 8192.
-		got := autoGPULayers(writeModel(t, 7168), GPUInfo{VRAM: 8192, GPULayers: 33})
+		got := autoGPULayers(writeModel(t, 7168), GPUInfo{VRAM: 8192, GPULayers: 33}, 8192)
 		if got != 33 {
 			t.Errorf("autoGPULayers = %d, want 33 (bucket fallback)", got)
 		}
 	})
 
+	t.Run("a long context window takes memory too", func(t *testing.T) {
+		// 4 GB model, 8 GB card: 4096*1.25 + 1024 = 6144 fits, but with a
+		// 32768-token window the conversation alone takes more than 7 GB.
+		if got := autoGPULayers(writeModel(t, 4096), GPUInfo{VRAM: 8192, GPULayers: 33}, 8192); got != 999 {
+			t.Errorf("autoGPULayers with 8192 tokens = %d, want 999", got)
+		}
+		if got := autoGPULayers(writeModel(t, 4096), GPUInfo{VRAM: 8192, GPULayers: 33}, 32768); got != 33 {
+			t.Errorf("autoGPULayers with 32768 tokens = %d, want 33 (bucket fallback)", got)
+		}
+	})
+
+	t.Run("graphics inside the processor get no layers", func(t *testing.T) {
+		if got := autoGPULayers(writeModel(t, 2400), GPUInfo{Type: GPUTypeAMD, VRAM: 512, GPULayers: 8}, 8192); got != 0 {
+			t.Errorf("autoGPULayers with 512 MB = %d, want 0", got)
+		}
+	})
+
+	t.Run("an Apple computer cannot give all its memory to the model", func(t *testing.T) {
+		mac := func(mb int) GPUInfo { return GPUInfo{Type: GPUTypeMetal, VRAM: mb, GPULayers: 999} }
+		if got := autoGPULayers(writeModel(t, 2400), mac(8192), 4096); got != 999 {
+			t.Errorf("2.4 GB model on an 8 GB Mac = %d, want 999", got)
+		}
+		if got := autoGPULayers(writeModel(t, 5000), mac(8192), 4096); got == 999 {
+			t.Errorf("5 GB model on an 8 GB Mac = %d, want a partial offload", got)
+		}
+	})
+
 	t.Run("no VRAM figure -> bucket, never a fit guess", func(t *testing.T) {
-		got := autoGPULayers(writeModel(t, 1), GPUInfo{VRAM: 0, GPULayers: 0})
+		got := autoGPULayers(writeModel(t, 1), GPUInfo{VRAM: 0, GPULayers: 0}, 8192)
 		if got != 0 {
 			t.Errorf("autoGPULayers = %d, want 0", got)
 		}
 	})
 
 	t.Run("unreadable model path -> bucket", func(t *testing.T) {
-		got := autoGPULayers("/no/such/model.gguf", GPUInfo{VRAM: 99999, GPULayers: 20})
+		got := autoGPULayers("/no/such/model.gguf", GPUInfo{VRAM: 99999, GPULayers: 20}, 8192)
 		if got != 20 {
 			t.Errorf("autoGPULayers = %d, want 20 (bucket fallback)", got)
 		}
@@ -474,6 +501,9 @@ func TestIsGPUStartupFailure(t *testing.T) {
 		{"empty", "", false},
 		{"vulkan device lost", "radv/amdgpu: Not enough memory for command submission.\n0.14.286.112 E ggml_vulkan: device lost on Vulkan0\n0.15.119.818 E llama_model_load: error loading model: vk::Queue::submit: ErrorDeviceLost", true},
 		{"cuda oom", "ggml_cuda: cudaMalloc failed: out of memory", true},
+		{"vulkan out of memory", "vk::Device::allocateMemory: ErrorOutOfDeviceMemory", true},
+		{"gpu buffer too large", "llama_model_load: error loading model: unable to allocate Vulkan0 buffer", true},
+		{"main memory too small", "llama_model_load: error loading model: unable to allocate CPU buffer", false},
 		{"missing model file", "error: failed to open model file: no such file", false},
 	}
 	for _, tc := range cases {
@@ -506,6 +536,23 @@ func TestServerStartupFailureTail(t *testing.T) {
 	}
 	if !IsGPUStartupFailure(tail) {
 		t.Fatalf("expected GPU failure in tail, got %q", tail)
+	}
+}
+
+// The engine prints pages before it gives the reason; the reason is what counts.
+func TestServerStartupFailureTail_IsTheEndOfTheLog(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "llama-8081.log")
+	body := strings.Repeat("llama_model_loader: - kv  17: some.metadata = 1\n", 1000) +
+		"E ggml_vulkan: device lost on Vulkan0\n"
+	if err := os.WriteFile(logPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tail := (&Server{logPath: logPath}).StartupFailureTail()
+	if len(tail) > 8192 {
+		t.Errorf("tail is %d bytes, want at most 8192", len(tail))
+	}
+	if !IsGPUStartupFailure(tail) {
+		t.Error("the last line of the log is missing from the tail")
 	}
 }
 

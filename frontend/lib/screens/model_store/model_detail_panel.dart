@@ -12,6 +12,7 @@ import '../../models/gpu_info.dart';
 import '../../models/local_model.dart';
 import '../../providers/chat_provider.dart';
 import '../../providers/models_provider.dart';
+import '../../widgets/error_retry.dart';
 import '../../widgets/model_config_dialog.dart';
 
 import 'discover_item.dart';
@@ -35,7 +36,14 @@ class ModelDetailPanel extends ConsumerStatefulWidget {
 class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
   // Files / selection
   List<GGUFFile>? _files;
-  String? _filesError;
+  Object? _filesError;
+
+  /// What can be downloaded: everything but the vision add-ons, which come with
+  /// their model.
+  List<GGUFFile> get _choices => [
+        for (final f in _files ?? const <GGUFFile>[])
+          if (!f.isProjector) f,
+      ];
   GGUFFile? _selectedFile;
 
   // Dropdown state
@@ -135,7 +143,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
   /// downloaded models — just checked against the HF file tree instead of
   /// the local disk, since nothing is downloaded yet at this point.
   bool get _hasMmprojInRepo =>
-      (_files ?? const []).any((f) => f.filename.toLowerCase().contains('mmproj'));
+      (_files ?? const <GGUFFile>[]).any((f) => f.isProjector);
 
   @override
   void initState() {
@@ -153,6 +161,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
   }
 
   Future<void> _loadFiles() async {
+    if (_filesError != null) setState(() => _filesError = null);
     try {
       final files =
           await ref.read(apiClientProvider).getModelFiles(widget.item.repoId);
@@ -165,7 +174,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _filesError = e.toString());
+      if (mounted) setState(() => _filesError = e);
     }
   }
 
@@ -259,7 +268,8 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(SnackBar(
-            content: Text(L10n.t('import_error', {'e': FriendlyError.describe(e)}))));
+            content: Text(L10n.t(
+                'download_failed_e', {'e': FriendlyError.describeGeneric(e)}))));
       }
     }
   }
@@ -267,7 +277,12 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
   /// Extracts a short quant code from the filename (e.g. "Q4_K_M").
   String _quantCode(String filename) {
     final m = RegExp(r'[Qq]\d[^.]*').firstMatch(filename);
-    if (m != null) return m.group(0)!.toUpperCase();
+    if (m != null) {
+      return m
+          .group(0)!
+          .replaceFirst(RegExp(r'-\d{5}-of-\d{5}$'), '')
+          .toUpperCase();
+    }
     if (filename.toLowerCase().contains('fp16') ||
         filename.toLowerCase().contains('f16')) {
       return 'FP16';
@@ -466,8 +481,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
 
           // ── Download Options body ──
           if (_filesError != null)
-            Text('${L10n.t('error')}: $_filesError',
-                style: TextStyle(color: MemoTheme.red, fontSize: 13))
+            ErrorRetryLine(error: _filesError!, onRetry: _loadFiles)
           else if (_files == null)
             const Center(
               child: Padding(
@@ -475,7 +489,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
-          else if (_files!.isEmpty)
+          else if (_choices.isEmpty)
             Text(L10n.t('no_files_found'),
                 style: TextStyle(color: c.textDim, fontSize: 13))
           else ...[
@@ -600,7 +614,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
 
   Widget _buildDropdown(
       ThemeColors c, GPUInfo gpu, List<LocalModel> localModels) {
-    final files = _files!;
+    final files = _choices;
     final selected = _selectedFile;
 
     // Hardware fit badge widget
@@ -612,6 +626,12 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
             Icons.check_circle_outline,
             L10n.t('fits'),
             L10n.t('fit_good_tooltip'),
+          ),
+        FitLevel.ok when fit.slow => (
+            MemoTheme.warningOrange,
+            Icons.hourglass_bottom,
+            L10n.t('fit_cpu_slow'),
+            L10n.t('fit_slow_tooltip'),
           ),
         FitLevel.ok => (
             MemoTheme.accent,
@@ -743,6 +763,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
                 final isDownloaded =
                     localModels.any((m) =>
                         m.filename == file.filename &&
+                        m.missingParts == 0 &&
                         (m.repoId.isEmpty || m.repoId == widget.item.repoId));
                 final q = quantInfo(file.filename);
                 final qCode = _quantCode(file.filename);
@@ -839,6 +860,7 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
     final isFileDownloaded =
         localModels.any((m) =>
             m.filename == file.filename &&
+            m.missingParts == 0 &&
             (m.repoId.isEmpty || m.repoId == widget.item.repoId));
 
     final (fitColor, _) = switch (fit.level) {

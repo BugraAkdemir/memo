@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -273,14 +274,28 @@ func runKill(backendPort int) int {
 	}
 	cancel()
 
-	// 2. Anything still holding one of Memo's ports. Probed before and after
-	// so the command can actually say what it cleaned up — KillByPort itself
-	// reports nothing back, and a --kill that prints the same thing whether
-	// it found an orphan or not is useless for confirming the orphan is gone.
+	// 2. The engines on record (wherever they listen), then anything of Memo's
+	// still holding one of its ports. A program that is not Memo's is only named.
+	// Probed before and after so the command can actually say what it cleaned
+	// up — KillByPort itself reports nothing back, and a --kill that prints the
+	// same thing whether it found an orphan or not is useless for confirming the
+	// orphan is gone.
 	cleared := 0
+	if n := llama.StopAllRecordedEngines(); n > 0 {
+		fmt.Printf("  model sunucuları / model servers: %d durduruldu / stopped\n", n)
+	}
 	for _, p := range memoPorts(backendPort) {
 		wasBusy := portInUse(p)
 		if err := llama.KillByPort(p); err != nil {
+			var busy *llama.PortBusyError
+			if errors.As(err, &busy) {
+				name := busy.Program
+				if name == "" {
+					name = "?"
+				}
+				fmt.Printf("  port %d: %s kullanıyor, Memo'ya ait değil, dokunulmadı / used by %s, not Memo's, left alone\n", p, name, name)
+				continue
+			}
 			fmt.Fprintf(os.Stderr, "  port %d: %v\n", p, err)
 			continue
 		}

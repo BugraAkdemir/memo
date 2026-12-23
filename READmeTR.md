@@ -383,13 +383,20 @@ flowchart TD
 | **Linux / macOS** | `curl -fsSL https://data.memocpp.com/get-memo.sh \| bash` |
 | **Windows** | `irm https://data.memocpp.com/get-memo.ps1 \| iex` |
 
-İlk açılışta **kurulum sihirbazı** başlar: bir model bağla (yerel, API anahtarı ya da abonelik), bir gömme modeli seç ve isteğe bağlı olarak mail, kanallar ve günlük brifingi ayarla. Zorunlu adımlar yıldızlıdır ve kaldığın yerden devam eder.
+İlk açılışta **kurulum** başlar; Türkçe bir sistemde Türkçe, diğerlerinde İngilizce. Yalnızca tek bir adım gereklidir: yapay zeka modelinin nerede çalışacağını söylemek. Memo bilgisayarına uygun olanı önerir:
+
+- **Bu bilgisayarda:** ücretsiz ve gizli, tek düğmeyle tek indirme.
+- **Ücretsiz bulut anahtarı:** yaklaşık iki dakika; mesajların o sağlayıcıya gider.
+- **ChatGPT, Claude ya da Gemini'ye zaten ödüyorum:** o hesapla giriş yap.
+
+Sonra **Sohbete başla**'ya bas. Mail, ses, WhatsApp, günlük brifing ve yedekleme isteğe bağlıdır; şimdi ya da sonra Ayarlar'dan yaparsın ve kurulum bıraktığın yerden sürer. Memo'yu yalnızca Claude Code ya da Codex için mi istiyorsun? Aynı sayfada söyle; model gerekmez.
 
 <details>
 <summary><b>📦 Kurulum betiği ne yapar</b></summary>
 <br/>
 
-- `memo` CLI'ını PATH'ine ve Flutter masaüstü uygulamasını kurar (uygulama menünde **Memo**'yu bul)
+- `memo` CLI'ını PATH'ine ve Flutter masaüstü uygulamasını kurar (uygulama menünde **Memo**'yu bul; Mac'te ev klasöründeki Uygulamalar klasöründe)
+- Linux x86_64 ve arm64 ile Apple Silicon Mac'lerde çalışır; uygun sürümü olmayan bir bilgisayarda bunu hiçbir şey indirmeden söyler
 - Motor ikililerini (`llama-server`, `vec0`) kopyalar, GPU'ya hazır
 - Varsayılan ayarları ekler ve mevcut ayarlarının üzerine asla yazmaz; yeniden çalıştırmak güvenlidir
 

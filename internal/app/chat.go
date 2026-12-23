@@ -96,7 +96,7 @@ func (a *App) ToggleIncognito(enabled bool) {
 // handleIncognito answers one private message. ctx carries the privacy decision
 // (withPrivacyDecided).
 func (a *App) handleIncognito(ctx context.Context, userMsg string, b64 string) string {
-	if a.GetActiveProvider() == AutoRouteProvider {
+	if _, loading := a.localModelToStart(); loading || a.GetActiveProvider() == AutoRouteProvider {
 		return drainToReplyWith(a.handleIncognitoStream(ctx, userMsg, b64), a.FriendlyError)
 	}
 	msgs := a.beginIncognitoTurn(ctx, incognitoUserMessage(userMsg, b64))
@@ -688,8 +688,12 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 	var memUsed []memory.MemoryResult
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, chatID, userMsg, len(images) > 0, forceAgent)
-	if routeErr != nil {
+	if routeErr != nil && att != nil {
+		att.save(sm, chatID, userMsg) // the message stays, with what came with it
 		return a.subscriptionTextRouteError(ctx, routeErr, userMsg, chatID)
+	}
+	if routeErr != nil {
+		return a.unansweredTurn(ctx, routeErr, chatID, userMsg)
 	}
 	// A skill the message calls is switched on for this chat BEFORE the prompt
 	// is built, so the turn it was called in already carries its instructions.
@@ -736,6 +740,14 @@ func (a *App) sendTurn(ctx context.Context, chatID, userMsg string, forceAgent b
 
 // handleIncognitoStream is handleIncognito as a stream.
 func (a *App) handleIncognitoStream(ctx context.Context, userMsg string, b64 string) <-chan api.StreamChunk {
+	answer := func() <-chan api.StreamChunk { return a.answerIncognito(ctx, userMsg, b64) }
+	if ch, ok := a.runSlowSetup(ctx, "handleIncognitoStream/setup", answer); ok {
+		return ch
+	}
+	return answer()
+}
+
+func (a *App) answerIncognito(ctx context.Context, userMsg string, b64 string) <-chan api.StreamChunk {
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, "", userMsg, b64 != "", false)
 	if routeErr != nil {

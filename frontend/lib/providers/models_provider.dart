@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/l10n.dart';
+import '../models/engine_install.dart';
 import '../models/gpu_info.dart';
 import '../models/local_model.dart';
 import 'chat_provider.dart';
@@ -60,13 +61,18 @@ final modelStatusProvider = StreamProvider.autoDispose<ServerStatus>((ref) async
       await cancellablePause(ref, const Duration(seconds: 5));
       continue;
     }
+    var loading = false;
     try {
-      yield await api.getModelStatus();
+      final status = await api.getModelStatus();
+      loading = status.starting.isNotEmpty;
+      yield status;
     } catch (e) {
       debugPrint('models: modelStatus error: ${FriendlyError.describeGeneric(e)}');
       yield const ServerStatus();
     }
-    await cancellablePause(ref, const Duration(seconds: 30));
+    // A loading model is watched closely, so "starting" turns into "running"
+    // when it does.
+    await cancellablePause(ref, Duration(seconds: loading ? 2 : 30));
   }
 });
 
@@ -161,7 +167,8 @@ final downloadProgressProvider =
     }
     try {
       final progress = await api.getDownloadProgress();
-      active = progress.any((p) => p.active);
+      // A failed one stays listed for as long as nobody deals with it.
+      active = progress.any((p) => p.running);
       yield progress;
     } catch (e) {
       debugPrint('models: downloadProgress error: ${FriendlyError.describeGeneric(e)}');
@@ -183,6 +190,51 @@ final modelSearchResultsProvider =
 });
 
 // ─── Llama Installation ─────────────────────────────────────────
+
+final engineInstallProvider =
+    NotifierProvider<EngineInstallNotifier, EngineInstallStatus>(
+        EngineInstallNotifier.new);
+
+/// Starts the installation of the engine and follows it. The backend does the
+/// work, so it goes on when the window that started it is closed.
+class EngineInstallNotifier extends Notifier<EngineInstallStatus> {
+  bool _alive = true;
+
+  @override
+  EngineInstallStatus build() {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
+    return const EngineInstallStatus();
+  }
+
+  Future<void> start() async {
+    if (state.running) return;
+    state = const EngineInstallStatus(running: true, step: 'download');
+    final api = ref.read(apiClientProvider);
+    var failures = 0;
+    try {
+      await api.installLlamaServer();
+      while (_alive) {
+        try {
+          final status = await api.getEngineInstallStatus();
+          failures = 0;
+          if (!_alive) return;
+          state = status;
+          if (!status.running) break;
+        } catch (_) {
+          // One lost answer does not mean that the installation has failed.
+          if (++failures > 5) rethrow;
+        }
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      if (_alive) ref.invalidate(llamaInstalledProvider);
+    } catch (e) {
+      if (_alive) {
+        state = EngineInstallStatus(error: FriendlyError.describeGeneric(e));
+      }
+    }
+  }
+}
 
 final llamaInstalledProvider = FutureProvider<bool>((ref) async {
   // No try/catch here on purpose: a thrown DioException (backend

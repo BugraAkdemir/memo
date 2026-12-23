@@ -368,6 +368,24 @@ func TestCreateAdminAccount_FailsWhenAlreadySetUp(t *testing.T) {
 	}
 }
 
+// The desktop app settles "only this computer" at the first start. Whoever adds an
+// account in Settings later must be able to sign in with it.
+func TestCreateAccount_FirstAccountAfterDeclineCanSignIn(t *testing.T) {
+	a := newAccountsApp(t)
+	if err := a.DeclineSetup(); err != nil {
+		t.Fatal(err)
+	}
+	if a.NeedsSetup() {
+		t.Fatal("a declined setup is still open to the first visitor")
+	}
+	if err := a.CreateAccount("alice", "a long password", "admin", config.AccountPermissions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.cfg.RemoteAccess.AuthMode; got != "token_password" {
+		t.Errorf("AuthMode = %q, the password of the only account would never be asked for", got)
+	}
+}
+
 func TestCreateAdminAccount_PreservesTokenPasswordMode(t *testing.T) {
 	a := newAccountsApp(t)
 	a.cfg.RemoteAccess.AuthMode = "token_password"

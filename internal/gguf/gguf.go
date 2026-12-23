@@ -70,6 +70,11 @@ type Metadata struct {
 	// call. This is the model's own declared behavior, read from the
 	// actual file — not a guess based on the model's name or family.
 	SupportsTools bool
+	// KVBytesPerToken is the memory one token of conversation takes in the
+	// model's key/value cache (both halves, 16-bit), from its layer count and
+	// attention shape. 0 means the file does not say. A model that shares or
+	// shortens the cache for some layers needs less, never more.
+	KVBytesPerToken int64
 }
 
 // Read parses path's GGUF metadata key-value section once and extracts
@@ -104,6 +109,10 @@ func Read(path string) (Metadata, error) {
 		}
 	}
 
+	if arch, ok := meta["general.architecture"].(string); ok {
+		m.KVBytesPerToken = kvBytesPerToken(meta, arch)
+	}
+
 	for k, v := range meta {
 		if !strings.HasSuffix(k, "chat_template") {
 			continue
@@ -115,6 +124,32 @@ func Read(path string) (Metadata, error) {
 	}
 
 	return m, nil
+}
+
+// kvBytesPerToken computes Metadata.KVBytesPerToken for the given architecture.
+func kvBytesPerToken(meta map[string]any, arch string) int64 {
+	num := func(key string) int {
+		n, _ := asContextLength(meta[arch+"."+key])
+		return n
+	}
+	layers, heads := num("block_count"), num("attention.head_count")
+	if layers == 0 || heads == 0 {
+		return 0
+	}
+	kvHeads := num("attention.head_count_kv")
+	if kvHeads == 0 { // absent, or one figure per layer (an array): assume no sharing
+		kvHeads = heads
+	}
+	headSize := num("embedding_length") / heads
+	keySize, valueSize := num("attention.key_length"), num("attention.value_length")
+	if keySize == 0 {
+		keySize = headSize
+	}
+	if valueSize == 0 {
+		valueSize = headSize
+	}
+	const bytesPerValue = 2 // f16, llama.cpp's default cache type
+	return int64(layers) * int64(kvHeads) * int64(keySize+valueSize) * bytesPerValue
 }
 
 // readAllMetadata parses a GGUF file's header + metadata key-value section

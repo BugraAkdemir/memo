@@ -156,6 +156,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/onboarding", s.handleOnboarding)
 	route("/api/transcribe", s.handleTranscribe)
 	route("/api/whisper/enabled", s.adminWrites(s.handleWhisperEnabled))
+	// Read-only and without secrets: shown next to the switch.
+	route("/api/whisper/status", s.handleWhisperStatus)
 	route("/api/send_file", s.handleSendFile)
 	route("/api/send_file/stream", s.handleSendFileStream)
 
@@ -270,6 +272,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/models/download/cancel", s.requirePermission(s.handleDownloadCancel, hasModelsPerm))
 	route("/api/models/llama/check", s.handleLlamaCheck)
 	route("/api/models/llama/install", s.requirePermission(s.handleLlamaInstall, hasModelsPerm))
+	route("/api/models/llama/install/status", s.requirePermission(s.handleLlamaInstallStatus, hasModelsPerm))
 	route("/api/models/llama/skip", s.requirePermission(s.handleLlamaSkip, hasModelsPerm))
 	route("/api/models/config", s.requirePermission(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -759,6 +762,13 @@ func (s *Server) SetListenAddr(addr string) {
 // guarantees that entry point is never the thing silently going stale.
 func (s *Server) handleWebUIAssets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/" {
+		if _, err := fs.Stat(s.assets, "flutter_bootstrap.js"); err != nil {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, webAppMissingPage)
+			return
+		}
+	}
 	http.FileServer(http.FS(s.assets)).ServeHTTP(w, r)
 }
 
@@ -1203,7 +1213,7 @@ func (s *Server) handleTranscribe(w http.ResponseWriter, r *http.Request) {
 	text, err := s.bridge.TranscribeAudio(audioData)
 	if err != nil {
 		logx.Error("Transcribe error", "err", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"text": text})

@@ -375,13 +375,20 @@ flowchart TD
 | **Linux / macOS** | `curl -fsSL https://data.memocpp.com/get-memo.sh \| bash` |
 | **Windows** | `irm https://data.memocpp.com/get-memo.ps1 \| iex` |
 
-The first launch opens the **setup wizard**: connect a model (local, API key or subscription), pick an embedding model, and optionally mail, channels and the daily briefing. Required steps are starred and it resumes where you left off.
+The first launch opens the **setup**, in Turkish on a Turkish system and in English on any other. Only one step is needed: say where the AI model should run. Memo suggests what suits your computer:
+
+- **On this computer:** free and private, one download with one button.
+- **Free cloud key:** about two minutes; your messages go to that provider.
+- **I already pay for ChatGPT, Claude or Gemini:** sign in with that account.
+
+Then press **Start chatting**. Mail, voice, WhatsApp, the daily briefing and backup are optional, now or later in Settings, and the setup goes on where you left it. Only want Memo for Claude Code or Codex? Say so on the same page; no model is needed.
 
 <details>
 <summary><b>📦 What the installer does</b></summary>
 <br/>
 
-- Installs the `memo` CLI on your PATH and the Flutter desktop app (find **Memo** in your app menu)
+- Installs the `memo` CLI on your PATH and the Flutter desktop app (find **Memo** in your app menu; on a Mac in the Applications folder of your home folder)
+- Runs on Linux x86_64 and arm64 and on Macs with Apple Silicon, and says so before downloading anything on a computer it has no build for
 - Copies the engine binaries (`llama-server`, `vec0`), GPU-ready
 - Seeds default configs and never overwrites your settings; safe to re-run
 

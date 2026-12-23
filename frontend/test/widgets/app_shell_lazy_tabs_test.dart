@@ -10,11 +10,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/notification_service.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/learning_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
+import 'package:memo_flutter/providers/new_chat_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
 import 'package:memo_flutter/screens/app_shell.dart';
 import 'package:memo_flutter/screens/calendar_screen.dart';
@@ -25,10 +27,14 @@ import 'package:memo_flutter/screens/model_store_screen.dart';
 import 'package:memo_flutter/screens/routines_screen.dart';
 import 'package:memo_flutter/screens/swarm_screen.dart';
 import 'package:memo_flutter/widgets/command_palette.dart';
+import 'package:memo_flutter/widgets/launchpad_view.dart';
+import 'package:memo_flutter/widgets/orchestra_config_dialog.dart';
+import 'package:memo_flutter/widgets/spotlight_tour.dart';
 
 class _ShellFakeAdapter implements HttpClientAdapter {
   final List<String> requestedPaths = [];
   List<Map<String, dynamic>> calendarEvents = [];
+  List<Map<String, dynamic>> chats = [];
   final List<StreamController<Uint8List>> calendarStreams = [];
 
   @override
@@ -75,10 +81,16 @@ class _ShellFakeAdapter implements HttpClientAdapter {
       data = calendarEvents;
     } else if (options.path == '/api/calendar/settings') {
       data = {'reminder_lead_minutes': 30};
+    } else if (options.path == '/api/chats/new') {
+      chats = [
+        {'id': 'c1', 'title': 'New Chat', 'msg_count': 0},
+      ];
+      data = {'id': 'c1'};
+    } else if (options.path == '/api/chats') {
+      data = chats;
     } else if (options.path == '/api/status') {
       data = {'status': 'ok', 'llama_running': false, 'model': ''};
-    } else if (options.path == '/api/chats' ||
-        options.path == '/api/models' ||
+    } else if (options.path == '/api/models' ||
         options.path == '/api/providers' ||
         options.path == '/api/skills' ||
         options.path == '/api/tasklists' ||
@@ -225,6 +237,73 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
+
+  // "Start Chat" on the Orchestra card opened the model store, on the agent card
+  // an ordinary chat, and a tour came on top of either.
+  for (final (action, check) in [
+    (
+      'launchpad_start_agent',
+      (_ShellFakeAdapter adapter, ProviderContainer container) {
+        expect(adapter.requestedPaths, contains('/api/chats/new'));
+        expect(container.read(pendingAgentChatsProvider), {'c1'});
+        expect(container.read(activeTabProvider), 0);
+      },
+    ),
+    (
+      'launchpad_set_up_team',
+      (_ShellFakeAdapter adapter, ProviderContainer container) {
+        expect(find.byType(OrchestraConfigDialog), findsOneWidget);
+        expect(container.read(activeTabProvider), 0);
+      },
+    ),
+    (
+      'launchpad_open_calendar',
+      (_ShellFakeAdapter adapter, ProviderContainer container) {
+        expect(container.read(activeTabProvider), calendarTabIndex);
+      },
+    ),
+    (
+      'launchpad_just_chat',
+      (_ShellFakeAdapter adapter, ProviderContainer container) {
+        expect(adapter.requestedPaths, contains('/api/chats/new'));
+        expect(container.read(pendingAgentChatsProvider), isEmpty);
+        expect(container.read(composerFocusRequestProvider), 1);
+      },
+    ),
+  ]) {
+    testWidgets('launchpad: $action does what it says', (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final (adapter, api, container) = await createHarness();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: AppShell()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await container.read(launchpadSeenProvider.notifier).reset();
+      await container.read(tourSeenProvider.notifier).resetTour();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(LaunchpadView), findsOneWidget);
+
+      await tester.ensureVisible(find.text(L10n.t(action)));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text(L10n.t(action)));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      check(adapter, container);
+      expect(find.byType(LaunchpadView), findsNothing);
+      expect(container.read(launchpadSeenProvider), isTrue);
+      expect(find.byType(SpotlightTour), findsNothing);
+
+      await disposeHarness(tester, api, container);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+  }
 
   testWidgets(
     'Ctrl+K opens the command palette, wherever the focus is, but not over another window',

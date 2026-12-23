@@ -42,17 +42,17 @@ list too if a script here is renamed or a new one is added.
 
 | Script | Installs | Channel |
 |---|---|---|
-| `get-memo.sh` | Desktop app + backend, Linux/macOS | Stable |
+| `get-memo.sh` | Desktop app + backend, Linux x86_64/arm64 and macOS on Apple Silicon | Stable |
 | `get-memo-beta.sh` | Same, beta build (updated on every push to `main`) | Beta |
 | `get-memo.ps1` | Desktop app + backend, Windows | Stable |
 | `get-memo-beta.ps1` | Same, beta | Beta |
-| `get_memo_arm.sh` | Desktop app + backend, Linux arm64 (Raspberry Pi) | Stable |
+| `get_memo_arm.sh` | Backend as a systemd service reachable from the network + CLI, Linux arm64 (a Raspberry Pi without a screen) | Stable |
 | `get-memo-server.sh` | **Server only** (backend + CLI + engine, no desktop app) — for self-hosting on a Pi/home server/VPS | Stable |
 | `get-memo-server-beta.sh` | Same, beta — currently the only way to try self-hosting features not in a tagged release yet | Beta |
 | `update.sh` | Updates an existing install in place, data/config preserved | — |
 | `uninstall.sh` | Removes a desktop+backend install (offers to back up memory first) | — |
 | `uninstall-arm.sh` | Same, also detects and cleans up a Docker-based arm64 install | — |
-| `uninstall-selfhosted.sh` | Removes a **server-only** install (`get-memo-server.sh`/`-beta.sh`): stops & removes the systemd `memo.service` unit if present, kills processes started from `~/memo` (manual `--headless` runs included), deletes `~/.memo`, the `~/.local/bin/memo` wrapper and rc-file PATH lines; offers a memory+sessions backup first. `-y`/`--yes` skips the confirmation prompt. | — |
+| `uninstall-selfhosted.sh` | Removes a **server-only** install (`get-memo-server.sh`/`-beta.sh`): stops & removes the systemd `memo.service` unit if present, kills processes started from `~/memo` (manual `--headless` runs included), deletes `~/.memo`, the `~/.local/bin/memo` wrapper and rc-file PATH lines; offers a memory+sessions backup first and removes nothing when that backup fails. `-y`/`--yes` asks nothing and saves the data (the other two uninstallers take it too). | — |
 
 ## Local dev convenience
 
@@ -67,3 +67,6 @@ list too if a script here is renamed or a new one is added.
 that `get-memo*.sh`, `get_memo_arm.sh` and `update.sh` embed: it brings older engine folders (llama.cpp,
 whisper.cpp, the Subscriptions connector) up to the versions announced in the update beacon while the installer
 runs. Edit `engine_refresh.sh`, re-embed the block in all six scripts, and run `go test ./internal/components`.
+
+The `# >>> memo-mac-app` block (what a Mac gets) is the same in `get-memo.sh`, `get-memo-beta.sh` and `update.sh`; the
+same test package compares them and runs the installers and uninstallers against a throw-away home folder.

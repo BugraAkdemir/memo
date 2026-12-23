@@ -21,6 +21,8 @@ func (a *App) SetOnboardingComplete(completed bool) error {
 // GetOnboardingState returns the full durable onboarding state (wizard,
 // spotlight tour, and launchpad).
 func (a *App) GetOnboardingState() (completed, tourSeen, launchpadSeen bool) {
+	// Only a client with a setup wizard asks (see setupPending).
+	a.setupSeen.Store(true)
 	a.cfgMu.RLock()
 	defer a.cfgMu.RUnlock()
 	return a.cfg.Onboarding.Completed, a.cfg.Onboarding.TourSeen, a.cfg.Onboarding.LaunchpadSeen

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -55,6 +56,30 @@ func TestSystemdUnitPath_UnderConfigSystemdUser(t *testing.T) {
 	}
 	if !strings.HasSuffix(path, "/.config/systemd/user/memo.service") {
 		t.Errorf("systemdUnitPath = %q, want a path ending in /.config/systemd/user/memo.service", path)
+	}
+}
+
+// Without lingering a --user service ends when the SSH session is closed.
+func TestKeepServiceAfterLogout(t *testing.T) {
+	old := runLoginctl
+	t.Cleanup(func() { runLoginctl = old })
+
+	var called []string
+	runLoginctl = func(args ...string) (string, error) {
+		called = args
+		return "", nil
+	}
+	if out := keepServiceAfterLogout(); !strings.Contains(out, "keeps running after you log out") {
+		t.Errorf("message = %q", out)
+	}
+	if len(called) != 2 || called[0] != "enable-linger" || called[1] == "" {
+		t.Errorf("loginctl %v, want enable-linger for this account", called)
+	}
+
+	runLoginctl = func(...string) (string, error) { return "Access denied", errors.New("exit status 1") }
+	out := keepServiceAfterLogout()
+	if !strings.Contains(out, "sudo loginctl enable-linger "+called[1]) || !strings.Contains(out, "Access denied") {
+		t.Errorf("the person is not told what to run: %q", out)
 	}
 }
 

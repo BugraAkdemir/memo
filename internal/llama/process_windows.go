@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -36,33 +37,40 @@ func forceKillCmd(cmd *exec.Cmd, waitDone chan struct{}) {
 	}
 }
 
-func killPID(pid int) error {
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return fmt.Errorf("find %d: %w", pid, err)
+// processPath returns pid's image name (tasklist gives no folder), "" when the
+// process is gone.
+func processPath(pid int) string {
+	if pid <= 0 {
+		return ""
 	}
-	return processSignalTerm(proc)
+	cmd := exec.Command("tasklist", "/FI", fmt.Sprintf("PID eq %d", pid), "/NH", "/FO", "CSV")
+	hideConsole(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	// "llama-server.exe","1234","Console","1","12,345 K" — or a translated
+	// "no tasks are running" sentence, which has no quotes.
+	line := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(line, "\"") {
+		return ""
+	}
+	name, _, _ := strings.Cut(line[1:], "\"")
+	return name
 }
 
 func pidListeningOnPort(port int) int {
-	out, err := exec.Command("netstat", "-ano").Output()
+	cmd := exec.Command("netstat", "-ano")
+	hideConsole(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		logx.Printf("llama: netstat failed: %v", err)
 		return 0
 	}
-	target := fmt.Sprintf(":%d", port)
-	for _, line := range strings.Split(string(out), "\n") {
-		if !strings.Contains(line, target) {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 5 {
-			continue
-		}
-		pid := 0
-		if n, _ := fmt.Sscanf(fields[len(fields)-1], "%d", &pid); n == 1 && pid > 0 {
-			return pid
-		}
-	}
-	return 0
+	return parseNetstatListener(string(out), port)
+}
+
+// hideConsole keeps a console helper from flashing a window over the app.
+func hideConsole(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 }

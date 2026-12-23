@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
+import '../../../core/friendly_error.dart';
 import '../../../core/l10n.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../providers/models_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../error_retry.dart';
+import '../../llama_installer_view.dart';
 
 class GpuConfigTab extends ConsumerStatefulWidget {
   const GpuConfigTab({super.key});
@@ -15,34 +17,9 @@ class GpuConfigTab extends ConsumerStatefulWidget {
 }
 
 class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
-  bool _installing = false;
-  String _error = '';
-
-  Future<void> _startInstall() async {
-    setState(() {
-      _installing = true;
-      _error = '';
-    });
-
-    try {
-      await ref.read(apiClientProvider).installLlamaServer();
-      ref.invalidate(llamaInstalledProvider);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString();
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _installing = false;
-        });
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
+    final install = ref.watch(engineInstallProvider);
     final installedAsync = ref.watch(llamaInstalledProvider);
     final gpuAsync = ref.watch(gpuInfoProvider);
     final hasGpu = gpuAsync.whenOrNull(data: (g) => g.hasGpu) ?? false;
@@ -181,17 +158,7 @@ class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
                               if (cur != null) {
                                 ref
                                     .read(llamaSettingsProvider.notifier)
-                                    .save(
-                                      LlamaSettings(
-                                        engineMode: mode,
-                                        binaryPath: cur.binaryPath,
-                                        port: cur.port,
-                                        ctxSize: cur.ctxSize,
-                                        temperature: cur.temperature,
-                                        topP: cur.topP,
-                                        maxTokens: cur.maxTokens,
-                                      ),
-                                    );
+                                    .save(cur.copyWith(engineMode: mode));
                               }
                             }
                           },
@@ -200,6 +167,8 @@ class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
                     ],
                   ),
                 ),
+                SizedBox(height: 24),
+                const LocalModelAutoStartCard(),
                 SizedBox(height: 24),
                 ModelParametersCard(),
                 SizedBox(height: 24),
@@ -247,11 +216,15 @@ class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
                         ),
                       ),
                       SizedBox(height: 20),
-                      if (_error.isNotEmpty)
+                      if (install.running) ...[
+                        EngineInstallProgress(status: install),
+                        SizedBox(height: 16),
+                      ],
+                      if (install.error.isNotEmpty)
                         Padding(
                           padding: EdgeInsets.only(bottom: 16),
                           child: Text(
-                            _error,
+                            install.error,
                             style: TextStyle(
                               color: MemoTheme.red,
                               fontSize: 13,
@@ -262,28 +235,23 @@ class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
                         width: double.infinity,
                         height: 44,
                         child: ElevatedButton(
-                          onPressed: _installing ? null : _startInstall,
+                          onPressed: install.running
+                              ? null
+                              : () => ref
+                                    .read(engineInstallProvider.notifier)
+                                    .start(),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: MemoTheme.accent,
                             foregroundColor: MemoTheme.of(context).textInverse,
                           ),
-                          child: _installing
-                              ? SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: MemoTheme.of(context).textInverse,
-                                  ),
-                                )
-                              : Text(
-                                  installed
-                                      ? L10n.t('llama_reinstall')
-                                      : (hasGpu
-                                            ? L10n.t('llama_install_gpu')
-                                            : L10n.t('llama_install')),
-                                  style: TextStyle(fontWeight: FontWeight.w600),
-                                ),
+                          child: Text(
+                            installed
+                                ? L10n.t('llama_reinstall')
+                                : (hasGpu
+                                      ? L10n.t('llama_install_gpu')
+                                      : L10n.t('llama_install')),
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
                     ],
@@ -294,6 +262,70 @@ class GpuConfigTabState extends ConsumerState<GpuConfigTab> {
           },
         ),
       ],
+    );
+  }
+}
+
+/// "Start the local model when Memo opens": saved at once, like every switch.
+class LocalModelAutoStartCard extends ConsumerWidget {
+  const LocalModelAutoStartCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = MemoTheme.of(context);
+    final settings = ref.watch(llamaSettingsProvider).valueOrNull;
+    if (settings == null) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: c.bgPanel,
+        borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
+        border: Border.all(color: c.borderSoft),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  L10n.t('chat_auto_start'),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: c.textMain,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  L10n.t('chat_auto_start_desc'),
+                  style: TextStyle(fontSize: 12, color: c.textDim),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: settings.chatAutoStart,
+            activeThumbColor: MemoTheme.accent,
+            inactiveThumbColor: c.textDim,
+            inactiveTrackColor: c.bgHover,
+            trackOutlineColor: WidgetStateProperty.all(c.borderHover),
+            onChanged: (v) async {
+              try {
+                await ref
+                    .read(llamaSettingsProvider.notifier)
+                    .save(settings.copyWith(chatAutoStart: v));
+              } catch (e) {
+                ref.read(errorMessageProvider.notifier).state = L10n.t(
+                  'switch_failed',
+                  {'e': FriendlyError.describeGeneric(e)},
+                );
+              }
+            },
+          ),
+        ],
+      ),
     );
   }
 }
@@ -310,7 +342,6 @@ class ModelParametersCardState extends ConsumerState<ModelParametersCard> {
   late double _temperature;
   late double _topP;
   late int _maxTokens;
-  late int _ctxSize;
   bool _loaded = false;
   bool _dirty = false;
 
@@ -328,16 +359,13 @@ class ModelParametersCardState extends ConsumerState<ModelParametersCard> {
           _temperature = settings.temperature;
           _topP = settings.topP;
           _maxTokens = settings.maxTokens;
-          _ctxSize = settings.ctxSize;
           _loaded = true;
         } else if (!_dirty && (_temperature != settings.temperature ||
             _topP != settings.topP ||
-            _maxTokens != settings.maxTokens ||
-            _ctxSize != settings.ctxSize)) {
+            _maxTokens != settings.maxTokens)) {
           _temperature = settings.temperature;
           _topP = settings.topP;
           _maxTokens = settings.maxTokens;
-          _ctxSize = settings.ctxSize;
         }
         return Container(
           padding: EdgeInsets.all(20),
@@ -388,13 +416,12 @@ class ModelParametersCardState extends ConsumerState<ModelParametersCard> {
                 onChanged: (v) => setState(() { _maxTokens = v; _dirty = true; }),
               ),
               SizedBox(height: 12),
-              ParamIntInput(
-                label: 'Context Size',
-                value: _ctxSize,
-                min: 512,
-                max: 65536,
-                step: 512,
-                onChanged: (v) => setState(() { _ctxSize = v; _dirty = true; }),
+              Text(
+                L10n.t('ctx_size_moved'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: MemoTheme.of(context).textDim,
+                ),
               ),
               SizedBox(height: 16),
               SizedBox(
@@ -405,11 +432,7 @@ class ModelParametersCardState extends ConsumerState<ModelParametersCard> {
                     await ref
                         .read(llamaSettingsProvider.notifier)
                         .save(
-                          LlamaSettings(
-                            engineMode: settings.engineMode,
-                            binaryPath: settings.binaryPath,
-                            port: settings.port,
-                            ctxSize: _ctxSize,
+                          settings.copyWith(
                             temperature: _temperature,
                             topP: _topP,
                             maxTokens: _maxTokens,

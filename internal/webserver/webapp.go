@@ -18,3 +18,18 @@ import "embed"
 //
 //go:embed all:webapp
 var webAppFS embed.FS
+
+// webAppMissingPage answers "/" when the binary was built without the web app:
+// the placeholder index.html would load a script that is not there and leave an
+// empty white page without a word. Both languages, because nobody has chosen one.
+const webAppMissingPage = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Memo</title></head>
+<body style="font-family: sans-serif; max-width: 34em; margin: 3em auto; padding: 0 1em; line-height: 1.5">
+<h1>Memo</h1>
+<p>Memo is running, but this build has no web app inside. Connect with the desktop or phone app, or use a release from <a href="https://memocpp.com">memocpp.com</a>.</p>
+<p lang="tr">Memo çalışıyor, ama bu derlemenin içinde web uygulaması yok. Masaüstü ya da telefon uygulamasıyla bağlan veya <a href="https://memocpp.com">memocpp.com</a> adresindeki bir sürümü kullan.</p>
+<p><small>From source: <code>cd frontend &amp;&amp; flutter build web --release &amp;&amp; cp -r build/web/* ../internal/webserver/webapp/</code></small></p>
+</body>
+</html>
+`

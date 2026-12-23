@@ -151,7 +151,7 @@ All Flutter-facing REST handlers:
 ### `internal/llama/llama.go` (462 lines)
 - `llama-server` subprocess lifecycle (start, stop, monitor, wait-ready)
 - GPU layer detection & configuration
-- Port conflict resolution (`killByPort`)
+- Port conflicts (`port.go`): only an engine Memo recorded as its own is stopped; when another program uses the port, the engine moves to a free one
 - **Known issue:** `monitor()` goroutine accesses `s.cmd` outside lock
 
 ### `internal/llama/installer.go` (646 lines)

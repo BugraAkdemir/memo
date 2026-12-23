@@ -19,13 +19,14 @@ bakın — bu dosya pratik kalıyor.
 1. **Kur ve başlat.** İlk çalıştırma seni kısa bir kurulum sihirbazından
    geçirir:
    - **Dil ve Görünüm** — Türkçe/İngilizce, Açık/Koyu/Sistem Varsayılanı.
+   - **Model** — gerekli olan tek adım. Memo donanımına (RAM, GPU) bakar ve
+     uygun yolu işaretler: bu bilgisayarda (önerilen tek model, tek düğme),
+     ücretsiz bir bulut anahtarı ya da zaten ödediğin bir abonelik. Ondan
+     sonra her sayfada **Sohbete başla** düğmesi vardır; aşağıdakilerin
+     hepsini sonra Ayarlar'dan yapabilirsin.
    - **Asistan Karakteri** — bir başlangıç stili seç (Normal, Eğlenceli,
      Resmi, Teknik, Yaratıcı, Kanka, ya da kendi sistem promptunu sıfırdan
      yaz). Bunu daha sonra Ayarlar'dan istediğin zaman değiştirebilirsin.
-   - **Model önerisi** — Memo donanımına (RAM, GPU) bakıp bir yerel sohbet
-     modeli + küçük bir hafıza/embedding modeli önerir, tek tıkla "bunları
-     indir" butonuyla — ya da doğrudan **harici bir API sağlayıcı**
-     bağlamaya geçebilirsin.
    - **Başlangıç Tercihleri** — iki bağımsız toggle: *Proaktif Öğrenme*
      (Memo bir alışkanlığını fark edip öneri sunabilir, tamamen yerel,
      kapalıyken hiçbir şey kaydedilmez) ve *Minimal Mod* (her promptdan
@@ -39,9 +40,10 @@ bakın — bu dosya pratik kalıyor.
 2. GPU'n özel bir llama.cpp derlemesi istiyorsa, Memo bunu algılar ve
    tek tıkla kurulum önerir — ya da bunu atlayıp hiç yerel model
    gerektirmeyen bir bulut sağlayıcı ekleyebilirsin.
-3. Kurulumdan sonraki ilk ekran "ne yapmak istersin" seçici: **Sohbet**,
-   **Ajan**, **Orchestra**, **WhatsApp**, **Takvim** — her biri doğrudan
-   o moda açılır.
+3. **Sohbete başla**, Memo'yu tanıtan ilk sohbeti açar. Kurulumun son
+   sayfasından sonra ise bir genel bakış görürsün: **Sohbet**, **Ajan**,
+   **Orchestra**, **WhatsApp**, **Takvim** — her biri adını söylediği şeyi
+   açar, **Hemen sohbete başla** ekranı kapatır.
 
 ## 2. Temel sohbet
 
@@ -69,11 +71,11 @@ hafıza embedding'i için yerel, sohbet için bulut):
 - Uygulama içinden doğrudan Hugging Face'te GGUF model ara.
 - Memo indirmeden önce algılanan RAM/VRAM'ine göre uyumluluk rozeti
   gösterir.
-- Gerçek ilerlemeli, duraklat/devam ettir destekli arka plan indirme
-  yöneticisi.
-- İndirildikten sonra "Modeli Başlat"a bas — yerel bir `llama-server`
-  süreci başlar, Memo doğrudan onunla konuşur, hiçbir veri makinenden
-  çıkmaz.
+- Gerçek ilerlemeli arka plan indirme yöneticisi. Bağlantı kopsa ya da Memo
+  kapansa bile indirme kaldığı yerden devam eder.
+- İnince yazman yeterli: Memo modeli ilk mesajında kendisi başlatır, hiçbir
+  veri makinenden çıkmaz. "Modeli Başlat" başka bir modele geçirir ve bağlam
+  boyutunu ayarlatır.
 
 ### Harici sağlayıcılar (Ayarlar → API Providers)
 "Sağlayıcı Ekle"ye tıkla ve bir tip seç. Bu sürüm itibarıyla 12 provider

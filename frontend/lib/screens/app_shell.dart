@@ -23,6 +23,7 @@ import '../providers/gate_guard.dart';
 import '../providers/image_config_provider.dart';
 import '../providers/learning_provider.dart';
 import '../providers/models_provider.dart';
+import '../providers/new_chat_provider.dart';
 import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/skill_provider.dart';
@@ -48,6 +49,7 @@ import '../providers/update_provider.dart';
 import '../widgets/proactive_suggestion_banner.dart';
 import '../widgets/engine_strip.dart';
 import '../widgets/launchpad_view.dart';
+import '../widgets/orchestra_config_dialog.dart';
 import '../widgets/spotlight_tour.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/chat_sidebar.dart';
@@ -301,7 +303,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           _showTour = false;
         });
       } else if (prev == false && next == true) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _checkOnboarding());
+        WidgetsBinding.instance.addPostFrameCallback((_) => _afterSetup());
       }
     });
 
@@ -367,6 +369,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.invalidate(browserInstalledProvider);
         ref.invalidate(browserKeepAliveProvider);
         ref.invalidate(whisperEnabledProvider);
+        ref.invalidate(speechProviderEnabledProvider);
         ref.invalidate(minimalModeProvider);
         ref.invalidate(minimalModeOverridesProvider);
         ref.invalidate(agentPermissionsProvider);
@@ -601,6 +604,39 @@ class _AppShellState extends ConsumerState<AppShell> {
         ],
       ),
     );
+  }
+
+  void _afterSetup() {
+    if (!mounted) return;
+    final next = ref.read(afterSetupProvider);
+    ref.read(afterSetupProvider.notifier).state = AfterSetup.launchpad;
+    switch (next) {
+      case AfterSetup.launchpad:
+        _checkOnboarding();
+      case AfterSetup.chat:
+        ref.read(launchpadSeenProvider.notifier).markSeen();
+        _openNewChat();
+      case AfterSetup.agents:
+        ref.read(launchpadSeenProvider.notifier).markSeen();
+        _handleTabChange(5);
+    }
+  }
+
+  /// An empty chat with the cursor in it, null when the backend refuses one. The
+  /// tour waits for the next start: it must not cover the first message.
+  Future<String?> _openNewChat() async {
+    _handleTabChange(0);
+    try {
+      final id = await ref.read(chatListProvider.notifier).createNew();
+      if (!mounted) return null;
+      await ref.read(activeChatIdProvider.notifier).switchTo(id);
+      if (!mounted) return null;
+      ref.read(composerFocusRequestProvider.notifier).state++;
+      return id;
+    } catch (e) {
+      debugPrint('app_shell: could not open a new chat: $e');
+      return null;
+    }
   }
 
   void _checkOnboarding() {
@@ -974,20 +1010,22 @@ class _AppShellState extends ConsumerState<AppShell> {
         child: LaunchpadView(
           whatsAppConnected: _isWhatsAppConnected(),
           onStartChat: () {
-            ref.read(launchpadSeenProvider.notifier).markSeen();
-            setState(() => _showLaunchpad = false);
-            _handleTabChange(0);
-            _maybeStartTour();
+            _closeLaunchpad();
+            _openNewChat();
           },
-          onNavigateAgent: () {
-            ref.read(launchpadSeenProvider.notifier).markSeen();
-            setState(() => _showLaunchpad = false);
-            _handleTabChange(1);
-            _maybeStartTour();
+          onNavigateAgent: () async {
+            _closeLaunchpad();
+            final id = await _openNewChat();
+            if (id == null || !mounted) return;
+            final chat = (ref.read(chatListProvider).valueOrNull ?? const [])
+                .where((c) => c.id == id)
+                .firstOrNull;
+            if (chat == null) return;
+            // The new-chat screen then shows the folder button.
+            await setNewChatMode(context, ref, chat, agent: true);
           },
           onNavigateWhatsApp: () {
-            ref.read(launchpadSeenProvider.notifier).markSeen();
-            setState(() => _showLaunchpad = false);
+            _closeLaunchpad();
             // WhatsApp connection management moved into Settings (see
             // settings/tabs/whatsapp_tab.dart's doc comment) — no more
             // dedicated nav tab to jump to.
@@ -996,33 +1034,28 @@ class _AppShellState extends ConsumerState<AppShell> {
               builder: (context) =>
                   SettingsDialog(initialTab: SettingsDialog.whatsAppTabIndex),
             );
-            _maybeStartTour();
           },
           onNavigateCalendar: () {
-            ref.read(launchpadSeenProvider.notifier).markSeen();
-            setState(() => _showLaunchpad = false);
+            _closeLaunchpad();
             _handleTabChange(calendarTabIndex);
-            _maybeStartTour();
           },
-          onNavigateModels: () {
-            ref.read(launchpadSeenProvider.notifier).markSeen();
-            setState(() => _showLaunchpad = false);
-            _handleTabChange(2);
-            _maybeStartTour();
+          onSetUpTeam: () {
+            _closeLaunchpad();
+            showDialog(
+              context: context,
+              builder: (context) => const OrchestraConfigDialog(),
+            );
           },
         ),
       ),
     );
   }
 
-  void _maybeStartTour() {
-    final tourSeen = ref.read(tourSeenProvider);
-    if (!tourSeen && mounted) {
-      // Delay to let the nav rail render after the tab switch
-      Future.delayed(const Duration(milliseconds: 400), () {
-        if (mounted) setState(() => _showTour = true);
-      });
-    }
+  /// The tour is not started here: it would cover what was just asked for. It
+  /// comes at the next start.
+  void _closeLaunchpad() {
+    ref.read(launchpadSeenProvider.notifier).markSeen();
+    setState(() => _showLaunchpad = false);
   }
 
   Widget _buildTourOverlay() {

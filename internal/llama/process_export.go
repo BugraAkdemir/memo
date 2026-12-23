@@ -10,13 +10,11 @@ import (
 	"memo/internal/logx"
 )
 
-// KillByPort finds the process listening on the given TCP port (if any)
-// and terminates it — SIGTERM first, SIGKILL after a 3s grace period.
-// Server.killByPort delegates here for llama-server's own orphan cleanup;
-// exposed at package level so other packages in this module managing their
-// own subprocess on a known port (e.g. internal/swarm's rpc-server worker)
-// can reuse the same behavior instead of reimplementing the retry/kill
-// logic themselves.
+// KillByPort ends the Memo backend or engine listening on the given TCP port
+// (if any) for `memo --kill`. A program that is not Memo's is left running and
+// reported as a *PortBusyError. An engine counts as Memo's when it is on record
+// (port.go) or runs from Memo's own binaries folder, which also covers engines
+// started by versions that kept no record.
 func KillByPort(port int) error {
 	pid := pidListeningOnPort(port)
 	if pid <= 0 {
@@ -24,12 +22,21 @@ func KillByPort(port int) error {
 		return nil
 	}
 
+	path := processPath(pid)
+	engine := isEngineProgram(path) && (recordedEngine(port) == pid || FlavorOfPath(path) != "")
+	if !engine && !isMemoProgram(path) {
+		return &PortBusyError{Port: port, Program: programName(path)}
+	}
+	logx.Printf("llama: stopping %s (PID %d) on port %d", programName(path), pid, port)
+	return terminatePID(pid)
+}
+
+// terminatePID ends a process — SIGTERM first, SIGKILL after a 3s grace period.
+func terminatePID(pid int) error {
 	proc, err := os.FindProcess(pid)
 	if err != nil {
 		return fmt.Errorf("find process %d: %w", pid, err)
 	}
-
-	logx.Printf("llama: killing external PID %d on port %d", pid, port)
 	processSignalTerm(proc)
 
 	for i := 0; i < 6; i++ {
@@ -48,7 +55,7 @@ func KillByPort(port int) error {
 // (Setpgid, deliberately no Pdeathsig — see the platform-specific
 // sysproc_*.go files' doc comments for why) for reuse by other packages in
 // this module that manage their own subprocess and want the same
-// kill-the-whole-tree behavior ForceKillCmd/KillByPort rely on.
+// kill-the-whole-tree behavior ForceKillCmd relies on.
 func NewSysProcAttr() *syscall.SysProcAttr { return newSysProcAttr() }
 
 // ForceKillCmd exposes forceKillCmd for reuse — SIGKILLs cmd's whole

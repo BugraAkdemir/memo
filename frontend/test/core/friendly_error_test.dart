@@ -9,6 +9,36 @@ import 'package:memo_flutter/core/l10n.dart';
 void main() {
   setUp(() => L10n.setLocale(MemoLocale.tr));
 
+  test('a sentence the backend worded is shown as it is', () {
+    const error = WordedException('Bu model için yeterli boş bellek yok.', code: 'out_of_memory');
+    expect(FriendlyError.describe(error), 'Bu model için yeterli boş bellek yok.');
+    expect(FriendlyError.describeGeneric(error), 'Bu model için yeterli boş bellek yok.');
+  });
+
+  test('a worded backend response is shown as it is, any other text is not', () {
+    DioException failure(Map<String, List<String>> headers) {
+      final options = RequestOptions(path: '/api/models/files');
+      return DioException(
+        requestOptions: options,
+        type: DioExceptionType.badResponse,
+        response: Response(
+          requestOptions: options,
+          statusCode: 502,
+          data: 'İnternetini kontrol et.\n',
+          headers: Headers.fromMap(headers),
+        ),
+      );
+    }
+
+    final worded = failure({wordedErrorHeader: ['download_offline']});
+    expect(FriendlyError.describe(worded), 'İnternetini kontrol et.');
+    expect(FriendlyError.describeGeneric(worded), 'İnternetini kontrol et.');
+    expect(
+      FriendlyError.describeGeneric(failure({})),
+      L10n.t('friendly_error_generic'),
+    );
+  });
+
   group('FriendlyError.describeGeneric', () {
     test('network-type DioExceptions collapse to one plain sentence, never the raw dump', () {
       final req = RequestOptions(path: '/x');

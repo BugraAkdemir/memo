@@ -86,15 +86,20 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/models/local` | List downloaded .gguf files |
-| `DELETE` | `/api/models/local` | Delete a local model |
-| `POST` | `/api/models/start` | Start a model (spawn llama-server) |
-| `POST` | `/api/models/stop` | Stop running model |
-| `GET` | `/api/models/status` | Model runtime status |
+| `DELETE` | `/api/models/local` | Delete a local model, with all its parts |
+| `POST` | `/api/models/import` | `{path}`: add a GGUF file of the server's disk, with its other parts and its vision add-on. Returns at once; a copy that takes time is listed under `download/progress` with `kind: "import"` |
+| `POST` | `/api/models/start` | Start a model in place of the running one. `ctx_size`: `0` keeps the size chosen for this model (or picks one from the free memory), `-1` goes back to automatic. A failure has the reason as text and its code in `X-Memo-Error-Code` |
+| `POST` | `/api/models/stop` | Stop the running model; it is not started again at the next launch |
+| `GET` | `/api/models/status` | Model runtime status; `starting` names a model being loaded, `next_model` the one the next message starts |
 | `GET` | `/api/gpu` | GPU detection info (NVIDIA/AMD/Metal) |
 | `POST` | `/api/models/search` | Search HuggingFace for GGUF files |
-| `POST` | `/api/models/download` | Start model download |
-| `GET` | `/api/models/download/progress` | Download progress stream |
+| `GET` | `/api/models/files?repo=` | Model files of a repository. A model in several files is one entry (`parts`). `502` with the reason when Hugging Face cannot be reached |
+| `POST` | `/api/models/download` | Start a download, or continue one that failed or was interrupted |
+| `GET` | `/api/models/download/progress` | Running and failed downloads; `error` is the reason in the interface language |
+| `POST` | `/api/models/download/cancel` | Stop a download, or dismiss a failed one; what had arrived is deleted |
 | `GET` | `/api/models/llama/check` | Check if llama.cpp binary exists |
+| `POST` | `/api/models/llama/install` | Install or repair the engine in the background: Memo's own signed package first, llama.cpp's otherwise |
+| `GET` | `/api/models/llama/install/status` | `running`, `step` (`download`, `install`, `build`), `percent`, and `error` when the last installation failed |
 
 ### 🔌 External Providers
 | Method | Endpoint | Description |
@@ -104,7 +109,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `DELETE` | `/api/providers` | Delete a provider config |
 | `POST` | `/api/providers/test` | Test provider connection |
 | `GET` | `/api/providers/active` | Get active provider type |
-| `PUT` | `/api/providers/active` | Set active provider |
+| `PUT` | `/api/providers/active` | Set active provider (`""` = local model, which is started; its name comes back as `starting_model`) |
 | `GET` | `/api/providers/effort-levels` | Reasoning-effort levels for the active model, if supported |
 | `POST` | `/api/openrouter/connect` | OAuth connect flow for OpenRouter |
 | `GET` | `/api/kilo/models` | Live model list from Kilo Code (app.kilo.ai), free models flagged |
@@ -194,6 +199,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### 🎙️ Live Mode v2 (native audio-to-audio)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
+| `GET`/`PUT` | `/api/whisper/enabled` | Voice input on this computer. Switching it on for the first time starts the download of its speech model and returns; it is on once that is done |
+| `GET` | `/api/whisper/status` | `state` (`off`, `engine_missing`, `downloading`, `starting`, `ready`, `error`), progress, and `to_download`: bytes that switching on would fetch |
 | `GET`/`PUT` | `/api/livemode/engines` | List/select the configured voice engine (Google Live, OpenAI Realtime, local fallback) |
 | `GET` | `/api/livemode/engines/models` | Live model list for the selected engine |
 | `POST` | `/api/livemode/session` | Start/manage a Live Mode v2 session |
@@ -409,6 +416,7 @@ Needs the agent (tool-execution) permission.
 ### 💾 Backup / Export / Wipe
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
+| `POST` | `/api/uninstall` | Remove Memo and its data. `{"keep_memory": true}` first moves the memory to a dated `~/memo-memory-backup-…` folder and returns it as `memory_backup`; when that fails nothing is deleted and the call answers 500 |
 | `POST` | `/api/export` | Full `.memo` backup (now includes calendar, routines, task lists, permissions, skills, `machine.key`) |
 | `POST` | `/api/import` | Restore from a `.memo` backup. Copies the current data to `data/backups` first; when that is not possible it answers 409 `safety_copy_failed` and changes nothing, and `?without_copy=1` goes on anyway. Restart Memo afterwards: until then the restored settings are on disk but not in use |
 | `GET`/`PUT` | `/api/backups` | The copies Memo made by itself (`name`, `kind` = `before_restore` or `automatic`, `created_at`, `size`) and `auto` = `{enabled, problem, checked_at}` for the daily ones. `PUT {"auto": false}` switches those off |

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/friendly_error.dart';
 
 /// A fake [HttpClientAdapter] that answers GET /api/chats with a fixed body.
 /// Real sockets aren't usable under `flutter test` (see
@@ -33,6 +34,26 @@ class _FakeChatsAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Answers every request with an error the backend has put into words.
+class _WordedErrorAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    'Bu model için yeterli boş bellek yok.\n',
+    500,
+    headers: {
+      Headers.contentTypeHeader: ['text/plain; charset=utf-8'],
+      wordedErrorHeader: ['out_of_memory'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
 // Regression test for BUG-L2: listChats()'s object-wrapped fallback branch
 // did `res.data['chats'] as List` guarded only by a `!= null` check, so a
 // malformed 'chats' field (backend bug, proxy mangling the body, etc.) threw
@@ -40,6 +61,24 @@ class _FakeChatsAdapter implements HttpClientAdapter {
 // sibling root-list branch already produces via `_guard<List>`.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a failed model start and a failed transcription keep the backend\'s sentence', () async {
+    final client = MemoApiClient(baseUrl: 'http://memo.test');
+    client.dio.httpClientAdapter = _WordedErrorAdapter();
+    final worded = isA<WordedException>()
+        .having((e) => e.message, 'message', 'Bu model için yeterli boş bellek yok.')
+        .having((e) => e.code, 'code', 'out_of_memory');
+    await expectLater(client.startModel(path: '/m.gguf'), throwsA(worded));
+    await expectLater(client.transcribeAudio(Uint8List(4)), throwsA(worded));
+  });
+
+  test('uninstallMemo() says where the memory was kept, and null when there was none', () async {
+    final client = MemoApiClient(baseUrl: 'http://memo.test');
+    client.dio.httpClientAdapter = _FakeChatsAdapter({'status': 'ok', 'memory_backup': '/home/a/memo-memory-backup-1'});
+    expect(await client.uninstallMemo(keepMemory: true), '/home/a/memo-memory-backup-1');
+    client.dio.httpClientAdapter = _FakeChatsAdapter({'status': 'ok', 'memory_backup': ''});
+    expect(await client.uninstallMemo(keepMemory: false), isNull);
+  });
 
   test('listChats() parses the object-wrapped {"chats": [...]} shape', () async {
     final client = MemoApiClient(baseUrl: 'http://memo.test');

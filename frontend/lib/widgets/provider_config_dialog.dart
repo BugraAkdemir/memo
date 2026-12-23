@@ -14,7 +14,18 @@ import '../core/friendly_error.dart';
 class ProviderConfigDialog extends ConsumerStatefulWidget {
   final ProviderConfig? existing;
 
-  const ProviderConfigDialog({super.key, this.existing});
+  /// The provider type a new connection starts with.
+  final String? initialType;
+
+  /// Told the name it was saved under, which can differ from the typed one.
+  final ValueChanged<String>? onSaved;
+
+  const ProviderConfigDialog({
+    super.key,
+    this.existing,
+    this.initialType,
+    this.onSaved,
+  });
 
   @override
   ConsumerState<ProviderConfigDialog> createState() =>
@@ -66,7 +77,7 @@ class _ProviderConfigDialogState
     super.initState();
     final existing = widget.existing;
     _models = List.of(existing?.configuredModels ?? []);
-    _type = existing?.type ?? 'openai';
+    _type = existing?.type ?? widget.initialType ?? 'openai';
     _nameCtrl = TextEditingController(
       text: existing?.name ?? ProviderDefaults.displayNames[_type] ?? _type,
     );
@@ -543,6 +554,7 @@ class _ProviderConfigDialogState
   /// existing provider name (providers are keyed by name on the backend).
   String _uniqueName(String base, {String? exclude}) {
     final existingNames = (ref.read(providerListProvider).valueOrNull ?? [])
+        .where((p) => !(exclude == null && _isTemplate(p)))
         .map((p) => p.name)
         .where((n) => n != exclude)
         .toSet();
@@ -553,6 +565,15 @@ class _ProviderConfigDialogState
     }
     return '$base ${DateTime.now().millisecondsSinceEpoch}';
   }
+
+  /// An entry older installers wrote for every known provider: switched off and
+  /// without a key. The first real connection of that type takes its place
+  /// instead of becoming "OpenAI 2".
+  bool _isTemplate(ProviderConfig p) =>
+      p.type == _type &&
+      !p.enabled &&
+      (p.apiKey ?? '').isEmpty &&
+      (ProviderDefaults.needsApiKey(p.type) || (p.baseUrl ?? '').isEmpty);
 
   Future<void> _save() async {
     if (_isSaving) return;
@@ -629,6 +650,7 @@ class _ProviderConfigDialogState
       await ref.read(apiClientProvider).updateProvider(config);
       ref.invalidate(providerListProvider);
       ref.invalidate(activeProviderTypeProvider);
+      widget.onSaved?.call(finalName);
       if (!mounted) return;
       if (finalName != desiredName) {
         // _uniqueName silently disambiguated the name the user actually

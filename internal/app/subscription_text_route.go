@@ -114,9 +114,23 @@ func (a *App) resolveAgentProviderForContext(ctx context.Context) (*provider.Rou
 	}
 	return a.resolveAgentProvider()
 }
+
+// unansweredTurn ends a turn that failed before its prompt was built (no model
+// could be chosen or started). The person's message is saved first: it used to be
+// missing after a reload, with only the error left in the chat.
+func (a *App) unansweredTurn(ctx context.Context, err error, chatID, userMsg string) <-chan api.StreamChunk {
+	if sm := a.getSessionManager(); sm != nil {
+		sm.AddMessageToSession(chatID, "user", userMsg, "", "")
+	}
+	return a.subscriptionTextRouteError(ctx, err, userMsg, chatID)
+}
+
 func (a *App) subscriptionTextRouteError(ctx context.Context, err error, userMsg, sessionID string) <-chan api.StreamChunk {
 	out := make(chan api.StreamChunk, 1)
 	msg := "⚠️ " + err.Error()
+	if errors.Is(err, context.Canceled) {
+		msg = a.stopMarker() // the person stopped the wait
+	}
 	a.recordStreamError(ctx, userMsg, msg, sessionID)
 	out <- api.StreamChunk{Error: msg, Done: true}
 	close(out)

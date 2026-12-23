@@ -13,8 +13,7 @@ class SetupSummaryStep extends StatelessWidget {
   final List<SetupStepId> steps;
   final SetupSnapshot snapshot;
 
-  /// Steps the user has opened at least once: an optional step that was
-  /// reviewed counts as done even though the app cannot tell what was chosen.
+  /// Steps the user has opened at least once.
   final Set<SetupStepId> visited;
   final String Function(SetupStepId) labelOf;
   final void Function(SetupStepId) onGoTo;
@@ -49,22 +48,45 @@ class SetupSummaryStep extends StatelessWidget {
   }
 
   Widget _row(SetupStepId id) {
-    final state = stepState(id, snapshot);
-    final missing = state == SetupStepState.requiredTodo;
-    final done = state == SetupStepState.done || visited.contains(id);
-    final label = missing || requiredSteps(snapshot).contains(id)
+    final label = requiredSteps(snapshot).contains(id)
         ? '${labelOf(id)} *'
         : labelOf(id);
-    final status = missing
-        ? 'setup_summary_missing'
-        : done
-        ? 'setup_summary_done'
-        : 'setup_summary_skipped';
-    final tint = missing
-        ? MemoTheme.warningOrange
-        : done
-        ? MemoTheme.green
-        : color.textDim;
+    final state = summaryStateOf(id, snapshot, visited);
+    final (icon, status, tint) = switch (state) {
+      SetupSummaryState.missing => (
+        Icons.error_outline,
+        'setup_summary_missing',
+        MemoTheme.warningOrange,
+      ),
+      SetupSummaryState.downloading => (
+        Icons.downloading_rounded,
+        'setup_summary_downloading',
+        MemoTheme.warningOrange,
+      ),
+      SetupSummaryState.done => (
+        Icons.check_circle_outline,
+        'setup_summary_done',
+        MemoTheme.green,
+      ),
+      SetupSummaryState.reviewed => (
+        Icons.check_circle_outline,
+        'setup_summary_reviewed',
+        color.textDim,
+      ),
+      SetupSummaryState.skipped => (
+        Icons.remove_circle_outline,
+        'setup_summary_skipped',
+        color.textDim,
+      ),
+    };
+    // What it costs, where skipping costs something.
+    final cost = state != SetupSummaryState.skipped
+        ? null
+        : switch (id) {
+            SetupStepId.embedding => 'setup_summary_no_memory',
+            SetupStepId.model => 'setup_summary_no_model',
+            _ => null,
+          };
     return InkWell(
       key: Key('setup_summary_${id.name}'),
       onTap: () => onGoTo(id),
@@ -73,19 +95,26 @@ class SetupSummaryStep extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
         child: Row(
           children: [
-            Icon(
-              missing
-                  ? Icons.error_outline
-                  : done
-                  ? Icons.check_circle_outline
-                  : Icons.remove_circle_outline,
-              size: 18,
-              color: tint,
-            ),
+            Icon(icon, size: 18, color: tint),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(label, style: TextStyle(color: color.textMain)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: TextStyle(color: color.textMain)),
+                  if (cost != null)
+                    Text(
+                      L10n.t(cost),
+                      style: TextStyle(
+                        color: MemoTheme.warningOrange,
+                        fontSize: 12,
+                        height: 1.4,
+                      ),
+                    ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             Text(L10n.t(status), style: TextStyle(color: tint, fontSize: 12)),
           ],
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/chat.dart';
 import 'package:memo_flutter/models/curated_models.dart';
 import 'package:memo_flutter/models/gpu_info.dart';
@@ -530,11 +531,80 @@ void main() {
       expect(recommendedChatModel(gpu).repoId, 'Qwen/Qwen3-1.7B-GGUF');
     });
 
+    // Memory alone used to decide: 32 GB and no graphics card meant 14B at 3-4
+    // tokens a second, and an 8 GB Mac was offered a 5 GB model as "fast".
+    for (final (name, json, repo) in [
+      ('8 GB, no graphics card', {'ram_total_mb': 8192}, 'Qwen/Qwen3-4B-GGUF'),
+      ('16 GB, no graphics card', {'ram_total_mb': 16384}, 'Qwen/Qwen3-4B-GGUF'),
+      ('32 GB, no graphics card', {'ram_total_mb': 32768}, 'Qwen/Qwen3-4B-GGUF'),
+      (
+        '32 GB with processor graphics',
+        {'type': 'amd', 'vram_mb': 512, 'ram_total_mb': 32768},
+        'Qwen/Qwen3-4B-GGUF',
+      ),
+      (
+        '32 GB with a 4 GB card',
+        {'type': 'nvidia', 'vram_mb': 4096, 'ram_total_mb': 32768},
+        'Qwen/Qwen3-4B-GGUF',
+      ),
+      (
+        '8 GB NVIDIA card',
+        {'type': 'nvidia', 'vram_mb': 8192, 'ram_total_mb': 32768},
+        'Qwen/Qwen3-8B-GGUF',
+      ),
+      (
+        '8 GB Mac',
+        {'type': 'metal', 'vram_mb': 8192, 'ram_total_mb': 8192},
+        'Qwen/Qwen3-4B-GGUF',
+      ),
+      (
+        '16 GB Mac',
+        {'type': 'metal', 'vram_mb': 16384, 'ram_total_mb': 16384},
+        'Qwen/Qwen3-8B-GGUF',
+      ),
+    ]) {
+      test('$name: a model that is pleasant to use there', () {
+        expect(recommendedChatModel(GPUInfo.fromJson(json)).repoId, repo);
+      });
+    }
+
+    test('a big model stays on offer without a graphics card, marked as slow', () {
+      final gpu = GPUInfo.fromJson({'ram_total_mb': 32768});
+      final fit = hardwareFit(9001752960, gpu);
+      expect(fit.level, FitLevel.ok);
+      expect(fit.slow, isTrue);
+      expect(fit.label, L10n.t('fit_cpu_slow'));
+      expect(
+        curatedForSystem(gpu).models.map((m) => m.repoId),
+        contains('Qwen/Qwen3-14B-GGUF'),
+      );
+    });
+
     test('never recommends the specialist coder model as the default', () {
       for (final ram in [2048, 4096, 8192, 16384, 32768, 65536]) {
         final gpu = GPUInfo.fromJson({'ram_total_mb': ram});
         expect(recommendedChatModel(gpu).repoId, isNot(contains('Coder')), reason: '$ram MB');
       }
+    });
+  });
+
+  group('localAnswersWell', () {
+    // Below that the only pleasant model is the smallest one, a poor first
+    // impression next to a free cloud key.
+    for (final (name, json, well) in [
+      ('4 GB, no graphics card', {'ram_total_mb': 4096}, false),
+      ('8 GB, no graphics card', {'ram_total_mb': 8192}, true),
+      ('8 GB Mac', {'type': 'metal', 'vram_mb': 8192, 'ram_total_mb': 8192}, true),
+      ('8 GB NVIDIA card', {'type': 'nvidia', 'vram_mb': 8192, 'ram_total_mb': 32768}, true),
+    ]) {
+      test('$name: $well', () {
+        expect(localAnswersWell(GPUInfo.fromJson(json)), well);
+      });
+    }
+
+    test('downloadMinutes rounds up', () {
+      expect(downloadMinutes(2497280256), 7);
+      expect(downloadMinutes(1000), 1);
     });
   });
 
@@ -744,6 +814,35 @@ void main() {
       final file = GGUFFile.fromJson({'filename': 'm.gguf', 'size': 4000000000});
       expect(file.sizeFormatted, contains('GB'));
     });
+
+    test('the recommended file is a model Memo can really download', () {
+      GGUFFile f(String name, {int parts = 1}) =>
+          GGUFFile(filename: name, size: 1, parts: parts);
+      // The vision add-on is no model.
+      expect(
+        pickRecommendedFile([f('mmproj-F16.gguf'), f('m-Q8_0.gguf')])?.filename,
+        'm-Q8_0.gguf',
+      );
+      // A model in several parts counts like any other.
+      expect(
+        pickRecommendedFile([
+          f('m-Q3_K_M.gguf'),
+          f('m-Q4_K_M-00001-of-00002.gguf', parts: 2),
+        ])?.parts,
+        2,
+      );
+      // One file wins over several of the same quality.
+      expect(
+        pickRecommendedFile([
+          f('a/m-Q4_K_M-00001-of-00002.gguf', parts: 2),
+          f('m-Q4_K_M.gguf'),
+        ])?.filename,
+        'm-Q4_K_M.gguf',
+      );
+      // An older backend lists the parts one by one; none of them is a model.
+      expect(pickRecommendedFile([f('m-Q4_K_M-00001-of-00002.gguf')]), isNull);
+      expect(pickRecommendedFile([]), isNull);
+    });
   });
 
   group('DownloadProgress', () {
@@ -761,6 +860,23 @@ void main() {
       expect(prog.repoId, 'meta/llama3');
       expect(prog.percent, 50.0);
       expect(prog.speed, '50 MB/s');
+    });
+
+    test('a failed download stays listed but does not run', () {
+      final failed = DownloadProgress.fromJson(
+          {'active': true, 'error': 'No internet', 'kind': 'import'});
+      expect(failed.failed, true);
+      expect(failed.running, false);
+      expect(failed.isImport, true);
+      expect(DownloadProgress.fromJson({'active': true}).running, true);
+    });
+
+    test('knows a chat model from the memory model and picture components', () {
+      bool chat(String repo, String file) =>
+          DownloadProgress(repoId: repo, filename: file).isChatModel;
+      expect(chat('Qwen/Qwen3-4B-GGUF', 'Qwen3-4B-Q4_K_M.gguf'), true);
+      expect(chat('nomic-ai/nomic-embed-text-v1.5-GGUF', 'nomic-embed-text-v1.5.Q8_0.gguf'), false);
+      expect(chat('Qwen/Qwen3-4B-GGUF', 'mmproj-F16.gguf'), false);
     });
 
     test('fromJson defaults to inactive', () {

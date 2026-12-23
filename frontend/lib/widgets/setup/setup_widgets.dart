@@ -47,6 +47,9 @@ class SetupConnectionChoice extends StatelessWidget {
   final bool selected;
   final IconData icon;
   final String title, description;
+
+  /// The one that suits this computer best.
+  final bool recommended;
   final VoidCallback onTap;
   const SetupConnectionChoice({
     super.key,
@@ -55,6 +58,7 @@ class SetupConnectionChoice extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.description,
+    this.recommended = false,
     required this.onTap,
   });
   @override
@@ -78,7 +82,21 @@ class SetupConnectionChoice extends StatelessWidget {
               Row(
                 children: [
                   Icon(icon, color: MemoTheme.accent, size: 24),
-                  const Spacer(),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: !recommended
+                        ? const SizedBox.shrink()
+                        : Text(
+                            L10n.t('setup_recommended'),
+                            textAlign: TextAlign.end,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: MemoTheme.green,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 8),
                   Icon(
                     selected ? Icons.check_circle : Icons.circle_outlined,
                     size: 18,

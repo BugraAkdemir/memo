@@ -132,6 +132,7 @@ type FullBridge interface {
 	GetTTSFillerSound() ([]byte, error)
 	GetWhisperEnabled() bool
 	SetWhisperEnabled(enabled bool) error
+	VoiceInputStatus() models.VoiceInputStatus
 	GenerateSelfInsight(ctx context.Context, windowDays int, lang string) (string, error)
 	ExportMemories() ([]byte, error)
 	ImportMemories(data []byte) (memory.ImportResult, error)
@@ -172,7 +173,7 @@ type FullBridge interface {
 
 	// Models
 	SearchModels(query string) ([]modelstore.HFModelResult, error)
-	GetModelFiles(repoID string) []modelstore.GGUFFile
+	GetModelFiles(repoID string) ([]modelstore.GGUFFile, error)
 	DownloadModel(repoID, filename string, expectedSize int64) error
 	GetDownloadProgress() []*modelstore.DownloadProgress
 	CancelDownload(repoID, filename string)
@@ -188,6 +189,7 @@ type FullBridge interface {
 	DetectGPU() llama.GPUInfo
 	CheckLlamaInstallation() bool
 	InstallLlamaServer() error
+	LlamaInstallStatus() llama.InstallStatus
 	SkipLlamaGPUInstall() error
 	GetLlamaConfig() config.LlamaConfig
 	UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error
@@ -465,7 +467,7 @@ type FullBridge interface {
 	// CLI / uninstall
 	RemoveCLI() error
 	ReinstallCLI() error
-	UninstallMemo(keepMemory bool) error
+	UninstallMemo(keepMemory bool) (memoryBackup string, err error)
 
 	// Skills
 	ListSkills() []skill.SkillDefinition

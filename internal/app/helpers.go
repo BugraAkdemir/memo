@@ -156,7 +156,7 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 	// tool and no idea when/how to use it.
 	code := codeModeActive(ctx)
 	route := subscriptionTextRouteFromCtx(ctx)
-	localPrompt := route == nil && a.llamaServer != nil && a.llamaServer.IsRunning()
+	localPrompt := route == nil && a.localTurn()
 	localBudget := localPrompt || (route != nil && route.auto && routeProvider(route) == "local")
 
 	var memories []memory.MemoryResult
@@ -786,57 +786,6 @@ func detectMime(path string, data []byte) string {
 	return mime
 }
 
-// downloadFile downloads a GGUF model from HuggingFace synchronously.
-func (a *App) downloadFile(ctx context.Context, repoID, filename, destPath string) error {
-	downloadURL := fmt.Sprintf("https://huggingface.co/%s/resolve/main/%s", repoID, filename)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return fmt.Errorf("create request: %w", err)
-	}
-
-	dlClient := &http.Client{Timeout: 10 * time.Minute}
-	resp, err := dlClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("download request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("download status %d: %s", resp.StatusCode, string(body))
-	}
-
-	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
-		return fmt.Errorf("create dir: %w", err)
-	}
-
-	tmpPath := destPath + ".downloading"
-	f, err := os.Create(tmpPath)
-	if err != nil {
-		return fmt.Errorf("create file: %w", err)
-	}
-	defer f.Close()
-
-	written, err := io.Copy(f, resp.Body)
-	if err != nil {
-		os.Remove(tmpPath)
-		return fmt.Errorf("download write: %w", err)
-	}
-	f.Close()
-
-	if err := os.Rename(tmpPath, destPath); err != nil {
-		if copyErr := copyFile(tmpPath, destPath); copyErr != nil {
-			os.Remove(tmpPath)
-			return fmt.Errorf("rename and copy fallback both failed: rename: %w, copy: %v", err, copyErr)
-		}
-		os.Remove(tmpPath)
-	}
-
-	logx.Printf("Downloaded %s (%d bytes)", destPath, written)
-	return nil
-}
-
 // copyFile copies a file from src to dst (cross-device safe).
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
@@ -875,7 +824,7 @@ func (a *App) calendarViaTool(ctx context.Context, chatID string) bool {
 	if a.identity.GetMinimalMode() || a.GetWebSearchEnabled() {
 		return false
 	}
-	if a.llamaServer != nil && a.llamaServer.IsRunning() {
+	if a.localTurn() {
 		return false
 	}
 	if subscriptionTextRouteFromCtx(ctx) == nil && a.orchestraConductor != nil && a.orchestraConductor.Config().Enabled {

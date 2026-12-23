@@ -50,6 +50,9 @@ func (a *App) UpdateProvider(cfg provider.ProviderConfig) error {
 	if cfg.Models == nil {
 		for _, old := range a.providerCfgMgr.GetAll() {
 			if old.Name == cfg.Name {
+				if old.Type == cfg.Type && old.APIKey == "" && cfg.APIKey != "" && !old.Enabled && len(old.Models) == 0 {
+					break // an empty template of an older installer, not a choice to keep
+				}
 				cfg.Models = append([]provider.ConfiguredModel(nil), old.Models...)
 				if old.Model != "" && (len(cfg.Models) == 0 || cfg.ModelKind(old.Model) == "") {
 					cfg.Models = append(cfg.Models, provider.ConfiguredModel{ID: old.Model})

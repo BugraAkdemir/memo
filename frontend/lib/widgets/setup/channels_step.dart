@@ -65,6 +65,8 @@ class SetupChannelsStep extends StatelessWidget {
           title: L10n.t('setup_channels_telegram'),
           tab: const TelegramTab(),
         ),
+        const SizedBox(height: 12),
+        SetupNote(color: color, message: L10n.t('setup_channels_phone')),
       ],
     );
   }

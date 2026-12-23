@@ -4,6 +4,21 @@ import 'package:dio/dio.dart';
 
 import 'l10n.dart';
 
+/// Header with the stable code of an error whose text is already a sentence for
+/// the person (internal/webserver, writeWordedError).
+const wordedErrorHeader = 'x-memo-error-code';
+
+/// An error the backend has already put into words for the person, in the
+/// interface language: shown as it is.
+class WordedException implements Exception {
+  final String message;
+  final String code;
+  const WordedException(this.message, {this.code = ''});
+
+  @override
+  String toString() => message;
+}
+
 /// Turns a raw exception (Dio network error, or a Go backend error string
 /// like "llama: server failed to become ready within 120s") into a short,
 /// plain-language message. Mirrors the Go backend's own
@@ -15,7 +30,10 @@ import 'l10n.dart';
 /// message or a Go error string, so there's no value in showing it.
 class FriendlyError {
   static String describe(Object error) {
+    if (error is WordedException) return error.message;
     if (error is DioException) {
+      final worded = _wordedText(error);
+      if (worded != null) return worded;
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.receiveTimeout:
@@ -63,7 +81,10 @@ class FriendlyError {
   /// one of those words for its own reasons (e.g. "permission killed" in an
   /// agent context has nothing to do with running out of RAM).
   static String describeGeneric(Object error) {
+    if (error is WordedException) return error.message;
     if (error is DioException) {
+      final worded = _wordedText(error);
+      if (worded != null) return worded;
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.receiveTimeout:
@@ -182,6 +203,16 @@ class FriendlyError {
       }
     }
     return body;
+  }
+
+  /// The sentence the backend wrote for the person, null when the response does
+  /// not carry one (see [wordedErrorHeader]).
+  static String? _wordedText(DioException error) {
+    final response = error.response;
+    final data = response?.data;
+    if (data is! String || data.trim().isEmpty) return null;
+    if ((response?.headers.value(wordedErrorHeader) ?? '').isEmpty) return null;
+    return data.trim();
   }
 
   /// Recognizes the handful of raw external-provider failure shapes that

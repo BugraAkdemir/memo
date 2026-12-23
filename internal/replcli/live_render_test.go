@@ -50,6 +50,16 @@ func feed(t *testing.T, s *session, chunks ...api.StreamChunk) {
 	s.endLine()
 }
 
+// The message waits for the local model: said in words, not as a raw status code.
+func TestLiveRender_WaitingForTheLocalModel(t *testing.T) {
+	out := &lockedBuffer{}
+	feed(t, liveSession(out), api.StreamChunk{FinishReason: "status", Content: "model_starting:Qwen3-4B-Q4_K_M"})
+	got := out.String()
+	if !strings.Contains(got, "Qwen3-4B-Q4_K_M") || strings.Contains(got, "model_starting:") {
+		t.Errorf("status line = %q, want a sentence with the model's name", got)
+	}
+}
+
 // The whole turn, as the backend streams it now: thinking, the words the model
 // writes next to a tool call, the tool (one permanent line), then the answer.
 func TestLiveRender_ThinkingNarrationToolAndAnswerEachOnceAndInOrder(t *testing.T) {

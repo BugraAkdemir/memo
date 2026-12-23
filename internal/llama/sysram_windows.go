@@ -28,11 +28,26 @@ type memoryStatusEx struct {
 // systemRAMMb returns total physical RAM in MB via GlobalMemoryStatusEx,
 // or 0 if the call fails.
 func systemRAMMb() int {
-	var m memoryStatusEx
-	m.cbSize = uint32(unsafe.Sizeof(m))
-	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m)))
-	if r == 0 {
+	m, ok := memoryStatus()
+	if !ok {
 		return 0
 	}
 	return int(m.ullTotalPhys / (1024 * 1024))
+}
+
+// availableRAMMb returns the physical memory that is free right now in MB,
+// or 0 if the call fails.
+func availableRAMMb() int {
+	m, ok := memoryStatus()
+	if !ok {
+		return 0
+	}
+	return int(m.ullAvailPhys / (1024 * 1024))
+}
+
+func memoryStatus() (memoryStatusEx, bool) {
+	var m memoryStatusEx
+	m.cbSize = uint32(unsafe.Sizeof(m))
+	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m)))
+	return m, r != 0
 }

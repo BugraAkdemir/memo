@@ -35,7 +35,7 @@ Ayarlar › Hafıza, Memo'nun senin hakkında bildikleriyle açılır; en üstte
 - Projeler bağlanabilir (`ilişkili: [[memo]]`): Obsidian grafiğinde bir kenar, MCP ajanlarına "Related project" etiketi. `memo notes vault <dir>` hepsini bir Obsidian vault'unda gösterir. Ayrıntı: [MEMORY_NOTES.md](MEMORY_NOTES.md).
 
 ### Modelden Bağımsız Motor
-- **Dahili Llama-Server**: Yüksek performanslı GGUF çıkarımı için `llama.cpp` tarafından desteklenir.
+- **Dahili Llama-Server**: Yüksek performanslı GGUF çıkarımı için `llama.cpp` tarafından desteklenir. Model kendiliğinden başlar (ilk mesajında ya da Memo açılınca); bağlam boyutu, sen ayarlamadıkça modele ve boş belleğe göre seçilir.
 - **Özel Embedding Sunucusu**: Hafıza indeksleme için özel çalışan ikinci bir dahili sunucu, ana sohbet performansını hiç etkilemez.
 - **Çapraz-Mod Mimarisi**: Sohbet için harici API sağlayıcılarını (OpenAI, Claude, Gemini) kullanırken, embedding'leri küçük yerel bir model bağımsız olarak halleder.
 - **Harici Sağlayıcı Desteği**: LM-Studio veya herhangi bir OpenAI uyumlu yerel API'ye (Port 1234/8081) sorunsuz bağlanır.
@@ -326,7 +326,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 
 ### Yerel STT (Konuşma-Metin)
 - **Çevrimdışı Transkripsiyon**: Uygulama içinde doğrudan sesli mesaj kaydedin.
-- **Gömülü Motor**: Sıfır-gecikmeli, özel transkripsiyon için yerelleştirilmiş bir ortam (whisper.cpp) kullanır.
+- **Yerel Motor**: whisper.cpp sesi bilgisayarında metne çevirir. Sesli komutu ilk açışında (Ayarlar → Genel → Özellikler) konuşma modeli (488 MB) bir kez, ilerlemesi görünerek iner; çalışamıyorsa kapalı kalır. Motorun olmadığı yerde (Docker, macOS) Sesli Mod'dan bir konuşma tanıma sağlayıcısı ekle.
 
 ---
 
@@ -435,7 +435,7 @@ Bu bölümdeki her şey **varsayılan olarak kapalıdır**; sen açana kadar hi�
 - Ayarlar `config.yaml`'da değil, ikiz tercihlerinde (`twin.db`) durur.
 
 ## 13. 🧭 Kurulum Sihirbazı v2 (v5.0)
-Eskiden Ayarlar'a gitmeyi gerektiren her şey için rehberli bir akış: dil ve görünüm → **model bağlantısı** (zorunlu: yerel, API anahtarı ya da abonelik) → gömme modeli → persona → mail → **mail yanıt modeli** (mail varsa zorunlu) → karar modeli → hafıza ve öğrenme → ses ve görseller → kanallar → **günlük brifing** → gizlilik ve yedekleme → özet ve kontrol. İlerleme gerçek uygulama durumundan okunur, bu yüzden kaldığın yerden sürer; her adım yan listeden açılır; Ayarlar → Genel'den, özel personayı kaybetmeden yeniden çalıştırılabilir. Bkz. [`SETUP_WIZARD.md`](../SETUP_WIZARD.md).
+Eskiden Ayarlar'a gitmeyi gerektiren her şey için rehberli bir akış: dil ve görünüm → **model bağlantısı** (tek zorunlu adım: önerilen tek indirmeyle bu bilgisayarda, ücretsiz bulut anahtarıyla ya da zaten ödediğin abonelikle; Memo'yu yalnızca bir kodlama ajanı için isteyenler atlar) → gömme modeli → persona → mail → **mail yanıt modeli** (mail varsa zorunlu) → karar modeli → hafıza ve öğrenme → ses ve görseller → kanallar → **günlük brifing** → gizlilik ve yedekleme → özet ve kontrol. Bir model cevap verebildiği anda her sayfa **Sohbete başla**'yı sunar. Neyin bittiği gerçek uygulama durumundan okunur, açık sayfa da saklanır; bu yüzden kaldığın yerden sürer; her adım yan listeden açılır; Ayarlar → Genel'den, özel personayı kaybetmeden yeniden çalıştırılabilir. Bkz. [`SETUP_WIZARD.md`](../SETUP_WIZARD.md).
 
 ## 14. 🧩 Tek Sohbet Listesi, Canlı Ajan, Alt Ajanlar (v5.0)
 - **Tek sohbet listesi.** Ajan sekmesi kalktı; ajan sohbeti, proje klasörü olan bir sohbettir ve robotla işaretlenir. Yeni sohbetler ortada yazı kutusu olan bir **Sohbet | Ajan** ekranıyla başlar; boş sohbet yığılmak yerine yeniden kullanılır.

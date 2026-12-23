@@ -24,6 +24,10 @@ void main() {
     );
     expect(streamPhaseLabel(content: 'partial'), L10n.t('progress_writing'));
     expect(streamPhaseLabel(statusText: 'web_search'), L10n.t('searching_web'));
+    expect(
+      streamPhaseLabel(statusText: 'model_starting:Qwen3-4B'),
+      L10n.t('model_starting_status', {'name': 'Qwen3-4B'}),
+    );
   });
 
   test('formatElapsed', () {

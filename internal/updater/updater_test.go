@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // ── versions ────────────────────────────────────────────────────────────────
@@ -551,6 +552,28 @@ func TestDownload_ServerThatIgnoresRangeRestarts(t *testing.T) {
 	b, _ := os.ReadFile(dest)
 	if sumHex(b) != sumHex(data) {
 		t.Fatal("file differs after a Range-less restart")
+	}
+}
+
+func TestDownload_GivesUpOnASilentConnection(t *testing.T) {
+	old := silenceLimit
+	silenceLimit = 50 * time.Millisecond
+	t.Cleanup(func() { silenceLimit = old })
+	data := payload(10_000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "10000")
+		_, _ = w.Write(data[:4000])
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	dest := filepath.Join(t.TempDir(), "f.bin")
+	err := Download(context.Background(), DownloadOptions{URL: srv.URL, Dest: dest, SHA256: sumHex(data), Size: int64(len(data))})
+	if err == nil || !strings.Contains(err.Error(), "silent") {
+		t.Fatalf("err = %v", err)
+	}
+	if st, e := os.Stat(dest + ".part"); e != nil || st.Size() != 4000 {
+		t.Errorf("what arrived was not kept: %v %v", st, e)
 	}
 }
 

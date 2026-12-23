@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -17,6 +18,7 @@ import 'package:memo_flutter/providers/settings_provider.dart';
 class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this.responses);
   final Map<String, (int, Object?)> responses;
+  final requested = <String>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -24,6 +26,7 @@ class _FakeAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    requested.add(options.path);
     final (status, body) = responses[options.path] ?? (500, null);
     return ResponseBody.fromString(
       body == null ? '' : jsonEncode(body),
@@ -58,6 +61,40 @@ void main() {
     addTearDown(container.dispose);
     return container;
   }
+
+  // The first screen on one's own computer used to be a question about other
+  // devices, in front of the setup wizard and before a language was chosen.
+  test('on the computer Memo runs on the first start asks nothing', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final adapter = _FakeAdapter({
+      '/api/setup/status': (200, {'needs_setup': true, 'auth_mode': 'token', 'loopback': true}),
+      '/api/setup/decline': (200, {'ok': true}),
+    });
+    final client = MemoApiClient(baseUrl: 'http://memo.test');
+    client.dio.httpClientAdapter = adapter;
+    final container = ProviderContainer(overrides: [
+      apiClientProvider.overrideWithValue(client),
+      prefsProvider.overrideWithValue(prefs),
+    ]);
+    addTearDown(container.dispose);
+
+    expect((await firstGate(container)).state, AuthGateState.ok);
+    expect(adapter.requested, contains('/api/setup/decline'),
+        reason: 'otherwise the first visitor from the network could create '
+            'the owner account once remote access is on');
+  });
+
+  test('from another device the setup gate still protects the server', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final c = await makeContainer({
+      '/api/setup/status': (200, {'needs_setup': true, 'auth_mode': 'token', 'loopback': false}),
+    });
+    expect((await firstGate(c)).state, AuthGateState.setupNeeded);
+  });
 
   test('needs_setup without flag shows setup gate', () async {
     final c = await makeContainer({

@@ -5,6 +5,7 @@ import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/provider_config.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
+import 'package:memo_flutter/providers/provider_provider.dart';
 import 'package:memo_flutter/widgets/provider_config_dialog.dart';
 import 'package:memo_flutter/widgets/settings/tabs/providers_tab.dart';
 
@@ -40,7 +41,74 @@ class _Api extends MemoApiClient {
   }
 }
 
+class _Saved extends ProviderListNotifier {
+  _Saved(this.list);
+  final List<ProviderConfig> list;
+  @override
+  Future<List<ProviderConfig>> build() async => list;
+}
+
 void main() {
+  // Older installers wrote a switched-off entry without a key for every known
+  // provider, so the very first key was saved as "Groq 2".
+  for (final (label, entry, name) in const [
+    (
+      'an empty template gives its name to the first key',
+      ProviderConfig(type: 'groq', name: 'Groq', model: 'old'),
+      'Groq',
+    ),
+    (
+      'a provider that is really there keeps its name',
+      ProviderConfig(type: 'groq', name: 'Groq', model: 'old', apiKey: 'k'),
+      'Groq 2',
+    ),
+  ]) {
+    testWidgets(label, (tester) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final api = _Api();
+      String? savedAs;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(api),
+            providerListProvider.overrideWith(() => _Saved([entry])),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) {
+                  ref.watch(providerListProvider);
+                  return ProviderConfigDialog(
+                    initialType: 'groq',
+                    onSaved: (n) => savedAs = n,
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              w.decoration?.labelText == L10n.t('api_key_step2'),
+        ),
+        'secret',
+      );
+      await tester.ensureVisible(find.text(L10n.t('save')));
+      await tester.tap(find.text(L10n.t('save')));
+      await tester.pumpAndSettle();
+      expect(api.saved?.type, 'groq');
+      expect(api.saved?.name, name);
+      expect(savedAs, name);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('provider model card fits a narrow window with long IDs', (
     tester,
   ) async {

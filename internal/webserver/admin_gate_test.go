@@ -334,6 +334,7 @@ var openRoutes = map[string]string{
 	"/api/browser/install/progress": "read", "/api/telegram/status": "read", "/api/mail/stats": "read",
 	"/api/skills/list": "read", "/api/skills/get/{name}": "read", "/api/skills/active-list": "read",
 	"/api/dev-gateway/models": "read", "/api/mood/score": "read", "/api/os/status": "read",
+	"/api/whisper/status": "read",
 	"/api/notices": "read, everybody should know that chats are not being saved",
 	// only use the key the caller sends along
 	"/api/providers/models": "caller's own key", "/api/tts/providers/test": "caller's own key",

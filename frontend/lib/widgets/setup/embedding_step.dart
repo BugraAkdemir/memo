@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
+import '../../models/local_model.dart';
 import 'setup_widgets.dart';
 
 /// The embedding-model step: memory and search only work with a small local
@@ -11,6 +12,9 @@ class SetupEmbeddingStep extends StatelessWidget {
   final ThemeColors color;
   final bool hasModel;
   final bool downloading;
+
+  /// How far the running download is, null while that is not known.
+  final DownloadProgress? progress;
   final String? error;
   final VoidCallback onDownloadRecommended;
   final VoidCallback onOpenStore;
@@ -20,6 +24,7 @@ class SetupEmbeddingStep extends StatelessWidget {
     required this.color,
     required this.hasModel,
     required this.downloading,
+    this.progress,
     required this.error,
     required this.onDownloadRecommended,
     required this.onOpenStore,
@@ -78,6 +83,10 @@ class SetupEmbeddingStep extends StatelessWidget {
             if (error != null) ...[
               const SizedBox(height: 10),
               Text(error!, style: TextStyle(color: MemoTheme.red)),
+            ],
+            if (progress != null) ...[
+              const SizedBox(height: 14),
+              SetupDownloadProgressRow(progress: progress!, color: color),
             ],
             const SizedBox(height: 14),
             Wrap(

@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"memo/internal/config"
 	"memo/internal/livemode"
 	"memo/internal/logx"
 	"net/http"
@@ -16,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"memo/internal/whisper"
 )
 
 var (
@@ -26,80 +24,6 @@ var (
 	recFile  string
 	recMu    sync.Mutex
 )
-
-// startSTTServer starts the whisper-server binary for speech-to-text.
-func (a *App) startSTTServer() {
-	cfg := a.cfg.Whisper
-	if !cfg.Enabled {
-		logx.Info("STT: disabled by config")
-		return
-	}
-	port := cfg.Port
-	if port <= 0 {
-		port = 9877
-	}
-
-	ws := whisper.NewServer(port)
-	lang := cfg.Language
-	if lang == "" {
-		lang = "auto"
-	}
-
-	if err := ws.Start(cfg.BinaryPath, cfg.ModelPath, lang, port); err != nil {
-		logx.Printf("STT: whisper server start failed: %v", err)
-		return
-	}
-
-	if err := ws.WaitReady(30 * time.Second); err != nil {
-		logx.Printf("STT: whisper server not ready: %v", err)
-		ws.Stop()
-		return
-	}
-
-	a.whisperMu.Lock()
-	a.whisperServer = ws
-	a.whisperMu.Unlock()
-	logx.Printf("STT: whisper server ready on :%d", port)
-}
-
-// GetWhisperEnabled reports whether speech-to-text is enabled.
-func (a *App) GetWhisperEnabled() bool {
-	a.cfgMu.RLock()
-	defer a.cfgMu.RUnlock()
-	return a.cfg.Whisper.Enabled
-}
-
-// SetWhisperEnabled turns speech-to-text on or off. whisper-server ships
-// with every install (see WhisperConfig.Enabled's doc comment) but its
-// ~500MB model sits idle in RAM once started, so — unlike SetMemoryEnabled,
-// which only flips a flag downstream code checks — this must actually start
-// or stop the process to make the toggle worth having.
-func (a *App) SetWhisperEnabled(enabled bool) error {
-	a.cfgMu.Lock()
-	a.cfg.Whisper.Enabled = enabled
-	err := config.Save(a.cfg)
-	a.cfgMu.Unlock()
-	if err != nil {
-		return err
-	}
-	if enabled {
-		a.whisperMu.RLock()
-		running := a.whisperServer != nil && a.whisperServer.IsRunning()
-		a.whisperMu.RUnlock()
-		if !running {
-			goRecover("startSTTServer", a.startSTTServer)
-		}
-	} else {
-		a.whisperMu.Lock()
-		ws := a.whisperServer
-		a.whisperServer = nil
-		a.whisperMu.Unlock()
-		if ws != nil {
-			ws.Stop()
-		}
-	}
-	return nil
-}
 
 // stopRecordingProcess kills an in-flight microphone recording (arecord/sox/ffmpeg)
 // so it doesn't outlive the app and keep writing to the temp WAV forever.
@@ -282,13 +206,13 @@ func (a *App) StopRecordingAndTranscribe() (string, error) {
 	return result.Text, nil
 }
 
-// TranscribeAudio sends raw audio bytes to the whisper server for
-// transcription — unless Live Mode's active engine is "elevenlabs" or
-// "custom", in which case that engine's own saved config is tried first
-// (transcribeViaLiveModeEngine), falling back to whisper.cpp on failure.
-// See docs/plans/PLAN_live_mode_v2.md's Phase 5. Any other active engine
-// (including "local", and "google_live"/"openai_realtime", which don't use
-// this discrete-turn call at all) behaves exactly as before.
+// TranscribeAudio turns raw audio bytes into text. In order: Live Mode's own
+// engine when that is "elevenlabs" or "custom" (transcribeViaLiveModeEngine, see
+// docs/plans/PLAN_live_mode_v2.md's Phase 5), the speech-to-text providers the
+// person added (stt_providers.go), and the local whisper server. Each one that
+// fails hands over to the next, the way SynthesizeSpeech does for the other
+// direction. Voice messages from WhatsApp and Telegram do not come through here:
+// they stay on the local engine (transcribeExternalVoice).
 func (a *App) TranscribeAudio(audioData []byte) (string, error) {
 	a.noteFeature("voice")
 	engine := livemode.EngineType(a.GetLiveModeConfig().ActiveEngine)
@@ -300,14 +224,42 @@ func (a *App) TranscribeAudio(audioData []byte) (string, error) {
 		if err == nil {
 			return text, nil
 		}
-		logx.Printf("STT: Live Mode engine failed, falling back to whisper.cpp: %v", err)
+		logx.Printf("STT: Live Mode engine failed, falling back to the providers/whisper.cpp: %v", err)
+	}
+
+	var providerErr error
+	if a.HasSTTProvider() {
+		a.sttRouterMu.RLock()
+		router := a.sttRouter
+		a.sttRouterMu.RUnlock()
+		if !router.HasActiveProvider() {
+			// Three failures in a row take a provider out of the list, and
+			// nothing brings it back. The person switched it on, so it gets its
+			// chance again, e.g. after the network was away.
+			router.ReenableAllProviders()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		text, err := router.Transcribe(ctx, audioData)
+		cancel()
+		if err == nil {
+			return text, nil
+		}
+		providerErr = err
+		logx.Printf("STT: external provider(s) failed, falling back to whisper.cpp: %v", err)
 	}
 
 	a.whisperMu.RLock()
 	ws := a.whisperServer
 	a.whisperMu.RUnlock()
 	if ws == nil {
-		return "", fmt.Errorf("STT: whisper server not started")
+		if providerErr != nil {
+			return "", &WordedError{code: "speech_provider_failed", cause: providerErr, text: a.t(
+				"Konuşma tanıma sağlayıcısı cevap vermedi. Ayarlar'da anahtarını ve adresini kontrol et ya da sesli komutu bu bilgisayarda çalıştır.",
+				"The speech-to-text provider did not answer. Check its key and address in Settings, or switch on voice input on this computer.")}
+		}
+		return "", &WordedError{code: "speech_not_ready", cause: errors.New("whisper server not started"), text: a.t(
+			"Sesli komut hazır değil: kapalı ya da hâlâ başlıyor. Ayarlar'dan açabilir ya da bir konuşma tanıma sağlayıcısı ekleyebilirsin.",
+			"Voice input is not ready: it is off or still starting. Switch it on in Settings or add a speech-to-text provider.")}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

@@ -7,8 +7,10 @@
 # Docker (or vice versa) shouldn't need to know which cleanup script to run.
 #
 #   curl -fsSL https://data.memocpp.com/uninstall-arm.sh | bash
+#   bash uninstall-arm.sh [-y|--yes]   # no questions: saves your memory, then removes Memo
 #
-# Optionally backs up your memory data (from either source) before removal.
+# Optionally backs up your memory data (from either source) before removal; when a
+# backup fails, nothing is removed.
 set -euo pipefail
 
 # ── colours ──────────────────────────────────────────────────────────────────
@@ -19,6 +21,13 @@ YELLOW="\033[33m"
 RED="\033[31m"
 BLUE="\033[34m"
 NC="\033[0m"
+
+ASSUME_YES=false
+case "${1:-}" in
+    -y|--yes) ASSUME_YES=true ;;
+    "")       ;;
+    *) echo -e "${RED}Unknown argument: $1${NC}" >&2; exit 1 ;;
+esac
 
 # clear fails (nonzero exit) when $TERM isn't set - happens any time this
 # runs without a real pty (piped curl | bash over some SSH/provisioning
@@ -96,6 +105,7 @@ if $HAS_NATIVE; then
     echo -e "  ${RED}▸${NC} The memo.service systemd user service (stopped + disabled first)"
     echo -e "  ${RED}▸${NC} ~/.memo/         (app, config, data, engine binaries)"
     echo -e "  ${RED}▸${NC} ~/.local/bin/memo  (CLI wrapper)"
+    echo -e "  ${RED}▸${NC} The PATH line Memo's installer added to your shell files (kept when other programs use it)"
     echo -e "  ${RED}▸${NC} ~/.local/share/applications/memo.desktop  (if present)"
     echo -e "  ${RED}▸${NC} ~/.local/share/icons/hicolor/*/apps/memo.png  (if present)"
 fi
@@ -113,13 +123,13 @@ if $HAS_NATIVE; then
     echo ""
 fi
 
-# ── memory backup (shared helper, used by both native and Docker paths) ─────
-# $1 = source "data" directory (contains memory/, sessions/), $2 = label for
-# the prompt (so the user can tell which install's data they're backing up
-# if, unusually, both are present).
-backup_memory_dir() {
-    local src_data="$1" label="$2" answer backup_file docs_dir
+# ── memory backup ────────────────────────────────────────────────────────────
+# $1 = the "data" folder, $2 = label for the question (so the user can tell which
+# install's data they're backing up if, unusually, both are present). 0 = save it.
+want_backup() {
+    local src_data="$1" label="$2" answer=""
     [ -d "$src_data/memory" ] && [ -n "$(ls -A "$src_data/memory" 2>/dev/null)" ] || return 1
+    if $ASSUME_YES; then return 0; fi
 
     if [ -t 0 ]; then
         echo -ne "${YELLOW}Save ${label} memory data before uninstalling? (yes/no) [yes]: ${NC}"
@@ -129,56 +139,80 @@ backup_memory_dir() {
         read -r answer 2>/dev/null </dev/tty || true
     fi
     case "${answer:-yes}" in
-        [Yy]|[Yy][Ee][Ss]) ;;
+        [Yy]|[Yy][Ee][Ss]) return 0 ;;
         *) return 1 ;;
     esac
+}
 
-    docs_dir=""
+# save_memory <data folder> <zip file to write> — 0 only when everything is really in the
+# backup; the caller removes nothing otherwise. machine.key belongs in it: without that
+# file the API keys in providers.json (encrypted at rest, internal/provider/config.go)
+# cannot be read again after a reinstall.
+save_memory() {
+    local data="$1" zipfile="$2" item folder
+    local items=()
+    umask 077 # the backup holds the chats, and the API keys with the file that opens them
+    for item in memory sessions providers.json machine.key; do
+        if [ -e "$data/$item" ]; then items+=("$item"); fi
+    done
+    SAVED_TO="$zipfile"
+    if command -v zip >/dev/null 2>&1; then
+        (cd "$data" && zip -qr "$zipfile" "${items[@]}") && [ -s "$zipfile" ] && return 0
+    elif command -v python3 >/dev/null 2>&1; then
+        (cd "$data" && python3 - "$zipfile" "${items[@]}" <<'PY') && [ -s "$zipfile" ] && return 0
+import os, sys, zipfile
+def stop(err):
+    raise err
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as zf:
+    for item in sys.argv[2:]:
+        if os.path.isfile(item):
+            zf.write(item)
+            continue
+        for root, _, files in os.walk(item, onerror=stop):
+            for name in files:
+                zf.write(os.path.join(root, name))
+PY
+    else
+        folder="${zipfile%.zip}"
+        SAVED_TO="$folder"
+        mkdir -p "$folder" && (cd "$data" && cp -R "${items[@]}" "$folder/") && return 0
+        rm -rf "$folder"
+        return 1
+    fi
+    rm -f "$zipfile"
+    return 1
+}
+
+# Nothing has been removed yet when this runs, and nothing will be.
+backup_failed() {
+    echo -e "\n${RED}${BOLD}Your memory could not be saved to $SAVED_TO, so nothing was removed.${NC}" >&2
+    echo -e "Memo was stopped; you can start it again as usual. Free some disk space (or check" >&2
+    echo -e "the folder's permissions) and run this again, or answer 'no' when it asks about" >&2
+    echo -e "saving your memory." >&2
+    exit 1
+}
+
+# $1 = the "data" folder, $2 = label
+back_up() {
+    local src_data="$1" label="$2" d docs_dir=""
     for d in "$HOME/Documents" "$HOME/Belgeler" "$HOME/Documentos" "$HOME/Dokumente"; do
         [ -d "$d" ] && { docs_dir="$d"; break; }
     done
     [ -z "$docs_dir" ] && docs_dir="$HOME"
-
-    backup_file="$docs_dir/memo-memory-$(echo "$label" | tr -cs 'a-zA-Z0-9' '-')-$(date +%Y%m%d-%H%M%S).zip"
-    echo -e "\n${BOLD}Backing up ${label} memory to:${NC} ${GREEN}$backup_file${NC}"
-
-    if command -v zip >/dev/null 2>&1; then
-        # providers.json holds configured API keys — encrypted at rest
-        # (internal/provider/config.go), so backing it up alongside
-        # memory/sessions is no less safe than the file already sitting on
-        # disk. Without it, a routine uninstall+reinstall silently drops
-        # every configured provider with no warning.
-        (cd "$src_data" && zip -qr "$backup_file" memory/ sessions/ providers.json 2>/dev/null || true)
-    elif command -v python3 >/dev/null 2>&1; then
-        SRC_DATA="$src_data" BACKUP_FILE="$backup_file" python3 -c "
-import zipfile, os
-src = os.environ['SRC_DATA']
-zf = zipfile.ZipFile(os.environ['BACKUP_FILE'], 'w', zipfile.ZIP_DEFLATED)
-for root, dirs, files in os.walk(src):
-    for f in files:
-        fp = os.path.join(root, f)
-        zf.write(fp, os.path.relpath(fp, src))
-zf.close()
-" 2>/dev/null
-    else
-        echo -e "${YELLOW}Warning: 'zip' not found. Copying memory folder as-is...${NC}"
-        cp -r "$src_data/memory" "$docs_dir/memo-memory-backup-$(echo "$label" | tr -cs 'a-zA-Z0-9' '-')/" 2>/dev/null || {
-            echo -e "${RED}Could not copy — check permissions (Docker's bind-mounted data is often root-owned; try running this script with sudo).${NC}"
-            return 1
-        }
-    fi
-
-    [ -f "$backup_file" ] && echo -e "${GREEN}  Saved: $backup_file${NC}"
+    echo -e "${BOLD}Saving ${label} memory...${NC}"
+    save_memory "$src_data" "$docs_dir/memo-memory-${label}-$(date +%Y%m%d-%H%M%S).zip" || backup_failed
+    echo -e "  ${GREEN}Saved: $SAVED_TO${NC}  (keep it private: chats and API keys are in it)"
     echo ""
-    return 0
 }
 
-$HAS_NATIVE  && backup_memory_dir "$MEMO_HOME/data" "native"
-$HAS_DOCKER && [ -n "$DOCKER_DATA_DIR" ] && backup_memory_dir "$DOCKER_DATA_DIR/data" "Docker"
+BACKUP_NATIVE=false
+BACKUP_DOCKER=false
+if $HAS_NATIVE && want_backup "$MEMO_HOME/data" "native"; then BACKUP_NATIVE=true; fi
+if $HAS_DOCKER && [ -n "$DOCKER_DATA_DIR" ] && want_backup "$DOCKER_DATA_DIR/data" "docker"; then BACKUP_DOCKER=true; fi
 
 # Data written by the container is very often root-owned on the host (this
-# repo's own Dockerfile never drops to a non-root USER) — the backup step
-# above already surfaces a permission failure with a "try sudo" hint, but a
+# repo's own Dockerfile never drops to a non-root USER), so its backup can
+# fail for lack of permission (running this script with sudo helps). A
 # Docker data directory is deliberately never auto-deleted below regardless
 # of backup outcome (unlike ~/.memo/, which the user owns outright): it's
 # usually a bind mount CasaOS itself manages (/DATA/AppData/memo), and this
@@ -187,7 +221,10 @@ $HAS_DOCKER && [ -n "$DOCKER_DATA_DIR" ] && backup_memory_dir "$DOCKER_DATA_DIR/
 # message.
 
 # ── confirm ──────────────────────────────────────────────────────────────────
-if [ -t 0 ]; then
+confirm=""
+if $ASSUME_YES; then
+    confirm="yes"
+elif [ -t 0 ]; then
     echo -ne "${RED}${BOLD}Proceed with uninstall? (yes/no) [no]: ${NC}"
     read -r confirm
 else
@@ -203,6 +240,45 @@ case "${confirm:-no}" in
 esac
 
 echo ""
+
+# ── stop Memo, then save the memory ──────────────────────────────────────────
+# In this order: a database that is being written to does not make a good backup.
+# Nothing is removed until every wanted backup is written.
+if $HAS_NATIVE; then
+    if command -v systemctl >/dev/null 2>&1 && [ -f "$SERVICE_FILE" ]; then
+        systemctl --user stop memo.service >/dev/null 2>&1 || true
+    fi
+    # In case it was started by hand. Only programs from Memo's own folder.
+    for pat in "$MEMO_HOME/memo-backend" "$MEMO_HOME/bin/memo" "$MEMO_HOME/.*llama-server"; do
+        pkill -TERM -f "$pat" 2>/dev/null || true
+    done
+    sleep 1
+fi
+if $BACKUP_NATIVE; then back_up "$MEMO_HOME/data" "native"; fi
+if $BACKUP_DOCKER; then
+    docker stop "$DOCKER_CONTAINER" >/dev/null 2>&1 || true
+    back_up "$DOCKER_DATA_DIR/data" "docker"
+fi
+
+# ── PATH line ────────────────────────────────────────────────────────────────
+# Takes back only the exact line the installers write, never another line that happens to
+# mention the folder, and only when no other program (pipx, uv, …) lives in there. The
+# file as it was stays beside it.
+remove_path_lines() {
+    local rc sh_line='export PATH="$HOME/.local/bin:$PATH"' fish_line='fish_add_path $HOME/.local/bin'
+    local ours=(-e "$sh_line" -e "$sh_line # added by Memo" -e "$fish_line" -e "$fish_line # added by Memo")
+    if [ -n "$(ls -A "$HOME/.local/bin" 2>/dev/null)" ]; then
+        return 0
+    fi
+    for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
+        if [ -f "$rc" ] && grep -qxF "${ours[@]}" "$rc" && cp -p "$rc" "$rc.before-memo-uninstall"; then
+            # Written in place, so a linked dotfile stays a link. grep answers 1 when
+            # nothing else was in the file.
+            grep -vxF "${ours[@]}" "$rc.before-memo-uninstall" > "$rc" || true
+            echo -e "  ${RED}▸${NC} PATH line in $rc (the old file: $rc.before-memo-uninstall)"
+        fi
+    done
+}
 
 # ── remove: native ───────────────────────────────────────────────────────────
 if $HAS_NATIVE; then
@@ -221,12 +297,6 @@ if $HAS_NATIVE; then
         systemctl --user reset-failed memo.service >/dev/null 2>&1 || true
     fi
 
-    # Belt-and-braces in case the service was somehow gone but the process
-    # wasn't (e.g. it was started by hand rather than through the service).
-    pkill -TERM -f "memo-backend" 2>/dev/null || true
-    pkill -TERM -f "llama-server" 2>/dev/null || true
-    sleep 1
-
     echo -e "  ${RED}▸${NC} ~/.memo/"
     rm -rf "$MEMO_HOME"
 
@@ -239,13 +309,7 @@ if $HAS_NATIVE; then
     echo -e "  ${RED}▸${NC} Icons (if any)"
     rm -f "$HOME/.local/share/icons/hicolor/"*"/apps/memo.png" 2>/dev/null || true
 
-    # Clean PATH entries from shell configs
-    for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
-        if [ -f "$rc" ]; then
-            sed -i.bak '/\.local\/bin/d' "$rc" 2>/dev/null || true
-            rm -f "${rc}.bak" 2>/dev/null || true
-        fi
-    done
+    remove_path_lines
 
     command -v update-desktop-database >/dev/null 2>&1 && \
         update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true

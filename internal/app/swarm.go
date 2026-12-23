@@ -528,7 +528,8 @@ func (a *App) JoinSwarm(code string) error {
 		return fmt.Errorf("swarm: rpc-server not ready: %w", err)
 	}
 
-	myRPC, err := a.swarmLocalRPCAddress(mode, rpcPort)
+	// worker.Port(), not rpcPort: rpc-server moves when another program holds it.
+	myRPC, err := a.swarmLocalRPCAddress(mode, worker.Port())
 	if err != nil {
 		_ = worker.Stop()
 		return err
@@ -608,6 +609,9 @@ func (a *App) JoinSwarmStatus() interface{} {
 	}
 	st.Role = "worker"
 	st.Running = running
+	if running {
+		st.RPCPort = a.swarmWorker.Port()
+	}
 	st.RoomCode = a.swarmJoinCode
 	st.HostAddr = a.swarmJoinHost
 	st.Connected = a.swarmJoinConnected && running
@@ -648,6 +652,9 @@ func (a *App) SwarmStatusSnapshot() interface{} {
 	}
 
 	running := a.swarmWorker != nil && a.swarmWorker.IsRunning()
+	if running {
+		st.RPCPort = a.swarmWorker.Port()
+	}
 	if running || a.swarmJoinCode != "" {
 		st.Role = "worker"
 		st.RoomCode = a.swarmJoinCode

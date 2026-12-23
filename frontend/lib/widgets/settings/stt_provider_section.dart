@@ -6,6 +6,7 @@ import '../../core/l10n.dart';
 import '../../core/theme.dart';
 import '../../models/stt_provider_config.dart';
 import '../../providers/chat_provider.dart';
+import '../../providers/settings_provider.dart';
 
 /// Settings → Live Mode → Speech-to-Text Providers.
 ///
@@ -40,6 +41,8 @@ class _STTProviderSectionState extends ConsumerState<STTProviderSection> {
     try {
       final providers = await ref.read(apiClientProvider).getSTTProviders();
       if (!mounted) return;
+      // Adding, switching or deleting one shows or hides the microphone.
+      ref.invalidate(speechProviderEnabledProvider);
       setState(() {
         _providers = providers;
         _loading = false;

@@ -1,4 +1,4 @@
-# Backend-only Docker image (see Dockerfile) — keep the build context to
+# Docker image (see Dockerfile) — keep the build context to
 # what the Go build and the runtime stage actually need. binaries/ alone is
 # ~2.6GB across all platforms; without this file the whole tree would be
 # streamed to the Docker daemon on every build.
@@ -9,7 +9,8 @@ build_output/
 dist/
 dist_packages/
 
-# Flutter desktop frontend — not part of this image (backend-only).
+# The Flutter sources. The app itself is in the image as its finished web build,
+# in internal/webserver/webapp/ (see the comment in Dockerfile).
 frontend/
 
 # Docs/notes — irrelevant to the image, large in aggregate.

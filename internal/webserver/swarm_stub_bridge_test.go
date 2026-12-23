@@ -79,6 +79,8 @@ type swarmStubBridge struct {
 	status       func() interface{}
 	synthesize   func(text string) ([]byte, error)
 
+	modelFilesErr error
+
 	sendMessageStream   func(ctx context.Context, userMsg string) <-chan api.StreamChunk
 	sendMessageStreamTo func(ctx context.Context, chatID, userMsg string) <-chan api.StreamChunk
 
@@ -347,6 +349,9 @@ func (b *swarmStubBridge) ImportMemories(data []byte) (memory.ImportResult, erro
 	return memory.ImportResult{}, nil
 }
 func (b *swarmStubBridge) GetMemoryStats() models.MemoryStats { return models.MemoryStats{} }
+func (b *swarmStubBridge) VoiceInputStatus() models.VoiceInputStatus {
+	return models.VoiceInputStatus{State: models.VoiceDownloading, Percent: 40}
+}
 func (b *swarmStubBridge) FilteredMemorySearch(query string, topK int, since string, tag string) []memory.MemoryResult {
 	return nil
 }
@@ -390,7 +395,9 @@ func (b *swarmStubBridge) GetAgentAutoPermission() bool              { return fa
 func (b *swarmStubBridge) SearchModels(query string) ([]modelstore.HFModelResult, error) {
 	return nil, nil
 }
-func (b *swarmStubBridge) GetModelFiles(repoID string) []modelstore.GGUFFile { return nil }
+func (b *swarmStubBridge) GetModelFiles(repoID string) ([]modelstore.GGUFFile, error) {
+	return nil, b.modelFilesErr
+}
 func (b *swarmStubBridge) DownloadModel(repoID, filename string, expectedSize int64) error {
 	return nil
 }
@@ -410,6 +417,7 @@ func (b *swarmStubBridge) GetEmbeddingModelStatus() llama.ServerStatus          
 func (b *swarmStubBridge) DetectGPU() llama.GPUInfo                                  { return llama.GPUInfo{} }
 func (b *swarmStubBridge) CheckLlamaInstallation() bool                              { return false }
 func (b *swarmStubBridge) InstallLlamaServer() error                                 { return nil }
+func (b *swarmStubBridge) LlamaInstallStatus() llama.InstallStatus                   { return llama.InstallStatus{} }
 func (b *swarmStubBridge) SkipLlamaGPUInstall() error                                { return nil }
 func (b *swarmStubBridge) GetLlamaConfig() config.LlamaConfig                        { return config.LlamaConfig{} }
 func (b *swarmStubBridge) UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error      { return nil }
@@ -713,7 +721,7 @@ func (b *swarmStubBridge) ImportData(data []byte) error                         
 func (b *swarmStubBridge) WipeAllData() error                                       { return nil }
 func (b *swarmStubBridge) RemoveCLI() error                                         { return nil }
 func (b *swarmStubBridge) ReinstallCLI() error                                      { return nil }
-func (b *swarmStubBridge) UninstallMemo(keepMemory bool) error                      { return nil }
+func (b *swarmStubBridge) UninstallMemo(keepMemory bool) (string, error)            { return "", nil }
 func (b *swarmStubBridge) ListSkills() []skill.SkillDefinition                      { return nil }
 func (b *swarmStubBridge) InstallSkill(path string) (*skill.SkillDefinition, error) { return nil, nil }
 func (b *swarmStubBridge) RemoveSkill(name string) error                            { return nil }

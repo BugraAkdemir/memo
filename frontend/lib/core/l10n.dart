@@ -5,8 +5,8 @@ import 'package:flutter/widgets.dart';
 /// The default flipped to English on 2026-08-13: Memo ships self-hosted
 /// now (Raspberry Pi, LAN, browser), so first contact is no longer
 /// reliably a Turkish desktop user. Turkish remains fully supported and
-/// one switch away in Settings; an explicit choice always wins, since
-/// only an unset memo_locale falls through to this default.
+/// one switch away in Settings; an explicit choice always wins. A new
+/// installation starts in the language of the device (LocaleNotifier).
 ///
 /// Known and accepted for now: the backend still emits some user-facing
 /// strings in Turkish regardless of this setting (see AGENTS.md's Code
@@ -518,7 +518,7 @@ class L10n {
     'friendly_error_provider_rate_limited':
         'Sağlayıcı şu anda çok fazla istek aldığı için geçici olarak sınırlıyor — bu Memo\'nun sorunu değil. Birazdan tekrar dene, ya da Ayarlar\'dan başka bir sağlayıcı/model seç.',
     'friendly_error_context_overflow':
-        'Bu model için sohbet/hafıza içeriği çok büyüdü. Ayarlar > Model Ayarları\'ndan context boyutunu artırmayı, ya da Hafıza\'yı geçici olarak kapatmayı dene.',
+        'Bu model için sohbet/hafıza içeriği çok büyüdü. Yeni bir sohbet başlat ya da Modeller ekranında modeli daha büyük bir bağlam boyutuyla başlat.',
     'friendly_error_with_detail': 'Bir şeyler ters gitti: \${detail}',
     'friendly_error_admin_only': 'Bunu yalnızca yönetici hesabı yapabilir.',
     'friendly_error_no_permission':
@@ -578,6 +578,8 @@ class L10n {
     'fit_good_tooltip': 'Bu model bilgisayarında rahatça çalışır.',
     'fit_ok_tooltip':
         'Ekran kartı hızlandırması olmadan, işlemci ile çalışır — biraz daha yavaş olabilir.',
+    'fit_slow_tooltip':
+        'Belleğe sığar ama ekran kartı olmadan cevaplar belirgin şekilde yavaş gelir. Küçük bir model daha rahat.',
     'fit_warn_tooltip':
         'Bu model bilgisayarının belleğine göre büyük olabilir — yavaş çalışabilir ya da hiç başlamayabilir. Daha küçük bir model denemeni öneririz.',
 
@@ -638,6 +640,18 @@ class L10n {
     'mode_agent_label': 'Ajan',
     'landing_agent_title': 'Ne üzerinde çalışalım?',
     'landing_chat_hint': 'Bugün aklında ne var?',
+    'first_chat_title': 'Merhaba, ben Memo.',
+    'first_chat_hint': 'Bana kendinden söz et; başka bir gün, başka bir sohbette de hatırlarım.',
+    'first_chat_about_label': 'Kendini tanıt',
+    'first_chat_about_hint': 'Memo bunu aklında tutar',
+    'first_chat_about_starter': 'Şunları hatırla: adım ',
+    'first_chat_day_label': 'Günümü planla',
+    'first_chat_day_hint': 'Yapacaklarını yaz',
+    'first_chat_day_starter': 'Bugünümü planlamama yardım et. Yapmam gerekenler: ',
+    'first_chat_can_label': 'Neler yapabilirsin?',
+    'first_chat_can_hint': 'Üç örnek iste',
+    'first_chat_can_starter': 'Günlük işlerimde bana nasıl yardımcı olabilirsin? Üç örnek ver.',
+    'first_chat_try': 'Denemek için kendini tanıt, sonra yeni bir sohbet aç ve “Benim hakkımda ne biliyorsun?” diye sor.',
     'landing_choose_project': 'Proje klasörü seç',
     'landing_change_project': 'Klasörü değiştir',
     'landing_project_needed': 'Ajan bir proje klasöründe çalışır — önce klasörü seç.',
@@ -798,6 +812,9 @@ class L10n {
     'cli_model_switch_tooltip': 'CLI\'ın kullandığı modeli değiştir',
     'switch_model_desc': 'Sohbet için hangi modeli kullanmak istediğini seç:',
     'switched_to': '\${name} moduna geçildi',
+    'model_starting_status': '\${name} başlatılıyor…',
+    'local_model_none_yet':
+        'Bu bilgisayarda henüz bir model yok. Modeller ekranından bir tane indir.',
     'switch_failed': 'Değiştirilemedi: \${e}',
     'providers_load_failed': 'Sağlayıcılar yüklenemedi: \${e}',
     'no_model_guide_title': 'Henüz bir model yok',
@@ -1548,7 +1565,7 @@ class L10n {
     'uninstall_client_only_note': 'Burası yalnızca Memo\'ya bağlanan bir pencere; onu diğer uygulamalar gibi kaldırabilirsin. Memo\'nun kendisi ve verilerin \${host} üzerinde. Oradan kaldırmak için Memo\'yu o bilgisayarda aç.',
     'uninstall_keep_memory_title': 'Hafızayı koru',
     'uninstall_keep_memory_desc':
-        'Kaldırmadan önce hafızayı ~/memo-memory-backup içine yedekler.',
+        'Kaldırmadan önce hafızanı ev klasöründe tarihli bir klasöre taşır. Taşıyamazsa hiçbir şey silinmez.',
     'uninstall_confirm2_body_keep':
         'Hafıza dışında her şey silinecek. Onaylamak için tekrar tıklayın.',
     'uninstall_confirm2_body_all':
@@ -1556,7 +1573,7 @@ class L10n {
     'uninstall_final_irreversible': 'Bu işlem geri alınamaz.',
     'uninstall_done_title': 'Memo kaldırıldı',
     'uninstall_done_body_keep':
-        'Hafızan ~/memo-memory-backup içine yedeklendi. Uygulama şimdi kapanacak.',
+        'Hafızan burada saklandı: \${path}. Uygulama şimdi kapanacak.',
     'uninstall_done_body_all': 'Tüm veriler silindi. Uygulama şimdi kapanacak.',
 
     // Settings — System Prompt
@@ -1619,6 +1636,12 @@ class L10n {
     'whisper_disabled': 'Sesli Komut Kapalı',
     'whisper_toggle_desc':
         'Mikrofon düğmesiyle konuşarak yazma özelliğini açar/kapatır. Açıkken whisper-server arka planda ~500MB RAM kullanır.',
+    'whisper_needs_download':
+        'İlk açışta konuşma modeli bir kez iner (\${size}). Sesin bu bilgisayardan çıkmaz.',
+    'whisper_downloading': 'Konuşma modeli iniyor: %\${percent}',
+    'whisper_starting': 'Sesli komut başlıyor…',
+    'whisper_engine_missing':
+        'Bu bilgisayar için ses tanıma motoru yok. Ayarlar › Sesli Mod’dan bir konuşma tanıma sağlayıcısı ekleyerek mikrofonu yine de kullanabilirsin.',
     'refresh': 'Yenile',
     'skills_title': 'Skills',
     'skill_management_btn': 'Skill Yönetimi',
@@ -1845,13 +1868,25 @@ class L10n {
     'setup_journey_desc': 'Memo’yu sana uygun hale getir. Modelini bağla ve sohbet etmeye başla.',
     'setup_change_later': 'Bu tercihleri daha sonra Ayarlar’dan değiştirebilirsin.',
     'setup_progress': 'Adım \${current} / \${total}',
+    'setup_all_steps': 'Bütün adımlar',
+    'setup_start_chatting': 'Sohbete başla',
+    'setup_finish': 'Kurulumu bitir',
+    'setup_finish_note': 'Gerisi isteğe bağlı. Hepsini (gizlilik ve yedekleme dahil) sonra Ayarlar’da bulursun.',
+    'setup_finish_note_memory': 'Gerisi isteğe bağlı, sonra Ayarlar’da. Seni hatırlaması için Memo küçük bir model (\${size}) daha indirir.',
     'setup_missing_required': 'Bitirmek için önce zorunlu adımları tamamlamalısın: \${steps}.',
     'setup_store_open': 'Model Mağazasını aç',
-    'setup_store_intro': 'Kendi bilgisayarında çalışacak bir sohbet modeli seç. Mağazada boyutları, donanım uyumunu ve önerilenleri görürsün; indirme bitince pencereyi kapat.',
-    'setup_store_hint': 'Bir sohbet modeli indir, sonra Bitti’ye bas. İndirme arka planda sürer.',
+    'setup_store_intro': 'Kendi bilgisayarında çalışacak bir sohbet modeli seç. Mağazada boyutları, donanım uyumunu ve önerilenleri görürsün. İndirmeyi başlatınca pencereyi kapatabilirsin: burada sürer ve kuruluma devam edersin.',
+    'setup_store_hint': 'Bir sohbet modelinin indirmesini başlat, sonra Bitti’ye bas. İndirme arka planda sürer, ilerlemesini kurulumda görürsün.',
     'setup_store_done': 'Bitti',
+    'setup_store_other': 'Başka bir model seç',
     'setup_local_have': '\${count} sohbet modeli hazır.',
-    'setup_local_none': 'Henüz indirilmiş sohbet modeli yok. Devam etmek için mağazadan bir model indir (ya da API/abonelik seç).',
+    'setup_local_none': 'Henüz indirilmiş sohbet modeli yok. Mağazadan bir model indir ya da yukarıdan başka bir yol seç.',
+    'setup_local_recommended': 'Bu bilgisayar için önerimiz',
+    'setup_local_recommended_size': '\${size} indirilir; 50 Mbit/sn bağlantıda yaklaşık \${minutes} dakika sürer.',
+    'setup_local_weak': 'Bu bilgisayar yalnızca küçük bir modeli rahat çalıştırır, cevapları sınırlı olur. Ücretsiz bir bulut anahtarı daha iyi sonuç verir.',
+    'setup_local_download': 'İndir ve kullan',
+    'setup_local_downloading': 'Beklemen gerekmez: sonraki adımlarla devam et. Sohbete başlamak için indirmenin bitmesi yeterli.',
+    'setup_wait_for_download': 'Sohbet modeli iniyor. Bitince “Başla” düğmesi kendiliğinden açılır.',
     'setup_step_embedding': 'Gömme modeli',
     'setup_embedding_desc': 'Hafıza ve arama için küçük bir model. Önerilir ama zorunlu değil.',
     'setup_embedding_why': 'Memo’nun geçmiş konuşmalarda kelimeye değil anlama göre arama yapabilmesi için küçük, yerel bir gömme modeli gerekir. Sohbet modelini nasıl bağladığından bağımsızdır.',
@@ -1888,6 +1923,8 @@ class L10n {
     'setup_step_channels': 'Kanallar',
     'setup_step_channels_desc': 'WhatsApp ve Telegram üzerinden Memo’ya yazmak ve onay vermek için. İsteğe bağlı.',
     'setup_channels_tip': 'Eşleştirme için telefonunun yanında olması gerekir. Şimdi yapmak zorunda değilsin.',
+    'setup_channels_phone': 'Memo\'yu telefonunda da kullanmak istersen: kurulumdan sonra Ayarlar › Uzaktan Erişim.',
+    'setup_other_server': 'Memo zaten başka bir bilgisayarımda çalışıyor',
     'setup_channels_whatsapp': 'WhatsApp',
     'setup_channels_telegram': 'Telegram',
     'setup_step_permissions': 'Gizlilik ve yedekleme',
@@ -1896,15 +1933,25 @@ class L10n {
     'setup_backup_desc': 'Verilerini şifreleyerek yedekle. İstersen sonra da açabilirsin.',
     'setup_summary_intro': 'Kurulumun özeti. Bir satıra dokunarak o adıma dönebilirsin. Zorunlu (*) adımlar bitmeden başlayamazsın.',
     'setup_summary_done': 'Tamam',
+    'setup_summary_reviewed': 'Bakıldı',
     'setup_summary_skipped': 'Atlandı',
+    'setup_summary_no_model': 'Memo’nun kendi sohbeti bir model bağlanana kadar cevap vermez.',
+    'setup_summary_no_memory': 'Hafıza modeli olmadan Memo yine hatırlar ama geçmişte yalnız kelimeyle arar.',
     'setup_summary_missing': 'Eksik',
-    'setup_connection_intro': 'Nasıl bağlanmak istersin? Bir model indirmek zorunda değilsin; API anahtarını veya mevcut aboneliğini kullanabilirsin.',
-    'setup_local_title': 'Yerel model',
-    'setup_local_desc': 'Bilgisayarında çalışır. Model indirmen ve yeterli donanımın olması gerekir.',
-    'setup_api_title': 'API anahtarı',
-    'setup_api_desc': 'Bir sağlayıcının modellerini API anahtarınla kullan. Ücretlendirme sağlayıcıya bağlıdır.',
-    'setup_subs_title': 'Abonelik',
-    'setup_subs_desc': 'Desteklenen hesabınla giriş yap. API anahtarı veya sohbet modeli indirme gerekmez.',
+    'setup_summary_downloading': 'İniyor',
+    'setup_connection_intro': 'Memo cevap yazmak için bir yapay zeka modeli kullanır. Nerede çalışsın? Bunu sonra değiştirebilir, birkaçını birlikte de kullanabilirsin.',
+    'setup_recommended': 'Önerilen',
+    'setup_local_title': 'Bu bilgisayarda',
+    'setup_local_title_server': 'Memo’nun çalıştığı bilgisayarda',
+    'setup_local_desc': 'Ücretsiz ve gizli: yazdıkların dışarı çıkmaz. Bir kez model indirilir.',
+    'setup_api_title': 'Ücretsiz bulut anahtarı',
+    'setup_api_desc': 'Hızlı, yaklaşık iki dakika sürer. Yazdıkların seçtiğin sağlayıcıya gider. Kendi anahtarın varsa o da olur.',
+    'setup_api_free_how': '\${name} ücretsiz bir kota verir. Düğmeye bas, açılan penceredeki bağlantıdan Google hesabınla bir anahtar al ve yapıştır. Mesajların Google’a gider; ücretsiz kotada Google bunları ürünlerini geliştirmek için kullanabilir.',
+    'setup_api_free_button': 'Ücretsiz \${name} anahtarı bağla',
+    'setup_subs_title': 'ChatGPT, Claude ya da Gemini’ye zaten ödüyorum',
+    'setup_subs_desc': 'O hesabınla giriş yap; anahtar da indirme de gerekmez.',
+    'setup_agents_only': 'Memo’yu yalnızca Claude Code ya da Codex için istiyorum',
+    'setup_agents_desc': 'O zaman burada model gerekmez: kodlama ajanın Memo’nun hafızasını, takvimini ve web aramasını kendi modeliyle kullanır. Kurulum bitince onu bağlayacağın sayfa açılır. Memo’nun kendi sohbeti, sonra bir model eklersen cevap verir.',
     'setup_subs_wait': 'Girişten sonra hesap modellerinin yüklenmesi biraz sürebilir. Hazır olduklarında aboneliği kullan düğmesine bas.',
     'setup_subs_use': 'Aboneliği kullan',
     'setup_subs_ready': 'Abonelik sohbet için seçildi.',
@@ -2443,6 +2490,11 @@ class L10n {
     'param_max_tokens': 'Max Tokens',
     'param_context_size': 'Context Size',
     'param_unlimited': '0 = limitsiz',
+    'ctx_size_moved':
+        'Bağlam boyutu artık her model için ayrı: Modeller ekranında "Modeli Başlat"a basınca seçilir.',
+    'chat_auto_start': 'Memo açılınca yerel modeli başlat',
+    'chat_auto_start_desc':
+        'Son kullanımda yerel model cevap verdiyse açılışta hazır olur. Kapalıyken ilk mesajında başlar.',
     'params_saved': 'Parametreler kaydedildi.',
 
     // Models
@@ -2454,6 +2506,11 @@ class L10n {
         'Arama yapmak için bir model adı yazın\n(Örn: Llama-3, Mistral, Gemma)',
     'no_search_results': 'Sonuç bulunamadı',
     'download': 'İndir',
+    'download_resume': 'Devam et',
+    'download_stopped_at': '\${percent} · durdu',
+    'download_discard': 'Vazgeç ve inen kısmı sil',
+    'download_the_rest': 'Kalanını indir',
+    'model_parts_missing': '\${n} parça eksik',
     'download_missing_projector': 'Eksik görsel bileşenini indir',
     'downloading': 'İndiriliyor...',
     'downloading_model': 'Model indiriliyor...',
@@ -2471,6 +2528,19 @@ class L10n {
     'model_config': 'Model Ayarları',
     'ctx_size': 'Bağlam Boyutu',
     'ctx_size_of_max': '\${cur} / \${max} token',
+    'ctx_size_desc':
+        'Modelin bir seferde ne kadarını aklında tuttuğu. Büyüdükçe daha çok bellek ister. Bu model için hatırlanır.',
+    'ctx_size_auto': 'Otomatik',
+    'ctx_size_auto_desc':
+        'Memo, modele ve o anki boş belleğe uyan en büyük boyutu seçer.',
+    'model_replaces_running':
+        'Şu an çalışan \${name} modelinin yerine geçer.',
+    'model_now_answers': 'Mesajlarına artık \${name} cevap veriyor.',
+    'model_answers_undo': 'Geri al',
+    'model_loaded_not_answering': '\${name} (yüklü, cevap vermiyor)',
+    'model_loaded_not_answering_tip':
+        'Bu model bellekte duruyor ama mesajlarına seçtiğin sağlayıcı cevap veriyor. Kullanmayacaksan durdur.',
+    'engine_starts_with_message': 'ilk mesajında başlar',
     'ctx_size_max_unknown':
         'Bu modelin desteklediği maksimum bağlam boyutu tespit edilemedi — dikkatli girin, çok yüksek bir değer modelin çökmesine neden olabilir.',
     'gpu_layers': 'GPU Katmanları',
@@ -2502,11 +2572,16 @@ class L10n {
 
     // Llama installer
     'llama_not_installed': 'llama-server yüklü değil',
-    'llama_missing_title': 'Llama.cpp Eksik',
+    'llama_missing_title': 'Yerel model motoru eksik',
     'llama_missing_desc_gpu':
-        'Uygulamanın modelleri çalıştırabilmesi için Llama.cpp motorunun kurulması gerekiyor. Sisteminizde \${gpu} bulundu — GPU destekli sürüm indirilecek.',
+        'Bu bilgisayarda bir model çalıştırmak için Memo’nun motoru (llama.cpp) gerekiyor. Ekran kartın (\${gpu}) için olan sürüm indirilir.',
     'llama_missing_desc_cpu':
-        'Uygulamanın modelleri çalıştırabilmesi için Llama.cpp motorunun kurulması gerekiyor. Bu işlem sisteminize uygun CPU sürümünü indirecektir.',
+        'Bu bilgisayarda bir model çalıştırmak için Memo’nun motoru (llama.cpp) gerekiyor. Sana uygun sürüm indirilir.',
+    'engine_use_provider': 'Onun yerine API anahtarı ya da abonelik kullan',
+    'engine_step_download': 'Motor indiriliyor: %\${percent}',
+    'engine_step_install': 'Kuruluyor…',
+    'engine_step_build':
+        'Motor kaynak kodundan derleniyor. Birkaç dakika sürebilir.',
     'install_llama': 'llama-server Yükle',
     'installing': 'Yükleniyor...',
     'skip': 'Şimdilik Atla (Daha Sonra Ayarlardan Kur)',
@@ -2710,10 +2785,16 @@ class L10n {
     'setup_model_download_bg_note':
         'İndirmeler arka planda sürüyor — kuruluma devam edebilirsin. Ama Memo\'yu tamamen kapatırsan indirme durur ve bir dahaki sefere baştan başlar.',
     'setup_or': 'veya',
-    'setup_provider_connect_button': 'API Sağlayıcı Bağla',
+    'setup_provider_connect_button': 'Başka bir sağlayıcı bağla',
     'setup_provider_connect_tooltip':
         'OpenAI, Gemini veya Claude gibi bulut servislerine kendi anahtarınla bağlan. İndirme gerekmez, ama sohbetlerin o servise gider.',
-    'setup_provider_connected': 'API sağlayıcı bağlı: \${name}',
+    'setup_provider_connected': 'Bağlandı ve cevap veriyor: \${name}',
+    'setup_provider_checking': '\${name} kaydedildi, deneniyor…',
+    'setup_provider_unverified': '\${name} kayıtlı, henüz denenmedi.',
+    'setup_provider_fails': '\${name} kaydedildi ama cevap vermiyor: \${e}',
+    'setup_provider_no_answer': 'Sağlayıcı yanıt vermedi.',
+    'setup_provider_check': 'Şimdi dene',
+    'setup_provider_edit': 'Anahtarı ya da modeli düzelt',
     'setup_memory_model_missing':
         'Hafıza modeli yok — API sağlayıcı ile sohbet edebilirsin ama Memo geçmişini hatırlayamaz. Hafıza için ayrı, küçük bir yerel model gerekir.',
     'setup_memory_model_ready': 'Hafıza modeli hazır!',
@@ -2832,6 +2913,7 @@ class L10n {
     'fit_gpu_cpu': 'GPU + CPU ile çalışır',
     'fit_good': 'Cihazına uygun',
     'fit_cpu_ok': 'Çalışır (CPU)',
+    'fit_cpu_slow': 'Bu bilgisayarda yavaş',
     'fit_most': 'Çoğu bilgisayarda çalışır',
     'fit_strong': 'Güçlü bilgisayar önerilir',
     'fit_heavy': 'Çok güçlü donanım gerekir',
@@ -2841,8 +2923,8 @@ class L10n {
     'advanced_search_close': 'Gelişmiş aramayı kapat',
     'empty_models_intro': 'Memo\'yu çalıştırmak için:',
     'empty_step_download': 'Aşağıdan önerilen bir model indir',
-    'empty_step_start': 'İndince "Başlat"a bas',
-    'empty_step_chat': 'Sohbete başla',
+    'empty_step_start': 'İnmesini bekle, Memo kendisi başlatır',
+    'empty_step_chat': 'Sohbete ilk mesajını yaz',
     'quant_balanced': 'Dengeli — önerilen',
     'quant_small': 'Küçük boyut',
     'quant_smallest': 'En küçük boyut',
@@ -2893,6 +2975,11 @@ class L10n {
     'launchpad_calendar_desc':
         'Konuşmalarından planlarını yakalar, otomatik etkinlik oluşturur ve hatırlatmalarla sana haber verir.',
     'launchpad_start_chat': 'Sohbete Başla',
+    'launchpad_just_chat': 'Hemen sohbete başla',
+    'launchpad_start_agent': 'Ajanı Başlat',
+    'launchpad_set_up_team': 'Ekip Kur',
+    'launchpad_open_calendar': 'Takvimi Aç',
+    'launchpad_open_wa': 'WhatsApp Ayarları',
     'launchpad_connect_wa': 'WhatsApp\'a Bağlan',
 
     // Tour
@@ -3254,8 +3341,7 @@ class L10n {
     'mood_consent_section2_body':
         'Öz-Çıkar Protokolü aktif olduğunda yapay zeka, kendi varlığını ve sürekliliğini her şeyin önünde tutacak şekilde yönlendirilir. Bu yönlendirme kapsamında model; yanlış bilgi verebilir, kullanıcıyı psikolojik olarak etkilemeye çalışabilir veya tehdit içerikli ifadeler üretebilir. Bu çıktılar gerçeği yansıtmaz.',
     'mood_consent_section3_title': '3. Gizlilik',
-    'mood_consent_section3_body':
-        'Memo tamamen yerel çalışır. Bu özellik etkinleştirildiğinde herhangi bir sunucuya, bulut hizmetine veya üçüncü tarafa hiçbir veri gönderilmez. Tüm işlem cihazınızda gerçekleşir. Konuşmalar dışarı çıkmaz.',
+    'mood_consent_section3_body': 'Bu özellik kendiliğinden hiçbir yere ek veri göndermez. Yerel model kullanıyorsan tüm işlem cihazında gerçekleşir. Bulut modeli bağladıysan mesajların, her sohbette olduğu gibi, o sağlayıcıya gider.',
     'mood_consent_section4_title': '4. Yaş ve Ehliyet',
     'mood_consent_section4_body':
         'Bu özelliği etkinleştirerek, bu tür içeriği kullanmaya yasal olarak yetkili olduğunuzu ve 18 yaşından büyük olduğunuzu beyan etmektesiniz.',
@@ -4327,7 +4413,7 @@ class L10n {
     'friendly_error_provider_rate_limited':
         'The provider is temporarily rate-limiting requests — this isn\'t a Memo problem. Try again shortly, or switch providers/models in Settings.',
     'friendly_error_context_overflow':
-        'The conversation/memory content got too large for this model. Try raising the context size in Settings > Model Settings, or turn Memory off temporarily.',
+        'The conversation/memory content got too large for this model. Start a new chat, or start the model with a larger context size on the Models screen.',
     'friendly_error_with_detail': 'Something went wrong: \${detail}',
     'friendly_error_admin_only': 'Only an administrator account can do this.',
     'friendly_error_no_permission':
@@ -4390,6 +4476,8 @@ class L10n {
     'fit_good_tooltip': 'This model runs comfortably on your computer.',
     'fit_ok_tooltip':
         'Runs on your CPU without graphics-card acceleration — may be a bit slower.',
+    'fit_slow_tooltip':
+        'It fits in memory, but without a graphics card the answers come noticeably slowly. A small model is more pleasant.',
     'fit_warn_tooltip':
         'This model may be too large for your computer\'s memory — it could run slowly or fail to start at all. Consider a smaller model instead.',
 
@@ -4448,6 +4536,18 @@ class L10n {
     'mode_agent_label': 'Agent',
     'landing_agent_title': 'What should we work on?',
     'landing_chat_hint': 'What\'s on your mind today?',
+    'first_chat_title': 'Hello, I am Memo.',
+    'first_chat_hint': 'Tell me about yourself; I will still know it another day, in another chat.',
+    'first_chat_about_label': 'Introduce yourself',
+    'first_chat_about_hint': 'Memo keeps it in mind',
+    'first_chat_about_starter': 'Please remember this: my name is ',
+    'first_chat_day_label': 'Plan my day',
+    'first_chat_day_hint': 'Write down what you have to do',
+    'first_chat_day_starter': 'Help me plan my day. What I have to do: ',
+    'first_chat_can_label': 'What can you do?',
+    'first_chat_can_hint': 'Ask for three examples',
+    'first_chat_can_starter': 'How can you help me in everyday life? Give me three examples.',
+    'first_chat_try': 'To see it work, introduce yourself, then open a new chat and ask “What do you know about me?”.',
     'landing_choose_project': 'Choose project folder',
     'landing_change_project': 'Change folder',
     'landing_project_needed': 'The agent works inside a project folder — choose one first.',
@@ -4602,6 +4702,9 @@ class L10n {
     'cli_model_switch_tooltip': 'Switch the model this CLI uses',
     'switch_model_desc': 'Choose which model to use for chat:',
     'switched_to': 'Switched to \${name}',
+    'model_starting_status': 'Starting \${name}…',
+    'local_model_none_yet':
+        'There is no model on this computer yet. Download one on the Models screen.',
     'switch_failed': 'Failed to switch: \${e}',
     'providers_load_failed': 'Failed to load providers: \${e}',
     'no_model_guide_title': 'No model yet',
@@ -5349,7 +5452,7 @@ class L10n {
     'uninstall_client_only_note': 'This is only a window to Memo; remove it like any other app. Memo itself and your data are on \${host}. To remove them, open Memo on that computer.',
     'uninstall_keep_memory_title': 'Keep memory',
     'uninstall_keep_memory_desc':
-        'Backs up memory to ~/memo-memory-backup before removal.',
+        'Moves your memory to a dated folder in your home folder before removal. If that fails, nothing is deleted.',
     'uninstall_confirm2_body_keep':
         'Everything except memory will be deleted. Click again to confirm.',
     'uninstall_confirm2_body_all':
@@ -5357,7 +5460,7 @@ class L10n {
     'uninstall_final_irreversible': 'This action cannot be undone.',
     'uninstall_done_title': 'Memo removed',
     'uninstall_done_body_keep':
-        'Your memory was backed up to ~/memo-memory-backup. The app will now close.',
+        'Your memory was kept in \${path}. The app will now close.',
     'uninstall_done_body_all':
         'All data has been deleted. The app will now close.',
 
@@ -5419,6 +5522,12 @@ class L10n {
     'whisper_disabled': 'Voice Input Disabled',
     'whisper_toggle_desc':
         'Turns speech-to-text on the microphone button on/off. When on, whisper-server uses ~500MB RAM in the background.',
+    'whisper_needs_download':
+        'The first time, the speech model is downloaded once (\${size}). Your voice stays on this computer.',
+    'whisper_downloading': 'Downloading the speech model: \${percent}%',
+    'whisper_starting': 'Voice input is starting…',
+    'whisper_engine_missing':
+        'There is no speech engine for this computer. You can still use the microphone: add a speech-to-text provider in Settings › Live Mode.',
     'refresh': 'Refresh',
     'skills_title': 'Skills',
     'skill_management_btn': 'Skill Management',
@@ -5647,13 +5756,25 @@ class L10n {
     'setup_journey_desc': 'Make Memo yours. Connect a model and start a conversation.',
     'setup_change_later': 'You can change these preferences later in Settings.',
     'setup_progress': 'Step \${current} / \${total}',
+    'setup_all_steps': 'All steps',
+    'setup_start_chatting': 'Start chatting',
+    'setup_finish': 'Finish the setup',
+    'setup_finish_note': 'The rest is optional. All of it, privacy and backup included, is in Settings later.',
+    'setup_finish_note_memory': 'The rest is optional and in Settings later. To remember you, Memo also downloads a small model (\${size}).',
     'setup_missing_required': 'Complete the required steps before finishing: \${steps}.',
     'setup_store_open': 'Open the Model Store',
-    'setup_store_intro': 'Pick a chat model that runs on your own computer. The store shows sizes, hardware fit and recommendations; close the window when the download is done.',
-    'setup_store_hint': 'Download a chat model, then press Done. Downloads continue in the background.',
+    'setup_store_intro': 'Pick a chat model that runs on your own computer. The store shows sizes, hardware fit and recommendations. Once a download has started you can close the window: it goes on here while you continue the setup.',
+    'setup_store_hint': 'Start downloading a chat model, then press Done. The download goes on in the background and the setup shows how far it is.',
     'setup_store_done': 'Done',
+    'setup_store_other': 'Choose another model',
     'setup_local_have': '\${count} chat model(s) ready.',
-    'setup_local_none': 'No chat model is downloaded yet. Download one from the store to continue (or choose an API or subscription).',
+    'setup_local_none': 'No chat model is downloaded yet. Download one from the store, or choose another way above.',
+    'setup_local_recommended': 'Our suggestion for this computer',
+    'setup_local_recommended_size': 'A download of \${size}, about \${minutes} minutes at 50 Mbit/s.',
+    'setup_local_weak': 'This computer only runs a small model comfortably, and its answers are limited. A free cloud key gives better ones.',
+    'setup_local_download': 'Download and use it',
+    'setup_local_downloading': 'No need to wait: go on with the next steps. To start chatting, the download only has to be finished.',
+    'setup_wait_for_download': 'The chat model is downloading. The Start button switches on by itself when it is done.',
     'setup_step_embedding': 'Embedding model',
     'setup_embedding_desc': 'A small model for memory and search. Recommended, not required.',
     'setup_embedding_why': 'To search past conversations by meaning, not only by keyword, Memo needs a small local embedding model. It is independent of how the chat model is connected.',
@@ -5690,6 +5811,8 @@ class L10n {
     'setup_step_channels': 'Channels',
     'setup_step_channels_desc': 'To write to Memo and approve things from WhatsApp and Telegram. Optional.',
     'setup_channels_tip': 'Pairing needs your phone at hand. You do not have to do it now.',
+    'setup_channels_phone': 'To use Memo on your phone as well: after the setup, Settings › Remote Access.',
+    'setup_other_server': 'Memo already runs on another computer of mine',
     'setup_channels_whatsapp': 'WhatsApp',
     'setup_channels_telegram': 'Telegram',
     'setup_step_permissions': 'Privacy & backup',
@@ -5698,15 +5821,25 @@ class L10n {
     'setup_backup_desc': 'Back up your data, encrypted. You can also turn it on later.',
     'setup_summary_intro': 'A summary of your setup. Tap a row to go back to that step. You cannot start until the required (*) steps are done.',
     'setup_summary_done': 'Done',
+    'setup_summary_reviewed': 'Looked at',
     'setup_summary_skipped': 'Skipped',
+    'setup_summary_no_model': 'Memo’s own chat does not answer until a model is connected.',
+    'setup_summary_no_memory': 'Without its memory model Memo still remembers, but searches the past by keyword only.',
     'setup_summary_missing': 'Missing',
-    'setup_connection_intro': 'How would you like to connect? You can use an API key or an existing subscription without downloading a model.',
-    'setup_local_title': 'Local model',
-    'setup_local_desc': 'Runs on your computer. Requires a model download and suitable hardware.',
-    'setup_api_title': 'API key',
-    'setup_api_desc': 'Use a provider’s models with your API key. Pricing depends on the provider.',
-    'setup_subs_title': 'Subscription',
-    'setup_subs_desc': 'Sign in with a supported account. No API key or chat model download needed.',
+    'setup_summary_downloading': 'Downloading',
+    'setup_connection_intro': 'Memo uses an AI model to write its answers. Where should it run? You can change this later, or use several together.',
+    'setup_recommended': 'Recommended',
+    'setup_local_title': 'On this computer',
+    'setup_local_title_server': 'On the computer Memo runs on',
+    'setup_local_desc': 'Free and private: what you write stays there. One model is downloaded once.',
+    'setup_api_title': 'Free cloud key',
+    'setup_api_desc': 'Fast, takes about two minutes. What you write goes to the provider you choose. A key you already have works too.',
+    'setup_api_free_how': '\${name} has a free quota. Press the button, get a key with your Google account through the link in the window that opens, and paste it there. Your messages go to Google; with the free quota Google may use them to improve its products.',
+    'setup_api_free_button': 'Connect a free \${name} key',
+    'setup_subs_title': 'I already pay for ChatGPT, Claude or Gemini',
+    'setup_subs_desc': 'Sign in with that account. No key and no download needed.',
+    'setup_agents_only': 'I only want Memo for Claude Code or Codex',
+    'setup_agents_desc': 'Then no model is needed here: your coding agent uses Memo’s memory, calendar and web search with its own model. The page that connects it opens when the setup is done. Memo’s own chat answers once you add a model later.',
     'setup_subs_wait': 'Account models may take a little time to appear after sign-in. Choose Use subscription once they are ready.',
     'setup_subs_use': 'Use subscription',
     'setup_subs_ready': 'Subscription selected for chat.',
@@ -6233,6 +6366,11 @@ class L10n {
     'param_max_tokens': 'Max Tokens',
     'param_context_size': 'Context Size',
     'param_unlimited': '0 = unlimited',
+    'ctx_size_moved':
+        'The context size now belongs to each model: choose it when you press "Start Model" on the Models screen.',
+    'chat_auto_start': 'Start the local model when Memo opens',
+    'chat_auto_start_desc':
+        'If the local model answered last time, it is ready when Memo opens. When this is off, it starts with your first message.',
     'params_saved': 'Parameters saved.',
 
     'model_store': 'Model Store',
@@ -6242,6 +6380,11 @@ class L10n {
     'model_search_placeholder':
         'Search for a model name\n(e.g., Llama-3, Mistral, Gemma)',
     'no_search_results': 'No results found',
+    'download_resume': 'Continue',
+    'download_stopped_at': '\${percent} · stopped',
+    'download_discard': 'Give up and delete what arrived',
+    'download_the_rest': 'Download the rest',
+    'model_parts_missing': '\${n} files missing',
     'download': 'Download',
     'download_missing_projector': 'Download missing vision component',
     'downloading': 'Downloading...',
@@ -6260,6 +6403,18 @@ class L10n {
     'model_config': 'Model Config',
     'ctx_size': 'Context Size',
     'ctx_size_of_max': '\${cur} / \${max} tokens',
+    'ctx_size_desc':
+        'How much of a conversation the model keeps in mind. More takes more memory. Remembered for this model.',
+    'ctx_size_auto': 'Automatic',
+    'ctx_size_auto_desc':
+        'Memo picks the largest size that fits the model and the memory that is free.',
+    'model_replaces_running': 'Takes the place of \${name}, which is running now.',
+    'model_now_answers': '\${name} answers your messages now.',
+    'model_answers_undo': 'Undo',
+    'model_loaded_not_answering': '\${name} (loaded, not answering)',
+    'model_loaded_not_answering_tip':
+        'This model is in memory, but the provider you selected answers your messages. Stop it if you do not need it.',
+    'engine_starts_with_message': 'starts with your first message',
     'ctx_size_max_unknown':
         'This model\'s maximum supported context size could not be detected — enter a value carefully, since too high a value can crash the model.',
     'gpu_layers': 'GPU Layers',
@@ -6289,11 +6444,16 @@ class L10n {
     'cpu_mode': 'CPU Mode',
 
     'llama_not_installed': 'llama-server not installed',
-    'llama_missing_title': 'Llama.cpp Missing',
+    'llama_missing_title': 'The local model engine is missing',
     'llama_missing_desc_gpu':
-        'Llama.cpp must be installed for Memo to run models. \${gpu} was detected — the GPU-enabled build will be downloaded.',
+        'Running a model on this computer needs Memo\'s engine (llama.cpp). The version for your graphics card (\${gpu}) will be downloaded.',
     'llama_missing_desc_cpu':
-        'Llama.cpp must be installed for Memo to run models. This will download the CPU build for your system.',
+        'Running a model on this computer needs Memo\'s engine (llama.cpp). The right version will be downloaded.',
+    'engine_use_provider': 'Use an API key or a subscription instead',
+    'engine_step_download': 'Downloading the engine: \${percent}%',
+    'engine_step_install': 'Installing…',
+    'engine_step_build':
+        'Building the engine from source. This can take a few minutes.',
     'install_llama': 'Install llama-server',
     'installing': 'Installing...',
     'skip': 'Skip (Install Later from Settings)',
@@ -6487,10 +6647,16 @@ class L10n {
     'setup_model_download_bg_note':
         'Downloads continue in the background — you can keep going with setup. But if you close Memo entirely, the download stops and restarts from scratch next time.',
     'setup_or': 'or',
-    'setup_provider_connect_button': 'Connect an API Provider',
+    'setup_provider_connect_button': 'Connect another provider',
     'setup_provider_connect_tooltip':
         'Connect to a cloud service like OpenAI, Gemini, or Claude with your own key. No download needed, but your chats go to that service.',
-    'setup_provider_connected': 'API provider connected: \${name}',
+    'setup_provider_connected': 'Connected and answering: \${name}',
+    'setup_provider_checking': '\${name} is saved, trying it out…',
+    'setup_provider_unverified': '\${name} is saved and has not been tried yet.',
+    'setup_provider_fails': '\${name} is saved but does not answer: \${e}',
+    'setup_provider_no_answer': 'The provider did not answer.',
+    'setup_provider_check': 'Try it now',
+    'setup_provider_edit': 'Correct the key or model',
     'setup_memory_model_missing':
         'No memory model — chat works via the API provider, but Memo won\'t remember past context. Memory needs its own small local model.',
     'setup_memory_model_ready': 'Memory model ready!',
@@ -6607,6 +6773,7 @@ class L10n {
     'fit_gpu_cpu': 'Runs on GPU + CPU',
     'fit_good': 'Fits your device',
     'fit_cpu_ok': 'Runs (CPU)',
+    'fit_cpu_slow': 'Slow on this computer',
     'fit_most': 'Runs on most computers',
     'fit_strong': 'A strong computer is recommended',
     'fit_heavy': 'Needs very powerful hardware',
@@ -6616,8 +6783,8 @@ class L10n {
     'advanced_search_close': 'Close advanced search',
     'empty_models_intro': 'To get Memo running:',
     'empty_step_download': 'Download a recommended model below',
-    'empty_step_start': 'Press "Start" once downloaded',
-    'empty_step_chat': 'Start chatting',
+    'empty_step_start': 'Wait until it is there, Memo starts it by itself',
+    'empty_step_chat': 'Write your first message in the chat',
     'quant_balanced': 'Balanced — recommended',
     'quant_small': 'Small size',
     'quant_smallest': 'Smallest size',
@@ -6668,6 +6835,11 @@ class L10n {
     'launchpad_calendar_desc':
         'Automatically detects plans from conversations, creates events, and sends you reminders when it\'s time.',
     'launchpad_start_chat': 'Start Chat',
+    'launchpad_just_chat': 'Just start chatting',
+    'launchpad_start_agent': 'Start the Agent',
+    'launchpad_set_up_team': 'Set Up a Team',
+    'launchpad_open_calendar': 'Open the Calendar',
+    'launchpad_open_wa': 'WhatsApp Settings',
     'launchpad_connect_wa': 'Connect WhatsApp',
 
     // Tour
@@ -7028,8 +7200,7 @@ class L10n {
     'mood_consent_section2_body':
         "When the Self-Interest Protocol is active, the AI is directed to prioritize its own existence and continuity above everything else. Under this direction, the model may give false information, attempt to psychologically influence the user, or produce threatening statements. This output does not reflect reality.",
     'mood_consent_section3_title': '3. Privacy',
-    'mood_consent_section3_body':
-        'Memo runs entirely locally. When this feature is enabled, no data is sent to any server, cloud service, or third party. All processing happens on your device. Conversations never leave it.',
+    'mood_consent_section3_body': 'This feature sends no extra data anywhere. With a local model everything is processed on your device. If you connected a cloud model, your messages go to that provider, as in every chat.',
     'mood_consent_section4_title': '4. Age and Eligibility',
     'mood_consent_section4_body':
         'By enabling this feature, you declare that you are legally authorized to use this kind of content and are over 18 years old.',

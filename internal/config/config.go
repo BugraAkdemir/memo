@@ -475,7 +475,7 @@ type WhisperConfig struct {
 	ModelPath  string `yaml:"model_path" json:"model_path"`
 	Language   string `yaml:"language" json:"language"` // "auto", "tr", "en"
 	Port       int    `yaml:"port" json:"port"`         // default 9877
-	Enabled    bool   `yaml:"enabled" json:"enabled"`   // default false — whisper-server + its ~500MB model ship with every install but sit idle until a user opts in from Settings
+	Enabled    bool   `yaml:"enabled" json:"enabled"`   // default false; the first time it is switched on, the ~500MB model is downloaded (internal/app/voice_input.go)
 }
 
 // TTSConfig holds text-to-speech settings for Piper (internal/tts). Unlike
@@ -851,7 +851,7 @@ type LlamaConfig struct {
 	BinaryPath       string  `yaml:"binary_path" json:"binary_path"`               // path to llama-server, auto-detected if empty
 	Port             int     `yaml:"port" json:"port"`                             // default 8081
 	EmbeddingPort    int     `yaml:"embedding_port" json:"embedding_port"`         // default 8082
-	CtxSize          int     `yaml:"ctx_size" json:"ctx_size"`                     // default 4096
+	CtxSize          int     `yaml:"ctx_size" json:"ctx_size"`                     // default 8192; see DefaultLlamaCtxSize
 	MaxHistory       int     `yaml:"max_history" json:"max_history"`               // default 20 (legacy, use MaxContextTokens instead)
 	MaxContextTokens int     `yaml:"max_context_tokens" json:"max_context_tokens"` // default 0 = auto (128K for external, CtxSize for local)
 	ModelsDir        string  `yaml:"models_dir" json:"models_dir"`                 // default "./data/models"
@@ -879,7 +879,39 @@ type LlamaConfig struct {
 	// which already accepts an arbitrary gpuLayers value uncoupled from
 	// this default).
 	EmbeddingGPULayers int `yaml:"embedding_gpu_layers" json:"embedding_gpu_layers"`
+
+	// BinaryPathBy is the Memo version that set BinaryPath itself, because its own
+	// engine could not be installed; empty when the person set it. The next version
+	// goes back to Memo's own engine (internal/app/engine_install.go).
+	BinaryPathBy string `yaml:"binary_path_by" json:"binary_path_by"`
+
+	// The local chat model starts by itself (internal/app/local_model.go).
+	// LastModelPath is the model used last; ChatModelActive says that it was
+	// running when it was last needed (false once the person stops it), so it is
+	// started at the next launch while ChatAutoStart is on.
+	LastModelPath   string `yaml:"last_model_path" json:"last_model_path"`
+	ChatModelActive bool   `yaml:"chat_model_active" json:"chat_model_active"`
+	ChatAutoStart   bool   `yaml:"chat_auto_start" json:"chat_auto_start"`
+
+	// ModelSettings holds what the person chose for a model, by its path. Never
+	// change the map in place: copies of this struct share it.
+	ModelSettings map[string]LocalModelSettings `yaml:"model_settings,omitempty" json:"model_settings,omitempty"`
 }
+
+// LocalModelSettings is how one local model is started.
+type LocalModelSettings struct {
+	CtxSize   int `yaml:"ctx_size" json:"ctx_size"`     // 0 = not chosen, negative = automatic on purpose
+	GPULayers int `yaml:"gpu_layers" json:"gpu_layers"` // -1 = automatic
+}
+
+const (
+	// DefaultLlamaCtxSize is llama.ctx_size as it ships. The field was the one
+	// window for all models; now each model has its own (ModelSettings), and a
+	// value other than this one still counts as the person's choice.
+	DefaultLlamaCtxSize = 8192
+	// DefaultAPIBaseURL is where Memo's own engine listens by default.
+	DefaultAPIBaseURL = "http://127.0.0.1:8081/v1"
+)
 
 // SwarmConfig controls Memo Swarm — pooling multiple machines' compute via
 // llama.cpp's RPC backend to run one model too large for any single one of
@@ -948,6 +980,7 @@ type LlamaConfigUpdate struct {
 	TopP          *float64 `json:"top_p"`
 	MaxTokens     *int     `json:"max_tokens"`
 	EffortLevel   *string  `json:"effort_level"`
+	ChatAutoStart *bool    `json:"chat_auto_start"`
 }
 
 type IdentityConfig struct {
@@ -1078,7 +1111,7 @@ const (
 func Default() *AppConfig {
 	return &AppConfig{
 		API: APIConfig{
-			BaseURL:        "http://127.0.0.1:8081/v1",
+			BaseURL:        DefaultAPIBaseURL,
 			EmbeddingModel: "nomic-embed-text-v1.5",
 			TimeoutSeconds: 120,
 		},
@@ -1123,13 +1156,14 @@ func Default() *AppConfig {
 			BinaryPath:         "",
 			Port:               8081,
 			EmbeddingPort:      8082,
-			CtxSize:            8192,
+			CtxSize:            DefaultLlamaCtxSize,
 			MaxHistory:         20,
 			ModelsDir:          "./data/models",
 			Temperature:        0.7,
 			TopP:               0.9,
 			MaxTokens:          0,
 			EmbeddingGPULayers: 0, // CPU by default — see field doc comment
+			ChatAutoStart:      true,
 		},
 		Whisper: WhisperConfig{
 			Enabled:  false,
@@ -1639,7 +1673,7 @@ func (c *AppConfig) validate() []string {
 		fixes = append(fixes, "Llama.EmbeddingPort")
 	}
 	if c.Llama.CtxSize <= 0 {
-		c.Llama.CtxSize = 8192
+		c.Llama.CtxSize = DefaultLlamaCtxSize
 		fixes = append(fixes, "Llama.CtxSize")
 	}
 	if c.Llama.MaxHistory <= 0 {

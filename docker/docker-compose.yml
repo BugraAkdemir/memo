@@ -1,4 +1,4 @@
-# Memo — backend-only container for CasaOS / any Docker host.
+# Memo — server container for CasaOS / any Docker host.
 #
 # Install in CasaOS via App Store -> "Install a customized app" -> paste this
 # file as-is — the image below is built and published automatically by
@@ -23,16 +23,10 @@ services:
     # (Dockerfile's HEALTHCHECK), inherited automatically.
 
 x-casaos:
-  # Still amd64-only here even though build-docker.yml already publishes a
-  # working arm64 image (ghcr.io/bugraakdemir/memo-backend:latest is in fact
-  # already a multi-arch manifest covering both). Deliberately not adding
-  # arm64 to this list until it's actually been verified booting on real ARM
-  # hardware (a Raspberry Pi) — CasaOS uses this field to decide which
-  # architectures to even offer the app on, so listing one that was never
-  # live-tested risks a CasaOS/ARM user installing something silently
-  # broken. Flip this once that verification happens (yapacam.md Faz 1).
+  # The image is a multi-arch manifest; build-docker.yml builds both natively.
   architectures:
     - amd64
+    - arm64
   main: memo
   author: BugraAkdemir
   category: Utilities
@@ -45,22 +39,20 @@ x-casaos:
   icon: https://data.memocpp.com/logo.png
   description:
     en_us: >-
-      Local-first, privacy-focused AI chat backend with long-term memory.
-      This image is the REST API only (no browser UI) — connect with the
-      Memo desktop app or the `memo` terminal client using the access token
-      printed in this container's logs on first boot.
+      Local-first, privacy-focused AI assistant with long-term memory. Open it
+      in a browser and create your account; the desktop and phone apps can
+      connect to it too.
     tr_tr: >-
       Yerel öncelikli, gizlilik odaklı, uzun süreli hafızalı yapay zekâ
-      sohbet backend'i. Bu imaj yalnızca REST API'dir (tarayıcı arayüzü
-      yoktur) — konteynerin ilk açılışında loglara yazılan erişim token'ı
-      ile Memo masaüstü uygulaması veya `memo` terminal istemcisiyle
-      bağlanın.
+      asistanı. Tarayıcıda aç ve hesabını oluştur; masaüstü ve telefon
+      uygulaması da ona bağlanabilir.
   tagline:
     en_us: Your private AI memory, self-hosted.
     tr_tr: Kendi sunucunda, gizli yapay zekâ hafızası.
   title:
-    en_us: Memo (backend)
-    tr_tr: Memo (backend)
+    en_us: Memo
+    tr_tr: Memo
   port_map: "8090"
-  index: /api/status
+  # What a click on the icon opens.
+  index: /
   scheme: http

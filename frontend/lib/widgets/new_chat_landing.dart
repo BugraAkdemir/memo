@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/l10n.dart';
+import '../core/local_session_state.dart';
 import '../core/theme.dart';
 import '../models/chat.dart';
+import '../providers/chat_provider.dart';
 import '../providers/new_chat_provider.dart';
+import '../providers/settings_provider.dart';
 import 'chat_config_notice.dart';
 import 'welcome_view.dart' show SuggestionCard;
 
@@ -23,12 +26,23 @@ class NewChatLanding extends ConsumerWidget {
 
   const NewChatLanding({super.key, required this.chat, required this.composer});
 
+  /// Right after the first setup, until a chat has a message: shows what Memo's
+  /// memory is good for instead of general suggestions.
+  bool _isFirstChat(WidgetRef ref) {
+    if (!(ref.read(prefsProvider).getBool(firstChatPrefsKey) ?? false)) return false;
+    final chats = ref.watch(chatListProvider).valueOrNull ?? const <ChatSession>[];
+    if (chats.any((c) => c.msgCount > 0)) return false;
+    // Nothing is promised that is switched off.
+    return ref.watch(memoryEnabledProvider).valueOrNull ?? true;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = MemoTheme.of(context);
     final pending = ref.watch(pendingAgentChatsProvider);
     final agent = isAgentModeFor(chat, pending);
     final project = chat.isAgentChat ? chat.projectPath! : '';
+    final first = !agent && _isFirstChat(ref);
 
     return Center(
       child: SingleChildScrollView(
@@ -43,11 +57,23 @@ class NewChatLanding extends ConsumerWidget {
               const SizedBox(height: 40),
               Center(
                 child: Text(
-                  agent ? L10n.t('landing_agent_title') : L10n.t('landing_chat_hint'),
+                  L10n.t(agent
+                      ? 'landing_agent_title'
+                      : first
+                          ? 'first_chat_title'
+                          : 'landing_chat_hint'),
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600, color: c.textMain),
                   textAlign: TextAlign.center,
                 ),
               ),
+              if (first) ...[
+                const SizedBox(height: 8),
+                Text(
+                  L10n.t('first_chat_hint'),
+                  style: TextStyle(fontSize: 14, height: 1.5, color: c.textDim),
+                  textAlign: TextAlign.center,
+                ),
+              ],
               const SizedBox(height: 22),
               const ChatConfigNotice(),
               composer,
@@ -60,14 +86,48 @@ class NewChatLanding extends ConsumerWidget {
                 spacing: 12,
                 runSpacing: 12,
                 alignment: WrapAlignment.center,
-                children: agent ? _agentSuggestions() : _chatSuggestions(),
+                children: agent
+                    ? _agentSuggestions()
+                    : first
+                        ? _firstSuggestions()
+                        : _chatSuggestions(),
               ),
+              if (first) ...[
+                const SizedBox(height: 18),
+                Text(
+                  L10n.t('first_chat_try'),
+                  style: TextStyle(fontSize: 12, height: 1.5, color: c.textDim),
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+
+  /// The first one teaches Memo something about the person.
+  List<Widget> _firstSuggestions() => [
+        SuggestionCard(
+          icon: Icons.waving_hand_outlined,
+          label: L10n.t('first_chat_about_label'),
+          hint: L10n.t('first_chat_about_hint'),
+          starter: L10n.t('first_chat_about_starter'),
+        ),
+        SuggestionCard(
+          icon: Icons.today_outlined,
+          label: L10n.t('first_chat_day_label'),
+          hint: L10n.t('first_chat_day_hint'),
+          starter: L10n.t('first_chat_day_starter'),
+        ),
+        SuggestionCard(
+          icon: Icons.help_outline_rounded,
+          label: L10n.t('first_chat_can_label'),
+          hint: L10n.t('first_chat_can_hint'),
+          starter: L10n.t('first_chat_can_starter'),
+        ),
+      ];
 
   List<Widget> _chatSuggestions() => [
         SuggestionCard(

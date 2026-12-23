@@ -1,9 +1,10 @@
 package app
 
 import (
-	"fmt"
+	"errors"
+	"memo/internal/config"
 	"memo/internal/logx"
-	"time"
+	"path/filepath"
 
 	"memo/internal/modelstore"
 )
@@ -13,27 +14,36 @@ func (a *App) SearchModels(query string) ([]modelstore.HFModelResult, error) {
 	results, err := a.modelStore.SearchModels(query)
 	if err != nil {
 		logx.Printf("SearchModels error: %v", err)
-		return nil, fmt.Errorf("search failed: %w", err)
+		return nil, a.downloadError(err)
 	}
 	return results, nil
 }
 
 // GetModelFiles returns the GGUF files available in a HuggingFace repo.
-func (a *App) GetModelFiles(repoID string) []modelstore.GGUFFile {
+func (a *App) GetModelFiles(repoID string) ([]modelstore.GGUFFile, error) {
 	files, err := a.modelStore.GetModelFiles(repoID)
 	if err != nil {
 		logx.Printf("GetModelFiles error: %v", err)
-		return nil
+		return nil, a.downloadError(err)
 	}
-	return files
+	return files, nil
 }
 
-// DownloadModel downloads a model file from HuggingFace. expectedSize (from
-// HF API tree endpoint) is used as a fallback when the CDN serves the file
-// with chunked transfer encoding (no Content-Length header).
+// DownloadModel downloads a model file from HuggingFace, or continues a download
+// that stopped. expectedSize is only shown until the repository's own figure is
+// known.
 func (a *App) DownloadModel(repoID, filename string, expectedSize int64) error {
-	if err := a.modelStore.DownloadModel(repoID, filename, expectedSize); err != nil {
-		return err
+	err := a.modelStore.DownloadModel(repoID, filename, expectedSize)
+	if errors.Is(err, modelstore.ErrInFlight) {
+		// The setup asks for the memory model while Memo is fetching it: that is what
+		// the person wants, and the progress is shown either way.
+		err = nil
+	}
+	if err != nil {
+		return a.downloadError(err)
+	}
+	if modelstore.IsEmbeddingModel(filename, repoID) {
+		a.wantMemoryModel()
 	}
 	// The download itself runs on modelstore's own background goroutine, so
 	// this call already returned before it finishes. Watch for it to land
@@ -46,6 +56,23 @@ func (a *App) DownloadModel(repoID, filename string, expectedSize int64) error {
 	return nil
 }
 
+// wantMemoryModel records that the person chose to have a memory model, so it is
+// started from now on. Skipping it in the setup or stopping it had turned that off.
+func (a *App) wantMemoryModel() {
+	if a.cfg == nil {
+		return
+	}
+	a.cfgMu.RLock()
+	wanted := a.cfg.Memory.EmbeddingAutoStart
+	a.cfgMu.RUnlock()
+	if wanted {
+		return
+	}
+	if err := a.updateConfig(func(cfg *config.AppConfig) { cfg.Memory.EmbeddingAutoStart = true }); err != nil {
+		logx.Printf("MEMORY: could not save the choice of a memory model: %v", err)
+	}
+}
+
 // autoStartEmbeddingAfterDownload waits for this specific repoID/filename
 // download to finish (multiple downloads can run concurrently, so it can't
 // just watch "is anything active"), then starts an embedding model
@@ -53,55 +80,64 @@ func (a *App) DownloadModel(repoID, filename string, expectedSize int64) error {
 // even if the just-downloaded file wasn't an embedding model —
 // startupEmbeddingModel checks the configured model, then available local embeddings.
 func (a *App) autoStartEmbeddingAfterDownload(repoID, filename string) {
-	if !a.GetMemoryEnabled() {
+	if err := a.modelStore.WaitDownload(a.lifecycle(), repoID, filename); err != nil {
 		return
 	}
-	for range 600 { // up to 5 minutes — large GGUF files take a while
-		time.Sleep(500 * time.Millisecond)
-		active := false
-		for _, p := range a.modelStore.GetDownloadProgress() {
-			if p.RepoID == repoID && p.Filename == filename && p.Active {
-				active = true
-				break
-			}
-		}
-		if !active {
-			break
-		}
+	if modelstore.IsEmbeddingModel(filename, repoID) {
+		// Again: leaving the setup while its store window is still downloading one
+		// looks like "no memory model" to the setup.
+		a.wantMemoryModel()
 	}
-	if a.llamaEmbedServer != nil && a.llamaEmbedServer.IsRunning() {
+	if !a.GetMemoryEnabled() || a.llamaEmbedServer == nil || a.llamaEmbedServer.IsRunning() {
 		return
 	}
 	a.autoStartEmbeddingModel()
 }
 
-// GetDownloadProgress returns every currently tracked download.
+// GetDownloadProgress returns every currently tracked download or import, the
+// reason of a failed one in the language of the interface.
 func (a *App) GetDownloadProgress() []*modelstore.DownloadProgress {
-	return a.modelStore.GetDownloadProgress()
+	list := a.modelStore.GetDownloadProgress()
+	for _, p := range list {
+		if p.Err != nil {
+			p.Error = a.downloadError(p.Err).Error()
+		}
+	}
+	return list
 }
 
 // CancelDownload cancels an in-progress model download, or dismisses an
-// errored one, identified by repoID/filename.
+// errored one, identified by repoID/filename. What had arrived is deleted.
 func (a *App) CancelDownload(repoID, filename string) {
 	a.modelStore.CancelDownload(repoID, filename)
 }
 
-// ImportLocalModel copies a local GGUF file into the models directory. Unlike
-// DownloadModel this finishes synchronously, so if it's an embedding model
-// and nothing is running yet, auto-start can happen right here.
+// ImportLocalModel adds a GGUF file of this computer to the models directory. A
+// copy that takes time goes on in the background and is listed like a download.
 func (a *App) ImportLocalModel(sourcePath string) error {
-	if err := a.modelStore.ImportLocalModel(sourcePath); err != nil {
-		return err
+	name, err := a.modelStore.ImportLocalModel(sourcePath)
+	if err != nil {
+		return a.downloadError(err)
 	}
-	if a.GetMemoryEnabled() && (a.llamaEmbedServer == nil || !a.llamaEmbedServer.IsRunning()) {
-		goRecover("autoStartEmbeddingModel", a.autoStartEmbeddingModel)
+	if modelstore.IsEmbeddingModel(filepath.Base(sourcePath), "") {
+		a.wantMemoryModel()
 	}
+	goRecover("autoStartEmbeddingAfterImport", func() { a.autoStartEmbeddingAfterDownload("", name) })
 	return nil
 }
 
 // ListLocalModels returns all locally available models.
 func (a *App) ListLocalModels() []modelstore.LocalModel {
-	return a.modelStore.ListLocalModels()
+	local := a.modelStore.ListLocalModels()
+	if a.cfg == nil {
+		return local
+	}
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	for i := range local {
+		local[i].CtxSize = contextSettingFor(a.cfg.Llama, local[i].Path)
+	}
+	return local
 }
 
 // DeleteLocalModel removes a local model file.

@@ -702,10 +702,16 @@ func (a *App) quiesceLlama() (func() error, error) {
 	if (chat.Running && chat.PID == 0) || (emb.Running && emb.PID == 0) {
 		return nil, errors.New("a llama-server that Memo did not start is running; stop it first")
 	}
+	var chatSpec localModelSpec
 	if chat.Running {
-		if err := a.StopLocalModel(); err != nil {
+		spec, err := a.pauseLocalModel()
+		if err != nil {
 			return nil, err
 		}
+		if spec.path == "" { // it was still loading
+			spec = localModelSpec{path: chat.ModelPath, ctxSize: a.localContextSetting(chat.ModelPath), gpuLayers: -1}
+		}
+		chatSpec = spec
 	}
 	if emb.Running {
 		if err := a.stopEmbeddingLocked(); err != nil {
@@ -731,7 +737,10 @@ func (a *App) quiesceLlama() (func() error, error) {
 			return fmt.Errorf("embedding model: %w", embErr)
 		}
 		if chat.Running {
-			if err := a.StartLocalModel(chat.ModelPath, chat.CtxSize, chat.Port, -1); err != nil {
+			a.localModel.run.Lock()
+			err := a.loadLocalModelLocked(chatSpec)
+			a.localModel.run.Unlock()
+			if err != nil {
 				a.llamaServer.Stop()
 				return fmt.Errorf("chat model: %w", err)
 			}

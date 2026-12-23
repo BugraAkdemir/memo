@@ -63,6 +63,30 @@ func TestHostSwarmClose_ClosesTheNetworkItOpened(t *testing.T) {
 	checkNetworkClosed(t, a)
 }
 
+// The switch in the settings can be on while nothing is open: 5.2 left it on when
+// Tailscale was turned off, and --lan does after its run. A room opened then left
+// the network open when it was closed.
+func TestHostSwarmClose_ALeftOverSwitchKeepsNothingOpen(t *testing.T) {
+	a := newSwarmNetworkApp(t)
+	if err := a.HostSwarmClose(); err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.RemoteAccess.Enabled = true
+	if err := a.ensureSwarmLANListen(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.swarmCoordinator.Init("lan", "10.0.0.1:8090"); err != nil {
+		t.Fatal(err)
+	}
+	if a.networkClosed() {
+		t.Fatal("setup: the room did not open the network")
+	}
+	if err := a.HostSwarmClose(); err != nil {
+		t.Fatal(err)
+	}
+	checkNetworkClosed(t, a)
+}
+
 func TestSwarmBetaOff_ClosesTheNetworkItOpened(t *testing.T) {
 	a := newSwarmNetworkApp(t)
 	a.stopSwarmForBetaOff()

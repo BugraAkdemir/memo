@@ -42,7 +42,10 @@ class _PrivacyTabState extends ConsumerState<PrivacyTab> {
   @override
   Widget build(BuildContext context) {
     final theme = MemoTheme.of(context);
-    final status = ref.watch(telemetryStatusProvider).valueOrNull;
+    final answer = ref.watch(telemetryStatusProvider);
+    final status = answer.valueOrNull;
+    // Not knowing is not "off": sharing may well be on.
+    final loading = status == null && answer.isLoading;
 
     return ListView(
       padding: const EdgeInsets.all(32),
@@ -77,18 +80,44 @@ class _PrivacyTabState extends ConsumerState<PrivacyTab> {
               ),
             ),
             const SizedBox(width: 16),
-            Semantics(
-              label: L10n.t('privacy_share_usage_title'),
-              child: Switch.adaptive(
-                key: const Key('telemetrySharingToggle'),
-                value: status?.sharing ?? false,
-                onChanged: _busy || status == null || status.envOff
-                    ? null
-                    : _setSharing,
+            if (loading)
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              )
+            else if (status != null)
+              Semantics(
+                label: L10n.t('privacy_share_usage_title'),
+                child: Switch.adaptive(
+                  key: const Key('telemetrySharingToggle'),
+                  value: status.sharing,
+                  onChanged: _busy || status.envOff ? null : _setSharing,
+                ),
               ),
-            ),
           ],
         ),
+        if (status == null && !loading) ...[
+          const SizedBox(height: 12),
+          Text(
+            L10n.t('privacy_status_unknown'),
+            style: TextStyle(color: MemoTheme.red),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => ref.invalidate(telemetryStatusProvider),
+              child: Text(L10n.t('retry')),
+            ),
+          ),
+        ],
+        if (status != null && status.envOff) ...[
+          const SizedBox(height: 12),
+          Text(
+            L10n.t('telemetry_env_off'),
+            style: TextStyle(height: 1.5, color: theme.textMuted),
+          ),
+        ],
         if (_error != null) ...[
           const SizedBox(height: 12),
           Text(_error!, style: TextStyle(color: MemoTheme.red)),

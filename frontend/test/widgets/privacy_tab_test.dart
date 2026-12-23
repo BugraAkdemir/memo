@@ -23,11 +23,13 @@ class _FakeTelemetryBackend implements HttpClientAdapter {
     this.build = 'official',
     this.failConsent = false,
     this.envOff = false,
+    this.failStatus = false,
   });
   String consent;
   final String build;
   final bool failConsent;
   final bool envOff;
+  bool failStatus;
   final String previewJson = '';
   final requests = <String>[];
 
@@ -62,6 +64,7 @@ class _FakeTelemetryBackend implements HttpClientAdapter {
     switch (options.path) {
       case '/api/telemetry/status':
         out = _status;
+        if (failStatus) status = 500;
       case '/api/telemetry/preview':
         out = {
           'day': '2026-10-26',
@@ -197,7 +200,24 @@ void main() {
     final toggle = tester.widget<Switch>(find.byType(Switch));
     expect(toggle.value, isFalse);
     expect(toggle.onChanged, isNull);
+    expect(find.text(L10n.t('telemetry_env_off')), findsOneWidget,
+        reason: 'says why the switch cannot be used');
     expect(backend.requests.where((r) => r.startsWith('POST')), isEmpty);
+  });
+
+  testWidgets('Privacy tab: an unreadable state is not shown as "off"', (
+    tester,
+  ) async {
+    final backend = _FakeTelemetryBackend(failStatus: true);
+    await pumpApp(tester, backend, const PrivacyTab());
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text(L10n.t('privacy_status_unknown')), findsOneWidget);
+
+    backend.failStatus = false;
+    await tester.tap(find.text(L10n.t('retry')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(find.text(L10n.t('privacy_status_unknown')), findsNothing);
   });
 
   testWidgets('Privacy tab: a source build starts with the switch off', (

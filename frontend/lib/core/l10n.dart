@@ -1118,7 +1118,8 @@ class L10n {
     'tab_web_chat': 'Web Sohbet',
     'tab_privacy': 'Gizlilik',
     'privacy_share_usage_title': 'Kullanım istatistiklerini paylaş',
-    'privacy_share_usage_desc': 'Memo’yu geliştirmemize yardımcı olmak için kullanım ve hata istatistiklerini paylaş.',
+    'privacy_share_usage_desc': 'Memo’yu geliştirmemize yardımcı olmak için anonim kullanım ve hata sayılarını paylaş. Mesajların, anıların ve dosyaların asla gönderilmez. Resmî sürümlerde açık gelir.',
+    'privacy_status_unknown': 'Paylaşımın açık mı kapalı mı olduğu şu an okunamadı.',
     'telemetry_title': 'Anonim günlük özet',
     'telemetry_intro': 'Memo, günde en çok bir kez, seni tanıtmayan küçük bir özet gönderir: hangi donanım ve model türlerinin kullanıldığı, hangi özelliklerin açık olduğu, ne tür hatalar yaşandığı. Bu, Memo’yu hangi bilgisayarlarda nasıl daha iyi çalıştıracağımızı öğrenmemizi sağlar. Resmî sürümlerde bu özet varsayılan olarak açıktır; istediğin zaman kapatabilirsin, kapatınca hiçbir şey sayılmaz ya da gönderilmez.',
     'telemetry_never_title': 'Asla gönderilmeyenler',
@@ -3274,7 +3275,7 @@ class L10n {
 
     // Auth gate (setup / login overlay)
     'auth_gate_setup_title': 'Memo\'ya hoş geldin',
-    'auth_gate_privacy_note': 'Memo tamamen bu cihazda çalışır; hiçbir veri dışarı çıkmaz. Kimlik doğrulama yalnızca *başka* cihazların (telefon, web, LAN) erişimini denetlemek içindir.',
+    'auth_gate_privacy_note': 'Sohbetlerin ve hafızan bu Memo\'nun çalıştığı bilgisayarda kalır; bulut modeli seçersen mesajların o modelin sağlayıcısına da gider. Resmî sürümler küçük, anonim bir kullanım özeti gönderir; Ayarlar > Gizlilik\'ten kapatabilirsin. Giriş yalnızca başka cihazlar içindir.',
     'auth_gate_other_devices_question': 'Bu Memo\'ya başka cihazlardan erişilecek mi?',
     'auth_gate_other_devices_yes': 'Evet, telefonumdan / başka cihazlardan da gireceğim',
     'auth_gate_other_devices_no': 'Hayır, yalnızca bu cihazda kullanacağım',
@@ -4561,7 +4562,8 @@ class L10n {
     'tab_web_chat': 'Web Chat',
     'tab_privacy': 'Privacy',
     'privacy_share_usage_title': 'Share usage statistics',
-    'privacy_share_usage_desc': 'Share usage and error statistics to help us improve Memo.',
+    'privacy_share_usage_desc': 'Share anonymous usage and error counts to help us improve Memo. Your messages, memories and files are never sent. On by default in official versions.',
+    'privacy_status_unknown': 'Whether sharing is on or off could not be read right now.',
     'telemetry_title': 'Anonymous daily summary',
     'telemetry_intro': 'Memo sends one small summary a day at most that does not identify you: which hardware and model types are used, which features are on, and what kinds of errors happen. It tells us which computers to make Memo work better on. In official releases this summary is on by default; you can turn it off at any time, and then nothing is counted or sent.',
     'telemetry_never_title': 'Never sent',
@@ -6689,7 +6691,7 @@ class L10n {
 
     // Auth gate (setup / login overlay)
     'auth_gate_setup_title': 'Welcome to Memo',
-    'auth_gate_privacy_note': 'Memo runs entirely on this device; no data ever leaves it. Authentication only governs access from *other* devices (phone, web, LAN).',
+    'auth_gate_privacy_note': 'Your chats and memory stay on the computer that runs this Memo; if you choose a cloud model, your messages also go to that model\'s provider. Official versions send a small anonymous usage summary, which you can switch off in Settings > Privacy. The sign-in is only for other devices.',
     'auth_gate_other_devices_question': 'Will this Memo be accessed from other devices?',
     'auth_gate_other_devices_yes': 'Yes, I\'ll sign in from my phone / other devices too',
     'auth_gate_other_devices_no': 'No, I\'ll only use it on this device',

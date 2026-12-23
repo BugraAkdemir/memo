@@ -197,6 +197,26 @@ void main() {
     expect(find.text(L10n.t('memory_learned_empty')), findsOneWidget);
   });
 
+  for (final locale in MemoLocale.values) {
+    testWidgets('"for good" says that the daily copies may still hold it ($locale)', (
+      tester,
+    ) async {
+      L10n.setLocale(locale);
+      addTearDown(() => L10n.setLocale(MemoLocale.en));
+      final api = _Api();
+      await _pump(tester, api, ClearMemoryCard(stats: await api.getMemoryStats()));
+      final copies = find.textContaining(L10n.t('backup'));
+      expect(copies, findsNothing);
+
+      await tester.tap(find.byIcon(Icons.delete_sweep));
+      await tester.pumpAndSettle();
+      expect(copies, findsOneWidget);
+      await tester.tap(find.text(L10n.t('memory_clear_everything')));
+      await tester.pumpAndSettle();
+      expect(copies, findsOneWidget);
+    });
+  }
+
   testWidgets('clearing asks what, and twice before everything goes', (
     tester,
   ) async {

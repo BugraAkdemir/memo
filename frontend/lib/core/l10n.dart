@@ -1786,7 +1786,7 @@ class L10n {
         'Tüm bellek dosyalarını silmek istediğinizden emin misiniz?',
     'clear_memory_title': 'Hafızayı temizle',
     'clear_memory_confirm_ext':
-        'Bütün hafıza kalıcı olarak silinir, "Son Silinenler" de dahil. Bu geri alınamaz. Emin misin?',
+        'Bütün hafıza kalıcı olarak silinir, "Son Silinenler" de dahil. Bu geri alınamaz. Ayarlar › Yedekleme\'deki günlük kopyalarda hâlâ durabilir; son yedi kopya saklanır. Emin misin?',
     'delete_file': 'Dosyayı Sil',
     'memory_retrieval_settings': 'Gelişmiş Hatırlama Ayarları',
     'memory_advanced_hint':
@@ -1896,7 +1896,7 @@ class L10n {
     'memory_clear_history_desc': 'Bilgiler kalır. 30 gün geri getirilebilir.',
     'memory_clear_everything': 'Her şey, kalıcı olarak',
     'memory_clear_everything_desc':
-        'Bilgiler, projelerin hafızası ve hafıza notlarındaki kayıtlar da gider. Geri alınamaz.',
+        'Bilgiler, projelerin hafızası ve hafıza notlarındaki kayıtlar da gider. Geri alınamaz. Ayarlar › Yedekleme\'deki günlük kopyalarda hâlâ durabilirler.',
     'memory_cleared': 'Silindi.',
     'forget_title': '"\${words}" unutulsun mu?',
     'forget_hint':
@@ -1919,7 +1919,8 @@ class L10n {
     'memory_restored_success': '\${n} kayıt geri getirildi.',
     'memory_purge_btn': 'Tamamen sil',
     'memory_purge_title': 'Tamamen silinsin mi?',
-    'memory_purge_body': 'Bu kayıt hemen ve kalıcı olarak silinir. Geri alınamaz.',
+    'memory_purge_body':
+        'Bu kayıt hemen ve kalıcı olarak silinir. Geri alınamaz. Ayarlar › Yedekleme\'deki günlük kopyalarda hâlâ durabilir; son yedi kopya saklanır.',
     'memory_purged_success': '\${n} kayıt tamamen silindi.',
     'memory_conversation_title': 'Sohbet Geçmişi',
     'memory_conversation_hint':
@@ -5931,7 +5932,7 @@ class L10n {
     'clear_memory_confirm': 'Are you sure you want to delete all memory files?',
     'clear_memory_title': 'Clear memory',
     'clear_memory_confirm_ext':
-        'All memory is deleted for good, "Recently deleted" included. This cannot be undone. Are you sure?',
+        'All memory is deleted for good, "Recently deleted" included. This cannot be undone. The daily copies in Settings › Backup may still hold it; the last seven are kept. Are you sure?',
     'delete_file': 'Delete File',
     'memory_retrieval_settings': 'Advanced Retrieval Settings',
     'memory_advanced_hint':
@@ -6042,7 +6043,7 @@ class L10n {
     'memory_clear_history_desc': 'The facts stay. Can be restored for 30 days.',
     'memory_clear_everything': 'Everything, for good',
     'memory_clear_everything_desc':
-        'Facts, the memory of every project and the entries in the memory notes go too. Cannot be undone.',
+        'Facts, the memory of every project and the entries in the memory notes go too. Cannot be undone. The daily copies in Settings › Backup may still hold them.',
     'memory_cleared': 'Deleted.',
     'forget_title': 'Forget "\${words}"?',
     'forget_hint':
@@ -6065,7 +6066,8 @@ class L10n {
     'memory_restored_success': '\${n} entries restored.',
     'memory_purge_btn': 'Delete for good',
     'memory_purge_title': 'Delete for good?',
-    'memory_purge_body': 'This entry is removed right away and for good. This cannot be undone.',
+    'memory_purge_body':
+        'This entry is removed right away and for good. This cannot be undone. The daily copies in Settings › Backup may still hold it; the last seven are kept.',
     'memory_purged_success': '\${n} entries deleted for good.',
     'memory_conversation_title': 'Conversation History',
     'memory_conversation_hint':

@@ -92,6 +92,8 @@ void main() {
       await tester.tap(find.text(L10n.t('memory_purge_btn')));
       await tester.pumpAndSettle();
       expect(find.text(L10n.t('memory_purge_title')), findsOneWidget);
+      // "For good" is not the whole truth: Memo copies the data every day.
+      expect(find.textContaining(L10n.t('backup')), findsOneWidget);
       await tester.tap(find.text(L10n.t('memory_purge_btn')).last);
       await tester.pumpAndSettle();
       expect(api.items, isEmpty);

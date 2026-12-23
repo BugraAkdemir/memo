@@ -814,10 +814,10 @@ func (s *session) printToolLine(ev AgentEvent) {
 	switch ev.Type {
 	case "tool_error":
 		msg := ev.Error
-		if len(msg) > 120 {
-			msg = msg[:120] + "…"
+		if r := []rune(msg); len(r) > 120 {
+			msg = string(r[:120]) + "…"
 		}
-		fmt.Fprintln(s.out, red("  ✗ "+ev.Tool+what)+dim("  "+msg))
+		fmt.Fprintln(s.out, red("  ✗ "+ev.Tool+what)+dim("  "+visibleText(msg)))
 	case "permission_denied":
 		fmt.Fprintln(s.out, yellow("  ⊘ "+ev.Tool+what))
 	default:
@@ -850,7 +850,7 @@ func toolArgSummary(tool string, raw json.RawMessage) string {
 	}
 	for _, k := range keys {
 		if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-			one := strings.Join(strings.Fields(v), " ")
+			one := visibleText(strings.Join(strings.Fields(v), " "))
 			if r := []rune(one); len(r) > 120 {
 				one = string(r[:120]) + "…"
 			}
@@ -961,7 +961,7 @@ func (s *session) askPermission(ev AgentEvent) error {
 	if ev.DangerLevel == "dangerous" {
 		warnPrefix = t("danger_prefix")
 	}
-	fmt.Fprintln(s.out, "\n"+yellow(fmt.Sprintf(t("permission_ask"), warnPrefix, ev.Tool, describeToolCall(ev))))
+	fmt.Fprintln(s.out, "\n"+yellow(fmt.Sprintf(t("permission_ask"), warnPrefix, visibleText(ev.Tool), describeToolCall(ev))))
 
 	allowSession := ev.DangerLevel != "dangerous"
 	prompt := t("permission_prompt_simple")
@@ -980,33 +980,6 @@ func (s *session) askPermission(ev AgentEvent) error {
 		}
 	}
 	return s.client.SendPermission(s.ctx, ev.RequestID, policy)
-}
-
-// describeToolCall prefers the backend's own curated, human-readable
-// preview (ev.Preview — populated server-side for tools with a PreviewFn,
-// e.g. edit_file/insert_line/delete_lines, internal/agent/pipeline.go) over
-// a blind truncation of the raw tool-call JSON args. The raw JSON is
-// whatever the model itself emitted, in whatever key order it chose — for
-// a long "content" field ahead of "path", a flat character truncation can
-// end before the target path ever appears, so the user approves a write
-// without ever seeing which file it targets.
-func describeToolCall(ev AgentEvent) string {
-	if ev.Preview != "" {
-		return ev.Preview
-	}
-	return previewArgs(ev.Args)
-}
-
-func previewArgs(args json.RawMessage) string {
-	if len(args) == 0 {
-		return ""
-	}
-	const max = 120
-	s := string(args)
-	if len(s) > max {
-		return s[:max] + "..."
-	}
-	return s
 }
 
 // friendlyError rewrites the raw dial/transport errors a missing model

@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"memo/internal/apierr"
 	"memo/internal/cloudsync"
 	"memo/internal/config"
+	"memo/internal/models"
 	"memo/internal/sessions"
 )
 
@@ -34,7 +36,7 @@ func (a *App) ensureSyncManager() error {
 	}
 	clientID, clientSecret := a.resolveSyncCredentials()
 	if clientID == "" || clientSecret == "" {
-		return fmt.Errorf("cloud sync OAuth credentials missing (set MEMO_GOOGLE_CLIENT_ID and MEMO_GOOGLE_CLIENT_SECRET in app environment)")
+		return apierr.Newf(apierr.SyncNotConfigured, "cloud sync OAuth credentials missing (set MEMO_GOOGLE_CLIENT_ID and MEMO_GOOGLE_CLIENT_SECRET in app environment)")
 	}
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
@@ -84,7 +86,20 @@ func (a *App) wireSyncRestoreHooks(sm *cloudsync.Manager) {
 		return a.mood.Checkpoint(ctx)
 	}
 	sm.CheckpointTwinDB = a.checkpointTwin
-	sm.BeforeRestore = a.closeStoresForRestore
+	sm.BeforeRestore = func(files []string) error {
+		a.backupMu.Lock() // the daily copy may be reading these files
+		defer a.backupMu.Unlock()
+		// Same order as a restore from a file: copy what is here, then let go
+		// of the files that are about to be replaced.
+		if !a.restoreWithoutCopy.Swap(false) {
+			if err := a.snapshotPreImport(); err != nil {
+				return err
+			}
+		}
+		holdRestored(files)
+		a.closeStoresForRestore()
+		return nil
+	}
 	sm.AfterRestore = func() {
 		a.clientMu.RLock()
 		client := a.client
@@ -151,32 +166,59 @@ func (a *App) StartSyncAuth() (string, error) {
 	return url, nil
 }
 
-// TriggerSync forces an immediate backup upload.
-func (a *App) TriggerSync() {
+// readySyncManager returns the sync manager when nothing runs on it.
+func (a *App) readySyncManager() (*cloudsync.Manager, error) {
 	if err := a.ensureSyncManager(); err != nil {
-		a.emitEvent("sync:error", err.Error())
-		return
+		return nil, err
 	}
 	a.syncMu.RLock()
 	sm := a.syncManager
 	a.syncMu.RUnlock()
-	if sm != nil {
-		sm.TriggerNow()
+	if sm == nil {
+		return nil, apierr.Newf(apierr.SyncNotConfigured, "cloud sync is not set up")
 	}
+	if sm.Status().Op != "" {
+		return nil, apierr.Newf(apierr.SyncBusy, "a cloud backup or restore is already running")
+	}
+	return sm, nil
 }
 
-// PullSync downloads the latest cloud backup and restores local .gob files.
-func (a *App) PullSync() {
+// TriggerSync starts a backup upload in the background; SyncStatus tells how
+// it went.
+func (a *App) TriggerSync() error {
+	sm, err := a.readySyncManager()
+	if err != nil {
+		return err
+	}
+	sm.TriggerNow()
+	return nil
+}
+
+// PullSync starts restoring the latest cloud backup in the background;
+// SyncStatus tells how it went. withoutCopy is the person's decision to go on
+// although no copy of the current data can be made (see RestoreBackup).
+func (a *App) PullSync(withoutCopy bool) error {
+	sm, err := a.readySyncManager()
+	if err != nil {
+		return err
+	}
+	a.restoreWithoutCopy.Store(withoutCopy)
+	sm.TriggerPullNow()
+	return nil
+}
+
+// SyncStatus reports what the cloud backup does now and how it went last time.
+func (a *App) SyncStatus() models.SyncStatus {
 	if err := a.ensureSyncManager(); err != nil {
-		a.emitEvent("sync:error", err.Error())
-		return
+		return models.SyncStatus{}
 	}
 	a.syncMu.RLock()
 	sm := a.syncManager
 	a.syncMu.RUnlock()
-	if sm != nil {
-		sm.TriggerPullNow()
+	if sm == nil {
+		return models.SyncStatus{}
 	}
+	return sm.Status()
 }
 
 // SyncNow runs push then pull in background.

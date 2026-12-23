@@ -75,7 +75,7 @@ func TestGatewayLog_CapsAtCapacityAndKeepsNewest(t *testing.T) {
 
 func TestGatewayLog_RecordsErrors(t *testing.T) {
 	a := &App{}
-	a.RecordGatewayLog("gemini/gemini-2.0-flash", false, true, "what's the weather", "", "tool calling isn't supported yet for provider type \"gemini\"", 5*time.Millisecond)
+	a.RecordGatewayLog("gemini/gemini-2.0-flash", false, true, "what's the weather", "", "no enabled provider configured for type \"gemini\"", 5*time.Millisecond)
 
 	logs := a.GetGatewayLogs()
 	if logs[0].Error == "" {

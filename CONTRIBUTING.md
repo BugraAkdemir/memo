@@ -20,6 +20,12 @@ You need:
 - On Linux, for the desktop app: `ayatana-appindicator3-0.1` (or
   `appindicator3-0.1`) for the tray icon.
 
+The history is large and you do not need it: a shallow clone is enough.
+
+```bash
+git clone --depth 1 https://github.com/BugraAkdemir/memo.git && cd memo
+```
+
 Every Go build, run and test needs the `sqlite_fts5` tag. Without it FTS5 is
 silently missing and memory search falls back to vector-only, with no error
 ([docs/CGO_FLAGS.md](docs/CGO_FLAGS.md)).
@@ -45,7 +51,7 @@ cd frontend && flutter run -d linux     # or -d windows / -d macos / -d chrome
 ```
 
 `./memo` without `--headless` opens the terminal client (REPL) against the same
-backend.
+backend. `./memo doctor` says what is missing when something does not work.
 
 ### Trying things without a real model
 
@@ -107,8 +113,9 @@ House rules (details in AGENTS.md):
 ## Reporting bugs and security problems
 
 - Bugs and ideas: open a [GitHub issue](https://github.com/BugraAkdemir/memo/issues)
-  with the version (`/api/version` or the About screen), the platform, and what
-  you did, expected and saw.
+  with the version (`memo version` or the About screen), the platform, what
+  you did, expected and saw, and the
+  [log](docs/TROUBLESHOOTING.md#where-the-logs-are).
 - **Security problems: do not put details in a public issue.** Open an issue
   titled "Security contact request" with no details, and the maintainer will
   reply with a private channel.

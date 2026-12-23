@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -16,6 +18,11 @@ import (
 // runPrintMode, runChatListMode and runChatMemoryMode all need before they
 // can talk to the REST API. Extracted once these scripting flags grew to
 // three call sites doing the identical ~10 lines.
+//
+// The process counts as an attached client until it exits. A backend it
+// started therefore ends itself about 90 seconds after the last such command
+// (internal/app/clients.go) instead of staying in memory for good, and a
+// script that calls "memo -p" in a loop still finds it, model loaded.
 func ensureBackendRunning(port int) (*replcli.Client, error) {
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	client := replcli.NewClient(baseURL)
@@ -32,7 +39,48 @@ func ensureBackendRunning(port int) (*replcli.Client, error) {
 			return nil, fmt.Errorf("backend %d portunda ayağa kalkmadı (bkz. %s) / backend did not come up on port %d (see %s)", port, config.DataPath("backend.log"), port, config.DataPath("backend.log"))
 		}
 	}
+	client.StayAttached(context.Background())
 	return client, nil
+}
+
+// pipedTextWait is how long "memo -p" waits for the first byte of piped text.
+// A pipe nobody writes to and nobody closes (cron, ssh without a terminal)
+// must not hold it up for good.
+const pipedTextWait = 3 * time.Second
+
+// maxPipedText is the most text taken from stdin. More than this does not fit
+// any model's context anyway.
+const maxPipedText = 1 << 20
+
+// readPipedText returns what was piped or redirected into the command, "" for
+// a terminal and for /dev/null.
+func readPipedText(f *os.File, wait time.Duration) (string, error) {
+	info, err := f.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice != 0 {
+		return "", nil
+	}
+	r := bufio.NewReader(f)
+	first := make(chan error, 1)
+	go func() {
+		_, err := r.Peek(1)
+		first <- err
+	}()
+	select {
+	case err := <-first:
+		if err != nil {
+			return "", nil // closed without a word
+		}
+	case <-time.After(wait):
+		return "", nil
+	}
+	data, err := io.ReadAll(io.LimitReader(r, maxPipedText+1))
+	if err != nil {
+		return "", fmt.Errorf("girdi okunamadı / could not read the input: %w", err)
+	}
+	if len(data) > maxPipedText {
+		return "", fmt.Errorf("girdi çok uzun, en çok %d KB / the input is too long, at most %d KB", maxPipedText/1024, maxPipedText/1024)
+	}
+	return string(data), nil
 }
 
 // runChatListMode implements `memo -chat <id> -list` — prints an existing

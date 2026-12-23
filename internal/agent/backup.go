@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"memo/internal/agent/tools"
+	"memo/internal/fileutil"
 	"memo/internal/logx"
 	"os"
 	"path/filepath"
@@ -203,6 +204,9 @@ func (bm *BackupManager) saveHistoryLocked() error {
 		bm.history = bm.history[len(bm.history)-bm.maxEntries:]
 	}
 
+	if fileutil.Held(bm.historyFile) {
+		return nil
+	}
 	data, err := json.MarshalIndent(bm.history, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal backup history: %w", err)

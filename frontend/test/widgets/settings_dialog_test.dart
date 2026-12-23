@@ -159,6 +159,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('search looks inside the pages, says why and opens the right section',
+      (tester) async {
+    await _pumpSettingsDialog(tester); // Turkish
+    await tester.enterText(find.byType(TextField), 'hafıza');
+    await tester.pump();
+    expect(
+      find.descendant(of: _railList, matching: find.text(L10n.t('memory'))),
+      findsOneWidget,
+      reason: 'the page is called Bellek, people type hafıza',
+    );
+
+    await tester.enterText(find.byType(TextField), L10n.t('agent_mode_section'));
+    await tester.pump();
+    final hit = find.descendant(
+      of: _railList,
+      matching: find.text(
+        L10n.t('settings_search_match', {'what': L10n.t('agent_mode_section')}),
+      ),
+    );
+    expect(hit, findsOneWidget);
+    await tester.tap(hit);
+    await tester.pump();
+    expect(find.text(L10n.t('memory_section')), findsOneWidget,
+        reason: 'the Features section is open, not the first one');
+    expect(tester.takeException(), isNull);
+  });
+
   // The "stays overflow-free" test above only asserts no RenderFlex
   // assertion fired, which doesn't distinguish this bug from correct
   // behavior — Scaffold silently clips an oversized Dialog child rather
@@ -236,6 +263,24 @@ void main() {
     await tester.enterText(find.byType(TextField), L10n.t('mail_autonomy_tab'));
     await tester.pump();
     expect(find.descendant(of: _railList, matching:find.text(L10n.t('mail_autonomy_tab'))), findsNothing);
+  });
+
+  testWidgets('settings that count for everybody are hidden from an account that may only chat',
+      (tester) async {
+    await _pumpSettingsDialog(tester, initialPrefs: {
+      'memo_session_role': 'user',
+      'memo_session_permissions': '{}',
+    });
+    for (final key in [
+      'system_prompt', 'incognito_prompt', 'tab_mood', 'tab_learning',
+      'tab_orchestra', 'backup', 'tab_taskloop', 'tab_agent_permissions',
+    ]) {
+      await tester.enterText(find.byType(TextField), L10n.t(key));
+      await tester.pump();
+      expect(find.descendant(of: _railList, matching: find.text(L10n.t(key))),
+          findsNothing, reason: key);
+    }
+    expect(tester.takeException(), isNull);
   });
 
   // Subscriptions replaced the Beta-gated Gemini tab in the same rail slot: it

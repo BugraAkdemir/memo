@@ -27,7 +27,7 @@ func runModelCommand(args []string) int {
 	fs := flag.NewFlagSet("model "+verb, flag.ContinueOnError)
 	fs.Usage = printModelUsage
 	port := fs.Int("port", 8090, "Backend port")
-	token := fs.String("token", "", "Device or session token — required if the backend was started with --lan")
+	token := fs.String("token", "", tokenFlagHelp)
 	size := fs.Int64("size", 0, "download: expected file size in bytes (memo model files <repo> reports it) — only used to show a percentage, the download itself works without it")
 	ctxSize := fs.Int("ctx", 0, "start: context size, 0 = backend default")
 	modelPort := fs.Int("model-port", 0, "start: port for the llama.cpp server, 0 = auto")
@@ -102,10 +102,10 @@ func printModelUsage() {
   memo model start-embedding <path> [--gpu N]
 
 her komut / every command: [--port N] [--token T]
-  --lan ile başlatılmış bir backend her istekte kimlik ister — o zaman
-  --token (mevcut bir cihaz/oturum token'ı) gerekir.
-  a backend started with --lan requires a credential on every request —
-  pass --token (an existing device/session token) in that case.
+  --token yalnızca istek bir proxy, tünel ya da konteynerden geçiyorsa
+  gerekir; Memo'nun çalıştığı bilgisayarda gerekmez.
+  --token is only needed when the request passes a proxy, a tunnel or a
+  container; on the computer Memo runs on it is not.
 
 örnek akış / example flow:
   memo model search nomic-embed-text

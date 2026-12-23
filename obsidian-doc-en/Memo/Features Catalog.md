@@ -189,7 +189,7 @@ See [[Telegram Integration]].
 | Feature | Status |
 |---------|--------|
 | ngrok tunnel | ✅ |
-| Tailscale tunnel | ✅ — graduated out of Beta (v3.3.4): one-click login (no auth key needed), Funnel on by default, auto-reconnect |
+| Tailscale tunnel | ✅ — graduated out of Beta (v3.3.4): one-click login (no auth key needed), private by default (Funnel, the public address, is a choice since v5.3), auto-reconnect |
 | Token auth (`X-Memo-Token`) — now required on remote access | ✅ (v3.3.3 security fix) |
 | Multi-account, admin/user roles | ✅ (v3.5.5, Faz 5.1) — Settings → Accounts or `memo remote add-account` |
 | Granular per-account permissions (7 checkboxes) | ✅ (v3.9.0, Faz 5.1.1) — enforced server-side, not just hidden in the UI |

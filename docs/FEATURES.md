@@ -43,9 +43,10 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 ### Remote Access & Self-Hosting
 - **Four Auth Modes**: `none` (explicitly opt-in, loudly warned about), `token` (per-device tokens, the default), `password` (username + argon2id-hashed password, short-lived signed session), or `token+password` (either satisfies — OR logic). Selectable per-server in Settings → Remote Access or via the `memo remote set-mode` CLI command.
 - **Per-Device Tokens**: Every paired device (phone, laptop, a second desktop) gets its own token, shown once at creation and only ever stored hashed — revoke one device without rotating everyone else's. Managed from Settings, or `memo remote list-devices`/`add-device`/`revoke-device` over SSH.
+- **Use Memo on Your Phone**: Settings → Remote Access → "Use Memo on your phone" asks once, opens Memo to the home network and shows a QR code. Scanned with the phone's camera it opens Memo in the browser, already signed in; the phone app takes the same link pasted into its address field.
 - **Brute-Force Protection**: Password-mode logins are rate-limited independently of the general API rate limiter — a handful of free attempts, then exponential backoff.
 - **ngrok Tunnel**: Built-in ngrok integration for accessing your Memo backend from anywhere. Auto-download, tunnel management, configurable domain and region.
-- **Tailscale (out of Beta)**: One-click login (no auth key to paste), Funnel on by default, auto-reconnect after a dropped connection — available directly in Settings → Remote Access, desktop and mobile.
+- **Tailscale (out of Beta)**: One-click login (no auth key to paste), private by default (Funnel, the public address, is a choice since v5.3), auto-reconnect after a dropped connection — available directly in Settings → Remote Access, desktop and mobile.
 - **Self-Hosted Server Mode**: Run just the headless backend — no desktop app — on a Raspberry Pi, home server, or VPS, managed entirely over SSH via the `memo` CLI (`memo service install` for a systemd --user service, `memo config get/set` for config.yaml, `memo remote` for auth/devices). Native installer (`get-memo-server.sh`) or a multi-arch (amd64+arm64) Docker/CasaOS image. See [Self-Hosting](SELF_HOSTED.md).
 - **Multi-Account, Admin/User Roles**: A shared self-hosted server can host more than one login — an admin plus any number of user accounts, each with their own password. Managed from Settings → Accounts or `memo remote list-accounts`/`add-account`/`delete-account` over SSH.
 - **Granular Per-Account Permissions**: Seven independent toggles per account (Models, Memory, Agent, Calendar, WhatsApp, Telegram, Routines) — an admin can, say, let a user chat and use Agent tools while hiding the Model Store/API Providers tabs and blocking memory writes entirely. Enforced on the backend (not just hidden in the UI), checkbox UI in Settings → Accounts.
@@ -67,9 +68,10 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - **Pictures are ciphertext on disk (v4.6.0)**: every image you send Memo (`data/images`) and every image Memo draws (`data/generated-images`) is sealed with XChaCha20-Poly1305 under a fresh per-file key (HKDF-SHA256 over a master secret and a random salt, random 192-bit nonce, authenticated), mode 0600. The master secret is deliberately **not** in the data folder — by default it is `~/.config/Memo/image.key` (`%AppData%\Memo`, `~/Library/Application Support/Memo`), so copying, backing up or syncing the data folder does not carry the key; `MEMO_IMAGE_KEY` replaces the file with a passphrase supplied from outside (scrypt-stretched). A run with `MEMO_DATA_DIR` set (container volume, portable, tests) keeps the key beside the data so a discarded config folder cannot lock every picture. Pictures from before v4.6.0 are sealed once at startup; the app serves them decrypted, so nothing in the UI changed. **Not covered, by nature:** a picture while it is open in memory, and the copy a model provider, Telegram or WhatsApp receives when it is sent there. Backups do not include the picture folders (or the image key).
 
 ### Backup & Restore (.memo)
+- **Daily copies on this computer**: once a day Memo copies your data (what an export without models holds) into `data/backups` and keeps the last seven. A day without changes and a nearly full disk are skipped. Settings → Backup lists them with "Go back to this" and has the switch (on by default). They do not survive a broken disk: export a file or use Drive for that.
 - **Full Export**: `GET /api/export` — zip archive of sessions, config, providers, orchestra, memory, WhatsApp data, **plus calendar events, learned habits, routines, task lists, agent tool permissions, installed skills, and `machine.key`** (previously missing — without `machine.key`, a restored backup left every provider API key permanently undecryptable). Models excluded by default (own toggle).
 - **Full Import**: `POST /api/import` — restore from .memo zip. Optional model inclusion.
-- **Wipe All Data**: `POST /api/wipe` — double-confirmation dialog, config file persists. Now reliably closes every internal database (memory, stats, calendar, mood, WhatsApp) before removing files, fixing a Windows-only failure.
+- **Wipe All Data**: `POST /api/wipe` — double-confirmation dialog. Settings go too: names, prompts, passwords, tokens and client secrets are removed from `config.yaml`, remote access is closed and the Tailscale identity deleted (since 5.3.0). Downloaded models and engines stay, and so do ports, engine choice and language. Reliably closes every internal database (memory, stats, calendar, mood, WhatsApp) before removing files, fixing a Windows-only failure.
 
 ### Memo on a Phone
 - **One client, built for mobile**: the same Flutter app as the desktop build (`frontend/`), with Android and iOS targets — not a separate, smaller companion project. The standalone `mobile/` client it replaces was retired in 2026-09.
@@ -359,9 +361,18 @@ Multiple AI models collaborate as a team:
 
 ### Developer API Gateway (Sidebar → Developer)
 - Two local endpoints: an **Anthropic-compatible** one (so tools like **Claude Code**, via `ANTHROPIC_BASE_URL`, can run against Memo) and an **OpenAI-compatible** sibling (`GET /v1/models`, `POST /v1/chat/completions`), both pointed at Memo's local model or any configured provider/key.
-- Model selection via a `type/model-id` format (`local/qwen2.5`, `openai/gpt-4o`, ...). Full agentic tool calling for openai/custom/local/groq/openrouter/grok/opencode-zen/opencode-go providers.
+- Model selection via a `type/model-id` format (`local/qwen2.5`, `openai/gpt-4o`, ...). Full agentic tool calling with every API provider, Claude, Gemini and Ollama included.
 - **"Require API Key" now enforced on both gateways for any non-loopback caller** (v4.5.0 security fix) — previously, with remote access on and the key requirement left off, the OpenAI-compatible pair could be reached by anything else able to reach the port, no credential at all.
+- The API key is always shown in the settings card: other devices always need it, the switch only adds programs on Memo's own computer.
+- **Connect Claude Code with one switch**: pick the model first, then connect. While Memo is closed, the `claude` command uses its own settings again.
 - Optional memory integration, live request log.
+
+### Terminal (`memo`)
+- `memo` opens a coding chat in the current folder; `/help` lists its commands. It speaks the language chosen in Memo, otherwise the system's (`memo --lang tr|en`, `/lang`).
+- **Before the agent runs something you see all of it**: the whole command or path, with hidden control characters made visible.
+- `/model-download` finds a model on Hugging Face and downloads it, so a server needs no desktop app for its first model.
+- `memo -p "question"` answers once and ends, for scripts: exit code 0 only when an answer came, and piped text is added to the question (`memo -p "summarise" < notes.txt`).
+- `memo doctor` checks the backend, engine, models, the provider's key, memory, disk and ports, and says what to do about each problem. `memo help` lists every command.
 
 ### Connect your agents: MCP server (Sidebar → Developer → Connect your agents)
 - One press (or `memo mcp setup`) connects Claude Code, Codex, Antigravity, Cursor, VS Code, Gemini CLI, Windsurf, opencode and Zed; any other MCP client by hand. They use Memo's memory (project-isolated), calendar, free web search, skills (as prompts) and — opt-in — mail, messages, media and `ask_memo`. One token per agent, this computer only, off until you connect one.

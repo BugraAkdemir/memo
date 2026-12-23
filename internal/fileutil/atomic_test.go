@@ -137,3 +137,35 @@ func TestCopyFileUsesGivenPerm(t *testing.T) {
 		t.Errorf("mode = %o, want 0600", info.Mode()&os.ModePerm)
 	}
 }
+
+// TestHoldWrites: after a restore the files on disk are newer than what the
+// running app remembers, so its saves must not reach them.
+func TestHoldWrites(t *testing.T) {
+	t.Cleanup(ReleaseWrites)
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "routines")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(dir, "config.yaml")
+	inside := filepath.Join(sub, "one.json")
+	other := filepath.Join(dir, "config.yaml.other")
+	for _, f := range []string{restored, inside, other} {
+		if err := AtomicWrite(f, []byte("restored"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	HoldWrites(restored, sub)
+	for f, want := range map[string]string{restored: "restored", inside: "restored", other: "old memory"} {
+		if err := AtomicWrite(f, []byte("old memory"), 0o600); err != nil {
+			t.Errorf("AtomicWrite(%s) = %v, want a silent skip", f, err)
+		}
+		if got, _ := os.ReadFile(f); string(got) != want {
+			t.Errorf("%s holds %q, want %q", filepath.Base(f), got, want)
+		}
+	}
+	ReleaseWrites()
+	if Held(restored) {
+		t.Error("still held after the release")
+	}
+}

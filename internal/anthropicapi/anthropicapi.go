@@ -11,14 +11,7 @@
 //
 // Tool calling (tool_use/tool_result blocks, the "tools" field) is
 // translated to/from Memo's internal OpenAI-shaped provider.ToolDefinition/
-// ToolCall — but only for backends that already support it there: every
-// provider type built on top of internal/provider's shared openAIProvider
-// (openai, custom, local llama.cpp, groq, openrouter, grok, opencode-zen,
-// opencode-go). gemini/claude/ollama's provider implementations don't
-// implement Tools/ToolCalls at all yet (a pre-existing gap, not introduced
-// here) — internal/app's dev gateway rejects a tools-bearing request routed
-// to one of those with a clear error rather than silently dropping the
-// tools.
+// ToolCall; each provider translates that to its own vendor's format.
 package anthropicapi
 
 import (

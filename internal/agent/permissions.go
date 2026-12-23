@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"memo/internal/agent/tools"
+	"memo/internal/fileutil"
 	"memo/internal/logx"
 	"memo/internal/project"
 	"os"
@@ -364,6 +365,9 @@ func (pm *PermissionManager) saveLocked() {
 		return
 	}
 
+	if fileutil.Held(pm.filePath) {
+		return
+	}
 	dir := filepath.Dir(pm.filePath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		logx.Printf("AGENT: failed to create permissions dir: %v", err)

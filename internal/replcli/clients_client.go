@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"memo/internal/logx"
 )
 
 // clientHeartbeatInterval matches the cadence internal/app/clients.go's
@@ -25,6 +27,18 @@ func heartbeatLoop(ctx context.Context, client *Client, clientID string) {
 			_ = client.HeartbeatClient(ctx, clientID)
 		}
 	}
+}
+
+// StayAttached registers this process with the backend and keeps the
+// registration alive until ctx ends or the process does. There is no goodbye:
+// a backend nobody else needs notices the silence and ends itself. Best
+// effort, an older backend simply has no such list.
+func (c *Client) StayAttached(ctx context.Context) {
+	id, err := c.RegisterClient(ctx)
+	if err != nil || id == "" {
+		return
+	}
+	logx.GoRecover("replcli.StayAttached", func() { heartbeatLoop(ctx, c, id) })
 }
 
 // RegisterClient attaches this CLI session to the backend's client registry

@@ -46,12 +46,8 @@ own `get-memo.sh` / `get-memo-beta.sh` split:
 
 The Linux x86_64 **AppImage** follows the same two channels but is a direct download, not something these scripts install: `memo.AppImage` (stable, updated on a tag push) and `memo_beta.AppImage` (every push to `main`), both under `data.memocpp.com`. The ARM64 build has no AppImage yet.
 
-This isn't a documentation detail — it changes which one you actually want.
-Self-hosting-specific work (Docker/ARM CI, this four-mode auth system, the
-`memo config`/`memo remote`/`memo service` commands) lands on `main` first
-and only reaches a tagged release later. If a feature is described here but
-`get-memo-server.sh` doesn't seem to have it yet, `get-memo-server-beta.sh`
-almost certainly does — it's rebuilt on every single push. Re-running either
+Take the stable one: everything on this page is in it. The beta is for trying
+a change before it is released; it is rebuilt on every push. Re-running either
 script later updates an existing install in place the same way; switching
 from stable to beta (or back) is just running the other script once.
 
@@ -71,13 +67,16 @@ layout, and CasaOS-specific notes.
 ## 2. Securing it: auth modes
 
 A server bound only to `127.0.0.1` (the desktop app's own local backend)
-never requires a credential — that's unchanged. The moment it's reachable
+never requires a credential from programs on that computer. A request passed
+on by a tunnel or your own reverse proxy is not one of those: since 5.3.0 it
+needs a credential even when Memo listens on `127.0.0.1` only (if your proxy
+already asks for a login, choose `none` below). The moment it's reachable
 from the network (`--lan`, Docker's port mapping, Tailscale, ngrok), one of
 four auth modes applies:
 
 | Mode | What it checks | When to use it |
 |---|---|---|
-| `none` | Nothing — anyone who can reach the port gets in | Never on a real network. A visible warning is shown everywhere (Settings, `--lan` startup log, `memo remote status`) whenever this is active on an exposed listener. |
+| `none` | Nothing — anyone who can reach the port gets in | Never on a real network. A visible warning is shown everywhere (Settings, `--lan` startup log, `memo remote status`) whenever this is active on an exposed listener. Memo's own Tailscale and ngrok tunnels refuse to start in this mode. |
 | `token` (default) | A per-device token | The default and simplest option — pair each device once, revoke individually if one is lost. |
 | `password` | Username + password (argon2id-hashed), a short-lived signed session token per login | When you'd rather type a password than copy a token to each device. |
 | `token_password` | Either a valid device token **or** a valid session — either satisfies | Want both options available at once (e.g. tokens for your own devices, a password for occasional access from somewhere else). |
@@ -94,6 +93,11 @@ memo remote list-devices
 memo remote add-device "My Phone"      # prints its token once — copy it now
 memo remote revoke-device <id>
 ```
+
+These commands need no token on the server itself, whatever the mode is:
+`memo remote add-device` is the way to a first token. Pass `--token` only when
+the request goes through a container, a proxy or a tunnel (with Docker, run
+them inside: `docker exec memo /app/memo remote add-device "My Phone"`).
 
 On top of that, `password`/`token_password` modes support a real **multi-account
 model**: an admin account plus any number of user accounts, each with its
@@ -115,24 +119,17 @@ permissions granted; pass `--perm` to turn specific ones on. Omit
 `--password` to be prompted for it interactively (hidden input) instead of
 putting it in shell history.
 
-> **Bootstrapping the very first token:** once bound to `0.0.0.0`
-> (`--lan`), the API requires a credential on *every* request — including
-> `memo remote` calls run locally, over SSH, on the server itself. The
-> auth gate only checks the listener's bind address, not where the caller
-> is. So the device token auto-generated on first `--lan` enable can't be
-> read back with `memo remote status` (that call itself would 401,
-> credential-less). It's only ever printed to the backend's own process
-> log — under `memo service install`, that means the systemd journal, not
-> your terminal:
-> ```bash
-> journalctl --user -u memo.service --no-pager | grep -i token
-> ```
-> `memo remote status`/`list-devices`/etc. also print this same hint
-> automatically when they hit a 401, so this isn't something you have to
-> remember — just easier to know up front. Setting a password instead
-> (`memo remote set-mode password ...`) sidesteps the whole bootstrap
-> problem, since you choose the credential yourself rather than reading
-> one back.
+> **The first account:** open `http://<server>:8090` in a browser or enter
+> the address in the phone app, and create your account there. Memo asks for a
+> **setup code**, so that nobody else on your network can be first. The
+> installer prints it, `memo remote status` shows it over SSH, and it is in the
+> log of the service (`journalctl --user -u memo.service | grep "setup code"`)
+> or of the container (`docker logs memo`). It changes with every restart and
+> is gone once the account exists. On the computer Memo runs on no code is
+> needed.
+
+A new password needs at least 10 characters; passwords from before 5.3.0 keep
+working.
 
 ---
 
@@ -163,10 +160,15 @@ server:
 
 ```bash
 memo config get llama.port           # read any config.yaml key
-memo config set llama.ctx_size 8192  # write one — takes effect on restart
+memo config set llama.ctx_size 8192  # write one, also while Memo is running
 memo remote status                   # auth mode, addresses, warnings
 memo service status                  # is it running?
+memo doctor                          # is everything there, and what to do if not
 ```
+
+`memo config set` hands the change to the running Memo (another port:
+`--port`), so it is not lost. A model that is already loaded keeps its old
+settings until it is started again; `memo service restart` applies everything.
 
 `memo config` deliberately refuses anything under `remote_access.*` — that
 section has its own commands above, because a few of its fields (the
@@ -192,7 +194,7 @@ in 2026-09). Whichever one you use, it points at the server the same three ways:
 | Mode | How it works | Best for |
 |------|-------------|----------|
 | **Local (LAN)** | Direct `ip:port` — `:8090` is filled in for you when you omit it | Home/office, same network |
-| **Tailscale** | A fixed `*.ts.net` address from the backend's embedded tsnet tunnel, entered once. Recognised by name: it gets `https://` and no port, since Funnel serves over standard 443 | Anywhere, with no re-pairing — the backend self-heals a dropped tunnel |
+| **Tailscale** | A fixed `*.ts.net` address from the backend's embedded tsnet tunnel, entered once. By default only your own Tailscale devices reach it, at `http://<name>.ts.net:8090`: enter it exactly as Memo shows it. With "Anyone who knows the address" (Funnel) it is `https://<name>.ts.net` on the public internet, and the sign-in is what protects it | Anywhere, with no re-pairing — the backend self-heals a dropped tunnel |
 | **ngrok** | The tunnel URL the backend's ngrok integration reports | Anywhere, without setting Tailscale up |
 
 An `X-Memo-Token` header is sent with every request when an access token is
@@ -209,18 +211,20 @@ to — see [Memo on your phone](../obsidian-doc-en/Memo/Mobile%20App.md).
   reverse proxy, or Memo's built-in Tailscale/ngrok tunnels (both already
   encrypt the transport for you, no extra setup).
 - **`memo service` is Linux-only** (systemd). No launchd unit for macOS yet.
-- **No tunnel management from the CLI yet** — Tailscale/ngrok start/stop is
-  still Settings-only; `memo remote`/`memo config`/`memo service` cover
-  auth, config, and process lifecycle, not tunnels.
+- **Tailscale is switched in Settings only.** An ngrok tunnel can be opened
+  from the terminal chat with `/remote`; everything is closed again with the
+  one button in Settings › Remote access.
 - **Accounts share one backend, not isolated data.** Multiple accounts on
   one server get their own login and their own permission toggles, but
   memory/chat history/models are still one shared store — this is
   permission-gating, not per-user data isolation. Real per-user isolation
   is a separate, not-yet-started roadmap item.
-- **Agent permission is a single global flag.** Denying the `agent`
-  permission on a user account turns off Agent mode entirely for that
-  account; it can't yet scope down to individual tools (e.g. allow
-  `web_search` but not `run_command`).
+- **Agent permission is one switch per account.** Without the `agent`
+  permission an account gets no agent tools, cannot start Self-Driving lists
+  and cannot answer approval questions, also inside somebody else's project
+  chat; it can't yet scope down to individual tools (e.g. allow `write_file`
+  but not `run_command`). Settings that count for everybody (system prompt,
+  skills, Orchestra, web search) are changed by an admin only.
 
 ---
 

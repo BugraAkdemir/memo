@@ -41,7 +41,7 @@ class LocalModelsNotifier extends AsyncNotifier<List<LocalModel>> {
     } catch (e) {
       debugPrint('models: deleteModel error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Model silinemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_model_delete', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }

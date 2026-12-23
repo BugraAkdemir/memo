@@ -1,15 +1,19 @@
 package replcli
 
+import (
+	"os"
+	"strings"
+)
+
 // t returns the localized template for key in the CLI's active language —
 // mirroring the GUI's language choice (frontend/lib/core/l10n.dart's
 // MemoLocale, synced backend-side via Identity.UILanguage). Templates keep
 // Go's fmt verbs (%s, %v, %d, %q) rather than l10n.dart's ${arg} style,
 // since every call site already builds its output with
 // fmt.Sprintf/Fprintf/Errorf and there's no reason to duplicate that
-// machinery here. A key missing from the active language falls back to
-// Turkish, then to the raw key itself — the same fallback order l10n.dart
-// uses, so an unfinished translation degrades to *something* readable
-// instead of a blank line.
+// machinery here. A key missing from the active language falls back to the
+// other one, then to the raw key itself, so an unfinished translation
+// degrades to *something* readable instead of a blank line.
 //
 // Every tr/en pair below was written to share the same argument order and
 // count, even where that reads a little less idiomatically in English —
@@ -17,33 +21,95 @@ package replcli
 // indexed-verb convention (l10n.dart doesn't either), so reordering
 // arguments per language isn't an option without inventing one.
 func t(key string) string {
-	if activeLang == "en" {
-		if v, ok := en[key]; ok {
-			return v
-		}
+	first, second := en, tr
+	if activeLang == "tr" {
+		first, second = tr, en
 	}
-	if v, ok := tr[key]; ok {
+	if v, ok := first[key]; ok {
+		return v
+	}
+	if v, ok := second[key]; ok {
 		return v
 	}
 	return key
 }
 
-// activeLang is "tr" or "en", set once at Run() startup via SetLanguage
-// (best-effort fetch of the backend's Identity.UILanguage). Defaults to
-// "tr" — this codebase's existing convention (see AGENTS.md's "Turkish +
-// English mixed user-facing text is intentional" note) — so an
-// unreachable/older backend or an unset setting changes nothing for anyone
-// who has never touched the GUI's language toggle.
-var activeLang = "tr"
+// activeLang is "tr" or "en", set via SetLanguage once the language is known
+// (see ResolveLanguage). English until then, like the app and the backend's
+// own App.t: the terminal used to start in Turkish for everybody whose
+// backend had no language recorded, which is every install where nobody ever
+// touched the app's language switch.
+var activeLang = "en"
 
 // SetLanguage sets the CLI's active language for every t() call for the
-// rest of the process. Anything other than exactly "en" is treated as "tr".
+// rest of the process. Turkish is exactly "tr", anything else is English.
 func SetLanguage(lang string) {
-	if lang == "en" {
-		activeLang = "en"
+	if lang == "tr" {
+		activeLang = "tr"
 		return
 	}
-	activeLang = "tr"
+	activeLang = "en"
+}
+
+// Pick returns the text in the active language, for the few places outside
+// this package's table (memo doctor).
+func Pick(turkish, english string) string {
+	if activeLang == "tr" {
+		return turkish
+	}
+	return english
+}
+
+// langOverride is what `memo --lang` asked for, "" without the flag. It wins
+// over the language recorded in Memo, for this process only.
+var langOverride string
+
+// SetLanguageOverride applies --lang. It reports whether lang is a language
+// Memo speaks; an unknown one changes nothing.
+func SetLanguageOverride(lang string) bool {
+	code := parseLanguage(lang)
+	if code == "" {
+		return false
+	}
+	langOverride = code
+	SetLanguage(code)
+	return true
+}
+
+// ResolveLanguage picks the terminal's language, given the one recorded in
+// Memo ("" when nobody chose one yet): --lang, then that choice, then the
+// system's language, then English.
+func ResolveLanguage(saved string) string {
+	for _, candidate := range []string{langOverride, saved, systemLocale()} {
+		if code := parseLanguage(candidate); code != "" {
+			return code
+		}
+	}
+	return "en"
+}
+
+// parseLanguage reads "tr", "en" or a locale such as "tr_TR.UTF-8", and
+// returns "" for a language Memo has no texts in.
+func parseLanguage(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if i := strings.IndexAny(s, "_-.@"); i > 0 {
+		s = s[:i]
+	}
+	if s == "tr" || s == "en" {
+		return s
+	}
+	return ""
+}
+
+// systemLocale is the computer's language setting: the POSIX variables, first
+// one set wins as POSIX has it, then whatever the platform offers besides.
+func systemLocale() string {
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return platformLocale()
 }
 
 var tr = map[string]string{
@@ -64,6 +130,7 @@ var tr = map[string]string{
 	"tool_denied":               "✗ %s reddedildi",
 	"danger_prefix":             "🛑 TEHLİKELİ",
 	"permission_ask":            "%s %s bu işlemi yapmak istiyor: %s",
+	"args_hidden_chars":         "… (%d karakter daha var, burada gösterilmiyor)",
 	"permission_prompt_simple":  "İzin ver mi? [y/n] ",
 	"permission_prompt_session": "İzin ver mi? [y = bir kere, a = bu oturum boyunca, n = hayır] ",
 	"permission_always_command": "k = bu komuta bu projede hep izin ver (Ayarlar > Ajan İzinleri'nden kaldırılır)",
@@ -95,7 +162,7 @@ var tr = map[string]string{
 	"cmd_models_hint":           "modelleri ve sağlayıcıları listele",
 	"cmd_model_hint":            "bir sohbet modeli seç ve başlat",
 	"cmd_embedding_hint":        "bir embedding modeli seç ve başlat",
-	"cmd_model_download_hint":   "model indirmek için masaüstü uygulamasını aç",
+	"cmd_model_download_hint":   "Hugging Face'te model ara ve indir",
 	"cmd_connect_hint":          "harici bir API sağlayıcısına bağlan",
 	"cmd_disconnect_hint":       "aktif harici/CLI sağlayıcıyı bırak, yerel modele dön",
 	"cmd_web_hint":              "web araçlarını bu oturum için aç/kapat/durumunu göster",
@@ -110,6 +177,7 @@ var tr = map[string]string{
 	"cmd_remote_hint":           "ngrok ile uzak erişim tüneli aç",
 	"cmd_update_hint":           "Memo'yu en son sürüme güncelle",
 	"cmd_theme_hint":            "arayüz temasını değiştir/seç",
+	"cmd_lang_hint":             "Memo'nun dilini değiştir (Türkçe/İngilizce)",
 	"cmd_exit_hint":             "çık",
 	"status_bar_text":           "/ komutlar  ·  @ dosya  ·  Esc durdur  ·  Ctrl+D çık",
 	"auto_permission_status_on": "⏵⏵ otomatik onay açık (kapatmak için Shift+Tab)",
@@ -122,6 +190,11 @@ var tr = map[string]string{
 	"theme_current":             "Mevcut tema: %s (değiştirmek için: /theme, veya /theme default|claude-code)",
 	"theme_unknown":             "Bilinmeyen tema: %s (default veya claude-code yaz)",
 	"theme_switched":            "✓ Tema değiştirildi: %s",
+	"menu_title_lang":           "Dil Seç",
+	"lang_current":              "Memo Türkçe konuşuyor. Değiştirmek için: /lang en",
+	"lang_unknown":              "Bu dil yok: %s. /lang tr ya da /lang en yaz.",
+	"lang_switched":             "✓ Memo artık Türkçe. WhatsApp ve Telegram yanıtları da öyle.",
+	"lang_save_failed":          "Dil bu oturumda değişti ama kaydedilemedi: %v",
 	"ctrl_c_again_to_exit":      "çıkmak için tekrar Ctrl+C",
 	"dropdown_hint_slash":       "↑↓ gezin · Tab tamamla · Enter çalıştır · Esc kapat",
 	"dropdown_hint_at":          "↑↓ gezin · Tab/Enter seç · Esc kapat",
@@ -164,6 +237,9 @@ var tr = map[string]string{
 	"unknown_command":                "Bilinmeyen komut: %s (yardım için /help yaz)",
 	"menu_title_commands":            "Komutlar ve skiller",
 	"connect_usage":                  "Kullanım: /connect <base_url> <api_key> <model>",
+	"connect_ask_url":                "API adresi (ör. https://api.openai.com/v1): ",
+	"connect_ask_key":                "API anahtarı (gizli; yerel sunucuda boş bırak): ",
+	"connect_ask_model":              "Model adı: ",
 	"remote_status_failed":           "Uzak erişim durumu alınamadı: %v",
 	"ngrok_already_running":          "✓ ngrok zaten çalışıyor: %s",
 	"ngrok_token_needed":             "ngrok authtoken gerekiyor (dashboard.ngrok.com hesabından alabilirsin).",
@@ -238,13 +314,31 @@ var tr = map[string]string{
 	"gui_not_found":                  "GUI bulunamadı (%s) — bu kurulum GUI içermiyor olabilir.",
 	"gui_start_failed":               "GUI başlatılamadı: %v",
 	"gui_started":                    "✓ GUI başlatıldı (arka planda çalışıyor).",
-	"model_download_moved":           "Model indirme artık masaüstü uygulamasından (Modeller sekmesi) yapılıyor — CLI sadece zaten indirilmiş modelleri başlatır.",
+	"download_guide":                 "Modeli kabuktan indirebilirsin:\n  memo model search <ad>\n  memo model files <depo>\n  memo model download <depo> <dosya>\nYa da tarayıcıda Modeller sayfasından: %s",
+	"download_search_prompt":         "Hangi model aransın? ",
+	"download_nothing_found":         "%q için model bulunamadı.",
+	"menu_title_pick_repo":           "Depo seç",
+	"menu_title_pick_file":           "Dosya seç (küçük dosya: daha hızlı, biraz daha az doğru)",
+	"download_no_files":              "%s içinde indirilebilir model dosyası yok.",
+	"download_more_files":            "%d dosya daha var, hepsi için: memo model files %s",
+	"download_started":               "İndiriliyor. Beklemeyi bırakmak için Esc.",
+	"download_keep_prompt":           "İndirme arka planda sürsün mü? [y = evet, n = iptal et ve sil] ",
+	"download_goes_on":               "İndirme Memo açık kaldıkça sürer. Bitince /model ile başlatabilirsin.",
+	"download_cancelled":             "İndirme iptal edildi.",
+	"download_failed":                "İndirilemedi: %s",
+	"download_done":                  "✓ İndirildi: %s",
+	"download_start_prompt":          "Şimdi başlatılsın mı? [y/n] ",
+	"download_not_there":             "İndirme durdu ama %s model klasöründe yok. Bir kez daha dene.",
 	"model_query_not_found":          "%q ile eşleşen bir %s modeli bulunamadı (/models ile listele)",
 	"kind_chat":                      "sohbet",
 	"kind_embedding":                 "embedding",
 	"kind_word_chat_model":           "modeli",
 	"kind_word_embedding_model":      "embedding modeli",
-	"tasklist_create_usage":          "Kullanım: /tasklist create <başlık> <madde1> <madde2> ...",
+	"tasklist_create_usage":          "Kullanım: /tasklist create \"başlık\" \"madde 1\" \"madde 2\" ...",
+	"tasklist_ask_title":             "Listenin başlığı: ",
+	"tasklist_ask_items":             "Her satıra bir görev yaz; boş satır bitirir.",
+	"tasklist_not_found":             "%s diye bir liste yok. Numaralar için: /tasklist list",
+	"tasklist_ambiguous":             "%s birden çok listeye uyuyor. Biraz daha uzun yaz:",
 	"tasklist_created":               "%d maddelik \"%s\" listesi oluşturuldu (ID: %s)",
 	"tasklist_show_usage":            "Kullanım: /tasklist show <id>",
 	"tasklist_summary_line":          "%s — %s (%d madde)\n",
@@ -259,16 +353,19 @@ var tr = map[string]string{
 	"tasklist_delete_usage":          "Kullanım: /tasklist delete <id>",
 	"tasklist_deleted":               "Görev listesi silindi.",
 	"tasklist_usage_general":         "Kullanılabilir: /tasklist list|create|show|start|retry|stop|delete",
-	"tasklist_none_yet":              "Henüz görev listesi yok. Oluşturmak için: /tasklist create <başlık> <maddeler>",
+	"tasklist_none_yet":              "Henüz görev listesi yok. Oluşturmak için: /tasklist create \"başlık\" \"madde 1\" \"madde 2\"",
 	"tasklist_lists_title":           "Görev Listeleri",
 	"tasklist_lists_header":          "%s (%d liste)\n",
 	"tasklist_interactive_footer":    "\nKomutlar: /tasklist list | create <başlık> <maddeler> | show <id> | start <id> | retry <id> | stop <id> | delete <id>",
 	"mail_no_accounts":               "Bağlı e-posta hesabı yok.",
 	"mail_accounts_header":           "E-posta Hesapları:",
-	"mail_stats_line":                "  İzleyici: %d işlendi · %d spam · %d tanıtım · %d güvenlik engeli",
+	"mail_stats_line":                "  İzleyici: %d işlendi · %d bülten atlandı · %d hafızaya kaydedildi · %d güvenlik için engellendi",
 	"mail_inbox_empty":               "Gelen kutusu boş.",
 	"mail_inbox_header":              "\nGelen Kutusu — %s (toplam %d):",
-	"mail_usage_footer":              "Komutlar: /mail [inbox | read <sıra_no> | search <sorgu> | sync]",
+	"mail_usage_footer":              "Komutlar: /mail [inbox | use <no|adres> | read <sıra_no> | search <sorgu> | sync]",
+	"mail_use_usage":                 "Hesap değiştirmek için: /mail use <numara|adres>",
+	"mail_using":                     "✓ /mail artık bu hesabı gösteriyor: %s",
+	"mail_account_not_found":         "%s diye bir hesap yok. Numaralar için: /mail",
 	"mail_read_usage":                "Kullanım: /mail read <sıra_no>",
 	"mail_subject_label":             "Konu:",
 	"mail_from_label":                "Kimden:",
@@ -302,8 +399,8 @@ var tr = map[string]string{
   /models                                 yüklü modelleri ve sağlayıcıları listeler
   /model [isim]                           bir sohbet modeli başlatır (isim boşsa listeden seçtirir)
   /embedding [isim]                       embedding modelini başlatır (isim boşsa ilk bulunanı kullanır)
-  /model-download                         model indirmek için masaüstü uygulamasını (GUI) açar
-  /connect <base_url> <api_key> <model>   harici bir API sağlayıcısına bağlanır
+  /model-download [ad]                    Hugging Face'te model arar ve indirir
+  /connect [<base_url> <api_key> <model>] harici bir API sağlayıcısına bağlanır (boşsa tek tek sorar)
   /disconnect                             aktif harici/CLI sağlayıcıyı bırakır, yerel modele döner
   /web [on|off]                           web araçlarını bu oturum için açar/kapatır (varsayılan: açık)
   /skill [on|off <isim>]                  skilleri listeler; bu oturum (sohbet) için açar/kapatır
@@ -312,17 +409,18 @@ var tr = map[string]string{
   /session [isim|numara|new|list]         bu projedeki sohbetler arasında geçiş yapar
   /remember <bilgi>                       bir bilgiyi bu projenin hafızasına kaydeder
   /forget <kelime>                        hafızada arar; silmek için /forget! <kelime>, geri almak için /unforget
-  /tasklist list                          tüm görev listelerini listeler
-  /tasklist create <başlık> <maddeler>    yeni görev listesi oluşturur
+  /tasklist list                          tüm görev listelerini listeler; <id> yerine sıra numarası da olur
+  /tasklist create ["başlık" "madde" ...] yeni görev listesi oluşturur (boşsa tek tek sorar)
   /tasklist show <id>                     liste detaylarını gösterir
   /tasklist start <id>                    görev listesini başlatır (otomatik çalışma)
   /tasklist retry <id>                    bitmeyen maddeleri yeniden dener
   /tasklist stop <id>                     çalışan listeyi durdurur
   /tasklist delete <id>                   görev listesini siler
-  /mail [inbox|read|search|sync]          e-posta gelen kutusunu, mesajları ve aramayı yönetir
+  /mail [inbox|use|read|search|sync]      e-posta gelen kutusunu, mesajları ve aramayı yönetir; use hesap değiştirir
   /twin [status|contacts|commitments|...] dijital ikiz durumunu, onayları ve günlüğü yönetir
   /remote                                 ngrok ile uzak erişim tüneli açar ve linkini gösterir
   /update                                 Memo'yu en son sürüme günceller
+  /lang [tr|en]                           Memo'nun dilini değiştirir
   /theme [default|claude-code]            arayüz temasını değiştirir (boşsa seçtirir; varsayılan: default)
   /exit                                   çıkar
 `,
@@ -346,6 +444,7 @@ var en = map[string]string{
 	"tool_denied":               "✗ %s denied",
 	"danger_prefix":             "🛑 DANGEROUS",
 	"permission_ask":            "%s %s wants to do this: %s",
+	"args_hidden_chars":         "… (%d more characters, not shown here)",
 	"permission_prompt_simple":  "Allow? [y/n] ",
 	"permission_prompt_session": "Allow? [y = once, a = for this session, n = no] ",
 	"permission_always_command": "k = always allow this command in this project (remove it in Settings > Agent Permissions)",
@@ -376,7 +475,7 @@ var en = map[string]string{
 	"cmd_models_hint":           "list installed models and providers",
 	"cmd_model_hint":            "pick and start a chat model",
 	"cmd_embedding_hint":        "pick and start an embedding model",
-	"cmd_model_download_hint":   "open the desktop app to download a model",
+	"cmd_model_download_hint":   "find and download a model from Hugging Face",
 	"cmd_connect_hint":          "connect to an external API provider",
 	"cmd_disconnect_hint":       "drop the active external/CLI provider, go back to the local model",
 	"cmd_web_hint":              "turn web tools on/off for this session, or show the state",
@@ -391,6 +490,7 @@ var en = map[string]string{
 	"cmd_remote_hint":           "open a remote-access tunnel via ngrok",
 	"cmd_update_hint":           "update Memo to the latest release",
 	"cmd_theme_hint":            "switch/pick the interface theme",
+	"cmd_lang_hint":             "change Memo's language (Turkish/English)",
 	"cmd_exit_hint":             "exit",
 	"status_bar_text":           "/ commands  ·  @ file  ·  Esc stop  ·  Ctrl+D quit",
 	"auto_permission_status_on": "⏵⏵ auto-accept on (Shift+Tab to turn off)",
@@ -403,6 +503,11 @@ var en = map[string]string{
 	"theme_current":             "Current theme: %s (to change: /theme, or /theme default|claude-code)",
 	"theme_unknown":             "Unknown theme: %s (use default or claude-code)",
 	"theme_switched":            "✓ Theme switched: %s",
+	"menu_title_lang":           "Pick a language",
+	"lang_current":              "Memo speaks English. To change it: /lang tr",
+	"lang_unknown":              "No such language: %s. Type /lang tr or /lang en.",
+	"lang_switched":             "✓ Memo now speaks English, in its WhatsApp and Telegram replies too.",
+	"lang_save_failed":          "The language changed for this session but could not be saved: %v",
 	"ctrl_c_again_to_exit":      "press Ctrl+C again to exit",
 	"dropdown_hint_slash":       "↑↓ navigate · Tab complete · Enter run · Esc close",
 	"dropdown_hint_at":          "↑↓ navigate · Tab/Enter select · Esc close",
@@ -442,6 +547,9 @@ var en = map[string]string{
 	"unknown_command":                "Unknown command: %s (type /help for help)",
 	"menu_title_commands":            "Commands and skills",
 	"connect_usage":                  "Usage: /connect <base_url> <api_key> <model>",
+	"connect_ask_url":                "API address (e.g. https://api.openai.com/v1): ",
+	"connect_ask_key":                "API key (hidden; leave empty for a local server): ",
+	"connect_ask_model":              "Model name: ",
 	"remote_status_failed":           "Could not get remote access status: %v",
 	"ngrok_already_running":          "✓ ngrok already running: %s",
 	"ngrok_token_needed":             "An ngrok authtoken is needed (get one from your dashboard.ngrok.com account).",
@@ -516,13 +624,31 @@ var en = map[string]string{
 	"gui_not_found":                  "GUI not found (%s) — this install may not include the GUI.",
 	"gui_start_failed":               "Could not start the GUI: %v",
 	"gui_started":                    "✓ GUI started (running in the background).",
-	"model_download_moved":           "Model downloads now happen from the desktop app (Models tab) — the CLI only starts models already downloaded.",
+	"download_guide":                 "You can download a model from the shell:\n  memo model search <name>\n  memo model files <repo>\n  memo model download <repo> <file>\nOr in a browser, on the Models page: %s",
+	"download_search_prompt":         "Which model are you looking for? ",
+	"download_nothing_found":         "No model found for %q.",
+	"menu_title_pick_repo":           "Pick a repository",
+	"menu_title_pick_file":           "Pick a file (smaller: faster, a little less accurate)",
+	"download_no_files":              "%s has no model file to download.",
+	"download_more_files":            "%d more files, all of them with: memo model files %s",
+	"download_started":               "Downloading. Esc stops waiting.",
+	"download_keep_prompt":           "Keep downloading in the background? [y = yes, n = cancel and delete] ",
+	"download_goes_on":               "The download goes on as long as Memo runs. Start the model with /model when it is there.",
+	"download_cancelled":             "Download cancelled.",
+	"download_failed":                "Download failed: %s",
+	"download_done":                  "✓ Downloaded: %s",
+	"download_start_prompt":          "Start it now? [y/n] ",
+	"download_not_there":             "The download ended but %s is not in the models folder. Please try again.",
 	"model_query_not_found":          "%q didn't match any %s model (list with /models)",
 	"kind_chat":                      "chat",
 	"kind_embedding":                 "embedding",
 	"kind_word_chat_model":           "model",
 	"kind_word_embedding_model":      "embedding model",
-	"tasklist_create_usage":          "Usage: /tasklist create <title> <item1> <item2> ...",
+	"tasklist_create_usage":          "Usage: /tasklist create \"title\" \"item 1\" \"item 2\" ...",
+	"tasklist_ask_title":             "Title of the list: ",
+	"tasklist_ask_items":             "Type one task per line; an empty line ends the list.",
+	"tasklist_not_found":             "There is no list %s. For the numbers: /tasklist list",
+	"tasklist_ambiguous":             "%s fits more than one list. Type a little more of it:",
 	"tasklist_created":               "Created a %d-item list \"%s\" (ID: %s)",
 	"tasklist_show_usage":            "Usage: /tasklist show <id>",
 	"tasklist_summary_line":          "%s — %s (%d items)\n",
@@ -537,16 +663,19 @@ var en = map[string]string{
 	"tasklist_delete_usage":          "Usage: /tasklist delete <id>",
 	"tasklist_deleted":               "Task list deleted.",
 	"tasklist_usage_general":         "Available: /tasklist list|create|show|start|retry|stop|delete",
-	"tasklist_none_yet":              "No task lists yet. Create one with: /tasklist create <title> <items>",
+	"tasklist_none_yet":              "No task lists yet. Create one with: /tasklist create \"title\" \"item 1\" \"item 2\"",
 	"tasklist_lists_title":           "Task Lists",
 	"tasklist_lists_header":          "%s (%d lists)\n",
 	"tasklist_interactive_footer":    "\nCommands: /tasklist list | create <title> <items> | show <id> | start <id> | retry <id> | stop <id> | delete <id>",
 	"mail_no_accounts":               "No connected email accounts.",
 	"mail_accounts_header":           "Email Accounts:",
-	"mail_stats_line":                "  Watcher: %d processed · %d spam · %d promo · %d security blocked",
+	"mail_stats_line":                "  Watcher: %d processed · %d newsletters skipped · %d saved to memory · %d blocked for security",
 	"mail_inbox_empty":               "Inbox is empty.",
 	"mail_inbox_header":              "\nInbox — %s (%d total):",
-	"mail_usage_footer":              "Commands: /mail [inbox | read <seq_num> | search <query> | sync]",
+	"mail_usage_footer":              "Commands: /mail [inbox | use <number|address> | read <seq_num> | search <query> | sync]",
+	"mail_use_usage":                 "To switch the account: /mail use <number|address>",
+	"mail_using":                     "✓ /mail now shows this account: %s",
+	"mail_account_not_found":         "There is no account %s. For the numbers: /mail",
 	"mail_read_usage":                "Usage: /mail read <seq_num>",
 	"mail_subject_label":             "Subject:",
 	"mail_from_label":                "From:",
@@ -580,8 +709,8 @@ var en = map[string]string{
   /models                                 lists installed models and providers
   /model [name]                           starts a chat model (prompts you to pick one if no name given)
   /embedding [name]                       starts the embedding model (uses the first one found if no name given)
-  /model-download                         opens the desktop app (GUI) to download a model
-  /connect <base_url> <api_key> <model>   connects to an external API provider
+  /model-download [name]                  finds a model on Hugging Face and downloads it
+  /connect [<base_url> <api_key> <model>] connects to an external API provider (asks when empty)
   /disconnect                             drops the active external/CLI provider, back to the local model
   /web [on|off]                           turns web tools on/off for this session (default: on)
   /skill [on|off <name>]                  lists skills; turns one on/off for this session (chat)
@@ -590,17 +719,18 @@ var en = map[string]string{
   /session [name|number|new|list]         switches between this project's chats
   /remember <fact>                        saves a fact to this project's memory
   /forget <word>                          searches memory; /forget! <word> deletes, /unforget undoes it
-  /tasklist list                          lists every task list
-  /tasklist create <title> <items>        creates a new task list
+  /tasklist list                          lists every task list; its number works in place of <id>
+  /tasklist create ["title" "item" ...]   creates a new task list (asks when empty)
   /tasklist show <id>                     shows a list's details
   /tasklist start <id>                    starts a task list (runs automatically)
   /tasklist retry <id>                    tries the unfinished items again
   /tasklist stop <id>                     stops a running list
   /tasklist delete <id>                   deletes a task list
-  /mail [inbox|read|search|sync]          manages email inbox, messages, and search
+  /mail [inbox|use|read|search|sync]      manages email inbox, messages, and search; use switches the account
   /twin [status|contacts|commitments|...] manages digital twin status, approvals, and audit log
   /remote                                 opens a remote-access tunnel via ngrok and shows its link
   /update                                 updates Memo to the latest release
+  /lang [tr|en]                           changes the language Memo speaks
   /theme [default|claude-code]            switches the interface theme (prompts you to pick one if empty; default: default)
   /exit                                   exits
 `,

@@ -3,7 +3,7 @@
 Memo Backend runs a REST API on `localhost:8090` (default). Every `/api/*` route is also aliased under `/api/v1/*` (see `route()` in `internal/webserver/server.go`).
 
 ## Authentication
-Local (`localhost`) connections are open, no token required. **Remote access (LAN, ngrok, or Tailscale) requires the access token** shown in Settings on every request — this was previously optional and is now enforced (v3.3.3 security fix). The mobile app already sends it; a custom tool talking to the remote API directly needs to add it too.
+Local (`localhost`) connections are open, no token required. **Remote access (LAN, ngrok, or Tailscale) requires the access token** shown in Settings on every request — this was previously optional and is now enforced (v3.3.3 security fix). The mobile app already sends it; a custom tool talking to the remote API directly needs to add it too. A request relayed by a tunnel or reverse proxy (it carries `X-Forwarded-For` or a similar header) counts as remote even when Memo only listens on `localhost`.
 
 For a self-hosted server, this token model sits alongside a full **account system**: `token`, `password`, `token+password`, or (opt-in, loudly warned about) `none` auth mode, selectable per-server. A server can host more than one account — an admin plus any number of user accounts — each with its own password and its own set of seven granular permissions (Models, Memory, Agent, Calendar, WhatsApp, Telegram, Routines). Permission checks are enforced per-request: `requirePermission` (GET/HEAD-exempt) or `requirePermissionStrict` (no exemption, used for Memory) wrap the relevant handlers below. See the **Accounts & Permissions** section and [Self-Hosting](SELF_HOSTED.md).
 
@@ -40,6 +40,7 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 | `GET` | `/api/status` | System status + memory count |
 | `POST` | `/api/incognito` | Toggle incognito mode |
 | `GET`/`PUT` | `/api/system-prompt` | Get/update system prompt |
+| `PUT` | `/api/config/key` | Admin only. `{key, value}` — change one `config.yaml` setting by its dotted name (`memo config set`); answers with the value that was stored. `remote_access.*` is refused |
 | `GET` | `/api/context?chat_id=` | The context gauge (v4.6.0): `{provider, model, window, used, used_real, percent, categories:[{key,tokens}], auto_compact_enabled, auto_compact_pct, summarized_messages, limits:[{label,remaining_percent,reset_at}], limits_vendor}`. `used` is the provider's own prompt + reply token count when it reported one (`used_real`), a len/3 estimate otherwise; `categories` (`messages`, `summary`, `system`, `memory`, `skills`, `tools`, `current`) come from the last prompt Memo assembled and are scaled to the real count. `limits` lists the account's allowance windows for a Subscriptions model (`5h`, `7d`, or one unlabeled per-model figure) and is `[]` otherwise. Read-only; answers from memory and the quota cache, never a model call |
 
 **Provider errors.** An `error` chunk (and the saved message) is a plain sentence in the UI language with the HTTP status as a trailing `(HTTP n)` tag, not the vendor's raw text — `App.FriendlyError`, applied at the SSE boundary and when the message is saved. The raw text is classified first (the quota card parses its reset time) and logged.
@@ -112,13 +113,13 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### 👤 Accounts & Permissions (self-hosted)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/setup/status` | Whether a self-hosted server has an admin account yet |
-| `POST` | `/api/setup/create-admin` | First-run: create the admin account |
-| `POST` | `/api/setup/create-device` | Pair a new device/token under an account |
+| `GET` | `/api/setup/status` | Whether a self-hosted server has an admin account yet; `setup_code_required` says that this caller has to send the setup code |
+| `POST` | `/api/setup/create-admin` | First-run: create the admin account. From another device the body needs `setup_code` (403 `setup_code_required` / `setup_code_wrong`); the code is in the backend's log, in `memo remote status` and in `setup_code` of `GET /api/remote-access`. Passwords: at least 10 characters (`password_too_short`) |
+| `POST` | `/api/setup/create-device` | First-run without an account: switch to device tokens and get the first one. Same `setup_code` rule |
 | `GET`/`POST` | `/api/accounts` | List accounts / create a new account |
 | `GET`/`PUT`/`DELETE` | `/api/accounts/{id}` | Get/update/delete one account |
-| `PUT` | `/api/accounts/{id}/password` | Change an account's password |
-| `GET`/`PUT` | `/api/accounts/{id}/permissions` | Get/update an account's 7 granular permissions |
+| `POST` | `/api/accounts/{id}/password` | Change an account's password. Your own needs `current_password`; an admin session changes any other account; on the computer Memo runs on no session is needed |
+| `GET`/`PUT` | `/api/accounts/{id}/permissions` | Get/update an account's 7 granular permissions. With none of them the account can only chat: its turns get no agent tools, and every route that starts tasks, answers a tool approval or changes a setting for everybody answers 403 |
 
 ### 🤖 Agent Mode
 | Method | Endpoint | Description |
@@ -287,7 +288,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET`/`PUT` | `/api/dev-gateway/config` | Get/update the gateway's config (API key requirement, memory integration) — shared by both the Anthropic- and OpenAI-compatible endpoints |
 | `GET` | `/api/dev-gateway/models` | List `type/model-id` selectable models across local + configured providers |
 | `GET` | `/api/dev-gateway/logs` | Live request log |
-| `GET` | `/api/dev-gateway/claude-code-cli` | Claude Code CLI connection helper/status |
+| `GET`/`POST` | `/api/dev-gateway/claude-code-cli` | Claude Code CLI connection: `{connected, model}`; POST `{connect, base_url, model}`, where `model` must be one the gateway lists. Claude Code gets its own settings back while Memo is closed |
 | `POST` | `/api/dev-gateway/token/rotate` | Rotate the gateway's API key |
 
 ### 🔌 MCP server (see [MCP.md](MCP.md))
@@ -409,13 +410,19 @@ Needs the agent (tool-execution) permission.
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/api/export` | Full `.memo` backup (now includes calendar, routines, task lists, permissions, skills, `machine.key`) |
-| `POST` | `/api/import` | Restore from a `.memo` backup |
-| `POST` | `/api/wipe` | Factory reset (all internal DBs closed before file removal, fixed on Windows) |
+| `POST` | `/api/import` | Restore from a `.memo` backup. Copies the current data to `data/backups` first; when that is not possible it answers 409 `safety_copy_failed` and changes nothing, and `?without_copy=1` goes on anyway. Restart Memo afterwards: until then the restored settings are on disk but not in use |
+| `GET`/`PUT` | `/api/backups` | The copies Memo made by itself (`name`, `kind` = `before_restore` or `automatic`, `created_at`, `size`) and `auto` = `{enabled, problem, checked_at}` for the daily ones. `PUT {"auto": false}` switches those off |
+| `POST` | `/api/backups/restore` | Put one of them back: `{"name": "...", "without_copy": false}` |
+| `POST` | `/api/wipe` | Factory reset: the data folder except downloaded models and engines, and everything personal in `config.yaml`; closes remote access. 409 `wipe_incomplete` when a file could not be deleted |
+| `POST` | `/api/sync/trigger`, `/api/sync/pull` | Start a Google Drive backup or restore in the background |
+| `GET` | `/api/sync/status` | What runs now, the last backup that worked and the last error |
+
+**Errors.** These endpoints and the ones for accounts and remote access answer a failure with `{"error": "text", "code": "short_code"}`. The codes are listed in `internal/apierr/apierr.go`; other endpoints still answer in plain text.
 
 ### 🌐 Remote Access
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET`/`PUT` | `/api/remote-access` | LAN/ngrok/Tailscale config, requires the access token on remote requests |
+| `GET`/`PUT` | `/api/remote-access` | LAN/ngrok/Tailscale config, requires the access token on remote requests. `reach` (`local`, `network`, `tailnet`, `internet`) says who can reach Memo right now; `{"enabled": false}` stops every tunnel and closes the network, with `"ngrok_mode": true` or `"tunnel_mode": "tailscale"` only that tunnel |
 
 ---
 

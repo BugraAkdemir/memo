@@ -89,3 +89,18 @@ func TestHandleTaskControl_BadRefRejected(t *testing.T) {
 		t.Fatal("bad ref must not set focus")
 	}
 }
+
+// TestHandleTaskControl_AnswersInTheChosenLanguage: these replies go to the
+// person's Telegram or WhatsApp and used to be Turkish for everyone.
+func TestHandleTaskControl_AnswersInTheChosenLanguage(t *testing.T) {
+	a := newTaskControlApp(t)
+	for lang, want := range map[string]string{
+		"en": "No task is running right now.",
+		"tr": "Şu an çalışan görev yok.",
+	} {
+		a.cfg.Identity.UILanguage = lang
+		if reply, _ := a.handleTaskControl(context.Background(), taskSurfaceTelegram, "task_list"); reply != want {
+			t.Errorf("%s: %q, want %q", lang, reply, want)
+		}
+	}
+}

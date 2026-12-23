@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'dart:io';
 import 'dart:typed_data';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +8,7 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../core/friendly_error.dart';
+import '../full_restart_dialog.dart';
 
 class BackupRestoreTab extends ConsumerStatefulWidget {
   const BackupRestoreTab({super.key});
@@ -30,22 +30,35 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
   bool _cloudConnected = false;
   String _cloudName = '';
   String _cloudEmail = '';
-  String _cloudOp = ''; // 'connecting' | 'saving' | 'backup' | 'restore' | ''
+  String _cloudOp = ''; // 'connecting' | 'saving' | ''
   bool _showCredSetup = false;
   final _clientIdCtrl = TextEditingController();
   final _clientSecretCtrl = TextEditingController();
   final _passphraseCtrl = TextEditingController();
   Timer? _authPollTimer;
 
+  // The Drive backup runs in the background on the backend; this is what it
+  // last said about itself (GET /api/sync/status).
+  Map<String, dynamic> _sync = const {};
+  Timer? _syncTimer;
+
+  // Copies Memo made by itself: daily, and before earlier restores.
+  List<Map<String, dynamic>> _copies = const [];
+
+  // How the daily copy is doing; null while unknown or on an older backend.
+  Map<String, dynamic>? _autoBackup;
+
   @override
   void initState() {
     super.initState();
     _loadCloudStatus();
+    _loadCopies();
   }
 
   @override
   void dispose() {
     _authPollTimer?.cancel();
+    _syncTimer?.cancel();
     _clientIdCtrl.dispose();
     _clientSecretCtrl.dispose();
     _passphraseCtrl.dispose();
@@ -71,6 +84,7 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
           _clientSecretCtrl.text = settings['client_secret'] as String? ?? '';
           _passphraseCtrl.text = settings['passphrase'] as String? ?? '';
         });
+        await _loadSyncStatus();
       } else {
         final settings = await api.getSyncSettings();
         if (!mounted) return;
@@ -214,56 +228,77 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
     }
   }
 
+  /// Reads the state of the Drive backup and keeps reading while something
+  /// runs. The operation itself reports nothing: before this, a full Drive or
+  /// an expired login was never told to anyone.
+  Future<void> _loadSyncStatus() async {
+    final before = _sync;
+    Map<String, dynamic> now;
+    try {
+      now = await ref.read(apiClientProvider).getSyncStatus();
+    } catch (e) {
+      debugPrint('backup_restore_tab: could not read the sync status: $e');
+      now = before;
+    }
+    if (!mounted) return;
+    setState(() => _sync = now);
+    final running = _syncOp(now).isNotEmpty;
+    _syncTimer?.cancel();
+    if (running) {
+      _syncTimer = Timer(const Duration(seconds: 2), _loadSyncStatus);
+      return;
+    }
+    if (_syncOp(before) != 'restore') return;
+    // A restore this page was watching just ended.
+    if (now['restored_at'] != before['restored_at']) {
+      await _showRestoredDialog();
+    } else if (now['last_error_code'] == 'safety_copy_failed') {
+      if (await _confirmNoCopy(_syncError(now))) await _startPull(withoutCopy: true);
+    }
+  }
+
+  String _syncOp(Map<String, dynamic> status) => status['op'] as String? ?? '';
+
+  String _syncError(Map<String, dynamic> status) =>
+      FriendlyError.describeCode(status['last_error_code'] as String?) ??
+      (status['last_error'] as String? ?? '');
+
   Future<void> _backupNow() async {
-    setState(() { _cloudOp = 'backup'; });
     try {
       await ref.read(apiClientProvider).triggerSync();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('backup_drive_started'))),
-        );
-      }
+      await _loadSyncStatus();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('backup_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
-      }
-    } finally {
-      if (mounted) setState(() { _cloudOp = ''; });
+      _snack('backup_error', e);
     }
   }
 
   Future<void> _restoreCloud() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('backup_restore_cloud_title')),
-        content: Text(L10n.t('backup_restore_cloud_confirm')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(L10n.t('cancel'))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(L10n.t('backup_restore_btn_short'))),
-        ],
+    if (!await _confirmRestore(L10n.t('backup_restore_cloud_title'))) return;
+    await _startPull();
+  }
+
+  Future<void> _startPull({bool withoutCopy = false}) async {
+    if (!mounted) return;
+    try {
+      await ref.read(apiClientProvider).pullSync(withoutCopy: withoutCopy);
+      if (!mounted) return;
+      // Watched from here on, so its end is noticed even when it is quick.
+      setState(() => _sync = {..._sync, 'op': 'restore'});
+      await _loadSyncStatus();
+    } catch (e) {
+      _snack('backup_restore_error', e);
+    }
+  }
+
+  void _snack(String key, Object error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          L10n.t(key, {'e': FriendlyError.describeGeneric(error)}),
+        ),
       ),
     );
-    if (confirm != true) return;
-    setState(() { _cloudOp = 'restore'; });
-    try {
-      await ref.read(apiClientProvider).pullSync();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('backup_restore_started'))),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('backup_restore_error', {'e': FriendlyError.describeGeneric(e)}))),
-        );
-      }
-    } finally {
-      if (mounted) setState(() { _cloudOp = ''; });
-    }
   }
 
   Future<void> _disconnectCloud() async {
@@ -302,6 +337,170 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
         );
       }
     }
+  }
+
+  // ── Geri yükleme: sor, kopyala, yeniden başlat ──────────────────
+
+  Future<void> _loadCopies() async {
+    try {
+      final answer = await ref.read(apiClientProvider).getBackupCopies();
+      if (!mounted) return;
+      setState(() {
+        _copies = answer.copies;
+        _autoBackup = answer.auto;
+      });
+    } catch (e) {
+      debugPrint('backup_restore_tab: could not list the copies: $e');
+    }
+  }
+
+  Future<void> _setAutoBackup(bool enabled) async {
+    try {
+      final answer = await ref.read(apiClientProvider).setAutoBackup(enabled);
+      if (!mounted) return;
+      setState(() {
+        _copies = answer.copies;
+        _autoBackup = answer.auto;
+      });
+    } catch (e) {
+      _snack('backup_save_error', e);
+    }
+  }
+
+  /// Says exactly what a restore replaces and asks. [detail] names the source.
+  Future<bool> _confirmRestore(String title, {String? detail}) async {
+    if (!mounted) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (detail != null) ...[
+                Text(
+                  detail,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 10),
+              ],
+              Text(L10n.t('backup_restore_confirm_what')),
+              const SizedBox(height: 10),
+              Text(L10n.t('backup_restore_confirm_copy')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(L10n.t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(L10n.t('backup_restore_confirm_btn')),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  /// The backend changed nothing because it could not copy the current data.
+  /// Going on without a copy is the person's decision.
+  Future<bool> _confirmNoCopy(String reason) async {
+    if (!mounted) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(L10n.t('backup_no_copy_title')),
+        content: SingleChildScrollView(
+          child: Text(L10n.t('backup_no_copy_body', {'reason': reason})),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              L10n.t('backup_no_copy_continue'),
+              style: TextStyle(color: MemoTheme.red),
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(L10n.t('cancel')),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  /// Runs a restore that answers when it is done, and ends in the restart.
+  Future<void> _restore(
+    Future<void> Function({bool withoutCopy}) run, {
+    required String errorKey,
+  }) async {
+    if (!mounted) return;
+    setState(() => _importing = true);
+    try {
+      try {
+        await run();
+      } catch (e) {
+        if (FriendlyError.codeOf(e) != 'safety_copy_failed') rethrow;
+        if (!await _confirmNoCopy(FriendlyError.describeGeneric(e))) return;
+        await run(withoutCopy: true);
+      }
+      await _showRestoredDialog();
+    } catch (e) {
+      _snack(errorKey, e);
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _showRestoredDialog() async {
+    if (!mounted) return;
+    await showFullRestartDialog(
+      context,
+      title: L10n.t('backup_restored_title'),
+      body: L10n.t('backup_restored_body'),
+    );
+  }
+
+  Future<void> _restoreCopy(Map<String, dynamic> copy) async {
+    final name = copy['name'] as String? ?? '';
+    final detail = L10n.t('backup_restore_confirm_file', {
+      'name': _when(copy['created_at']),
+      'size': _size(copy['size']),
+    });
+    if (!await _confirmRestore(
+      L10n.t('backup_restore_confirm_title'),
+      detail: detail,
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final api = ref.read(apiClientProvider);
+    await _restore(
+      ({bool withoutCopy = false}) =>
+          api.restoreBackupCopy(name, withoutCopy: withoutCopy),
+      errorKey: 'backup_restore_error',
+    );
+  }
+
+  /// A backend timestamp in this device's time zone, as 2026-12-23 14:05.
+  String _when(Object? value) {
+    final t = value is String ? DateTime.tryParse(value)?.toLocal() : null;
+    if (t == null) return '?';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
+  }
+
+  String _size(Object? bytes) {
+    final b = bytes is num ? bytes.toDouble() : 0.0;
+    if (b < 1024 * 1024) return '${(b / 1024).ceil()} KB';
+    return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   // ── Yerel yedekleme metodları ───────────────────────────────────
@@ -411,7 +610,6 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
 
   Future<void> _import() async {
     if (_importing) return;
-    setState(() => _importing = true);
     try {
       // pickFile (singular) replaces pickFiles + taking .files.first:
       // pickFiles now defaults to allowMultiple and returns a plain List.
@@ -433,33 +631,30 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
             magic.length,
             (i) => data[i] == magic[i],
           ).every((v) => v);
+      if (!await _confirmRestore(
+        L10n.t('backup_restore_confirm_title'),
+        detail: L10n.t('backup_restore_confirm_file', {
+          'name': picked.name,
+          'size': _size(data.length),
+        }),
+      )) {
+        return;
+      }
       String? password;
       if (encrypted) {
         if (!mounted) return;
         password = await _backupPassword(exporting: false);
-        if (password == null || !mounted) return;
+        if (password == null) return;
       }
-      await ref.read(apiClientProvider).importData(data, password: password);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(L10n.t('backup_import_success'))),
-        );
-      }
+      if (!mounted) return;
+      final api = ref.read(apiClientProvider);
+      await _restore(
+        ({bool withoutCopy = false}) =>
+            api.importData(data, password: password, withoutCopy: withoutCopy),
+        errorKey: 'backup_import_error',
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              L10n.t('backup_import_error', {
-                'e': FriendlyError.describeGeneric(e),
-              }),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _importing = false);
+      _snack('backup_import_error', e);
     }
   }
 
@@ -469,7 +664,11 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
     try {
       await ref.read(apiClientProvider).wipeData();
       if (mounted) {
-        await _showRestartDialog();
+        await showFullRestartDialog(
+          context,
+          title: L10n.t('backup_restart_title'),
+          body: L10n.t('backup_wiped_body'),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -488,53 +687,134 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
     }
   }
 
-  /// Shown after a successful wipe. Some backend subsystems (mood, calendar,
-  /// observer, WhatsApp) keep their SQLite files open, so a full restart is the
-  /// only way to guarantee a clean state. Exiting with code 42 signals the
-  /// launcher (run_memo.sh) to relaunch the backend + frontend from scratch.
-  Future<void> _showRestartDialog() async {
+  Widget _copiesSection() {
     final theme = MemoTheme.of(context);
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: theme.bgPanel,
-        title: Text(
-          L10n.t('backup_restart_title'),
+    final auto = _autoBackup;
+    final problemKey = switch (auto?['problem']) {
+      'disk_full' => 'backup_auto_problem_disk',
+      'too_large' => 'backup_auto_problem_large',
+      'failed' => 'backup_auto_problem_failed',
+      _ => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 28),
+        Text(
+          L10n.t('backup_copies_title'),
           style: TextStyle(
-            color: theme.textMain,
             fontWeight: FontWeight.bold,
+            fontSize: 16,
+            color: theme.textMain,
           ),
         ),
-        content: Text(
-          L10n.t('backup_restart_body'),
+        const SizedBox(height: 8),
+        Text(
+          L10n.t('backup_copies_desc'),
           style: TextStyle(color: theme.textDim, fontSize: 13),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(
-              L10n.t('backup_restart_later'),
-              style: TextStyle(color: theme.textDim),
+        const SizedBox(height: 12),
+        if (auto != null)
+          Card(
+            child: SwitchListTile(
+              title: Text(L10n.t('backup_auto_title')),
+              subtitle: Text(
+                L10n.t(problemKey ?? 'backup_auto_desc'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: problemKey == null ? theme.textDim : MemoTheme.red,
+                ),
+              ),
+              value: auto['enabled'] == true,
+              onChanged: _setAutoBackup,
+              activeThumbColor: MemoTheme.accent,
             ),
           ),
-          TextButton(
-            // Signal the backend to clean up (llama, STT, ngrok, etc.)
-            // before exiting. Exit code 42 → run_memo.sh relaunches.
-            onPressed: () async {
-              await ref.read(apiClientProvider).shutdown();
-              exit(42);
-            },
-            child: Text(
-              L10n.t('backup_restart_now'),
-              style: TextStyle(
-                color: MemoTheme.accent,
-                fontWeight: FontWeight.bold,
+        for (final copy in _copies)
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.history_rounded, color: theme.textDim),
+              title: Text(
+                L10n.t('backup_copy_item', {'when': _when(copy['created_at'])}),
+              ),
+              subtitle: Text(
+                '${L10n.t(copy['kind'] == 'automatic' ? 'backup_copy_kind_auto' : 'backup_copy_kind_restore')} · ${_size(copy['size'])}',
+                style: TextStyle(fontSize: 12, color: theme.textDim),
+              ),
+              trailing: TextButton(
+                onPressed: _importing ? null : () => _restoreCopy(copy),
+                child: Text(L10n.t('backup_copy_restore')),
               ),
             ),
           ),
+      ],
+    );
+  }
+
+  /// When the last backup worked, what runs now, and what failed.
+  Widget _syncStatusLine() {
+    final theme = MemoTheme.of(context);
+    final op = _syncOp(_sync);
+    final failedOp = _sync['last_error_op'] as String? ?? '';
+    final last = _sync['last_backup_at'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (op.isNotEmpty)
+          Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  L10n.t(
+                    op == 'restore'
+                        ? 'backup_sync_running_restore'
+                        : 'backup_sync_running_backup',
+                  ),
+                  style: TextStyle(fontSize: 13, color: theme.textMain),
+                ),
+              ),
+            ],
+          )
+        else
+          Text(
+            last == null
+                ? L10n.t('backup_sync_never')
+                : L10n.t('backup_sync_last', {
+                    'when': _when(last),
+                    'size': _size(_sync['last_backup_size']),
+                  }),
+            style: TextStyle(fontSize: 13, color: theme.textMain),
+          ),
+        if (op.isEmpty && failedOp.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            L10n.t(
+              failedOp == 'restore'
+                  ? 'backup_sync_failed_restore'
+                  : 'backup_sync_failed_backup',
+              {
+                'when': _when(_sync['last_error_at']),
+                'reason': _syncError(_sync),
+              },
+            ),
+            style: TextStyle(fontSize: 13, color: MemoTheme.red),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: failedOp == 'restore' ? _restoreCloud : _backupNow,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: Text(L10n.t('retry')),
+            ),
+          ),
         ],
-      ),
+      ],
     );
   }
 
@@ -624,6 +904,7 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
             onTap: _importing ? null : _import,
           ),
         ),
+        if (_copies.isNotEmpty || _autoBackup != null) _copiesSection(),
         SizedBox(height: 32),
 
         // Wipe All Data
@@ -636,10 +917,21 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
           ),
         ),
         SizedBox(height: 8),
-        Text(
-          L10n.t('backup_wipe_desc'),
-          style: TextStyle(color: MemoTheme.of(context).textDim, fontSize: 13),
-        ),
+        for (final key in const [
+          'backup_wipe_desc',
+          'backup_wipe_keeps',
+          'backup_wipe_closes_remote',
+        ])
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              L10n.t(key),
+              style: TextStyle(
+                color: MemoTheme.of(context).textDim,
+                fontSize: 13,
+              ),
+            ),
+          ),
         SizedBox(height: 12),
         if (!_wipeConfirm1)
           Card(
@@ -987,48 +1279,52 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
           ),
           SizedBox(height: 8),
 
-          Row(
-            children: [
-              Expanded(
-                child: Card(
-                  child: ListTile(
-                    leading: _cloudOp == 'backup'
-                        ? SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(Icons.cloud_upload_outlined, color: MemoTheme.accent),
-                    title: Text(L10n.t('backup_backup_now'), style: TextStyle(fontSize: 14)),
-                    subtitle: Text(
-                      L10n.t('backup_backup_now_desc'),
-                      style: TextStyle(fontSize: 11, color: MemoTheme.of(context).textDim),
-                    ),
-                    onTap: _cloudOp.isNotEmpty ? null : _backupNow,
-                  ),
+          _syncStatusLine(),
+          SizedBox(height: 8),
+
+          Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.cloud_upload_outlined,
+                color: MemoTheme.accent,
+              ),
+              title: Text(
+                L10n.t('backup_backup_now'),
+                style: TextStyle(fontSize: 14),
+              ),
+              subtitle: Text(
+                L10n.t('backup_backup_now_desc'),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: MemoTheme.of(context).textDim,
                 ),
               ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Card(
-                  child: ListTile(
-                    leading: _cloudOp == 'restore'
-                        ? SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(Icons.cloud_download_outlined, color: MemoTheme.warmBrown),
-                    title: Text(L10n.t('backup_restore_btn_short'), style: TextStyle(fontSize: 14)),
-                    subtitle: Text(
-                      L10n.t('backup_restore_desc'),
-                      style: TextStyle(fontSize: 11, color: MemoTheme.of(context).textDim),
-                    ),
-                    onTap: _cloudOp.isNotEmpty ? null : _restoreCloud,
-                  ),
+              onTap: _cloudOp.isNotEmpty || _syncOp(_sync).isNotEmpty
+                  ? null
+                  : _backupNow,
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.cloud_download_outlined,
+                color: MemoTheme.warmBrown,
+              ),
+              title: Text(
+                L10n.t('backup_restore_btn_short'),
+                style: TextStyle(fontSize: 14),
+              ),
+              subtitle: Text(
+                L10n.t('backup_restore_desc'),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: MemoTheme.of(context).textDim,
                 ),
               ),
-            ],
+              onTap: _cloudOp.isNotEmpty || _syncOp(_sync).isNotEmpty
+                  ? null
+                  : _restoreCloud,
+            ),
           ),
         ],
         SizedBox(height: 24),

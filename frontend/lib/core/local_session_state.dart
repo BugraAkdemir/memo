@@ -49,6 +49,23 @@ const serverCoupledPrefsKeys = <String>[
 /// reset clears it outright.
 const serverInstallIdKey = 'memo_server_install_id';
 
+/// Signs this client in with a device token it got from a pairing link
+/// (core/pairing_link.dart). The rights of an account that was signed in here
+/// before go, a token is not one; and with a token there is nothing left to set
+/// up, also on a server that has no account yet.
+Future<void> applyPairingToken(SharedPreferences prefs, String token) async {
+  for (final key in const [
+    'memo_session_username',
+    'memo_session_role',
+    'memo_session_permissions',
+    serverInstallIdKey, // or the token is dropped as another install's
+  ]) {
+    await prefs.remove(key);
+  }
+  await prefs.setString('memo_remote_access_token', token);
+  await prefs.setBool('memo_auth_setup_done', true);
+}
+
 /// Drops every server-coupled value, leaving device preferences alone.
 ///
 /// Deliberately preserved: memo_locale, memo_theme_mode and memo_streaming

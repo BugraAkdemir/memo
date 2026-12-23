@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"memo/internal/browseropen"
 	"memo/internal/logx"
+	"memo/internal/remoteauth"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -98,7 +99,7 @@ type Tailscale struct {
 	srv            *tsnet.Server
 	ln             net.Listener
 	publicURL      string
-	ipURL          string // http://100.x.x.x — bypasses MagicDNS
+	ipURL          string // http://100.x.x.x:8090 — bypasses MagicDNS
 	lastErr        string
 	running        bool
 	stopped        bool   // true once Stop() has been called for the current session
@@ -160,12 +161,7 @@ func connect(cfg TailscaleConfig, onAuthURL func(string)) (*tailscaleConn, error
 		onAuthURL("") // authenticated now — clear any pending login URL
 	}
 
-	var ln net.Listener
-	if cfg.Funnel {
-		ln, err = srv.ListenFunnel("tcp", ":443")
-	} else {
-		ln, err = srv.Listen("tcp", ":80")
-	}
+	ln, err := listenTailnet(srv, cfg.Funnel)
 	if err != nil {
 		srv.Close()
 		return nil, fmt.Errorf("tailscale listen: %w", err)
@@ -316,22 +312,32 @@ func (t *Tailscale) AuthURL() string {
 // hold t.mu.
 func (t *Tailscale) applyConn(conn *tailscaleConn, cfg TailscaleConfig) {
 	t.pendingAuthURL = ""
-	dnsName := strings.TrimSuffix(conn.dnsName, ".")
-	if cfg.Funnel {
-		t.publicURL = "https://" + dnsName
-	} else {
-		t.publicURL = "http://" + dnsName
-	}
-	// Also expose the raw tailnet IP (http://100.x.x.x) so clients can connect
+	// The raw tailnet IP (100.x.x.x) is offered too, so clients can connect
 	// without depending on MagicDNS being enabled.
-	t.ipURL = ""
-	if conn.ip4 != "" {
-		t.ipURL = "http://" + conn.ip4
-	}
+	t.publicURL, t.ipURL = tailscaleURLs(strings.TrimSuffix(conn.dnsName, "."), conn.ip4, cfg.Funnel)
 	t.srv = conn.srv
 	t.ln = conn.ln
 	t.running = true
 	t.lastErr = ""
+}
+
+// newLocalProxy forwards tunnel traffic to the local web server and labels
+// every request as coming through a tunnel. The proxied connection reaches the
+// web server from 127.0.0.1, exactly like the desktop app does, so without the
+// label a visitor from the internet would look like the person sitting at this
+// computer. Rewrite (not Director) because its headers are set last: with
+// Director a client can have a header removed again by naming it in its own
+// "Connection" header.
+func newLocalProxy(port int) http.Handler {
+	target := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", port)}
+	return &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.Host = pr.In.Host // the web app compares its origin with it
+			pr.SetXForwarded()
+			pr.Out.Header.Set(remoteauth.TunnelHeader, "tailscale")
+		},
+	}
 }
 
 // serveAndSupervise proxies over ln until it fails, then — unless the tunnel
@@ -339,10 +345,7 @@ func (t *Tailscale) applyConn(conn *tailscaleConn, cfg TailscaleConfig) {
 // meantime — hands off to reconnectLoop instead of leaving the tunnel dead.
 func (t *Tailscale) serveAndSupervise(ln net.Listener, cfg TailscaleConfig, gen int) {
 	defer logx.Recover("tunnel.Tailscale serve")
-	target, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", cfg.LocalPort))
-	proxy := httputil.NewSingleHostReverseProxy(target)
-
-	err := http.Serve(ln, proxy)
+	err := http.Serve(ln, newLocalProxy(cfg.LocalPort))
 
 	t.mu.Lock()
 	if t.stopped || t.generation != gen {
@@ -508,7 +511,7 @@ func (t *Tailscale) PublicURL() string {
 	return t.publicURL
 }
 
-// IPURL returns the raw tailnet IP URL (http://100.x.x.x), or "" when not
+// IPURL returns the raw tailnet IP URL (http://100.x.x.x:8090), or "" when not
 // running. This works even when MagicDNS is disabled.
 func (t *Tailscale) IPURL() string {
 	t.mu.Lock()

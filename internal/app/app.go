@@ -56,7 +56,6 @@ import (
 	"memo/internal/telegram"
 	"memo/internal/telemetry"
 	"memo/internal/tts"
-	"memo/internal/tunnel"
 	"memo/internal/twin"
 	"memo/internal/websearch"
 	"memo/internal/webserver"
@@ -387,9 +386,22 @@ type App struct {
 	providerMu sync.RWMutex // protects providerRouter, providerCfgMgr, activeProviderName
 	sessionsMu sync.RWMutex // protects sessions
 
+	// backupMu keeps the daily copy, a restore and a wipe apart: all three
+	// work on the same files.
+	backupMu sync.Mutex
+	// restoreWithoutCopy lets the next cloud restore go on without a copy of
+	// the current data (PullSync).
+	restoreWithoutCopy atomic.Bool
+
 	remoteAccessEnabled bool
 	ngrokServer         *ngrok.Manager
-	tailscaleTunnel     *tunnel.Tailscale
+	tailscaleTunnel     remoteTunnel
+	// tunnelMu guards the two pointers above and tunnelOpenedLAN: every
+	// request that came through a proxy asks TunnelUp.
+	tunnelMu sync.Mutex
+	// tunnelOpenedLAN is true while the web server listens on the network only
+	// because a tunnel was switched on, so stopping that tunnel closes it again.
+	tunnelOpenedLAN bool
 
 	// subs is the CLIProxyAPI sidecar manager (see subs.go), created lazily.
 	subs                *cliproxy.Manager
@@ -480,6 +492,7 @@ type App struct {
 	remoteAuthMu      sync.Mutex
 	remoteAuthLimiter *remoteauth.Limiter
 	sessionKey        []byte
+	setupCode         string // see SetupCode; same mutex, never written to disk
 	// remoteDevicesMu protects a.cfg.RemoteAccess.Devices specifically: it's
 	// mutated on every authenticated remote request (VerifyRemoteDeviceToken
 	// touches LastSeenAt), unlike the rest of a.cfg's RemoteAccess fields,
@@ -742,17 +755,8 @@ func (a *App) Startup(ctx context.Context) {
 
 	if cfg.RemoteAccess.Enabled && cfg.RemoteAccess.NgrokMode && cfg.RemoteAccess.NgrokToken != "" {
 		a.remoteAccessEnabled = true
-		binPath, err := ngrok.Install(config.DataDir())
-		if err != nil {
-			logx.Printf("[ngrok] Install error: %v", err)
-		} else {
-			mgr := ngrok.NewManager(binPath)
-			if err := mgr.Start(cfg.RemoteAccess.Port, cfg.RemoteAccess.NgrokToken); err != nil {
-				logx.Printf("[ngrok] Start error: %v", err)
-			} else {
-				a.ngrokServer = mgr
-			}
-		}
+		a.setTunnelOpenedLAN(true)
+		a.startNgrok(cfg.RemoteAccess.Port, cfg.RemoteAccess.NgrokToken)
 	}
 
 	goRecover("startSTTServer", a.startSTTServer)
@@ -773,6 +777,7 @@ func (a *App) Startup(ctx context.Context) {
 		}
 		a.superviseEmbedding(a.lifecycleCtx, 30*time.Second)
 	})
+	goRecover("runAutoBackups", func() { a.runAutoBackups(a.lifecycleCtx) })
 
 	// Auto-init WhatsApp when explicitly enabled OR when a paired session
 	// already exists on disk. The latter means a previously-connected user no
@@ -1011,6 +1016,9 @@ func (a *App) StartWebServerHTTP(port int) error {
 	// auto-start silently never did anything.
 	goRecover("startupTailscale", a.startupTailscale)
 
+	// Only now: Claude Code may use this backend once it answers.
+	a.resumeClaudeCodeCLI()
+
 	return nil
 }
 
@@ -1123,6 +1131,9 @@ func (a *App) shutdownSync(ctx context.Context) {
 	webSrv := a.webServer
 	a.webMu.RUnlock()
 	if webSrv != nil {
+		// Not without a server of our own: a second Memo that lost the race for
+		// the port also shuts down, while the first one goes on serving.
+		a.suspendClaudeCodeCLI()
 		if err := webSrv.Stop(); err != nil {
 			logx.Printf("webserver shutdown: %v", err)
 		}
@@ -1191,15 +1202,9 @@ func (a *App) shutdownSync(ctx context.Context) {
 	if a.swarmWorker != nil {
 		stop("swarm worker", a.swarmWorker.Stop)
 	}
-	if a.ngrokServer != nil {
-		ngrokServer := a.ngrokServer
-		a.ngrokServer = nil
-		stop("ngrok", ngrokServer.Stop)
-	}
+	stop("ngrok", func() error { a.stopNgrok(); return nil })
 	stop("subscriptions sidecar", func() error { a.stopSubscriptions(); return nil })
-	if a.tailscaleTunnel != nil {
-		stop("tailscale", func() error { a.tailscaleTunnel.Stop(); return nil })
-	}
+	stop("tailscale", func() error { a.stopTailscale(); return nil })
 	if a.observerStore != nil {
 		stop("observer", a.observerStore.Close)
 	}

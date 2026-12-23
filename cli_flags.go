@@ -7,7 +7,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"time"
 
@@ -22,11 +21,9 @@ import (
 // installer scripts and frontend/lib/widgets/settings/tabs/report_bug_tab.dart
 // all reference the same set.
 const (
-	githubURL     = "https://github.com/BugraAkdemir/memo"
-	issuesNewURL  = "https://github.com/BugraAkdemir/memo/issues/new"
-	guideURL      = "https://memocpp.com/guide"
-	installShURL  = "https://data.memocpp.com/get-memo.sh"
-	installPS1URL = "https://data.memocpp.com/get-memo.ps1"
+	githubURL    = "https://github.com/BugraAkdemir/memo"
+	issuesNewURL = "https://github.com/BugraAkdemir/memo/issues/new"
+	guideURL     = "https://memocpp.com/guide"
 )
 
 // standaloneCommandFlags are the flags that make Memo do one thing and exit
@@ -68,6 +65,12 @@ KULLANIM / USAGE
   memo                        Terminal sohbetini başlat / start the terminal chat
   memo -p "mesaj"             Tek mesaj gönder, cevabı yazdır, çık
                               send one message, print the reply, exit
+                              Çıkış kodu 0: cevap geldi / exit code 0: an answer came
+  memo -p "özetle" < notlar.txt
+                              Dosyayı ya da başka komutun çıktısını mesaja ekle
+                              add a file or another command's output to the message
+  memo -p "..." -auto-allow   Araçlara sormadan izin ver; yalnızca güvendiğin bir ortamda
+                              let the agent use its tools without asking; only where that is safe
   memo -chat <id> -p "mesaj"  Var olan bir sohbete aynı şekilde devam et
                               continue an existing chat the same way
   memo -chat <id> -list       O sohbetin mesajlarını listele, mesaj gönderme
@@ -80,35 +83,43 @@ KULLANIM / USAGE
                               -list/-memory only work together with -chat — there is
                               no standalone "memo -list".)
 
+  memo --lang tr|en           Terminalin dili; yoksa Memo'da seçilen dil, sonra sistemin dili
+                              the terminal's language; without it the one chosen in Memo,
+                              then the system's (inside the chat: /lang)
+
 KOMUTLAR / COMMANDS
-  --help, -h                  Bu yardımı göster / show this help
-  --version, -v               Sürümü göster / show the version
-  --status                    Backend çalışıyor mu, hangi portta / backend status
-  --kill                      Memo'ya ait her şeyi durdur / stop everything Memo owns
-  --update                    En son sürüme güncelle / update to the latest release
-  --gui                       Masaüstü uygulamasını aç / open the desktop app
+  memo help                   Bu yardımı göster / show this help
+  memo version                Sürümü göster / show the version
+  memo status [--port n]      Backend çalışıyor mu, hangi portta / backend status
+  memo doctor [--port n]      Her şey yerinde mi, değilse ne yapmalı / is everything there, and what to do if not
+  memo kill [--port n]        Memo'ya ait her şeyi durdur / stop everything Memo owns
+  memo update                 En son sürüme güncelle / update to the latest release
+  memo gui                    Masaüstü uygulamasını aç / open the desktop app
+  memo docs                   Kullanım kılavuzunu aç / open the guide
+                              (--help, --version, --status, ... biçimleri de çalışır / work too)
   --github                    GitHub deposunu aç / open the GitHub repo
   --bugreport, --bugrep       Hata bildirme sayfasını aç / open the bug report page
-  --docs                      Kullanım kılavuzunu aç / open the guide
 
 SUNUCU / SERVER
   --headless                  REPL'siz, sadece backend / backend only, no REPL
   --port <n>                  Backend portu (varsayılan 8090) / backend port
-  --lan                       (--headless ile) 0.0.0.0'a bağlan, X-Memo-Token zorunlu
-                              (with --headless) bind 0.0.0.0, require X-Memo-Token
+  --lan                       (--headless ile) ağdaki diğer cihazlara aç, onlar anahtar ister
+                              (with --headless) open to other devices on the network; they need a token
   --os-mode                   KorteksOS Ring-1 OS modunu etkinleştir / enable KorteksOS Ring-1 bridge
   --oobe                      KorteksOS ilk kurulum sihirbazı modu / KorteksOS OOBE mode
 
 YÖNETİM / MANAGEMENT (SSH-only self-hosted kurulum için / for SSH-only self-hosted setups)
   memo config get/set <key> [value]         config.yaml'ı düzenle / edit config.yaml
   memo remote status|list-devices|...       uzaktan erişim/auth yönetimi / remote-access/auth management
-  memo service install|uninstall|status     systemd --user servisi / systemd --user service
+  memo service install|uninstall|status|restart
+                                            systemd --user servisi / systemd --user service
   memo provider list|add|set-active|active  harici LLM sağlayıcıları / external LLM providers
   memo agent status|enable|disable|...      agent modu / agent (tool-use) mode
   memo telemetry status|preview|on|off|...  isteğe bağlı anonim günlük özet / the optional anonymous daily summary
   memo model list|search|download|start|... yerel/embedding modelleri / local & embedding models
   memo mcp setup|doctor|install|uninstall   Claude Code, Codex, Cursor… Memo'yu kullansın / let your coding agents use Memo
   memo project init|status [klasör/folder]  klasöre kendi hafızasını ver / give a folder a memory of its own
+  memo notes [sync | vault <dir>]           hafızayı Markdown notu olarak gör, Obsidian'a bağla / your memory as Markdown notes
                               Her biri için kullanım detayı: argümansız çalıştır, ör. "memo provider"
                               Full usage for any of these: run with no arguments, e.g. "memo provider"
 
@@ -141,12 +152,7 @@ func runOpenURL(label, u string) int {
 // REPL's own /update command runs; kept here as a flag so it also works
 // without starting a session first.
 func runUpdate() int {
-	script := "curl -fsSL " + installShURL + " | bash"
-	name, args := "bash", []string{"-c", script}
-	if runtime.GOOS == "windows" {
-		script = "irm " + installPS1URL + " | iex"
-		name, args = "powershell", []string{"-Command", script}
-	}
+	script, name, args := replcli.UpdateScript()
 
 	fmt.Println(script)
 	cmd := exec.Command(name, args...)
@@ -164,6 +170,7 @@ func runUpdate() int {
 // runGUI opens the bundled desktop app, reusing the REPL's own /gui
 // discovery rules rather than duplicating them here.
 func runGUI() int {
+	chooseLanguage()
 	if err := replcli.LaunchGUI(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1

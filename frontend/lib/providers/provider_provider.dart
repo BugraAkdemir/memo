@@ -42,7 +42,7 @@ class ProviderListNotifier extends AsyncNotifier<List<ProviderConfig>> {
       ref.invalidate(activeProviderTypeProvider);
     } catch (e) {
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Sağlayıcı kaydedilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_provider_save', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -53,7 +53,7 @@ class ProviderListNotifier extends AsyncNotifier<List<ProviderConfig>> {
       ref.invalidate(activeProviderTypeProvider);
     } catch (e) {
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Sağlayıcı silinemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_provider_delete', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -63,7 +63,7 @@ class ProviderListNotifier extends AsyncNotifier<List<ProviderConfig>> {
     } catch (e) {
       debugPrint('provider: test error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Sağlayıcı test edilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_provider_test', {'e': FriendlyError.describeGeneric(e)});
       return {'connected': false, 'error': e.toString()};
     }
   }
@@ -140,7 +140,7 @@ class ActiveProviderNotifier extends AsyncNotifier<String> {
       ref.invalidate(providerListProvider);
     } catch (e) {
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Aktif sağlayıcı değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_provider_switch', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }

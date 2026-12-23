@@ -26,7 +26,9 @@ class AuthGateOverlay extends ConsumerWidget {
     final info = ref.watch(authGateProvider).valueOrNull;
     if (info == null) return const SizedBox.shrink();
     return switch (info.state) {
-      AuthGateState.setupNeeded => const _GateScaffold(child: _SetupGateView()),
+      AuthGateState.setupNeeded => _GateScaffold(
+          child: _SetupGateView(needsCode: info.setupCodeRequired),
+        ),
       AuthGateState.loginNeeded => _GateScaffold(child: _LoginGateView(mode: info.authMode)),
       AuthGateState.ok => const SizedBox.shrink(),
     };
@@ -53,8 +55,10 @@ class _GateScaffold extends ConsumerWidget {
     return Container(
       color: theme.bgApp,
       alignment: Alignment.center,
-      padding: const EdgeInsets.all(24),
-      child: Column(
+      // Scrolls: with every field open the setup form is taller than a phone.
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           ConstrainedBox(
@@ -116,6 +120,7 @@ class _GateScaffold extends ConsumerWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -173,7 +178,10 @@ class _GateCard extends StatelessWidget {
 /// a 3-way sign-in method picker (password / password+token / token-only)
 /// drives the backend setup calls.
 class _SetupGateView extends ConsumerStatefulWidget {
-  const _SetupGateView();
+  const _SetupGateView({required this.needsCode});
+
+  /// Ask for the setup code: this device is not the one Memo runs on.
+  final bool needsCode;
 
   @override
   ConsumerState<_SetupGateView> createState() => _SetupGateViewState();
@@ -185,6 +193,7 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
   final _username = TextEditingController();
   final _password = TextEditingController();
   final _confirm = TextEditingController();
+  final _setupCode = TextEditingController();
   final _tokenInput = TextEditingController();
   bool _busy = false;
   bool _copied = false;
@@ -211,15 +220,24 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
   Future<void> _submit() async {
     final api = ref.read(apiClientProvider);
     final prefs = ref.read(prefsProvider);
+    final setupCode = widget.needsCode ? _setupCode.text.trim() : '';
     if (_method != 'token') {
+      if (_username.text.trim().isEmpty) {
+        setState(() => _error = L10n.t('friendly_error_username_required'));
+        return;
+      }
       if (_password.text != _confirm.text) {
         setState(() => _error = L10n.t('auth_gate_error_password_mismatch'));
         return;
       }
-      if (_username.text.trim().isEmpty || _password.text.isEmpty) {
-        setState(() => _error = L10n.t('auth_gate_error_generic', {'err': ''}));
+      if (_password.text.runes.length < minPasswordLength) {
+        setState(() => _error = L10n.t('friendly_error_password_too_short'));
         return;
       }
+    }
+    if (widget.needsCode && setupCode.isEmpty) {
+      setState(() => _error = L10n.t('friendly_error_setup_code_required'));
+      return;
     }
     setState(() {
       _busy = true;
@@ -237,7 +255,8 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
         // uygulaması) bu ilk çağrı kesin olarak 401 alıyordu — setupCreateAdmin
         // gibi bootstrap-exempt tek bir uca ihtiyaç vardı, o da
         // setupCreateDevice (POST /api/setup/create-device).
-        final plain = await api.setupCreateDevice('Auth setup');
+        final plain =
+            await api.setupCreateDevice('Auth setup', setupCode: setupCode);
         await prefs.setBool(authSetupDoneKey, true);
         if (!mounted) return;
         setState(() {
@@ -250,6 +269,7 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
       final token = await api.setupCreateAdmin(
         _username.text.trim(),
         _password.text,
+        setupCode: setupCode,
       );
       api.setSessionToken(token);
       // BUG-ONB3: same fire-and-forget-persistence race as _loginPassword
@@ -285,9 +305,14 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e.response?.statusCode == 403
-            ? L10n.t('auth_gate_error_create_failed')
-            : L10n.t('auth_gate_error_generic', {'err': FriendlyError.describeGeneric(e)});
+        // A known reason (wrong setup code, short password) is the whole
+        // message; only a 403 without one means "somebody set it up already".
+        _error = FriendlyError.describeCode(FriendlyError.codeOf(e)) ??
+            switch (e.response?.statusCode) {
+              403 => L10n.t('auth_gate_error_create_failed'),
+              429 => L10n.t('auth_gate_error_locked'),
+              _ => L10n.t('auth_gate_error_generic', {'err': FriendlyError.describeGeneric(e)}),
+            };
       });
     } catch (e) {
       if (!mounted) return;
@@ -325,6 +350,7 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
     _username.dispose();
     _password.dispose();
     _confirm.dispose();
+    _setupCode.dispose();
     _tokenInput.dispose();
     super.dispose();
   }
@@ -425,12 +451,30 @@ class _SetupGateViewState extends ConsumerState<_SetupGateView> {
                   icon: Icons.lock_outline_rounded,
                   obscure: true,
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  L10n.t('password_rule_hint'),
+                  style: TextStyle(color: theme.textDim, fontSize: 12),
+                ),
                 const SizedBox(height: 10),
                 _Field(
                   controller: _confirm,
                   label: L10n.t('auth_gate_confirm_password'),
                   icon: Icons.lock_outline_rounded,
                   obscure: true,
+                ),
+              ],
+              if (widget.needsCode) ...[
+                const SizedBox(height: 10),
+                _Field(
+                  controller: _setupCode,
+                  label: L10n.t('auth_gate_setup_code'),
+                  icon: Icons.pin_outlined,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  L10n.t('auth_gate_setup_code_hint'),
+                  style: TextStyle(color: theme.textDim, fontSize: 12),
                 ),
               ],
               if (_error != null) ...[

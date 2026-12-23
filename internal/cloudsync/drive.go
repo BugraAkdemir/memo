@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"memo/internal/apierr"
 	"memo/internal/fileutil"
 	"memo/internal/logx"
 	"net"
@@ -233,7 +234,7 @@ func (dc *driveClient) service() (*drive.Service, error) {
 	dc.mu.Unlock()
 
 	if token == nil {
-		return nil, fmt.Errorf("cloudsync: not authenticated")
+		return nil, apierr.Newf(apierr.SyncLoginExpired, "cloudsync: not authenticated")
 	}
 	ctx := context.Background()
 	ts := cfg.TokenSource(ctx, token)
@@ -413,7 +414,7 @@ func (dc *driveClient) DownloadLatestBackup() (string, []byte, error) {
 		return "", nil, fmt.Errorf("cloudsync: latest backup list: %w", err)
 	}
 	if len(resp.Files) == 0 {
-		return "", nil, fmt.Errorf("cloudsync: no backups found")
+		return "", nil, apierr.Newf(apierr.SyncNoBackup, "cloudsync: no backups found")
 	}
 	f := resp.Files[0]
 

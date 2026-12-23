@@ -1009,7 +1009,7 @@ func (p *claudeProvider) buildClaudeRequest(req ChatRequest, model string, strea
 				Type:  "tool_use",
 				ID:    tc.ID,
 				Name:  tc.Function.Name,
-				Input: tc.Function.Arguments,
+				Input: toolArgsObject(tc.Function.Arguments),
 			})
 		}
 		if len(blocks) == 0 {

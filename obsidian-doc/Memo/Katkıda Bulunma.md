@@ -1,6 +1,6 @@
 # Memo'ya Katkıda Bulunmak
 
-Memo'ya katkıda bulunmayı düşündüğünüz için teşekkürler! Solo geliştirici projesi olarak her türlü yardım takdir edilir.
+Memo'ya katkıda bulunmayı düşündüğünüz için teşekkürler! Solo geliştirici projesi olarak her türlü yardım takdir edilir. Kılavuzun tamamı deponun kökündeki `CONTRIBUTING.md` dosyasında.
 
 ---
 
@@ -10,7 +10,7 @@ Memo'ya katkıda bulunmayı düşündüğünüz için teşekkürler! Solo geliş
 Bir issue açın:
 - Yeniden üretme adımları
 - İşletim sisteminiz ve Donanımınız (GPU/RAM)
-- `server.log` dosyasındaki loglar
+- Günlük: `data/backend.log`
 
 ### 2. Özellik İstekleri
 "Yerel öncelikli" felsefesine nasıl fayda sağlayacağını açıklayan bir issue açın.
@@ -18,7 +18,7 @@ Bir issue açın:
 ### 3. Kod Katkıları
 1. Depoyu fork'layın
 2. Feature branch oluşturun: `git checkout -b feature/amazing-feature`
-3. Go kodunu formatlayın: `go fmt ./...`
+3. Yalnızca değiştirdiğiniz satırları biçimlendirin (`gofmt`, `dart format`), bütün ağacı değil
 4. Flutter için Material 3 kurallarına uyun
 5. Pull Request gönderin
 
@@ -27,7 +27,7 @@ Bir issue açın:
 - **Önce Gizlilik**: Kullanıcı rızası olmadan harici sunuculara veri göndermeyin
 - **Performans**: SQLite + sqlite-vec gibi verimli algoritmaları tercih edin
 - **Dökümantasyon**: Her özellik `docs/` ve Obsidian kasasında belgelenmelidir
-- **Test**: Backend için `go test ./...`; frontend için `flutter test`
+- **Test**: Backend için `go test -tags "sqlite_fts5" ./... -race`; frontend için `flutter test`
 
 ## Katkı İçin Kilit Alanlar
 

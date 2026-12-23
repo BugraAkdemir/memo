@@ -1,6 +1,6 @@
 # Troubleshooting Guide
 
-Common issues and their solutions for Memo.
+Common issues and their solutions for Memo. Start with `memo doctor` in a terminal: it checks everything Memo needs and says what to do.
 
 ---
 
@@ -9,8 +9,8 @@ Common issues and their solutions for Memo.
 **Issue**: Backend fails with `listen tcp :8090: bind: address already in use`.
 
 **Solution**:
-- Kill existing process: `fuser -k 8090/tcp` (Linux)
-- Or use a different port: `go run . --port 8091`
+- Close a stuck Memo: `memo kill`
+- Or use a different port: `memo --headless --port 8091`
 
 ## 2. VRAM / GPU Issues
 
@@ -26,8 +26,8 @@ Common issues and their solutions for Memo.
 **Issue**: Backend logs show `llama-server binary not found`.
 
 **Solution**:
-- Check `data/bin/` — Memo downloads this automatically
-- If failed, manually download `llama-server` from official `llama.cpp` releases and place in `data/bin/`
+- The engine comes with the installer: `memo update` puts it back
+- For one of your own: `memo config set llama.binary_path /path/to/llama-server`
 
 ## 4. Blank Frontend Screen
 
@@ -35,7 +35,7 @@ Common issues and their solutions for Memo.
 
 **Solution**:
 - Ensure backend is running on port 8090
-- Check `server.log` for panic errors
+- Look for errors in `data/backend.log` (a service on a server: `journalctl --user -u memo.service`)
 - Check firewall isn't blocking localhost:8090
 
 ## 5. Memory Retrieval Failures

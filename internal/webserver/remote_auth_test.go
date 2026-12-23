@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"memo/internal/apierr"
 	"memo/internal/config"
 )
 
@@ -731,5 +732,61 @@ func TestRequirePermissionStrict_AdminSessionAlwaysAllowed(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("got status %d, want 200 for an admin session", w.Code)
+	}
+}
+
+// Whoever opened the page first used to own the server. Another device now has
+// to bring the setup code; the computer Memo runs on does not.
+func TestSetup_FromAnotherDeviceNeedsTheCode(t *testing.T) {
+	refused := apierr.Newf(apierr.SetupCodeRequired, "a setup code is needed")
+	newServer := func(created *int) *Server {
+		return New(&swarmStubBridge{
+			needsSetup: true,
+			checkSetupCode: func(_, code string) error {
+				if code == "ABCD-2345" {
+					return nil
+				}
+				return refused
+			},
+			createAdminAccount: func(_, _ string) (string, error) { *created++; return "session", nil },
+			bootstrapTokenAuth: func(string) (string, error) { *created++; return "device", nil },
+		})
+	}
+	for _, c := range []struct {
+		name, from, forwarded, code string
+		want                        int
+	}{
+		{"no code", "192.168.1.50:4000", "", "", http.StatusForbidden},
+		{"wrong code", "192.168.1.50:4000", "", "AAAA-AAAA", http.StatusForbidden},
+		{"through a proxy on this computer", "127.0.0.1:4000", "203.0.113.9", "", http.StatusForbidden},
+		{"right code", "192.168.1.50:4000", "", "ABCD-2345", http.StatusOK},
+		{"this computer", "127.0.0.1:4000", "", "", http.StatusOK},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			created := 0
+			s := newServer(&created)
+			for path, handler := range map[string]http.HandlerFunc{
+				"/api/setup/create-admin":  s.handleSetupCreateAdmin,
+				"/api/setup/create-device": s.handleSetupCreateDevice,
+			} {
+				body := `{"username":"alice","password":"a-long-password","name":"phone","setup_code":"` + c.code + `"}`
+				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+				req.RemoteAddr = c.from
+				if c.forwarded != "" {
+					req.Header.Set("X-Forwarded-For", c.forwarded)
+				}
+				w := httptest.NewRecorder()
+				handler(w, req)
+				if w.Code != c.want {
+					t.Errorf("%s: status %d (%s), want %d", path, w.Code, w.Body.String(), c.want)
+				}
+				if c.want == http.StatusForbidden && !strings.Contains(w.Body.String(), apierr.SetupCodeRequired) {
+					t.Errorf("%s: the app needs the code to say what is missing: %s", path, w.Body.String())
+				}
+			}
+			if c.want != http.StatusOK && created != 0 {
+				t.Errorf("%d accounts or devices were created anyway", created)
+			}
+		})
 	}
 }

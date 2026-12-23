@@ -22,7 +22,7 @@ Memo, güç kullanıcıları için RAG ve Model parametrelerini ince ayar yapma 
 ## Ağ ve Erişim
 - **Remote Access:** Bu ayar açıldığında Memo, yerel ağdaki (Wi-Fi) diğer cihazların erişimine açılır. Token kimlik doğrulama artık zorunlu (v3.3.3 güvenlik düzeltmesi).
 - **Port Settings:** Varsayılan 8090 portunu çakışma durumunda değiştirebilirsiniz.
-- **Tailscale (v3.3.4):** Artık Beta özelliği değil — Ayarlar → Uzaktan Erişim'den doğrudan kullanılabilir; tek tıkla giriş, varsayılan açık Funnel, otomatik yeniden bağlanma.
+- **Tailscale (v3.3.4):** Artık Beta özelliği değil — Ayarlar → Uzaktan Erişim'den doğrudan kullanılabilir; tek tıkla giriş, varsayılan olarak özel (herkese açık adres, yani Funnel, v5.3'ten beri bir seçim), otomatik yeniden bağlanma.
 
 ## Beta Özellikler (Ayarlar → Beta Özellikler)
 - Deneysel özelliklerin **tek anahtarı** buradadır (eski yer: Uzaktan Erişim sayfasının içi).

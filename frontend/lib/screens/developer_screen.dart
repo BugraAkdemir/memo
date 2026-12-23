@@ -9,6 +9,8 @@ import '../models/dev_gateway.dart';
 import '../providers/chat_provider.dart';
 import '../providers/settings_provider.dart';
 import '../core/friendly_error.dart';
+import '../widgets/developer/claude_code_connect_row.dart';
+import '../widgets/developer/gateway_key_settings.dart';
 import '../widgets/error_retry.dart';
 import '../widgets/mcp/mcp_settings_section.dart';
 
@@ -471,7 +473,7 @@ class _ReferenceSection extends ConsumerWidget {
         const SizedBox(height: 18),
         Divider(height: 1, color: theme.borderSoft),
         const SizedBox(height: 14),
-        _ClaudeCodeCLIConnectRow(baseUrl: baseUrl),
+        ClaudeCodeConnectRow(baseUrl: baseUrl),
       ],
     );
   }
@@ -512,140 +514,6 @@ class _ReferenceSection extends ConsumerWidget {
           Text(
             desc,
             style: TextStyle(fontSize: 12, color: theme.textDim, height: 1.4),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One-click "connect Claude Code CLI" toggle plus the model-override
-/// dropdown right below it — writes/restores env.ANTHROPIC_BASE_URL,
-/// env.ANTHROPIC_API_KEY and (if a model is picked) the top-level "model"
-/// field in the CLI's own ~/.claude/settings.json (see
-/// internal/app/claudecodecli.go). Deliberately CLI-only: that settings
-/// file belongs to the `claude` binary, not any separate Claude desktop
-/// app, which is untouched by this toggle.
-class _ClaudeCodeCLIConnectRow extends ConsumerWidget {
-  final String baseUrl;
-  const _ClaudeCodeCLIConnectRow({required this.baseUrl});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = MemoTheme.of(context);
-    final stateAsync = ref.watch(claudeCodeCLIConnectedProvider);
-    final modelsAsync = ref.watch(gatewayModelsProvider);
-
-    Future<void> toggle(bool v) async {
-      try {
-        await ref.read(claudeCodeCLIConnectedProvider.notifier).setConnected(
-              v,
-              baseUrl: baseUrl,
-              model: stateAsync.valueOrNull?.model ?? '',
-            );
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(L10n.t('dev_gateway_claude_cli_error', {'e': FriendlyError.describeGeneric(e)}))),
-          );
-        }
-      }
-    }
-
-    Future<void> selectModel(String? model) async {
-      try {
-        await ref.read(claudeCodeCLIConnectedProvider.notifier).setConnected(
-              true,
-              baseUrl: baseUrl,
-              model: model ?? '',
-            );
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(L10n.t('dev_gateway_claude_cli_error', {'e': FriendlyError.describeGeneric(e)}))),
-          );
-        }
-      }
-    }
-
-    return stateAsync.when(
-      loading: () => const SizedBox(height: 20, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-      error: (e, _) => ErrorRetryLine(
-        error: e,
-        onRetry: () => ref.invalidate(claudeCodeCLIConnectedProvider),
-      ),
-      data: (st) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Material(transparency) gives this tile its own nearest Material
-          // ancestor — the card's decorated Container above it would otherwise
-          // hide the tile's background and ink splashes (framework assertion,
-          // thrown on every build since this screen lives in AppShell's
-          // IndexedStack and is built at startup).
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              title: Text(
-                L10n.t('dev_gateway_claude_cli_connect_label'),
-                style: TextStyle(fontSize: 13, color: theme.textMain),
-              ),
-              subtitle: Text(
-                L10n.t('dev_gateway_claude_cli_connect_desc'),
-                style: TextStyle(fontSize: 11, color: theme.textDim),
-              ),
-              value: st.connected,
-              onChanged: toggle,
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              activeThumbColor: MemoTheme.accent,
-              inactiveThumbColor: theme.textDim,
-              inactiveTrackColor: theme.bgHover,
-              trackOutlineColor: WidgetStateProperty.all(theme.borderHover),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            L10n.t('dev_gateway_claude_cli_model_label'),
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.textMain),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            st.connected
-                ? L10n.t('dev_gateway_claude_cli_model_hint')
-                : L10n.t('dev_gateway_claude_cli_model_disabled_hint'),
-            style: TextStyle(fontSize: 11, color: theme.textDim),
-          ),
-          const SizedBox(height: 8),
-          modelsAsync.when(
-            loading: () => const SizedBox(height: 20, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-            error: (e, _) => ErrorRetryLine(
-              error: e,
-              onRetry: () => ref.invalidate(gatewayModelsProvider),
-            ),
-            data: (models) => DropdownButtonFormField<String>(
-              // Keyed on the server-reported (connected, model) pair so a
-              // disconnect/reconnect or a model change made elsewhere resets
-              // this field's internal state — DropdownButtonFormField only
-              // reads `initialValue` once (on first build), like
-              // TextFormField, so a plain widget rebuild wouldn't otherwise
-              // pick up a value that changed out from under it.
-              key: ValueKey('${st.connected}_${st.model}'),
-              initialValue: models.any((m) => m.id == st.model) ? st.model : null,
-              isDense: true,
-              style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 13, color: theme.textMain),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: null,
-                  child: Text(L10n.t('dev_gateway_claude_cli_model_none'), style: TextStyle(fontSize: 13, color: theme.textDim)),
-                ),
-                for (final m in models) DropdownMenuItem(value: m.id, child: Text(m.id)),
-              ],
-              onChanged: st.connected ? selectModel : null,
-            ),
           ),
         ],
       ),
@@ -872,47 +740,11 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
         children: [
           sectionLabel(context, L10n.t('dev_gateway_settings_title')),
           const SizedBox(height: 8),
-          // Material(transparency) gives this tile its own nearest Material
-          // ancestor — the card's decorated Container above it would otherwise
-          // hide the tile's background and ink splashes (framework assertion,
-          // thrown on every build since this screen lives in AppShell's
-          // IndexedStack and is built at startup).
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              title: Text(
-                L10n.t('dev_gateway_require_key_label'),
-                style: TextStyle(fontSize: 13, color: theme.textMain),
-              ),
-              subtitle: Text(
-                L10n.t('dev_gateway_require_key_desc'),
-                style: TextStyle(fontSize: 11, color: theme.textDim),
-              ),
-              value: config.requireAPIKey,
-              onChanged: (v) => _update(requireAPIKey: v),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              activeThumbColor: MemoTheme.accent,
-              inactiveThumbColor: theme.textDim,
-              inactiveTrackColor: theme.bgHover,
-              trackOutlineColor: WidgetStateProperty.all(theme.borderHover),
-            ),
+          GatewayKeySettings(
+            config: config,
+            onRequireChanged: (v) => _update(requireAPIKey: v),
+            onRegenerate: _saving ? null : _confirmRotateToken,
           ),
-          if (config.requireAPIKey) ...[
-            const SizedBox(height: 8),
-            sectionLabel(context, L10n.t('dev_gateway_token_label')),
-            const SizedBox(height: 6),
-            copyableValueBox(context, config.token, monospace: true, borderColor: MemoTheme.accent),
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: _saving ? null : _confirmRotateToken,
-                icon: const Icon(Icons.refresh, size: 16),
-                label: Text(L10n.t('dev_gateway_rotate_token_button')),
-              ),
-            ),
-          ],
           const SizedBox(height: 12),
           Divider(height: 1, color: theme.borderSoft),
           const SizedBox(height: 12),

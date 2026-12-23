@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"memo/internal/agent/tools"
 	"memo/internal/agentcli"
 	"memo/internal/api"
 	"memo/internal/logx"
@@ -235,6 +236,11 @@ func (a *App) sendCLITurn(ctx context.Context, chatID, userMsg string, file *cli
 	cliType := sm.GetCLIProvider(chatID)
 	if cliType == "" {
 		return errStreamChunk(a.t("bu sohbette bir CLI sağlayıcı seçili değil", "no CLI provider selected for this chat"))
+	}
+	// Claude Code and Codex run commands and change files, whatever is asked.
+	if !tools.AgentAllowed(ctx) {
+		return errStreamChunk(a.t("⚠️ Hesabın yalnız sohbet edebiliyor; bu sohbette ise Claude Code ya da Codex çalışıyor. Başka bir sohbette sor.",
+			"⚠️ Your account can only chat, and this chat runs Claude Code or Codex. Ask in another chat."))
 	}
 
 	jobBase := a.lifecycleCtx

@@ -47,6 +47,13 @@ class L10n {
     return val;
   }
 
+  /// The text for [key] in every language, for a search that should find a
+  /// setting whichever language its name was learned in.
+  static List<String> inAllLanguages(String key) => [
+        for (final map in const [_tr, _en])
+          if (map[key] case final text?) text,
+      ];
+
   // ─── Turkish ──────────────────────────────────────────────────
 
   static const _tr = <String, String>{
@@ -464,6 +471,38 @@ class L10n {
     'message_delete_failed': 'Mesaj silinemedi',
     'connection_error': 'Bağlantı hatası',
     'engine_error': 'Hata: \${e}',
+    'err_orchestra_save': 'Orchestra ayarları kaydedilemedi: \${e}',
+    'err_swarm_create': 'Swarm odası oluşturulamadı: \${e}',
+    'err_swarm_worker_remove': 'Yardımcı bilgisayar çıkarılamadı: \${e}',
+    'err_swarm_worker_order':
+        'Yardımcı bilgisayarların sırası değiştirilemedi: \${e}',
+    'err_swarm_share': 'Pay oranı ayarlanamadı: \${e}',
+    'err_swarm_start': 'Swarm başlatılamadı: \${e}',
+    'err_swarm_stop': 'Swarm durdurulamadı: \${e}',
+    'err_swarm_close': 'Swarm odası kapatılamadı: \${e}',
+    'err_swarm_join': 'Swarm\'a katılınamadı: \${e}',
+    'err_swarm_leave': 'Swarm\'dan ayrılınamadı: \${e}',
+    'err_provider_save': 'Sağlayıcı kaydedilemedi: \${e}',
+    'err_provider_delete': 'Sağlayıcı silinemedi: \${e}',
+    'err_provider_test': 'Sağlayıcı denenemedi: \${e}',
+    'err_provider_switch': 'Sağlayıcı değiştirilemedi: \${e}',
+    'err_permission_revoke': 'İzin kaldırılamadı: \${e}',
+    'err_permission_clear': 'İzinler silinemedi: \${e}',
+    'err_auto_permission': 'Otomatik izin değiştirilemedi: \${e}',
+    'err_memory_settings': 'Hafıza ayarları kaydedilemedi: \${e}',
+    'err_sync_state': 'Drive bağlantısının durumu okunamadı: \${e}',
+    'err_sync_account': 'Drive hesabı okunamadı: \${e}',
+    'err_sync_settings': 'Drive ayarları okunamadı: \${e}',
+    'err_memory_toggle': 'Hafıza açılıp kapatılamadı: \${e}',
+    'err_whisper_toggle': 'Sesle yazma açılıp kapatılamadı: \${e}',
+    'err_minimal_mode': 'Minimal mod değiştirilemedi: \${e}',
+    'err_minimal_mode_settings': 'Minimal mod ayarları değiştirilemedi: \${e}',
+    'err_app_version': 'Memo\'nun sürümü okunamadı: \${e}',
+    'err_model_delete': 'Model silinemedi: \${e}',
+    'err_whatsapp_chat_mode': 'WhatsApp sohbet modu değiştirilemedi: \${e}',
+    'err_whatsapp_start': 'WhatsApp\'a bağlanılamadı: \${e}',
+    'err_whatsapp_stop': 'WhatsApp bağlantısı kesilemedi: \${e}',
+    'err_whatsapp_logout': 'WhatsApp oturumu kapatılamadı: \${e}',
     'friendly_error_network':
         'İnternet bağlantısı sorunu — bağlantını kontrol edip tekrar dene.',
     'friendly_error_model_start':
@@ -480,6 +519,57 @@ class L10n {
         'Sağlayıcı şu anda çok fazla istek aldığı için geçici olarak sınırlıyor — bu Memo\'nun sorunu değil. Birazdan tekrar dene, ya da Ayarlar\'dan başka bir sağlayıcı/model seç.',
     'friendly_error_context_overflow':
         'Bu model için sohbet/hafıza içeriği çok büyüdü. Ayarlar > Model Ayarları\'ndan context boyutunu artırmayı, ya da Hafıza\'yı geçici olarak kapatmayı dene.',
+    'friendly_error_with_detail': 'Bir şeyler ters gitti: \${detail}',
+    'friendly_error_admin_only': 'Bunu yalnızca yönetici hesabı yapabilir.',
+    'friendly_error_no_permission':
+        'Hesabının buna izni yok. Memo\'yu yöneten kişiden iste.',
+    'friendly_error_signed_out': 'Oturumun geçerli değil. Yeniden giriş yap.',
+    'friendly_error_too_many_attempts':
+        'Çok fazla yanlış deneme oldu. Biraz bekleyip yeniden dene.',
+    'friendly_error_backup_password_wrong':
+        'Parola yanlış ya da yedek dosyası bozuk. Yedeği alırken yazdığın parolayı gir.',
+    'friendly_error_backup_password_short':
+        'Yedek parolası en az 8 karakter olmalı.',
+    'friendly_error_backup_invalid':
+        'Bu dosya bir Memo yedeği değil ya da bozuk. Başka bir .memo dosyası seç.',
+    'friendly_error_backup_too_large':
+        'Verin bir yedeğe sığmıyor (dosya başına en çok 200 MB, toplam 500 MB). Modelleri dahil etmeden dene ya da eski sohbetleri sil.',
+    'friendly_error_backup_not_found': 'Bu kopya artık yok.',
+    'friendly_error_backup_other_computer':
+        'Yedekteki resimler başka bir bilgisayara kilitli. O bilgisayarda parolalı bir yedek al ve onu kullan.',
+    'friendly_error_safety_copy_failed':
+        'Şu anki verinin kopyası alınamadı, bu yüzden hiçbir şey değiştirilmedi. Diskte yer aç ve yeniden dene.',
+    'friendly_error_wipe_incomplete':
+        'Bazı dosyalar silinemedi. Memo\'yu yeniden başlatıp bir daha dene.',
+    'friendly_error_sync_not_configured':
+        'Google Drive bağlantısı kurulmamış. Önce aşağıya kendi Google bilgilerini gir.',
+    'friendly_error_sync_login_expired':
+        'Google girişinin süresi dolmuş. Bağlantıyı kesip yeniden bağlan.',
+    'friendly_error_sync_drive_full':
+        'Google Drive dolu. Orada yer aç ve yeniden dene.',
+    'friendly_error_sync_offline':
+        'Google\'a ulaşılamadı. İnternet bağlantını kontrol et.',
+    'friendly_error_sync_no_backup': 'Drive\'da henüz bir Memo yedeği yok.',
+    'friendly_error_sync_busy':
+        'Bir yedekleme ya da geri yükleme zaten sürüyor. Bitmesini bekle.',
+    'friendly_error_login_required_for_tunnel':
+        'Memo internete şifresiz açılmaz. Önce giriş yöntemi olarak cihaz anahtarı veya şifre seç.',
+    'friendly_error_username_required': 'Kullanıcı adını yaz.',
+    'friendly_error_password_required': 'Bir şifre yaz.',
+    'friendly_error_password_wrong': 'Mevcut şifre yanlış.',
+    'friendly_error_password_too_short': 'Şifre en az 10 karakter olmalı.',
+    'friendly_error_setup_code_required': 'Kurulum kodunu yaz. Memo\'nun çalıştığı bilgisayarda görünür.',
+    'friendly_error_setup_code_wrong': 'Kurulum kodu yanlış. Memo yeniden başladıysa kod değişmiştir.',
+    'password_rule_hint': 'En az 10 karakter. Uzun bir cümle, zor bir kelimeden iyidir.',
+    'friendly_error_account_exists':
+        'Bu adda bir hesap zaten var. Başka bir ad seç.',
+    'friendly_error_account_not_found': 'Bu hesap artık yok. Listeyi yenile.',
+    'friendly_error_setup_done':
+        'İlk kurulum zaten yapılmış. Var olan hesabınla giriş yap.',
+    'friendly_error_session_required':
+        'Şifreyi değiştirmek için bir hesapla giriş yap ya da bunu Memo\'nun çalıştığı bilgisayarda yap.',
+    'friendly_error_port_in_use':
+        'Memo\'nun kullandığı ağ kapısını başka bir program tutuyor. O programı kapat ve yeniden dene.',
     'friendly_error_generic': 'Bir şeyler ters gitti. Lütfen tekrar dene.',
     'gguf_tooltip':
         'GGUF: bu modelin bilgisayarında çalışması için kullanılan dosya formatı.',
@@ -775,6 +865,42 @@ class L10n {
     'agent_open_chats': 'Ajan sohbetlerini aç',
     'settings_search_hint': 'Ayarlarda ara…',
     'settings_search_no_results': 'Sonuç bulunamadı',
+    'settings_search_match': 'Bu sayfada: \${what}',
+    'settings_kw_general_basics': 'dil, türkçe, ingilizce, akış, yazarken göster',
+    'settings_kw_general_desktop': 'tepsi, arka planda çalış, pencere, maskot',
+    'settings_kw_general_features': 'hafıza aç kapa, ajan modu, sesle yazma, mikrofon, tarayıcı, chromium, internette arama, sade mod',
+    'settings_kw_general_reset': 'sıfırla, tur, tanıtım, kurulum sihirbazı',
+    'settings_kw_general_cli': 'kaldır, sil, terminal, komut satırı',
+    'settings_kw_appearance': 'tema, renk, karanlık, koyu, açık, gece modu, yazı boyutu, font, tasarım, görünüm',
+    'settings_kw_live_mode': 'sesli sohbet, konuşma, canlı, mikrofon, hoparlör, ses',
+    'settings_kw_privacy': 'gizlilik, telemetri, kullanım istatistiği, veri paylaşımı, izleme, anonim',
+    'settings_kw_providers': 'api anahtarı, openai, chatgpt, claude, gemini, openrouter, model, resim, görsel üretme',
+    'settings_kw_subscriptions': 'abonelik, chatgpt plus, claude pro, codex, gemini, antigravity, google ile giriş, kota',
+    'settings_kw_cli_connections': 'claude code, codex, gemini cli, opencode, terminal, komut satırı',
+    'settings_kw_web_chat': 'chatgpt, claude, tarayıcı, web sitesi, ücretsiz',
+    'settings_kw_system_prompt': 'kişilik, karakter, talimat, üslup, isim, persona',
+    'settings_kw_incognito_prompt': 'gizli mod, gizli sohbet, kişilik, talimat',
+    'settings_kw_code_prompts': 'kod modu, plan, yapılandır, talimat, programlama',
+    'settings_kw_mood': 'ruh hali, duygu, his, sistem yönetimi',
+    'settings_kw_memory': 'hafıza, bellek, anı, bildikleri, unut, hatırla, geçmiş, obsidian, notlar',
+    'settings_kw_dream': 'rüya, hafıza düzenleme, özetleme, birleştirme',
+    'settings_kw_learning': 'alışkanlık, öneri, proaktif, takvim hatırlatma, öğrenme',
+    'settings_kw_memory_import': 'chatgpt hafızası, içe aktar, taşı, başka yapay zeka',
+    'settings_kw_agent_permissions': 'izin, onay, komut çalıştırma, dosya erişimi, güvenlik',
+    'settings_kw_skills': 'yetenek, beceri, skill, eklenti',
+    'settings_kw_taskloop': 'görev, kendi kendine, otomatik, plan, adım, self-driving',
+    'settings_kw_orchestra': 'orkestra, birden fazla model, rol, ekip',
+    'settings_kw_whatsapp': 'whatsapp, mesaj, qr, telefon',
+    'settings_kw_telegram': 'telegram, bot, botfather, mesaj',
+    'settings_kw_mail': 'mail, e-posta, eposta, gmail, taslak, otomatik yanıt, dijital ikiz',
+    'settings_kw_gpu': 'ekran kartı, gpu, cuda, vulkan, llama, motor, bağlam boyutu, işlemci, çekirdek, hız',
+    'settings_kw_backup': 'yedek, geri yükle, dışa aktar, içe aktar, google drive, bulut, verileri sil, sıfırla, taşı',
+    'settings_kw_remote': 'telefon, uzaktan, ağ, wifi, tailscale, ngrok, qr, sunucu, adres, parola, şifre, cihaz anahtarı, token, eşleştir',
+    'settings_kw_accounts': 'hesap, kullanıcı, parola, şifre, aile, izin, oturum, çıkış',
+    'settings_kw_stats': 'istatistik, token, harcama, maliyet, hız',
+    'settings_kw_beta': 'beta, deneysel, swarm, uygulama açma',
+    'settings_kw_report_bug': 'sorun, geri bildirim, yardım, destek, github',
+    'settings_kw_about': 'sürüm, versiyon, güncelleme, güncelle, lisans, kaynak kod',
     'settings_group_general': 'Genel',
     'settings_group_providers': 'Modeller & Sağlayıcılar',
     'settings_group_prompts': 'Promptlar & Kişilik',
@@ -1100,10 +1226,11 @@ class L10n {
         'İsteğin "model" alanına bu ID\'lerden birini yaz.',
     'dev_gateway_models_empty':
         'Şu an kullanılabilir model yok — bir yerel model başlat ya da Ayarlar > API Providers\'dan bir sağlayıcı etkinleştir.',
-    'dev_gateway_require_key_label': 'API Key Gerektir',
+    'dev_gateway_require_key_label': 'Bu bilgisayarda da API anahtarı iste',
     'dev_gateway_require_key_desc':
-        'Açıksa istekler bu token\'ı x-api-key veya Authorization: Bearer olarak taşımalı. Kapalıysa herkes bu adrese erişebilen (ör. aynı makinedeki başka bir program) modeli kullanabilir.',
-    'dev_gateway_token_label': 'Token',
+        'Kapalıysa bu bilgisayardaki programlar anahtarsız bağlanır. Diğer cihazlar her zaman aşağıdaki anahtarı x-api-key ya da Authorization: Bearer olarak göndermek zorunda.',
+    'dev_gateway_token_label': 'API anahtarı',
+    'dev_gateway_token_admin_only': 'Anahtarı yalnızca yönetici hesabı görebilir.',
     'dev_gateway_rotate_token_button': 'Token\'ı Yenile',
     'dev_gateway_rotate_token_confirm_title': 'Token yenilensin mi?',
     'dev_gateway_rotate_token_confirm_desc':
@@ -1125,18 +1252,19 @@ class L10n {
         'Kullanılabilir modelleri listeler — birçok istemci bağlanınca bunu otomatik çağırıp model seçiciyi doldurur.',
     'dev_gateway_claude_cli_connect_label': 'Claude Code CLI\'a Otomatik Bağlan',
     'dev_gateway_claude_cli_connect_desc':
-        'claude komutunu her çalıştırdığında bu ağ geçidini kullanır (~/.claude/settings.json\'a yazılır). Sadece CLI — Claude\'un masaüstü uygulamasını etkilemez. Kapatınca önceki ayarların varsa geri getirilir.',
+        'Memo açıkken claude komutu bu ağ geçidini kullanır (~/.claude/settings.json\'a yazılır). Memo\'yu ya da bu ayarı kapatınca kendi ayarların geri gelir. Claude\'un masaüstü uygulamasını etkilemez.',
     'dev_gateway_claude_cli_error': 'Claude Code CLI bağlantısı değiştirilemedi: \${e}',
     'dev_gateway_claude_cli_model_label': 'Claude Code\'un Göreceği Model',
     'dev_gateway_claude_cli_model_hint':
-        'Claude Code kendi varsayılan model adını gönderir ve ağ geçidi onu tanımaz — buradan bir model seçmezsen bağlantı "model must be \'type/model-id\'" hatasıyla başarısız olur.',
+        'Claude Code burada seçtiğin modeli kullanır. Değişiklik, claude bir sonraki açılışında geçerli olur.',
     'dev_gateway_claude_cli_model_none': 'Model seçilmedi',
-    'dev_gateway_claude_cli_model_disabled_hint':
-        'Model seçmeden önce yukarıdan bağlan.',
+    'dev_gateway_claude_cli_model_first_hint':
+        'Önce bir model seç, sonra aşağıdan bağlan.',
     'tab_web_chat': 'Web Sohbet',
     'tab_privacy': 'Gizlilik',
     'privacy_share_usage_title': 'Kullanım istatistiklerini paylaş',
-    'privacy_share_usage_desc': 'Memo’yu geliştirmemize yardımcı olmak için kullanım ve hata istatistiklerini paylaş.',
+    'privacy_share_usage_desc': 'Memo’yu geliştirmemize yardımcı olmak için anonim kullanım ve hata sayılarını paylaş. Mesajların, anıların ve dosyaların asla gönderilmez. Resmî sürümlerde açık gelir.',
+    'privacy_status_unknown': 'Paylaşımın açık mı kapalı mı olduğu şu an okunamadı.',
     'telemetry_title': 'Anonim günlük özet',
     'telemetry_intro': 'Memo, günde en çok bir kez, seni tanıtmayan küçük bir özet gönderir: hangi donanım ve model türlerinin kullanıldığı, hangi özelliklerin açık olduğu, ne tür hatalar yaşandığı. Bu, Memo’yu hangi bilgisayarlarda nasıl daha iyi çalıştıracağımızı öğrenmemizi sağlar. Resmî sürümlerde bu özet varsayılan olarak açıktır; istediğin zaman kapatabilirsin, kapatınca hiçbir şey sayılmaz ya da gönderilmez.',
     'telemetry_never_title': 'Asla gönderilmeyenler',
@@ -1417,6 +1545,7 @@ class L10n {
     'uninstall_section_title': 'Memo\'yu Kaldır',
     'uninstall_section_desc':
         'CLI, yapılandırma, sohbet geçmişi ve indirilen motor dosyaları dahil her şey silinir.',
+    'uninstall_client_only_note': 'Burası yalnızca Memo\'ya bağlanan bir pencere; onu diğer uygulamalar gibi kaldırabilirsin. Memo\'nun kendisi ve verilerin \${host} üzerinde. Oradan kaldırmak için Memo\'yu o bilgisayarda aç.',
     'uninstall_keep_memory_title': 'Hafızayı koru',
     'uninstall_keep_memory_desc':
         'Kaldırmadan önce hafızayı ~/memo-memory-backup içine yedekler.',
@@ -1609,7 +1738,6 @@ class L10n {
     'memory_remember_off': 'Hafıza kapalı, bir şey kaydetmedim. Ayarlar › Hafıza\'dan açabilirsin.',
     'memory_remember_incognito': 'Gizli Mod açık, bu yüzden bir şey kaydetmedim. Hatırlamamı istersen önce Gizli Mod\'u kapat.',
     'memory_remember_no_project': 'Bu sohbetin projesi bulunamadı, bir şey kaydetmedim.',
-    'memory_settings_save_failed': 'Hafıza ayarları kaydedilemedi',
     'memory_learned_line': 'Memo öğrendi: \${text}',
     'memory_learned_undo': 'Geri al',
     'memory_learned_undone': 'Geri alındı. Memo bunu artık kullanmıyor.',
@@ -1978,8 +2106,44 @@ class L10n {
     'remote_disabled': 'Uzaktan Erişim Kapalı',
     'remote_disabled_msg':
         'Bu özellik v3.0.0\'da devre dışı bırakılmıştır. Gelecek bir sürümde tekrar eklenecek.',
-    'remote_status_active': 'Uzaktan erişim aktif',
-    'remote_status_off': 'Uzaktan erişim kapalı',
+    'remote_reach_local': 'Memo\'ya yalnızca bu bilgisayardan ulaşılabilir.',
+    'remote_reach_network': 'Bu ağdaki cihazlar Memo\'ya ulaşabilir.',
+    'remote_reach_tailnet':
+        'Kendi Tailscale ağındaki cihazlar Memo\'ya ulaşabilir.',
+    'remote_reach_internet':
+        'Adresi bilen herkes internetten Memo\'nun giriş ekranına ulaşabilir.',
+    'remote_reach_unknown': 'Memo\'ya kimin ulaşabildiği şu an okunamadı.',
+    'remote_reach_also_network': 'Bu ağdaki cihazlar da ulaşabilir.',
+    'remote_reach_on_but_closed':
+        'Uzaktan erişim ayarı açık duruyor ama şu an hiçbir kapı açık değil.',
+    'remote_setup_code_title': 'Kurulum kodu',
+    'remote_setup_code_body': 'Henüz hesap yok. Hesabını başka bir cihazdan oluşturursan bu kodu sorar.',
+    'remote_signin_none':
+        'Giriş istenmiyor: ulaşan herkes sohbetlerini görür ve Memo\'yu kullanır.',
+    'remote_signin_nobody':
+        'Henüz kimse giremez. Telefonun ya da başka bir bilgisayar için aşağıdan "Cihaz Ekle" de.',
+    'remote_signin_token':
+        'Girmek için cihaz anahtarı gerekir. Yeni bir cihaz için aşağıdan "Cihaz Ekle" de.',
+    'remote_signin_password': 'Girmek için kullanıcı adı ve şifre gerekir.',
+    'remote_signin_either':
+        'Girmek için cihaz anahtarı ya da kullanıcı adı ve şifre gerekir.',
+    'remote_turn_off_btn': 'Uzaktan erişimi kapat',
+    'phone_pair_btn': 'Memo\'yu telefonunda kullan',
+    'phone_pair_ask_title': 'Memo ev ağına açılsın mı?',
+    'phone_pair_ask_body': 'Bu Wi-Fi\'daki cihazlar Memo\'nun adresine ulaşabilir; içeri yalnızca giriş bilgisi olan girer. İnternetten ulaşılamaz ve istediğin zaman buradan kapatabilirsin.',
+    'phone_pair_ask_yes': 'Aç ve kodu göster',
+    'phone_pair_device_name': 'Telefon',
+    'phone_pair_title': 'Telefonunla tara',
+    'phone_pair_steps': '1. Telefonun aynı Wi-Fi\'da olsun.\n2. Kodu telefonun kamerasıyla tara: Memo tarayıcıda açılır.\nMemo uygulamasında ise aşağıdaki bağlantıyı adres alanına yapıştır.',
+    'phone_pair_which_address': 'Açılmazsa bilgisayarın diğer adresini dene:',
+    'phone_pair_copy': 'Bağlantıyı kopyala',
+    'phone_pair_copied': 'Kopyalandı',
+    'phone_pair_secret_note': 'Bu kod telefonunu doğrudan içeri alır. Kimseye gösterme; cihazı aşağıdaki listeden istediğin zaman kaldırabilirsin.',
+    'phone_pair_password_note': 'Telefonda kullanıcı adın ve şifrenle giriş yaparsın.',
+    'phone_pair_trouble': 'Sayfa açılmıyorsa bilgisayarının güvenlik duvarı Memo\'yu engelliyor olabilir.',
+    'phone_pair_no_address': 'Bu bilgisayar bir ağa bağlı görünmüyor. Wi-Fi\'a bağlanıp yeniden dene.',
+    'remote_turn_off_note':
+        'Tailscale ve ngrok\'u durdurur, ağı kapatır. Başka bir cihazdan bağlıysan bağlantın kopar.',
     'remote_access_token_label': 'Erişim Token\'ı',
     'remote_token_copied': 'Token kopyalandı',
     'remote_beta_features': 'Beta Özellikler',
@@ -2162,19 +2326,13 @@ class L10n {
         'Beta özellikler kırılabilir, veri kaybına veya beklenmedik ağ davranışına yol açabilir. Üretim / kritik kullanım için kapalı tut.',
     'remote_ngrok_advanced_title': 'Gelişmiş: ngrok',
     'remote_ngrok_advanced_desc':
-        'Tailscale kullanmak istemiyorsan alternatif tünel. Farklı bir hesap ve token gerektirir, URL her yeniden başlatmada değişebilir.',
+        'Tailscale kullanmak istemiyorsan alternatif tünel. Farklı bir hesap ve token gerektirir, URL her yeniden başlatmada değişebilir. Sen durdurana kadar her açılışta yeniden başlar.',
     'remote_ngrok_tunnel_url_label': 'Ngrok Tünel URL\'i',
     'remote_url_copied': 'URL kopyalandı',
     'remote_ngrok_token_saved_label': 'Ngrok Auth Token (kaydedildi)',
-    'remote_local_addresses_label': 'Yerel Adresler',
-    'remote_autostart_label': 'Backend Başlarken Otomatik Başlat',
-    'remote_autostart_ngrok_title': 'Ngrok tünelini otomatik başlat',
-    'remote_autostart_will_start':
-        'Bir sonraki backend başlangıcında başlayacak',
-    'remote_autostart_manual': 'Bu panelden elle başlat',
     'remote_configure_label': 'Uzaktan Erişimi Yapılandır',
     'remote_ngrok_token_field_label': 'Ngrok Yetki Anahtarı (Auth Token)',
-    'remote_disable_btn': 'Devre Dışı Bırak',
+    'remote_ngrok_stop_btn': 'ngrok\'u durdur',
     'remote_enable_start_btn': 'Etkinleştir ve Başlat',
     'remote_ngrok_hint_text':
         'Herkese açık bir tünel başlatmak için ngrok auth token\'ını gir.\nhttps://dashboard.ngrok.com adresinden alabilirsin',
@@ -2195,12 +2353,14 @@ class L10n {
     'remote_ts_error': 'Hata: \${e}',
     'remote_ts_auth_key_label': 'Tailscale Yetki Anahtarı (Auth Key)',
     'remote_ts_device_name_label': 'Cihaz adı',
-    'remote_ts_funnel_title': 'Funnel (herkese açık)',
-    'remote_ts_funnel_desc': 'Telefona kurulum gerekmez',
-    'remote_ts_funnel_off_warning_title': 'Funnel kapatılsın mı?',
-    'remote_ts_funnel_off_warning_body':
-        'Funnel kapatılırsa telefon uygulaması bu adrese erişemez — telefonda ayrıca Tailscale kurulup aynı tailnet\'e giriş yapılması gerekir. Sadece bilgisayardan/gelişmiş kurulumlarla erişileceksen kapatabilirsin.',
-    'remote_ts_funnel_off_warning_confirm': 'Yine de kapat',
+    'remote_ts_who_title': 'Bu adrese kim ulaşabilsin?',
+    'remote_ts_private_title': 'Yalnızca kendi cihazlarım',
+    'remote_ts_private_desc': 'Telefonuna ve diğer bilgisayarlarına da Tailscale kur, aynı hesapla giriş yap.',
+    'remote_ts_public_title': 'Adresi bilen herkes',
+    'remote_ts_public_desc': 'Telefona kurulum gerekmez. Adres internete açılır, yalnızca giriş korur (Tailscale Funnel).',
+    'remote_ts_public_warning_title': 'Adres internete açılsın mı?',
+    'remote_ts_public_warning_body': 'Dünyanın her yerinden herkes Memo\'nun giriş ekranını açabilir. İçeri yalnızca giriş bilgisi olan girer; bu yüzden güçlü bir şifre seç.',
+    'remote_ts_public_warning_confirm': 'İnternete aç',
     'remote_ts_starting': 'Başlatılıyor...',
     'remote_ts_start_btn': 'Tailscale ile Bağlan',
     'remote_ts_stop_btn': 'Tailscale Durdur',
@@ -2236,6 +2396,17 @@ class L10n {
     'about_vision_body':
         'Memo, tamamen yerel bilgisayarınızda çalışan, gizlilik odaklı ve yerel-öncelikli bir yapay zeka asistanıdır. Hibrit RAG hafızası (vektör + tam metin arama), proje bazlı bellek izolasyonu ve Dream bellek pekiştirme sistemiyle konuşmalarınızı ve çalışma düzeninizi zamanla öğrenir — verileriniz kendi cihazınızda kalır. Yerel llama.cpp modellerinin yanı sıra isteğe bağlı harici API sağlayıcıları, abonelik bağlantıları ve Orchestra çoklu model moduyla çalışır. Ajan araçları, Görev Döngüsü, Beceriler, Sesli Mod (whisper.cpp), WhatsApp/Telegram/E-posta entegrasyonları, Dijital İkiz sabah brifingi, takvim, uzaktan erişim ve uçtan uca şifreli bulut yedekleme destekler.',
     'about_license_title': 'Lisans',
+    'about_update_check': 'Güncellemeleri denetle',
+    'about_update_show': 'Güncellemeyi göster',
+    'about_update_up_to_date': 'Memo güncel.',
+    'about_update_never': 'Güncellemeler henüz denetlenmedi.',
+    'about_update_checked_at': 'Son denetim: \${when}',
+    'about_update_check_failed': 'Güncelleme sunucusuna ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.',
+    'about_update_skipped': '\${version} sürümünü atlamayı seçtin; Memo onu kendiliğinden göstermez.',
+    'about_update_unskip': 'Yine göster',
+    'about_link_source': 'Kaynak kodu',
+    'about_link_licence': 'Lisans metni',
+    'about_link_releases': 'Sürüm notları',
     'about_license_body':
         'Bu yazılım GNU Affero Genel Kamu Lisansı v3 (AGPL-3.0) ile lisanslanmıştır. Geliştirici: Buğra Akdemir. Kaynak kod: github.com/BugraAkdemir/memo',
     'about_tech_title': 'Teknolojiler',
@@ -2446,7 +2617,6 @@ class L10n {
     'permission_deny_reason': 'Reddet, nedenini yaz',
     'permission_reason_hint': 'Örn. bunun yerine testleri çalıştır',
     'permission_send_refusal': 'Reddi gönder',
-    'permission_remove_failed': 'İzin kaldırılamadı: \${e}',
     'permission_desc':
         'Yapay zeka asistanı aşağıdaki aracı çalıştırmak istiyor:',
     'deny': 'Reddet',
@@ -2493,8 +2663,7 @@ class L10n {
         'Takvim etkinliklerin için, Memo kapalıyken bile telefonuna bildirim gelsin.',
 
     'connect_title': 'Sunucuya bağlan',
-    'connect_subtitle':
-        'Memo\'nun çalıştığı bilgisayarın IP adresini ya da alan adını yaz. Port yazmazsan 8090 kullanılır.',
+    'connect_subtitle': 'Memo\'nun çalıştığı bilgisayarın adresini yaz ya da oradaki "Memo\'yu telefonunda kullan" bağlantısını yapıştır. Port yazmazsan 8090 kullanılır.',
     'connect_address_label': 'IP veya alan adı',
     'connect_will_use': 'Bağlanılacak adres: \${url}',
     'connect_checking': 'Sunucu kontrol ediliyor...',
@@ -2856,14 +3025,45 @@ class L10n {
     'backup_save_error': 'Kaydetme hatası: \${e}',
     'backup_enter_creds_first': 'Lütfen önce Client ID ve Client Secret girin',
     'backup_connection_error': 'Bağlantı hatası: \${e}',
-    'backup_drive_started':
-        'Drive yedeklemesi başlatıldı (arka planda çalışıyor)',
     'backup_error': 'Yedekleme hatası: \${e}',
-    'backup_restore_cloud_title': 'Buluttan Geri Yükle',
-    'backup_restore_cloud_confirm':
-        'Drive\'daki son yedek geri yüklenecek.\nMevcut hafıza verilerinin üzerine yazılacak.\nDevam etmek istiyor musunuz?',
-    'backup_restore_started':
-        'Geri yükleme başlatıldı. Tamamlandığında uygulamayı yeniden başlatın.',
+    'backup_restore_confirm_title': 'Bu yedek geri yüklensin mi?',
+    'backup_restore_confirm_file': '\${name} · \${size}',
+    'backup_restore_confirm_what':
+        'Yedekte ne varsa buradakinin yerine geçer: sohbetler, hafıza, takvim, rutinler, görevler, WhatsApp mesajları, API anahtarları, hesaplar ve ayarlar. Yalnızca burada olan sohbetler kalır.',
+    'backup_restore_confirm_copy':
+        'Önce şu anki verinin bir kopyası alınır. Bu sayfada "Geri yüklemeyi geri al" altından ona dönebilirsin.',
+    'backup_restore_confirm_btn': 'Geri yükle ve yeniden başlat',
+    'backup_no_copy_title': 'Kopya alınamadı',
+    'backup_no_copy_body':
+        '\${reason}\n\nKopya olmadan devam edersen bu geri yükleme geri alınamaz.',
+    'backup_no_copy_continue': 'Kopyasız devam et',
+    'backup_restored_title': 'Yedek geri yüklendi',
+    'backup_restored_body':
+        'Geri yüklenen ayarlar Memo yeniden başlayınca geçerli olur. O zamana kadar değiştirdiğin ayarlar kaydedilmez.',
+    'backup_copies_title': 'Bu bilgisayardaki kopyalar',
+    'backup_copies_desc': 'Memo her gün ve her geri yüklemeden önce verinin bir kopyasını alır; istediğine dönebilirsin. Kopyalar bu bilgisayarın diskindedir: disk bozulursa onlar da gider. Ayrı bir yere yukarıdaki dosyayı kaydet ya da Drive\'ı kullan.',
+    'backup_auto_title': 'Her gün kendiliğinden kopya al',
+    'backup_auto_desc': 'Son yedi kopya saklanır. Hiçbir şey değişmediyse o gün atlanır.',
+    'backup_auto_problem_disk': 'Bugün kopya alınamadı: disk neredeyse dolu. Yer açarsan yarın yeniden denenir.',
+    'backup_auto_problem_large': 'Kopya alınamadı: verin tek bir kopya için çok büyük (500 MB sınırı).',
+    'backup_auto_problem_failed': 'Son kopya alınamadı. Yarın yeniden denenir; sürerse yukarıdan elle dışa aktar.',
+    'backup_copy_kind_auto': 'Günlük kopya',
+    'backup_copy_kind_restore': 'Geri yüklemeden önce',
+    'backup_copy_item': '\${when} tarihli kopya',
+    'backup_copy_restore': 'Buna dön',
+    'backup_sync_last': 'Son yedek: \${when} · \${size}',
+    'backup_sync_never': 'Henüz hiç yedek alınmadı.',
+    'backup_sync_running_backup': 'Yedekleniyor. Bu sayfayı kapatabilirsin.',
+    'backup_sync_running_restore': 'Geri yükleniyor. Memo\'yu kapatma.',
+    'backup_sync_failed_backup': '\${when} yedeği alınamadı: \${reason}',
+    'backup_sync_failed_restore': '\${when} geri yüklemesi olmadı: \${reason}',
+    'backup_restart_here':
+        'Memo kapanıp yeniden açılır. Kendiliğinden açılmazsa onu sen başlat.',
+    'backup_restart_elsewhere':
+        'Memo\'yu çalıştığı bilgisayarda yeniden başlat. Buradan yapılamaz.',
+    'backup_restart_reload': 'Başlattım, sayfayı yenile',
+    'backup_restart_close_app': 'Bu uygulamayı kapat',
+    'backup_restore_cloud_title': 'Drive yedeği geri yüklensin mi?',
     'backup_restore_error': 'Geri yükleme hatası: \${e}',
     'backup_disconnect_drive_title': 'Drive Bağlantısını Kes',
     'backup_disconnect_drive_body':
@@ -2879,10 +3079,7 @@ class L10n {
     'backup_password_label': 'Parola',
     'backup_password_export_help': 'En az 8 karakter kullan. Bu parola başka cihazda sohbetleri ve resimleri açmak için gerekir. Parola kaydedilmez; kaybedilirse yedek açılamaz.',
     'backup_password_import_help': 'Bu yedeği oluştururken kullandığın parolayı gir.',
-    'backup_import_success':
-        'Yedek başarıyla içe aktarıldı. Uygulamayı yeniden başlatın.',
     'backup_import_error': 'İçe aktarma hatası: \${e}',
-    'backup_wipe_done': 'Tüm veriler silindi. Uygulamayı yeniden başlatın.',
     'backup_wipe_error': 'Silme hatası: \${e}',
     'backup_section_title': 'Yedekleme',
     'backup_section_desc':
@@ -2892,20 +3089,25 @@ class L10n {
     'backup_export_btn': 'Dışa Aktar',
     'backup_export_desc': 'Tüm verileri .memo dosyasına kaydeder',
     'backup_import_btn': 'İçe Aktar',
-    'backup_import_desc': '.memo dosyasından verileri geri yükler',
+    'backup_import_desc':
+        'Buradaki verinin yerine bir .memo dosyasını koyar; önce sorar',
     'backup_wipe_title': 'Tüm Verileri Sil',
     'backup_wipe_desc':
-        'Sohbet geçmişi, WhatsApp mesajları, hafıza ve yapılandırma kalıcı olarak silinir.',
+        'Silinenler: sohbetler, hafıza, takvim, rutinler, görevler, WhatsApp, Telegram ve mail bağlantıları, API anahtarları, hesaplar, ayarlar ve Memo\'nun kendi yedek kopyaları.',
+    'backup_wipe_keeps':
+        'Kalanlar: indirilen modeller ve motorlar, dil ve motor seçimi, dışa aktardığın dosyalar, Google Drive\'daki yedekler ve onları açan anahtar, kendi proje ve not klasörlerin.',
+    'backup_wipe_closes_remote':
+        'Uzaktan erişim de kapanır. Başka bir cihazdan bağlıysan bağlantın kopar.',
     'backup_wipe_btn': 'Tüm Verileri Sil',
     'backup_wipe_irreversible': 'Bu işlem geri alınamaz',
     'backup_wipe_confirm_title': 'Emin misiniz?',
     'backup_wipe_confirm_body':
-        'Tüm verileriniz silinecek. Onaylamak için tekrar tıklayın.',
+        'Sayılan her şey silinecek. Emin olduğunu göstermek için tekrar tıkla.',
     'backup_wipe_final_confirm':
         'Bu işlem geri alınamaz. Tüm veriler silinecek.',
     'backup_cloud_title': 'Bulut Yedekleme (Google Drive)',
     'backup_cloud_desc':
-        'Hafıza verilerini AES-256 şifreli olarak Google Drive\'a yedekle ve farklı cihazlara geri yükle. Sadece bu uygulamanın oluşturduğu dosyalara erişim sağlanır.',
+        'Sohbetlerini, hafızanı, API anahtarlarını ve ayarlarını şifreleyip (AES-256) kendi Google Drive\'ına yedekler; başka bir bilgisayarda geri yükleyebilirsin. Memo yalnızca kendi oluşturduğu dosyaları görür.',
     'backup_drive_connected': 'Drive Bağlı',
     'backup_drive_not_connected': 'Bağlı Değil',
     'backup_connect_drive_btn': 'Google Drive\'a Bağlan',
@@ -2922,9 +3124,10 @@ class L10n {
     'backup_close_settings': 'Ayarları Kapat',
     'backup_edit_creds': 'Kimlik Bilgilerini Düzenle',
     'backup_backup_now': 'Şimdi Yedekle',
-    'backup_backup_now_desc': 'Hafızayı Drive\'a gönder',
+    'backup_backup_now_desc':
+        'Sohbetleri, hafızayı, anahtarları ve ayarları Drive\'a gönder',
     'backup_restore_btn_short': 'Geri Yükle',
-    'backup_restore_desc': 'Son yedeği indir ve uygula',
+    'backup_restore_desc': 'Drive\'daki son yedeği buradaki verinin yerine koy',
     'backup_enter_creds_to_connect': 'Kimlik bilgilerini girin ve bağlan',
     'backup_passphrase_warning_title': 'Şifreleme Parolası Boş',
     'backup_passphrase_warning_body':
@@ -2936,9 +3139,8 @@ class L10n {
     'backup_auth_check_failed':
         'Yetkilendirme durumu kontrol edilemiyor. Bağlantınızı kontrol edip tekrar deneyin.',
     'backup_restart_title': 'Tüm veriler silindi',
-    'backup_restart_body':
-        'Verileriniz silindi. Her şeyin temiz başlaması için uygulamanın yeniden başlatılması gerekiyor.',
-    'backup_restart_later': 'Daha sonra',
+    'backup_wiped_body':
+        'Sayılan her şey silindi. Memo\'nun temiz başlaması için yeniden başlaması gerekiyor.',
     'backup_restart_now': 'Şimdi yeniden başlat',
 
     // Learning tab
@@ -3429,7 +3631,7 @@ class L10n {
 
     // Auth gate (setup / login overlay)
     'auth_gate_setup_title': 'Memo\'ya hoş geldin',
-    'auth_gate_privacy_note': 'Memo tamamen bu cihazda çalışır; hiçbir veri dışarı çıkmaz. Kimlik doğrulama yalnızca *başka* cihazların (telefon, web, LAN) erişimini denetlemek içindir.',
+    'auth_gate_privacy_note': 'Sohbetlerin ve hafızan bu Memo\'nun çalıştığı bilgisayarda kalır; bulut modeli seçersen mesajların o modelin sağlayıcısına da gider. Resmî sürümler küçük, anonim bir kullanım özeti gönderir; Ayarlar > Gizlilik\'ten kapatabilirsin. Giriş yalnızca başka cihazlar içindir.',
     'auth_gate_other_devices_question': 'Bu Memo\'ya başka cihazlardan erişilecek mi?',
     'auth_gate_other_devices_yes': 'Evet, telefonumdan / başka cihazlardan da gireceğim',
     'auth_gate_other_devices_no': 'Hayır, yalnızca bu cihazda kullanacağım',
@@ -3446,6 +3648,8 @@ class L10n {
     'auth_gate_username': 'Kullanıcı adı',
     'auth_gate_password': 'Şifre',
     'auth_gate_confirm_password': 'Şifre (tekrar)',
+    'auth_gate_setup_code': 'Kurulum kodu',
+    'auth_gate_setup_code_hint': 'Kod, Memo\'nun çalıştığı bilgisayarda yazar: Ayarlar > Uzaktan Erişim. Sunucuda: memo remote status',
     'auth_gate_password_mismatch': 'Şifreler eşleşmiyor',
     'auth_gate_create': 'Oluştur ve başla',
     'auth_gate_generate_token': 'Token oluştur',
@@ -3499,7 +3703,7 @@ class L10n {
     'accounts_loaded_error': 'Hesaplar yüklenemedi: \${err}',
     'accounts_edit_permissions': 'Yetkileri düzenle',
     'accounts_permissions_dialog_title': 'Yetkiler — \${name}',
-    'accounts_permissions_hint': 'Hiçbir kutu işaretlenmezse hesap yalnızca sohbet edebilir. Gerektiğinde işaretle.',
+    'accounts_permissions_hint': 'Hiçbir kutu işaretlenmezse hesap yalnızca sohbet edebilir: komut çalıştıramaz, ayar değiştiremez. Sohbet listesi bütün hesaplarda ortaktır.',
     'accounts_permissions_save': 'Kaydet',
     'accounts_permissions_updated': 'Yetkiler güncellendi',
     'accounts_permissions_failed': 'Yetkiler güncellenemedi: \${err}',
@@ -4073,6 +4277,41 @@ class L10n {
     'message_delete_failed': 'Could not delete the message',
     'connection_error': 'Connection error',
     'engine_error': 'Error: \${e}',
+    'err_orchestra_save': 'The Orchestra settings could not be saved: \${e}',
+    'err_swarm_create': 'The Swarm room could not be created: \${e}',
+    'err_swarm_worker_remove':
+        'The helper computer could not be removed: \${e}',
+    'err_swarm_worker_order':
+        'The order of the helper computers could not be changed: \${e}',
+    'err_swarm_share': 'The share could not be set: \${e}',
+    'err_swarm_start': 'Swarm could not be started: \${e}',
+    'err_swarm_stop': 'Swarm could not be stopped: \${e}',
+    'err_swarm_close': 'The Swarm room could not be closed: \${e}',
+    'err_swarm_join': 'Could not join the Swarm: \${e}',
+    'err_swarm_leave': 'Could not leave the Swarm: \${e}',
+    'err_provider_save': 'The provider could not be saved: \${e}',
+    'err_provider_delete': 'The provider could not be deleted: \${e}',
+    'err_provider_test': 'The provider could not be tested: \${e}',
+    'err_provider_switch': 'The provider could not be switched: \${e}',
+    'err_permission_revoke': 'The permission could not be removed: \${e}',
+    'err_permission_clear': 'The permissions could not be cleared: \${e}',
+    'err_auto_permission': 'Automatic permission could not be changed: \${e}',
+    'err_memory_settings': 'The memory settings could not be saved: \${e}',
+    'err_sync_state':
+        'The state of the Drive connection could not be read: \${e}',
+    'err_sync_account': 'The Drive account could not be read: \${e}',
+    'err_sync_settings': 'The Drive settings could not be read: \${e}',
+    'err_memory_toggle': 'Memory could not be switched: \${e}',
+    'err_whisper_toggle': 'Voice input could not be switched: \${e}',
+    'err_minimal_mode': 'Minimal mode could not be changed: \${e}',
+    'err_minimal_mode_settings':
+        'The minimal mode settings could not be changed: \${e}',
+    'err_app_version': 'Memo\'s version could not be read: \${e}',
+    'err_model_delete': 'The model could not be deleted: \${e}',
+    'err_whatsapp_chat_mode': 'WhatsApp chat mode could not be changed: \${e}',
+    'err_whatsapp_start': 'Could not connect to WhatsApp: \${e}',
+    'err_whatsapp_stop': 'WhatsApp could not be disconnected: \${e}',
+    'err_whatsapp_logout': 'WhatsApp could not be signed out: \${e}',
     'friendly_error_network':
         'Internet connection issue — check your connection and try again.',
     'friendly_error_model_start':
@@ -4089,6 +4328,60 @@ class L10n {
         'The provider is temporarily rate-limiting requests — this isn\'t a Memo problem. Try again shortly, or switch providers/models in Settings.',
     'friendly_error_context_overflow':
         'The conversation/memory content got too large for this model. Try raising the context size in Settings > Model Settings, or turn Memory off temporarily.',
+    'friendly_error_with_detail': 'Something went wrong: \${detail}',
+    'friendly_error_admin_only': 'Only an administrator account can do this.',
+    'friendly_error_no_permission':
+        'Your account may not do this. Ask the person who manages this Memo.',
+    'friendly_error_signed_out':
+        'You are not signed in any more. Sign in again.',
+    'friendly_error_too_many_attempts':
+        'Too many wrong attempts. Wait a little and try again.',
+    'friendly_error_backup_password_wrong':
+        'The password is wrong or the backup file is damaged. Enter the password you chose when you made the backup.',
+    'friendly_error_backup_password_short':
+        'The backup password needs at least 8 characters.',
+    'friendly_error_backup_invalid':
+        'This file is not a Memo backup, or it is damaged. Choose another .memo file.',
+    'friendly_error_backup_too_large':
+        'Your data does not fit into a backup (at most 200 MB per file, 500 MB in total). Try without the models or delete old chats.',
+    'friendly_error_backup_not_found': 'This copy no longer exists.',
+    'friendly_error_backup_other_computer':
+        'The pictures in this backup are locked to another computer. Make a backup with a password there and use that one.',
+    'friendly_error_safety_copy_failed':
+        'No copy of your current data could be made, so nothing was changed. Free some disk space and try again.',
+    'friendly_error_wipe_incomplete':
+        'Some files could not be deleted. Restart Memo and try again.',
+    'friendly_error_sync_not_configured':
+        'Google Drive is not set up. Enter your Google credentials below first.',
+    'friendly_error_sync_login_expired':
+        'Your Google sign-in has expired. Disconnect and connect again.',
+    'friendly_error_sync_drive_full':
+        'Your Google Drive is full. Free some space there and try again.',
+    'friendly_error_sync_offline':
+        'Google could not be reached. Check your internet connection.',
+    'friendly_error_sync_no_backup':
+        'There is no Memo backup in your Drive yet.',
+    'friendly_error_sync_busy':
+        'A backup or restore is already running. Wait until it is done.',
+    'friendly_error_login_required_for_tunnel':
+        'Memo is not opened to the internet without a login. First choose device token or password as the sign-in method.',
+    'friendly_error_username_required': 'Enter a user name.',
+    'friendly_error_password_required': 'Enter a password.',
+    'friendly_error_password_wrong': 'The current password is wrong.',
+    'friendly_error_password_too_short': 'The password needs at least 10 characters.',
+    'friendly_error_setup_code_required': 'Enter the setup code. The computer that runs Memo shows it.',
+    'friendly_error_setup_code_wrong': 'The setup code is wrong. If Memo was restarted, the code has changed.',
+    'password_rule_hint': 'At least 10 characters. A long sentence beats a hard word.',
+    'friendly_error_account_exists':
+        'An account with this name already exists. Choose another name.',
+    'friendly_error_account_not_found':
+        'This account no longer exists. Reload the list.',
+    'friendly_error_setup_done':
+        'The first setup is already done. Sign in with your existing account.',
+    'friendly_error_session_required':
+        'To change a password, sign in with an account or do it on the computer Memo runs on.',
+    'friendly_error_port_in_use':
+        'Another program is using the network port Memo needs. Close it and try again.',
     'friendly_error_generic': 'Something went wrong. Please try again.',
     'gguf_tooltip':
         'GGUF: the file format used to run this model on your computer.',
@@ -4373,6 +4666,42 @@ class L10n {
     'agent_open_chats': 'Open agent chats',
     'settings_search_hint': 'Search settings…',
     'settings_search_no_results': 'No matching settings',
+    'settings_search_match': 'On this page: \${what}',
+    'settings_kw_general_basics': 'language, turkish, english, streaming, show while writing',
+    'settings_kw_general_desktop': 'tray, run in background, window, mascot',
+    'settings_kw_general_features': 'memory on off, agent mode, dictation, microphone, browser, chromium, internet search, minimal mode',
+    'settings_kw_general_reset': 'reset, tour, introduction, setup wizard',
+    'settings_kw_general_cli': 'uninstall, remove, delete, terminal, command line',
+    'settings_kw_appearance': 'theme, colour, color, dark, light, night mode, font size, text size, design, look',
+    'settings_kw_live_mode': 'voice chat, talk, speech, microphone, speaker, voice',
+    'settings_kw_privacy': 'privacy, telemetry, usage statistics, data sharing, tracking, analytics, anonymous',
+    'settings_kw_providers': 'api key, openai, chatgpt, claude, gemini, openrouter, model, picture, image generation',
+    'settings_kw_subscriptions': 'subscription, chatgpt plus, claude pro, codex, gemini, antigravity, sign in with google, quota',
+    'settings_kw_cli_connections': 'claude code, codex, gemini cli, opencode, terminal, command line',
+    'settings_kw_web_chat': 'chatgpt, claude, browser, website, free',
+    'settings_kw_system_prompt': 'personality, character, instructions, tone, name, persona',
+    'settings_kw_incognito_prompt': 'private mode, private chat, personality, instructions',
+    'settings_kw_code_prompts': 'code mode, plan, build, instructions, programming',
+    'settings_kw_mood': 'mood, emotion, feeling, system management',
+    'settings_kw_memory': 'memory, memories, known facts, forget, remember, history, obsidian, notes',
+    'settings_kw_dream': 'dream, memory clean-up, consolidation, summary',
+    'settings_kw_learning': 'habits, suggestions, proactive, calendar reminder, learning',
+    'settings_kw_memory_import': 'chatgpt memory, import, move, other ai',
+    'settings_kw_agent_permissions': 'permission, approval, run commands, file access, safety',
+    'settings_kw_skills': 'skill, plugin, add-on, extension',
+    'settings_kw_taskloop': 'task, self-driving, automatic, plan, step, autonomous',
+    'settings_kw_orchestra': 'orchestra, several models, roles, team',
+    'settings_kw_whatsapp': 'whatsapp, message, qr, phone',
+    'settings_kw_telegram': 'telegram, bot, botfather, message',
+    'settings_kw_mail': 'mail, email, e-mail, gmail, draft, automatic reply, digital twin',
+    'settings_kw_gpu': 'graphics card, gpu, cuda, vulkan, llama, engine, context size, cpu, threads, speed',
+    'settings_kw_backup': 'backup, restore, export, import, google drive, cloud, delete data, wipe, reset, move',
+    'settings_kw_remote': 'phone, remote, network, wifi, tailscale, ngrok, qr, server, address, password, device token, pair',
+    'settings_kw_accounts': 'account, user, password, family, permission, session, sign out, log out',
+    'settings_kw_stats': 'statistics, token, usage, cost, speed',
+    'settings_kw_beta': 'beta, experimental, swarm, open apps',
+    'settings_kw_report_bug': 'problem, issue, feedback, help, support, github',
+    'settings_kw_about': 'version, update, upgrade, licence, license, source code, release notes',
     'settings_group_general': 'General',
     'settings_group_providers': 'Models & Providers',
     'settings_group_prompts': 'Prompts & Personality',
@@ -4698,10 +5027,11 @@ class L10n {
         'Use one of these IDs as the request\'s "model" field.',
     'dev_gateway_models_empty':
         'No models available right now — start a local model or enable a provider under Settings > API Providers.',
-    'dev_gateway_require_key_label': 'Require API Key',
+    'dev_gateway_require_key_label': 'Require the API key on this computer too',
     'dev_gateway_require_key_desc':
-        'When on, requests must carry this token as x-api-key or Authorization: Bearer. When off, anything that can reach this address (e.g. another program on the same machine) can use the model.',
-    'dev_gateway_token_label': 'Token',
+        'When off, programs on this computer connect without a key. Other devices always have to send the key below as x-api-key or Authorization: Bearer.',
+    'dev_gateway_token_label': 'API key',
+    'dev_gateway_token_admin_only': 'Only an admin account can see the key.',
     'dev_gateway_rotate_token_button': 'Regenerate Token',
     'dev_gateway_rotate_token_confirm_title': 'Regenerate token?',
     'dev_gateway_rotate_token_confirm_desc':
@@ -4723,18 +5053,19 @@ class L10n {
         'Lists the available models — many clients call this automatically on connect to populate a model picker.',
     'dev_gateway_claude_cli_connect_label': 'Auto-Connect Claude Code CLI',
     'dev_gateway_claude_cli_connect_desc':
-        'Every `claude` command will use this gateway (written to ~/.claude/settings.json). CLI only — doesn\'t affect Claude\'s desktop app. Turning it off restores whatever was there before, if anything.',
+        'While Memo is running, the `claude` command uses this gateway (written to ~/.claude/settings.json). Close Memo or turn this off and your own settings come back. Claude\'s desktop app is not affected.',
     'dev_gateway_claude_cli_error': 'Failed to change the Claude Code CLI connection: \${e}',
     'dev_gateway_claude_cli_model_label': 'Model Claude Code Sees',
     'dev_gateway_claude_cli_model_hint':
-        'Claude Code sends its own default model name and the gateway won\'t recognize it — pick one here or the connection will fail with "model must be \'type/model-id\'".',
+        'Claude Code uses the model you pick here. A change applies the next time you start claude.',
     'dev_gateway_claude_cli_model_none': 'No model selected',
-    'dev_gateway_claude_cli_model_disabled_hint':
-        'Connect above before picking a model.',
+    'dev_gateway_claude_cli_model_first_hint':
+        'Pick a model first, then connect below.',
     'tab_web_chat': 'Web Chat',
     'tab_privacy': 'Privacy',
     'privacy_share_usage_title': 'Share usage statistics',
-    'privacy_share_usage_desc': 'Share usage and error statistics to help us improve Memo.',
+    'privacy_share_usage_desc': 'Share anonymous usage and error counts to help us improve Memo. Your messages, memories and files are never sent. On by default in official versions.',
+    'privacy_status_unknown': 'Whether sharing is on or off could not be read right now.',
     'telemetry_title': 'Anonymous daily summary',
     'telemetry_intro': 'Memo sends one small summary a day at most that does not identify you: which hardware and model types are used, which features are on, and what kinds of errors happen. It tells us which computers to make Memo work better on. In official releases this summary is on by default; you can turn it off at any time, and then nothing is counted or sent.',
     'telemetry_never_title': 'Never sent',
@@ -5015,6 +5346,7 @@ class L10n {
     'uninstall_section_title': 'Remove Memo',
     'uninstall_section_desc':
         'Everything is deleted, including the CLI, configuration, chat history, and downloaded engine files.',
+    'uninstall_client_only_note': 'This is only a window to Memo; remove it like any other app. Memo itself and your data are on \${host}. To remove them, open Memo on that computer.',
     'uninstall_keep_memory_title': 'Keep memory',
     'uninstall_keep_memory_desc':
         'Backs up memory to ~/memo-memory-backup before removal.',
@@ -5205,7 +5537,6 @@ class L10n {
     'memory_remember_off':
         'Memory is off, so nothing was saved. You can turn it on in Settings › Memory.',
     'memory_remember_no_project': 'This chat\'s project could not be found, so nothing was saved.',
-    'memory_settings_save_failed': 'Memory settings could not be saved',
     'memory_learned_line': 'Memo learned: \${text}',
     'memory_learned_undo': 'Undo',
     'memory_learned_undone': 'Undone. Memo no longer uses this.',
@@ -5573,8 +5904,44 @@ class L10n {
     'remote_disabled': 'Remote Access Disabled',
     'remote_disabled_msg':
         'This feature is disabled in v3.0.0. It will be re-added in a future release.',
-    'remote_status_active': 'Remote access active',
-    'remote_status_off': 'Remote access off',
+    'remote_reach_local': 'Only this computer can reach Memo.',
+    'remote_reach_network': 'Devices on this network can reach Memo.',
+    'remote_reach_tailnet':
+        'Devices in your own Tailscale network can reach Memo.',
+    'remote_reach_internet':
+        'Anyone on the internet who knows the address can reach Memo\'s sign-in.',
+    'remote_reach_unknown': 'Who can reach Memo could not be read right now.',
+    'remote_reach_also_network': 'Devices on this network can reach it too.',
+    'remote_reach_on_but_closed':
+        'The remote access setting is on, but nothing is open right now.',
+    'remote_setup_code_title': 'Setup code',
+    'remote_setup_code_body': 'There is no account yet. If you create yours from another device, it asks for this code.',
+    'remote_signin_none':
+        'No sign-in is asked for: whoever reaches it sees your chats and can use Memo.',
+    'remote_signin_nobody':
+        'Nobody can get in yet. For your phone or another computer, choose "Add Device" below.',
+    'remote_signin_token':
+        'A device token is needed to get in. For a new device, choose "Add Device" below.',
+    'remote_signin_password': 'A user name and password are needed to get in.',
+    'remote_signin_either':
+        'A device token, or a user name and password, is needed to get in.',
+    'remote_turn_off_btn': 'Turn remote access off',
+    'phone_pair_btn': 'Use Memo on your phone',
+    'phone_pair_ask_title': 'Open Memo to your home network?',
+    'phone_pair_ask_body': 'Devices on this Wi-Fi can then reach Memo\'s address; only somebody with the sign-in gets in. It is not reachable from the internet, and you can turn it off here at any time.',
+    'phone_pair_ask_yes': 'Open it and show the code',
+    'phone_pair_device_name': 'Phone',
+    'phone_pair_title': 'Scan this with your phone',
+    'phone_pair_steps': '1. Your phone has to be on the same Wi-Fi.\n2. Scan the code with the phone\'s camera: Memo opens in the browser.\nIn the Memo app, paste the link below into the address field instead.',
+    'phone_pair_which_address': 'If it does not open, try another address of this computer:',
+    'phone_pair_copy': 'Copy the link',
+    'phone_pair_copied': 'Copied',
+    'phone_pair_secret_note': 'This code lets your phone straight in. Show it to nobody; you can remove the device from the list below at any time.',
+    'phone_pair_password_note': 'On the phone you sign in with your user name and password.',
+    'phone_pair_trouble': 'If the page does not open, the firewall of this computer may be blocking Memo.',
+    'phone_pair_no_address': 'This computer does not seem to be on a network. Connect it to Wi-Fi and try again.',
+    'remote_turn_off_note':
+        'Stops Tailscale and ngrok and closes the network. If you are connected from another device, your connection ends.',
     'remote_access_token_label': 'Access Token',
     'remote_token_copied': 'Token copied',
     'remote_beta_features': 'Beta Features',
@@ -5754,18 +6121,13 @@ class L10n {
         'Beta features can break, risk data loss, or behave unexpectedly on the network. Keep them off for production / critical use.',
     'remote_ngrok_advanced_title': 'Advanced: ngrok',
     'remote_ngrok_advanced_desc':
-        'Alternative tunnel if you\'d rather not use Tailscale. Needs its own account and token, and the URL can change on every restart.',
+        'Alternative tunnel if you\'d rather not use Tailscale. Needs its own account and token, and the URL can change on every restart. It comes back at every start until you stop it.',
     'remote_ngrok_tunnel_url_label': 'Ngrok Tunnel URL',
     'remote_url_copied': 'URL copied',
     'remote_ngrok_token_saved_label': 'Ngrok Auth Token (saved)',
-    'remote_local_addresses_label': 'Local Addresses',
-    'remote_autostart_label': 'Auto-Start on Backend Launch',
-    'remote_autostart_ngrok_title': 'Start ngrok tunnel automatically',
-    'remote_autostart_will_start': 'Will start on next backend launch',
-    'remote_autostart_manual': 'Start manually from this panel',
     'remote_configure_label': 'Configure Remote Access',
     'remote_ngrok_token_field_label': 'Ngrok Auth Token',
-    'remote_disable_btn': 'Disable',
+    'remote_ngrok_stop_btn': 'Stop ngrok',
     'remote_enable_start_btn': 'Enable & Start',
     'remote_ngrok_hint_text':
         'Enter your ngrok auth token to start a public tunnel.\nGet it from https://dashboard.ngrok.com',
@@ -5785,12 +6147,14 @@ class L10n {
     'remote_ts_error': 'Error: \${e}',
     'remote_ts_auth_key_label': 'Tailscale Auth Key',
     'remote_ts_device_name_label': 'Device name',
-    'remote_ts_funnel_title': 'Funnel (public)',
-    'remote_ts_funnel_desc': 'No setup needed on your phone',
-    'remote_ts_funnel_off_warning_title': 'Turn off Funnel?',
-    'remote_ts_funnel_off_warning_body':
-        'Without Funnel, the mobile app can\'t reach this address — your phone would also need Tailscale installed and joined to the same tailnet. Only turn this off if you\'ll only connect from a computer or a manual setup.',
-    'remote_ts_funnel_off_warning_confirm': 'Turn off anyway',
+    'remote_ts_who_title': 'Who may reach this address?',
+    'remote_ts_private_title': 'Only my own devices',
+    'remote_ts_private_desc': 'Install Tailscale on your phone and other computers too and sign in with the same account.',
+    'remote_ts_public_title': 'Anyone who knows the address',
+    'remote_ts_public_desc': 'Nothing to install on the phone. The address is on the internet, only the sign-in protects it (Tailscale Funnel).',
+    'remote_ts_public_warning_title': 'Put this address on the internet?',
+    'remote_ts_public_warning_body': 'Anyone in the world can open Memo\'s sign-in screen. Only somebody with the sign-in gets further, so choose a strong password.',
+    'remote_ts_public_warning_confirm': 'Put it on the internet',
     'remote_ts_starting': 'Starting...',
     'remote_ts_start_btn': 'Connect with Tailscale',
     'remote_ts_stop_btn': 'Stop Tailscale',
@@ -5824,6 +6188,17 @@ class L10n {
     'about_vision_body':
         "Memo is a local-first, privacy-focused AI assistant that runs on your own machine. With hybrid RAG memory (vector + full-text search), project-scoped memory isolation, and Dream memory consolidation, it learns your conversations and workflow over time \u2014 while keeping your data on your device. Alongside local llama.cpp models, it optionally supports external API providers, Subscriptions, and Orchestra multi-model mode. Includes agent tools, Self-Driving task loop, Skills, Live Mode (whisper.cpp), WhatsApp/Telegram/Mail integrations, Digital Twin morning briefings, calendar, remote access, and end-to-end encrypted cloud backup.",
     'about_license_title': 'License',
+    'about_update_check': 'Check for updates',
+    'about_update_show': 'Show the update',
+    'about_update_up_to_date': 'Memo is up to date.',
+    'about_update_never': 'Updates have not been checked yet.',
+    'about_update_checked_at': 'Last checked: \${when}',
+    'about_update_check_failed': 'The update server could not be reached. Check your internet connection and try again.',
+    'about_update_skipped': 'You chose to skip version \${version}; Memo does not offer it by itself.',
+    'about_update_unskip': 'Offer it again',
+    'about_link_source': 'Source code',
+    'about_link_licence': 'Licence text',
+    'about_link_releases': 'Release notes',
     'about_license_body':
         'This software is licensed under the GNU Affero General Public License v3 (AGPL-3.0). Developer: Bu\u011Fra Akdemir. Source code: github.com/BugraAkdemir/memo',
     'about_tech_title': 'Technologies',
@@ -6023,7 +6398,6 @@ class L10n {
     'permission_deny_reason': 'Deny and say why',
     'permission_reason_hint': 'e.g. run the tests instead',
     'permission_send_refusal': 'Send refusal',
-    'permission_remove_failed': 'Could not remove the permission: \${e}',
     'permission_desc': 'The AI assistant wants to run the following tool:',
     'deny': 'Deny',
     'wait': 'Wait...',
@@ -6064,8 +6438,7 @@ class L10n {
         'Let Memo notify your phone about calendar events, even when Memo is closed.',
 
     'connect_title': 'Connect to your server',
-    'connect_subtitle':
-        'Enter the IP address or domain of the computer running Memo. Without a port, 8090 is used.',
+    'connect_subtitle': 'Enter the address of the computer running Memo, or paste the link from "Use Memo on your phone" there. Without a port, 8090 is used.',
     'connect_address_label': 'IP or domain',
     'connect_will_use': 'Will connect to: \${url}',
     'connect_checking': 'Checking the server...',
@@ -6430,12 +6803,45 @@ class L10n {
     'backup_enter_creds_first':
         'Please enter Client ID and Client Secret first',
     'backup_connection_error': 'Connection error: \${e}',
-    'backup_drive_started': 'Drive backup started (running in background)',
     'backup_error': 'Backup error: \${e}',
-    'backup_restore_cloud_title': 'Restore from Cloud',
-    'backup_restore_cloud_confirm':
-        'The latest backup from Drive will be restored.\nExisting memory data will be overwritten.\nDo you wish to continue?',
-    'backup_restore_started': 'Restore started. Restart the app when complete.',
+    'backup_restore_confirm_title': 'Restore this backup?',
+    'backup_restore_confirm_file': '\${name} · \${size}',
+    'backup_restore_confirm_what':
+        'What is in the backup takes the place of what is here: chats, memory, calendar, routines, tasks, WhatsApp messages, API keys, accounts and settings. Chats that exist only here stay.',
+    'backup_restore_confirm_copy':
+        'A copy of your current data is made first. You can go back to it on this page under "Undo a restore".',
+    'backup_restore_confirm_btn': 'Restore and restart',
+    'backup_no_copy_title': 'No copy could be made',
+    'backup_no_copy_body':
+        '\${reason}\n\nIf you go on without a copy, this restore cannot be undone.',
+    'backup_no_copy_continue': 'Go on without a copy',
+    'backup_restored_title': 'Backup restored',
+    'backup_restored_body':
+        'The restored settings take effect when Memo starts again. Settings you change before that are not saved.',
+    'backup_copies_title': 'Copies on this computer',
+    'backup_copies_desc': 'Memo copies your data every day and before every restore, and you can go back to any copy. They are on this computer\'s disk: if the disk breaks, they are gone too. For another place, export the file above or use Drive.',
+    'backup_auto_title': 'Copy my data every day',
+    'backup_auto_desc': 'The last seven copies are kept. A day without changes is skipped.',
+    'backup_auto_problem_disk': 'No copy today: the disk is nearly full. Make room and it is tried again tomorrow.',
+    'backup_auto_problem_large': 'No copy: your data is too large for a single one (limit 500 MB).',
+    'backup_auto_problem_failed': 'The last copy failed. It is tried again tomorrow; if that goes on, export by hand above.',
+    'backup_copy_kind_auto': 'Daily copy',
+    'backup_copy_kind_restore': 'Before a restore',
+    'backup_copy_item': 'Copy from \${when}',
+    'backup_copy_restore': 'Go back to this',
+    'backup_sync_last': 'Last backup: \${when} · \${size}',
+    'backup_sync_never': 'No backup has been made yet.',
+    'backup_sync_running_backup': 'Backing up. You can close this page.',
+    'backup_sync_running_restore': 'Restoring. Do not close Memo.',
+    'backup_sync_failed_backup': 'The backup of \${when} failed: \${reason}',
+    'backup_sync_failed_restore': 'The restore of \${when} failed: \${reason}',
+    'backup_restart_here':
+        'Memo closes and opens again. If it does not open by itself, start it.',
+    'backup_restart_elsewhere':
+        'Restart Memo on the computer it runs on. That cannot be done from here.',
+    'backup_restart_reload': 'Done, reload the page',
+    'backup_restart_close_app': 'Close this app',
+    'backup_restore_cloud_title': 'Restore the backup from Drive?',
     'backup_restore_error': 'Restore error: \${e}',
     'backup_disconnect_drive_title': 'Disconnect Drive',
     'backup_disconnect_drive_body':
@@ -6451,9 +6857,7 @@ class L10n {
     'backup_password_label': 'Password',
     'backup_password_export_help': 'Use at least 8 characters. This password is needed to recover chats and pictures on another device. It is not saved; a lost password cannot be recovered.',
     'backup_password_import_help': 'Enter the password used when creating this backup.',
-    'backup_import_success': 'Backup imported successfully. Restart the app.',
     'backup_import_error': 'Import error: \${e}',
-    'backup_wipe_done': 'All data deleted. Restart the app.',
     'backup_wipe_error': 'Wipe error: \${e}',
     'backup_section_title': 'Backup',
     'backup_section_desc':
@@ -6463,20 +6867,25 @@ class L10n {
     'backup_export_btn': 'Export',
     'backup_export_desc': 'Saves all data to a .memo file',
     'backup_import_btn': 'Import',
-    'backup_import_desc': 'Restores data from a .memo file',
+    'backup_import_desc':
+        'Puts a .memo file in place of the data here; asks first',
     'backup_wipe_title': 'Wipe All Data',
     'backup_wipe_desc':
-        'Chat history, WhatsApp messages, memory and configuration will be permanently deleted.',
+        'Deleted: chats, memory, calendar, routines, tasks, WhatsApp, Telegram and mail connections, API keys, accounts, settings and the backup copies Memo keeps.',
+    'backup_wipe_keeps':
+        'Stays: downloaded models and engines, language and engine choice, files you exported, backups in Google Drive and the key that opens them, your own project and note folders.',
+    'backup_wipe_closes_remote':
+        'Remote access is closed too. If you are connected from another device, your connection ends.',
     'backup_wipe_btn': 'Wipe All Data',
     'backup_wipe_irreversible': 'This action cannot be undone',
     'backup_wipe_confirm_title': 'Are you sure?',
     'backup_wipe_confirm_body':
-        'All your data will be deleted. Click again to confirm.',
+        'Everything listed above will be deleted. Click again to show that you are sure.',
     'backup_wipe_final_confirm':
         'This action is irreversible. All data will be deleted.',
     'backup_cloud_title': 'Cloud Backup (Google Drive)',
     'backup_cloud_desc':
-        'Backup memory data AES-256 encrypted to Google Drive and restore across devices. Only files created by this app are accessible.',
+        'Encrypts your chats, memory, API keys and settings (AES-256) and backs them up to your own Google Drive, so you can restore them on another computer. Memo only sees the files it created itself.',
     'backup_drive_connected': 'Drive Connected',
     'backup_drive_not_connected': 'Not Connected',
     'backup_connect_drive_btn': 'Connect to Google Drive',
@@ -6492,9 +6901,10 @@ class L10n {
     'backup_close_settings': 'Close Settings',
     'backup_edit_creds': 'Edit Credentials',
     'backup_backup_now': 'Backup Now',
-    'backup_backup_now_desc': 'Send memory to Drive',
+    'backup_backup_now_desc': 'Send chats, memory, keys and settings to Drive',
     'backup_restore_btn_short': 'Restore',
-    'backup_restore_desc': 'Download and apply latest backup',
+    'backup_restore_desc':
+        'Put the latest backup from Drive in place of the data here',
     'backup_enter_creds_to_connect': 'Enter credentials and connect',
     'backup_passphrase_warning_title': 'Encryption Passphrase Empty',
     'backup_passphrase_warning_body':
@@ -6505,9 +6915,8 @@ class L10n {
     'backup_auth_check_failed':
         "Can't check authorization status. Check your connection and try again.",
     'backup_restart_title': 'All data deleted',
-    'backup_restart_body':
-        'Your data has been deleted. The app needs to restart for everything to start clean.',
-    'backup_restart_later': 'Later',
+    'backup_wiped_body':
+        'Everything listed was deleted. Memo has to start again to begin clean.',
     'backup_restart_now': 'Restart now',
 
     // Learning tab
@@ -6996,7 +7405,7 @@ class L10n {
 
     // Auth gate (setup / login overlay)
     'auth_gate_setup_title': 'Welcome to Memo',
-    'auth_gate_privacy_note': 'Memo runs entirely on this device; no data ever leaves it. Authentication only governs access from *other* devices (phone, web, LAN).',
+    'auth_gate_privacy_note': 'Your chats and memory stay on the computer that runs this Memo; if you choose a cloud model, your messages also go to that model\'s provider. Official versions send a small anonymous usage summary, which you can switch off in Settings > Privacy. The sign-in is only for other devices.',
     'auth_gate_other_devices_question': 'Will this Memo be accessed from other devices?',
     'auth_gate_other_devices_yes': 'Yes, I\'ll sign in from my phone / other devices too',
     'auth_gate_other_devices_no': 'No, I\'ll only use it on this device',
@@ -7013,6 +7422,8 @@ class L10n {
     'auth_gate_username': 'Username',
     'auth_gate_password': 'Password',
     'auth_gate_confirm_password': 'Password (again)',
+    'auth_gate_setup_code': 'Setup code',
+    'auth_gate_setup_code_hint': 'The computer that runs Memo shows it: Settings > Remote Access. On a server: memo remote status',
     'auth_gate_password_mismatch': 'Passwords do not match',
     'auth_gate_create': 'Create and start',
     'auth_gate_generate_token': 'Generate token',
@@ -7066,7 +7477,7 @@ class L10n {
     'accounts_loaded_error': 'Could not load accounts: \${err}',
     'accounts_edit_permissions': 'Edit permissions',
     'accounts_permissions_dialog_title': 'Permissions — \${name}',
-    'accounts_permissions_hint': 'With nothing checked, the account can only chat. Check whatever it should also be able to use.',
+    'accounts_permissions_hint': 'With nothing checked, the account can only chat: it cannot run commands or change settings. All accounts share one chat list.',
     'accounts_permissions_save': 'Save',
     'accounts_permissions_updated': 'Permissions updated',
     'accounts_permissions_failed': 'Could not update permissions: \${err}',

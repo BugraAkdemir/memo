@@ -8,6 +8,7 @@ import 'dart:async';
 import '../../../providers/chat_provider.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../core/friendly_error.dart';
+import '../phone_pairing.dart';
 
 class RemoteAccessTab extends ConsumerStatefulWidget {
   const RemoteAccessTab({super.key});
@@ -23,12 +24,10 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
   final _backendUrlCtrl = TextEditingController();
   final _backendTokenCtrl = TextEditingController();
   int _listenPort = 8090;
-  // Funnel defaults to on: without it, a phone can only reach the tunnel by
-  // also installing the Tailscale app and joining the same tailnet, which
-  // defeats the "just open a link" pitch mobile relies on (see
-  // remote_ts_funnel_off_warning_body below for the user-facing version of
-  // this).
-  bool _tsFunnel = true;
+  // Funnel puts the address on the public internet, so it is off until the
+  // person picks it; what was chosen before is loaded once from the backend.
+  bool _tsFunnel = false;
+  bool _tsFunnelLoaded = false;
   bool _tsBusy = false;
   bool _tsAdvanced = false;
   bool _ngrokAdvanced = false;
@@ -322,16 +321,28 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
     }
   }
 
-  Future<void> _onFunnelChanged(bool v) async {
-    if (v) {
-      setState(() => _tsFunnel = v);
+  /// Going public asks first; [signInNote] says what will protect the address.
+  Future<void> _onFunnelChanged(bool? v, String signInNote) async {
+    if (v == null || v == _tsFunnel) return;
+    if (!v) {
+      setState(() => _tsFunnel = false);
       return;
     }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('remote_ts_funnel_off_warning_title')),
-        content: Text(L10n.t('remote_ts_funnel_off_warning_body')),
+        title: Text(L10n.t('remote_ts_public_warning_title')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(L10n.t('remote_ts_public_warning_body')),
+              const SizedBox(height: 12),
+              Text(L10n.t(signInNote)),
+            ],
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -340,7 +351,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: Text(
-              L10n.t('remote_ts_funnel_off_warning_confirm'),
+              L10n.t('remote_ts_public_warning_confirm'),
               style: TextStyle(color: MemoTheme.red),
             ),
           ),
@@ -348,7 +359,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
       ),
     );
     if (confirmed == true && mounted) {
-      setState(() => _tsFunnel = false);
+      setState(() => _tsFunnel = true);
     }
   }
 
@@ -364,7 +375,18 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
       await ref.read(apiClientProvider).setTailscaleMode(false, _listenPort);
       ref.invalidate(remoteAccessProvider);
     } catch (e) {
-      debugPrint('remote_access_tab: disabling Tailscale failed: $e');
+      // The address may still be public: this must not pass unnoticed.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              L10n.t('remote_ts_error', {
+                'e': FriendlyError.describeGeneric(e),
+              }),
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _tsBusy = false);
     }
@@ -421,14 +443,16 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
     ThemeColors theme,
     Map<String, dynamic> data,
   ) {
-    final enabled = data['enabled'] as bool? ?? false;
-    final running = data['running'] as bool? ?? false;
+    // The switch in the settings and what is open are two things; everything
+    // that tells the person who can get in goes by what is open.
+    final networkOpen = data['network_open'] as bool? ?? false;
+    final ngrokOn =
+        (data['enabled'] as bool? ?? false) &&
+        (data['ngrok_mode'] as bool? ?? false);
     final token = data['token'] as String? ?? '';
     final ngrokUrl = data['ngrok_url'] as String? ?? '';
     final ngrokError = data['ngrok_error'] as String? ?? '';
-    final addresses = (data['addresses'] as List?)?.cast<String>() ?? [];
     final savedNgrokToken = data['ngrok_token'] as String? ?? '';
-    final ngrokAutoStart = data['ngrok_auto_start'] as bool? ?? false;
     final authWarning = data['auth_warning'] as String? ?? '';
     final transportWarning = data['transport_warning'] as String? ?? '';
     if (_ngrokTokenCtrl.text.isEmpty && savedNgrokToken.isNotEmpty) {
@@ -439,33 +463,15 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
       _authUsernameCtrl.text = data['username'] as String? ?? '';
       _authModeFieldsLoaded = true;
     }
+    if (!_tsFunnelLoaded) {
+      _tsFunnel = data['tailscale_funnel'] == true;
+      _tsFunnelLoaded = true;
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: running ? MemoTheme.green : theme.textDim,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              running
-                  ? L10n.t('remote_status_active')
-                  : L10n.t('remote_status_off'),
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: theme.textMain,
-              ),
-            ),
-          ],
-        ),
+        _statusCard(theme, data),
         const SizedBox(height: 24),
 
         if (token.isNotEmpty) ...[
@@ -516,7 +522,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
         // leg it carries, not the LAN segment itself). Independent of the
         // auth-disabled warning above: a strong password doesn't stop LAN
         // packet sniffing.
-        if (transportWarning.isNotEmpty) ...[
+        if (transportWarning.isNotEmpty && networkOpen) ...[
           _warningBanner(L10n.t('remote_transport_warning_banner')),
           const SizedBox(height: 20),
         ],
@@ -537,15 +543,157 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
         _buildNgrokSection(
           context,
           theme,
-          enabled: enabled,
+          enabled: ngrokOn,
           ngrokUrl: ngrokUrl,
           ngrokError: ngrokError,
-          addresses: addresses,
           savedNgrokToken: savedNgrokToken,
-          ngrokAutoStart: ngrokAutoStart,
         ),
       ],
     );
+  }
+
+  /// One place that says in words who can reach Memo right now, and the one
+  /// button that ends all of it: tunnels, then the network.
+  Widget _statusCard(ThemeColors theme, Map<String, dynamic> data) {
+    final reach = data['reach'] as String?;
+    final enabled = data['enabled'] as bool? ?? false;
+    final (icon, color, textKey) = switch (reach) {
+      'local' => (Icons.lock_outline_rounded, MemoTheme.green, 'remote_reach_local'),
+      'network' => (Icons.wifi_rounded, MemoTheme.accent, 'remote_reach_network'),
+      'tailnet' => (Icons.hub_outlined, MemoTheme.accent, 'remote_reach_tailnet'),
+      'internet' => (Icons.public_rounded, MemoTheme.warningOrange, 'remote_reach_internet'),
+      // Not loaded, or a backend from before this field: never guess "closed".
+      _ => (Icons.help_outline_rounded, theme.textDim, 'remote_reach_unknown'),
+    };
+    final open = reach != null && reach != 'local';
+    final addresses = open
+        ? (data['addresses'] as List?)?.whereType<String>().toList() ??
+              const <String>[]
+        : const <String>[];
+    final setupCode = data['setup_code'] is String
+        ? data['setup_code'] as String
+        : '';
+    final notes = [
+      if (open) _signInNote(data),
+      if (open && reach != 'network' && data['network_open'] == true)
+        'remote_reach_also_network',
+      if (reach == 'local' && enabled) 'remote_reach_on_but_closed',
+    ];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.bgElement,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: open ? color : theme.borderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  L10n.t(textKey),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: theme.textMain,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          for (final note in notes) ...[
+            const SizedBox(height: 8),
+            Text(
+              L10n.t(note),
+              style: TextStyle(
+                fontSize: 13,
+                color: note == 'remote_signin_none'
+                    ? MemoTheme.red
+                    : theme.textDim,
+              ),
+            ),
+          ],
+          if (addresses.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            for (final addr in addresses)
+              SelectableText(
+                addr,
+                style: TextStyle(
+                  fontFamily: MemoTheme.monoFont,
+                  fontSize: 12.5,
+                  color: theme.textMain,
+                ),
+              ),
+          ],
+          if (open && setupCode.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _label(L10n.t('remote_setup_code_title')),
+            const SizedBox(height: 4),
+            SelectableText(
+              setupCode,
+              style: TextStyle(
+                fontFamily: MemoTheme.monoFont,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: theme.textMain,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              L10n.t('remote_setup_code_body'),
+              style: TextStyle(fontSize: 12, color: theme.textDim),
+            ),
+          ],
+          if (reach != null) ...[
+            const SizedBox(height: 14),
+            PhonePairingButton(
+              status: data,
+              onChanged: () {
+                ref.invalidate(remoteAccessProvider);
+                _loadDevices();
+              },
+            ),
+          ],
+          if (open || enabled) ...[
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: _enabling || _tsBusy
+                  ? null
+                  : () => _switchOff(ngrokMode: false),
+              icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+              label: Text(L10n.t('remote_turn_off_btn')),
+              style: FilledButton.styleFrom(
+                backgroundColor: MemoTheme.red,
+                foregroundColor: theme.textInverse,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              L10n.t('remote_turn_off_note'),
+              style: TextStyle(fontSize: 12, color: theme.textDim),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// What someone who reaches Memo from outside is asked for.
+  String _signInNote(Map<String, dynamic> data) {
+    final mode = data['auth_mode'] as String? ?? 'token';
+    if (mode == 'none') return 'remote_signin_none';
+    if (data['can_sign_in'] == false) return 'remote_signin_nobody';
+    return switch (mode) {
+      'password' => 'remote_signin_password',
+      'token_password' => 'remote_signin_either',
+      _ => 'remote_signin_token',
+    };
   }
 
   Widget _buildAuthSection(BuildContext context, ThemeColors theme) {
@@ -600,6 +748,8 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
               decoration: InputDecoration(
                 isDense: true,
                 hintText: L10n.t('remote_auth_password_hint'),
+                helperText: L10n.t('password_rule_hint'),
+                helperMaxLines: 2,
               ),
             ),
           ],
@@ -899,9 +1049,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
     required bool enabled,
     required String ngrokUrl,
     required String ngrokError,
-    required List<String> addresses,
     required String savedNgrokToken,
-    required bool ngrokAutoStart,
   }) {
     final expanded = _ngrokAdvanced || enabled;
 
@@ -1068,44 +1216,6 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
               const SizedBox(height: 12),
             ],
 
-            if (addresses.isNotEmpty) ...[
-              _label(L10n.t('remote_local_addresses_label')),
-              const SizedBox(height: 6),
-              ...addresses.map(
-                (addr) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    addr,
-                    style: TextStyle(
-                      fontFamily: MemoTheme.monoFont,
-                      fontSize: 12,
-                      color: theme.textDim,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            _label(L10n.t('remote_autostart_label')),
-            const SizedBox(height: 6),
-            SwitchListTile(
-              title: Text(
-                L10n.t('remote_autostart_ngrok_title'),
-                style: TextStyle(fontSize: 13, color: theme.textMain),
-              ),
-              subtitle: Text(
-                ngrokAutoStart
-                    ? L10n.t('remote_autostart_will_start')
-                    : L10n.t('remote_autostart_manual'),
-                style: TextStyle(fontSize: 11, color: theme.textDim),
-              ),
-              value: ngrokAutoStart,
-              onChanged: (v) => _setAutoStart(v),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-            ),
-            const SizedBox(height: 12),
             _label(L10n.t('remote_configure_label')),
             const SizedBox(height: 8),
             Row(
@@ -1138,7 +1248,7 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
                           )
                         : const Icon(Icons.power_off_rounded, size: 18),
                     label: Text(
-                      _enabling ? '...' : L10n.t('remote_disable_btn'),
+                      _enabling ? '...' : L10n.t('remote_ngrok_stop_btn'),
                     ),
                     style: FilledButton.styleFrom(
                       backgroundColor: MemoTheme.red,
@@ -1395,38 +1505,48 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
               ),
               const SizedBox(height: 10),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _tsHostCtrl,
-                    decoration: InputDecoration(
-                      labelText: L10n.t('remote_ts_device_name_label'),
-                      hintText: 'memo',
-                      isDense: true,
-                    ),
-                    style: TextStyle(fontSize: 13, color: theme.textMain),
-                  ),
+            TextField(
+              controller: _tsHostCtrl,
+              decoration: InputDecoration(
+                labelText: L10n.t('remote_ts_device_name_label'),
+                hintText: 'memo',
+                isDense: true,
+              ),
+              style: TextStyle(fontSize: 13, color: theme.textMain),
+            ),
+            const SizedBox(height: 14),
+            _label(L10n.t('remote_ts_who_title')),
+            const SizedBox(height: 4),
+            // Its own Material, or the box's colour hides the ink of the rows.
+            Material(
+              type: MaterialType.transparency,
+              child: RadioGroup<bool>(
+                groupValue: _tsFunnel,
+                onChanged: (v) => _onFunnelChanged(v, _signInNote(data)),
+                child: Column(
+                  children: [
+                    for (final public in const [false, true])
+                      RadioListTile<bool>(
+                        value: public,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: MemoTheme.accent,
+                        title: Text(
+                          L10n.t(public
+                              ? 'remote_ts_public_title'
+                              : 'remote_ts_private_title'),
+                          style: TextStyle(fontSize: 13, color: theme.textMain),
+                        ),
+                        subtitle: Text(
+                          L10n.t(public
+                              ? 'remote_ts_public_desc'
+                              : 'remote_ts_private_desc'),
+                          style: TextStyle(fontSize: 12, color: theme.textDim),
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SwitchListTile(
-                    title: Text(
-                      L10n.t('remote_ts_funnel_title'),
-                      style: TextStyle(fontSize: 12, color: theme.textMain),
-                    ),
-                    subtitle: Text(
-                      L10n.t('remote_ts_funnel_desc'),
-                      style: TextStyle(fontSize: 10, color: theme.textDim),
-                    ),
-                    value: _tsFunnel,
-                    onChanged: _onFunnelChanged,
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: MemoTheme.accent,
-                  ),
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
@@ -1471,41 +1591,6 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
         ],
       ),
     );
-  }
-
-  void _setAutoStart(bool v) async {
-    try {
-      await ref.read(apiClientProvider).setRemoteAccessAutoStart(v);
-      // If enabling, poll until ngrok URL appears
-      if (v) {
-        for (int i = 0; i < 30; i++) {
-          if (_disposed) return;
-          await Future.delayed(const Duration(seconds: 1));
-          if (_disposed) return;
-          try {
-            final status = await ref.read(apiClientProvider).getRemoteAccess();
-            final url = status['ngrok_url'] as String? ?? '';
-            final err = status['ngrok_error'] as String? ?? '';
-            if (url.isNotEmpty || err.isNotEmpty) break;
-          } catch (e) {
-            debugPrint('remote_access_tab: ngrok status poll failed: $e');
-          }
-        }
-      }
-      ref.invalidate(remoteAccessProvider);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              L10n.t('remote_action_failed', {
-                'e': FriendlyError.describeGeneric(e),
-              }),
-            ),
-          ),
-        );
-      }
-    }
   }
 
   void _enable() async {
@@ -1558,10 +1643,15 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
     }
   }
 
-  void _disable() async {
+  /// Stops ngrok only; the status card turns everything off.
+  void _disable() => _switchOff(ngrokMode: true);
+
+  void _switchOff({required bool ngrokMode}) async {
     setState(() => _enabling = true);
     try {
-      await ref.read(apiClientProvider).setRemoteAccess(false, _listenPort);
+      await ref
+          .read(apiClientProvider)
+          .setRemoteAccess(false, _listenPort, ngrokMode: ngrokMode);
       ref.invalidate(remoteAccessProvider);
     } catch (e) {
       if (mounted) {

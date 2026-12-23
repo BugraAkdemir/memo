@@ -2,11 +2,23 @@
 
 Common issues and their solutions for Memo.
 
+**Start with `memo doctor`** in a terminal: it checks the backend, the engine,
+the models, the provider's key, memory, disk space and ports, and says what to
+do about each problem.
+
+### Where the logs are
+
+| How Memo runs | Log |
+|---|---|
+| Desktop app, or `memo` in a terminal | `data/backend.log` in Memo's folder: `~/.memo/data/` on Linux and macOS, `%ProgramData%\Memo\data\` on Windows |
+| Service on a server | `journalctl --user -u memo.service` |
+| Docker | `docker logs memo` |
+
 ## 1. Port Conflicts (Address already in use)
 **Issue:** The backend fails to start with an error like `listen tcp :8090: bind: address already in use`.
 **Solution:**
 - Another instance of Memo or a different service is using port 8090.
-- Kill the existing process: `fuser -k 8090/tcp` (Linux) or use a different port: `go run . --port 8091`.
+- `memo kill` closes a stuck Memo and frees its ports. If another program uses the port, start Memo on a different one: `memo --headless --port 8091`.
 
 ## 2. VRAM / GPU Issues
 **Issue:** Model fails to load or runs very slowly on CPU.
@@ -18,14 +30,14 @@ Common issues and their solutions for Memo.
 ## 3. Llama Server Not Found
 **Issue:** Backend logs show `llama-server binary not found`.
 **Solution:**
-- Memo usually downloads this automatically. Check `data/bin/`.
-- If it fails, manually download the `llama-server` binary for your OS from the official `llama.cpp` releases and place it in `data/bin/`.
+- The engine comes with the installer. `memo update` (or running the installer again) puts it back; your chats and settings stay.
+- To use a `llama-server` of your own, put it into `binaries/<linux|darwin|windows>/<cpu|nvidia|amd>/` next to the installation (`~/.memo/binaries/...` on Linux and macOS), or set its path: `memo config set llama.binary_path /path/to/llama-server`.
 
 ## 4. Blank Frontend Screen
 **Issue:** Flutter app opens but shows a white screen or doesn't load data.
 **Solution:**
 - Ensure the backend is running on the correct port (default 8090).
-- Check `server.log` for any panic errors.
+- Look for errors in the [log](#where-the-logs-are).
 - Ensure your firewall isn't blocking local connections on port 8090.
 
 ## 5. Memory Retrieval Failures

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../core/l10n.dart';
+import '../../../core/backend_url.dart';
 import '../../../core/platform_capabilities.dart';
-import '../../../core/tray_controller.dart';
 import '../../../providers/agent_provider.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../providers/mascot_provider.dart';
@@ -14,13 +14,16 @@ import '../../../providers/settings_provider.dart';
 import '../../../core/friendly_error.dart';
 import '../../error_retry.dart';
 import '../section_tab_bar.dart';
+import '../settings_search.dart';
 import '../../../core/app_restart.dart';
 
 class _GeneralSection {
+  final GeneralSection id;
   final IconData icon;
   final String label;
   final WidgetBuilder builder;
   const _GeneralSection({
+    required this.id,
     required this.icon,
     required this.label,
     required this.builder,
@@ -28,14 +31,18 @@ class _GeneralSection {
 }
 
 class GeneralTab extends ConsumerStatefulWidget {
-  const GeneralTab({super.key});
+  const GeneralTab({super.key, this.initialSection});
+
+  /// The section to open on, for a hit of the settings search.
+  final GeneralSection? initialSection;
 
   @override
   ConsumerState<GeneralTab> createState() => _GeneralTabState();
 }
 
 class _GeneralTabState extends ConsumerState<GeneralTab> {
-  int _activeSection = 0;
+  late GeneralSection _activeSection =
+      widget.initialSection ?? GeneralSection.basics;
 
   @override
   Widget build(BuildContext context) {
@@ -46,39 +53,46 @@ class _GeneralTabState extends ConsumerState<GeneralTab> {
     // mode, three reset rows and the whole CLI/uninstall flow one after
     // another, so reaching the uninstall section meant scrolling past
     // everything else. A list (not a fixed switch) so the tray/mascot
-    // section — desktop-only, see trayFeatureSupported below — simply
+    // section — desktop-only, see generalSectionAvailable — simply
     // isn't in the list on web/mobile builds rather than existing as an
     // empty pane; both the pill bar and the content pane read from the
     // same list, so their indices can never drift apart.
     final sections = <_GeneralSection>[
       _GeneralSection(
+        id: GeneralSection.basics,
         icon: Icons.tune,
         label: L10n.t('general_tab_basics'),
         builder: _buildBasicsSection,
       ),
-      if (trayFeatureSupported)
+      if (generalSectionAvailable(GeneralSection.desktop))
         _GeneralSection(
+          id: GeneralSection.desktop,
           icon: Icons.face_outlined,
           label: L10n.t('general_tab_appearance'),
           builder: _buildAppearanceSection,
         ),
       _GeneralSection(
+        id: GeneralSection.features,
         icon: Icons.extension_outlined,
         label: L10n.t('general_tab_features'),
         builder: _buildFeaturesSection,
       ),
       _GeneralSection(
+        id: GeneralSection.reset,
         icon: Icons.restart_alt,
         label: L10n.t('general_tab_reset'),
         builder: _buildResetSection,
       ),
-      _GeneralSection(
-        icon: Icons.terminal,
-        label: L10n.t('general_tab_cli'),
-        builder: (context) => const _CliUninstallSection(),
-      ),
+      if (generalSectionAvailable(GeneralSection.cli))
+        _GeneralSection(
+          id: GeneralSection.cli,
+          icon: Icons.terminal,
+          label: L10n.t('general_tab_cli'),
+          builder: (context) => const _CliUninstallSection(),
+        ),
     ];
-    final activeIndex = _activeSection < sections.length ? _activeSection : 0;
+    final found = sections.indexWhere((s) => s.id == _activeSection);
+    final activeIndex = found < 0 ? 0 : found;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -98,7 +112,7 @@ class _GeneralTabState extends ConsumerState<GeneralTab> {
               const SizedBox(height: 18),
               SectionTabBar(
                 selected: activeIndex,
-                onSelected: (i) => setState(() => _activeSection = i),
+                onSelected: (i) => setState(() => _activeSection = sections[i].id),
                 items: [
                   for (final s in sections) SectionTabItem(s.icon, s.label),
                 ],
@@ -1371,6 +1385,26 @@ class _CliUninstallSectionState extends ConsumerState<_CliUninstallSection> {
     // home directory to live in and no terminal to run it from. See
     // cliInstallSupported.
     final showCliActions = cliInstallSupported;
+
+    final backendUrl = ref.watch(apiClientProvider).baseUrl;
+    if (!isAppOnMemosComputer(backendUrl)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            L10n.t('uninstall_section_title'),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textMain),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            L10n.t('uninstall_client_only_note', {
+              'host': Uri.tryParse(backendUrl)?.host ?? backendUrl,
+            }),
+            style: TextStyle(fontSize: 13, color: theme.textDim),
+          ),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

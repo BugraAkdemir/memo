@@ -6,8 +6,10 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/l10n.dart';
 import '../core/theme.dart';
+import '../core/top_messenger.dart';
 import '../providers/permissions_provider.dart';
 import '../providers/settings_provider.dart';
+import 'settings/settings_search.dart';
 import 'settings/tabs/appearance_tab.dart';
 import 'settings/tabs/general_tab.dart';
 import 'settings/tabs/system_prompt_tab.dart';
@@ -106,6 +108,19 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
 
+  /// The section of the General tab a search hit asked for.
+  GeneralSection? _generalSection;
+
+  /// The dialog's own messenger: while Settings is open, app-wide messages
+  /// (errorMessageProvider) are shown in it, above the window.
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    TopMessenger.add(_messengerKey);
+  }
+
   static const _tabIcons = [
     'lib/icon/slash/gear.svg',
     'lib/icon/slash/chat-text.svg',
@@ -203,9 +218,14 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     final perms = readMyPermissions(ref.read(prefsProvider));
     final hidden = <int>{};
     if (ref.read(prefsProvider).getString('memo_session_role') == 'user') {
-      hidden.add(29);
+      // Settings that count for everybody who uses this Memo: the backend
+      // takes a change only from an admin, so a switch here could only fail.
+      // Mail and autonomy, System Prompt, Incognito Prompt, Code Mode Prompts,
+      // Mood, Learning, Orchestra, Backup, Beta Features.
+      hidden.addAll([29, 1, 2, 26, 10, 9, 7, 14, 16]);
     }
-    if (!perms.models) hidden.add(5); // Providers
+    if (!perms.agent) hidden.addAll([8, 18, 24]); // Agent, Task Loop, Live Mode
+    if (!perms.models) hidden.addAll([5, 12]); // Providers, model engine
     if (!perms.memory) {
       hidden.addAll([3, 4, 21]);
     } // Memory, Memory Import, Dream
@@ -219,6 +239,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
 
   @override
   void dispose() {
+    TopMessenger.remove(_messengerKey);
     _searchController.dispose();
     super.dispose();
   }
@@ -289,13 +310,17 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
               Expanded(
                 child: _SettingsRail(
                   tabs: tabs,
+                  tabKeys: _tabKeys,
                   tabIcons: _tabIcons,
                   groups: _groups,
                   hidden: hidden,
                   query: _searchQuery,
                   activeIndex: tabIndex,
-                  onSelect: (i) {
-                    setState(() => _activeTab = i);
+                  onSelect: (i, section) {
+                    setState(() {
+                      _activeTab = i;
+                      _generalSection = section;
+                    });
                     // Picking a tab is the drawer's whole purpose — leaving
                     // it open would just cover the content it selected.
                     if (inDrawer) Navigator.of(context).pop();
@@ -320,6 +345,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
         ),
         child: ScaffoldMessenger(
+          key: _messengerKey,
           child: Scaffold(
               backgroundColor: theme.bgApp,
               drawer: narrow
@@ -405,7 +431,11 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
 
   Widget _buildTabContent(int index) {
     switch (index) {
-      case 0: return GeneralTab();
+      case 0:
+        return GeneralTab(
+          key: ValueKey(_generalSection),
+          initialSection: _generalSection,
+        );
       case 1: return SystemPromptTab();
       case 2: return IncognitoPromptTab();
       case 3: return MemoryTab();
@@ -492,15 +522,17 @@ class _SettingsSearchField extends StatelessWidget {
 /// instead of reading 20 same-weight rows in a row.
 class _SettingsRail extends StatelessWidget {
   final List<String> tabs;
+  final List<String> tabKeys;
   final List<String> tabIcons;
   final List<(String, List<int>)> groups;
   final Set<int> hidden;
   final String query;
   final int activeIndex;
-  final ValueChanged<int> onSelect;
+  final void Function(int tab, GeneralSection? section) onSelect;
 
   const _SettingsRail({
     required this.tabs,
+    required this.tabKeys,
     required this.tabIcons,
     required this.groups,
     required this.hidden,
@@ -512,24 +544,29 @@ class _SettingsRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = MemoTheme.of(context);
-    final needle = query.trim().toLowerCase();
-
     final children = <Widget>[];
     for (final (titleKey, indices) in groups) {
-      final candidates = indices.where((i) => !hidden.contains(i));
-      final visible = needle.isEmpty
-          ? candidates.toList()
-          : candidates.where((i) => tabs[i].toLowerCase().contains(needle)).toList();
-      if (visible.isEmpty) continue;
-      children.add(_GroupHeader(L10n.t(titleKey)));
-      for (final i in visible) {
-        children.add(_SettingsTabRow(
+      final rows = <Widget>[];
+      for (final i in indices) {
+        if (hidden.contains(i)) continue;
+        final hit = searchSettingsTab(
+          tab: i,
+          title: tabs[i],
+          titleKey: tabKeys[i],
+          query: query,
+        );
+        if (hit == null) continue;
+        rows.add(_SettingsTabRow(
           label: tabs[i],
+          reason: hit.reason,
           icon: tabIcons[i],
           isActive: activeIndex == i,
-          onTap: () => onSelect(i),
+          onTap: () => onSelect(i, hit.section),
         ));
       }
+      if (rows.isEmpty) continue;
+      children.add(_GroupHeader(L10n.t(titleKey)));
+      children.addAll(rows);
       children.add(const SizedBox(height: 10));
     }
 
@@ -577,12 +614,16 @@ class _GroupHeader extends StatelessWidget {
 
 class _SettingsTabRow extends StatelessWidget {
   final String label;
+
+  /// Why the page answers the search, when its name alone does not say it.
+  final String? reason;
   final String icon;
   final bool isActive;
   final VoidCallback onTap;
 
   const _SettingsTabRow({
     required this.label,
+    this.reason,
     required this.icon,
     required this.isActive,
     required this.onTap,
@@ -617,15 +658,28 @@ class _SettingsTabRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                      color: isActive ? theme.textMain : theme.textSecondary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              isActive ? FontWeight.w600 : FontWeight.w500,
+                          color: isActive ? theme.textMain : theme.textSecondary,
+                        ),
+                      ),
+                      if (reason != null)
+                        Text(
+                          L10n.t('settings_search_match', {'what': reason!}),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: theme.textDim),
+                        ),
+                    ],
                   ),
                 ),
               ],

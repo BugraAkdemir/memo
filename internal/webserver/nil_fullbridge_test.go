@@ -34,6 +34,7 @@ func TestHandlers_NoFullBridge(t *testing.T) {
 		{"SystemPrompt", http.MethodGet, "/api/system-prompt", s.handleSystemPrompt, http.StatusNotImplemented},
 		{"ResetSystemPrompt", http.MethodPost, "/api/system-prompt/reset", s.handleResetSystemPrompt, http.StatusMethodNotAllowed},
 		{"UILanguage", http.MethodGet, "/api/system-prompt/ui-language", s.handleUILanguage, http.StatusNotImplemented},
+		{"ConfigKey", http.MethodPut, "/api/config/key", s.handleConfigKey, http.StatusNotImplemented},
 		{"MinimalMode", http.MethodGet, "/api/system-prompt/minimal-mode", s.handleMinimalMode, http.StatusNotImplemented},
 		{"IncognitoPrompt", http.MethodGet, "/api/incognito-prompt", s.handleIncognitoPrompt, http.StatusNotImplemented},
 		{"MemoryFiles", http.MethodGet, "/api/memory/files", s.handleMemoryFiles, http.StatusNotImplemented},

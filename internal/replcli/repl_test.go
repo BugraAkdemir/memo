@@ -428,11 +428,11 @@ func TestDescribeToolCall_PrefersBackendPreview(t *testing.T) {
 	}
 }
 
-func TestDescribeToolCall_FallsBackToRawArgsWhenNoPreview(t *testing.T) {
+func TestDescribeToolCall_FallsBackToTheArgumentsWhenNoPreview(t *testing.T) {
 	ev := AgentEvent{Args: json.RawMessage(`{"command":"ls"}`)}
 	got := describeToolCall(ev)
-	if got != `{"command":"ls"}` {
-		t.Errorf("describeToolCall() = %q, want raw args fallback", got)
+	if got != "\n  $ ls" {
+		t.Errorf("describeToolCall() = %q, want the command on its own line", got)
 	}
 }
 

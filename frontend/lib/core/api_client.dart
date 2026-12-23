@@ -63,11 +63,16 @@ class SetupStatus {
   /// as "unknown", never as a mismatch.
   final String installId;
 
+  /// True when this client has to send the setup code the server's computer
+  /// shows before it may create the first account. False on older backends.
+  final bool setupCodeRequired;
+
   SetupStatus({
     required this.needsSetup,
     required this.authMode,
     required this.loopback,
     this.installId = '',
+    this.setupCodeRequired = false,
   });
 
   factory SetupStatus.fromJson(Map<String, dynamic> json) => SetupStatus(
@@ -75,8 +80,13 @@ class SetupStatus {
         authMode: json['auth_mode'] as String? ?? 'token',
         loopback: json['loopback'] as bool? ?? false,
         installId: json['install_id'] as String? ?? '',
+        setupCodeRequired: json['setup_code_required'] as bool? ?? false,
       );
 }
+
+/// What the backend asks of a new password (internal/app/remote_auth.go).
+/// Never checked when signing in: older, shorter passwords keep working.
+const minPasswordLength = 10;
 
 /// Does the backend require auth for this client right now?
 enum ApiAuthStatus { ok, unauthorized, down }
@@ -1049,9 +1059,17 @@ class MemoApiClient {
   /// The backend has no display language of its own — this exists purely so
   /// a second client with no SharedPreferences of its own (the terminal
   /// REPL, internal/replcli) can follow whatever L10n.locale the GUI is
-  /// currently set to, instead of always defaulting to Turkish.
+  /// currently set to.
   Future<void> setUILanguage(String lang) async {
     await _dio.put('/api/system-prompt/ui-language', data: {'language': lang});
+  }
+
+  /// The language recorded by [setUILanguage], '' when nobody chose one yet.
+  Future<String> getUILanguage() async {
+    final res = await _dio.get('/api/system-prompt/ui-language');
+    final data = res.data;
+    final lang = data is Map ? data['language'] : null;
+    return lang is String ? lang : '';
   }
 
   /// Whether identity/persona/mood/web-search prompt injection is disabled
@@ -1924,26 +1942,17 @@ class MemoApiClient {
     String hostname = '',
     bool funnel = false,
   }) async {
-    try {
-      await _dio.put(
-        '/api/remote-access',
-        data: {
-          'enabled': enabled,
-          'port': port,
-          'tunnel_mode': 'tailscale',
-          'tailscale_key': authKey,
-          'tailscale_hostname': hostname,
-          'tailscale_funnel': funnel,
-        },
-      );
-    } on DioException catch (e) {
-      // Surface the backend's actual error message instead of a generic 500.
-      final body = e.response?.data;
-      final msg = (body is String && body.trim().isNotEmpty)
-          ? body.trim()
-          : (e.message ?? 'bilinmeyen hata');
-      throw Exception(msg);
-    }
+    await _dio.put(
+      '/api/remote-access',
+      data: {
+        'enabled': enabled,
+        'port': port,
+        'tunnel_mode': 'tailscale',
+        'tailscale_key': authKey,
+        'tailscale_hostname': hostname,
+        'tailscale_funnel': funnel,
+      },
+    );
   }
 
   // ─── Sync ───────────────────────────────────────────────────────
@@ -1993,8 +2002,21 @@ class MemoApiClient {
     await _dio.post('/api/sync/trigger');
   }
 
-  Future<void> pullSync() async {
-    await _dio.post('/api/sync/pull');
+  /// Starts restoring the latest Drive backup in the background. The backend
+  /// copies the current data first; [withoutCopy] goes on when it cannot.
+  Future<void> pullSync({bool withoutCopy = false}) async {
+    await _dio.post(
+      '/api/sync/pull',
+      queryParameters: {if (withoutCopy) 'without_copy': '1'},
+    );
+  }
+
+  /// What the Drive backup does now, when it last worked and what went wrong
+  /// last ({op, phase, last_backup_at, last_backup_size, last_error,
+  /// last_error_code, last_error_op, last_error_at, restored_at}).
+  Future<Map<String, dynamic>> getSyncStatus() async {
+    final res = await _dio.get('/api/sync/status');
+    return _guard<Map<String, dynamic>>(res.data);
   }
 
   Future<void> syncNow() async {
@@ -2028,22 +2050,76 @@ class MemoApiClient {
     return _guard<List<int>>(res.data);
   }
 
-  /// Import from .memo bytes.
-  Future<void> importData(List<int> data, {String? password}) async {
+  /// Import from .memo bytes. The backend copies the current data first and
+  /// refuses (code safety_copy_failed) when it cannot; [withoutCopy] goes on
+  /// anyway.
+  Future<void> importData(
+    List<int> data, {
+    String? password,
+    bool withoutCopy = false,
+  }) async {
+    final query = {if (withoutCopy) 'without_copy': '1'};
     if (password != null) {
       await _dio.post(
         '/api/import',
+        queryParameters: query,
         data: {'data': base64Encode(data), 'password': password},
+        options: Options(receiveTimeout: _restoreTimeout),
       );
       return;
     }
     await _dio.post(
       '/api/import',
+      queryParameters: query,
       data: Stream.fromIterable([data]),
       options: Options(
         contentType: 'application/octet-stream',
         headers: {'Content-Length': data.length.toString()},
+        receiveTimeout: _restoreTimeout,
       ),
+    );
+  }
+
+  /// Copying hundreds of megabytes on a slow disk outlasts the usual limit,
+  /// and a restore that looks failed but goes on is worse than a long wait.
+  static const _restoreTimeout = Duration(minutes: 15);
+
+  /// The copies Memo made by itself, newest first ({name, kind, created_at,
+  /// size}), and how the daily one is doing ({enabled, problem, checked_at};
+  /// null on a backend that makes none).
+  Future<({List<Map<String, dynamic>> copies, Map<String, dynamic>? auto})>
+      getBackupCopies() async {
+    final res = await _dio.get('/api/backups');
+    return _backupCopies(res.data);
+  }
+
+  /// Switches the daily copy on or off; answers like [getBackupCopies].
+  Future<({List<Map<String, dynamic>> copies, Map<String, dynamic>? auto})>
+      setAutoBackup(bool enabled) async {
+    final res = await _dio.put('/api/backups', data: {'auto': enabled});
+    return _backupCopies(res.data);
+  }
+
+  static ({List<Map<String, dynamic>> copies, Map<String, dynamic>? auto})
+      _backupCopies(Object? data) {
+    final list = data is Map ? data['backups'] : null;
+    final auto = data is Map ? data['auto'] : null;
+    return (
+      copies: [
+        if (list is List)
+          for (final e in list)
+            if (e is Map) Map<String, dynamic>.from(e),
+      ],
+      auto: auto is Map ? Map<String, dynamic>.from(auto) : null,
+    );
+  }
+
+  /// Puts one of those copies back.
+  Future<void> restoreBackupCopy(String name, {bool withoutCopy = false}) async {
+    await _dio.post(
+      '/api/backups/restore',
+      data: {'name': name, 'without_copy': withoutCopy},
+      options: Options(receiveTimeout: _restoreTimeout),
     );
   }
 
@@ -2236,10 +2312,21 @@ class MemoApiClient {
 
   /// Creates the very first admin account (only valid while the backend
   /// reports needs_setup) and returns the issued session token.
-  Future<String> setupCreateAdmin(String username, String password) async {
+  ///
+  /// [setupCode] proves access to the server's screen or log; a client on
+  /// another device needs it (see [SetupStatus.setupCodeRequired]).
+  Future<String> setupCreateAdmin(
+    String username,
+    String password, {
+    String setupCode = '',
+  }) async {
     final res = await _dio.post(
       '/api/setup/create-admin',
-      data: {'username': username, 'password': password},
+      data: {
+        'username': username,
+        'password': password,
+        if (setupCode.isNotEmpty) 'setup_code': setupCode,
+      },
     );
     return _guard<Map<String, dynamic>>(res.data)['session_token'] as String? ?? '';
   }
@@ -2249,10 +2336,13 @@ class MemoApiClient {
   /// unauthenticated counterpart to [createRemoteDevice], which requires a
   /// credential this client doesn't have yet at this point in setup. Sets
   /// the backend's auth mode to "token" as part of the same call.
-  Future<String> setupCreateDevice(String name) async {
+  Future<String> setupCreateDevice(String name, {String setupCode = ''}) async {
     final res = await _dio.post(
       '/api/setup/create-device',
-      data: {'name': name},
+      data: {
+        'name': name,
+        if (setupCode.isNotEmpty) 'setup_code': setupCode,
+      },
     );
     return _guard<Map<String, dynamic>>(res.data)['token'] as String? ?? '';
   }

@@ -410,9 +410,10 @@ Ya da **[memocpp.com](https://memocpp.com)**'dan bir sürüm indir:
 
 | Platform | Talimat |
 |----------|---------|
-| **Linux** | `tar xzf memo.tar.gz -d Memo && cd Memo && ./run_memo.sh` |
+| **Linux** (x86_64) | En kolayı: [`memo.AppImage`](https://data.memocpp.com/memo.AppImage), sonra `chmod +x memo.AppImage && ./memo.AppImage`. Ya da `tar xzf memo.tar.gz && cd Memo && ./run_memo.sh` |
+| **Linux** (arm64, Raspberry Pi) | `curl -fsSL https://data.memocpp.com/get_memo_arm.sh \| bash` |
 | **Windows** | `Memo-Setup.exe` dosyasını çalıştır |
-| **macOS** | `unzip memo-mac.zip -d Memo && cd Memo && ./run_memo.sh` |
+| **macOS** (Apple Silicon) | `unzip memo-mac.zip && xattr -dr com.apple.quarantine Memo && ./Memo/run_memo.command` (Memo'yu başlatır ve uygulamayı açar; tek başına `Memo.app` yalnızca penceredir) |
 
 [![Build Linux](https://img.shields.io/badge/Build-Linux-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-linux.yml)
 [![Build Windows](https://img.shields.io/badge/Build-Windows-B08D57?style=flat-square)](https://github.com/BugraAkdemir/memo/actions/workflows/build-windows.yml)
@@ -436,6 +437,7 @@ docker compose -f docker/docker-compose.yml up -d     # bkz. docker/README.md
 memo service install --lan   # systemd --user servisi, otomatik yeniden başlatma, LAN'dan erişilebilir
 memo remote status           # kimlik doğrulama modu, adresler, uyarılar
 memo config get llama.port   # config.yaml'ı komut satırından düzenle
+memo doctor                  # her şey yerinde mi, değilse ne yapmalı
 ```
 
 Dört kimlik doğrulama modu (açık / belirteç / parola / belirteç+parola) ve tek tek iptal edebildiğin cihaz başı belirteçler. Yeni parçalar önce `main`'e düşer; en yenisi için `get-memo-server-beta.sh` kullan. Bkz. [Kendi sunucunda barındırma](docs/tr/SELF_HOSTED.md).
@@ -446,13 +448,13 @@ Dört kimlik doğrulama modu (açık / belirteç / parola / belirteç+parola) ve
 <summary><b>🛠 Geliştiriciler için: kaynaktan derleme</b></summary>
 <br/>
 
-**Ön koşullar:** Go 1.26+ · Flutter 3.10+ · SQLite geliştirme kütüphaneleri (CGO için)
+**Ön koşullar:** Go 1.26+ · bir C derleyicisi (CGO için) · Dart SDK 3.10+ içeren Flutter
 
 ```bash
 git clone --depth 1 https://github.com/BugraAkdemir/memo.git && cd memo
 
-# Terminal 1: backend
-CGO_ENABLED=1 go run -tags "sqlite_fts5" . --port 8090
+# Terminal 1: backend (--headless olmadan terminal sohbeti açılır)
+CGO_ENABLED=1 go run -tags "sqlite_fts5" . --headless --port 8090
 
 # Terminal 2: frontend
 cd frontend && flutter run -d linux
@@ -526,7 +528,7 @@ Gezilebilir bir bilgi tabanı mı istiyorsun? **`obsidian-doc/Memo`** (Türkçe)
 Memo **AGPL-3.0** lisanslıdır ve katkılara açıktır.
 
 - 🛣 Planlananlar için [Yol haritasına](docs/tr/ROADMAP.md) göz at
-- 🐛 İyi bir ilk görev için bir [Bilinen sorunu](docs/tr/BILINEN_SORUNLAR.md) seç
+- 🐛 ["good first issue" etiketli bir işi](https://github.com/BugraAkdemir/memo/issues?q=is%3Aopen+label%3A%22good+first+issue%22) seç
 - 📖 [CONTRIBUTING](docs/tr/CONTRIBUTING.md) ve [`AGENTS.md`](AGENTS.md) içindeki çalışma kurallarını oku
 - 💡 Bir fikri [Tartışmalar](https://github.com/BugraAkdemir/memo/discussions)'da paylaş
 

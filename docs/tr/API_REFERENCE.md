@@ -3,7 +3,7 @@
 Memo Backend, varsayılan olarak `localhost:8090` üzerinde bir REST API çalıştırır.
 
 ## Kimlik Doğrulama
-Yerel (`localhost`) bağlantılar token gerektirmeden açıktır. **Uzaktan erişim (LAN, ngrok veya Tailscale) her istekte Settings'te gösterilen erişim token'ını zorunlu kılar.**
+Yerel (`localhost`) bağlantılar token gerektirmeden açıktır. **Uzaktan erişim (LAN, ngrok veya Tailscale) her istekte Settings'te gösterilen erişim token'ını zorunlu kılar.** Bir tünelin ya da ters proxy'nin aktardığı istek (`X-Forwarded-For` veya benzeri bir başlık taşır), Memo yalnızca `localhost`'u dinlerken bile uzak sayılır.
 
 ## Proje klasörleri (`.memo/`) — bkz. [`PROJECT_FOLDER.md`](PROJECT_FOLDER.md)
 | Yöntem | Uç nokta | Açıklama |
@@ -79,6 +79,7 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | `/api/memory/explicit/save` | `POST` | `{content, tags, chat_id}` — açık bir "bunu hatırla" kaydı (gömme modeli olmadan da çalışır). `chat_id` ile o sohbetin okuduğu hafızaya yazılır: `{ok, project}` ya da `{ok: false, reason}` (`memory_off`, `no_project`). |
 | `/api/memory/explicit/delete` | `POST` | `{pattern}` — eski tek adımlı unutma: tam kelimenin geçtiği kayıtlı bilgiler, en az 3 harf. Yerine yukarıdaki arama ve `delete-by-ids` önerilir. |
 | `/api/system-prompt` | `PUT` | Yapay zeka kişiliğini güncelle. |
+| `/api/config/key` | `PUT` | Yalnızca yönetici. `{key, value}` — bir `config.yaml` ayarını noktalı adıyla değiştir (`memo config set`); kaydedilen değeri döndürür. `remote_access.*` reddedilir. |
 
 ### 🏭 Modeller
 | Endpoint | Metot | Açıklama |
@@ -126,7 +127,11 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
 | `/api/sync/settings` | `GET` | Google Drive senkronizasyon durumunu al. |
-| `/api/sync/start` | `POST` | Manuel bir E2E şifreli senkronizasyon tetikle. |
+| `/api/sync/trigger`, `/api/sync/pull` | `POST` | Google Drive yedeğini ya da geri yüklemeyi arka planda başlat. |
+| `/api/sync/status` | `GET` | Şu an ne çalışıyor, son başarılı yedek ve son hata. |
+| `/api/import` | `POST` | `.memo` yedeğini geri yükle. Önce şu anki verinin kopyası `data/backups` içine alınır; alınamazsa 409 `safety_copy_failed` döner ve hiçbir şey değişmez, `?without_copy=1` yine de devam eder. Sonrasında Memo'yu yeniden başlat. |
+| `/api/backups` | `GET` / `PUT` | Memo'nun kendiliğinden aldığı kopyalar (günlük ve geri yüklemelerden önce) ve günlük kopyanın durumu (`auto`). `PUT {"auto": false}` günlük kopyayı kapatır. |
+| `/api/backups/restore` | `POST` | Bunlardan birini geri koy: `{"name": "..."}`. |
 
 ### ✉️ Mail (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md)
 `stats` dışındaki her mail rotası yönetici oturumu ister; `settings` herkese okunur ama yalnız yönetici yazar. Bir hesap bağlanana kadar mail kapalıdır.

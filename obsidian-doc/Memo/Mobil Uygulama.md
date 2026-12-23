@@ -30,7 +30,9 @@ Telefon sadece yazdığını ve aldığın cevabı gösterir. Tüm ağır iş �
 
 ### 1. Masaüstünde Hazırlık
 
-Memo masaüstünde hiçbir ek ayar yapmana gerek yok. Sadece çalışıyor olsun. IP adresini öğrenmek için:
+Aynı Wi-Fi'da kısa yol: Ayarlar → Uzaktan Erişim → **Memo'yu telefonunda kullan**. Bir kez sorar, Memo'yu ev ağına açar ve bir QR kodu gösterir. Memo'yu tarayıcıda kullanmak için kodu telefonun kamerasıyla tara; telefon uygulamasında ise kodun altındaki bağlantıyı adres alanına yapıştır (3. adım). Cihaz anahtarı bağlantının içindedir, başka bir şey yazman gerekmez.
+
+Elle bağlanmak için bilgisayarının IP adresi gerekir:
 
 ```bash
 # Linux

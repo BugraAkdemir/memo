@@ -78,20 +78,25 @@ func (c *Client) doJSONWith(ctx context.Context, httpClient *http.Client, method
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		text := strings.TrimSpace(string(body))
-		var reply struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(body, &reply) == nil && reply.Error != "" {
-			text = reply.Error
-		}
-		return fmt.Errorf("%s %s: %s (%s)", method, path, resp.Status, text)
+		return fmt.Errorf("%s %s: %s (%s)", method, path, resp.Status, errorText(body))
 	}
 
 	if respBody != nil {
 		return json.NewDecoder(resp.Body).Decode(respBody)
 	}
 	return nil
+}
+
+// errorText is the readable part of an error answer: the "error" field of a
+// JSON one, the trimmed text of a plain one.
+func errorText(body []byte) string {
+	var parsed struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &parsed); err == nil && parsed.Error != "" {
+		return parsed.Error
+	}
+	return strings.TrimSpace(string(body))
 }
 
 // Status checks whether a Memo backend is reachable at baseURL.
@@ -136,6 +141,23 @@ func (c *Client) GetUILanguage(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return resp.Language, nil
+}
+
+// SetUILanguage records lang ("tr" or "en") as the language Memo speaks.
+func (c *Client) SetUILanguage(ctx context.Context, lang string) error {
+	return c.doJSON(ctx, http.MethodPut, "/api/system-prompt/ui-language", map[string]string{"language": lang}, nil)
+}
+
+// SetConfigKey changes one setting by its config.yaml name and returns the
+// value the backend stored.
+func (c *Client) SetConfigKey(ctx context.Context, key, value string) (string, error) {
+	var resp struct {
+		Value string `json:"value"`
+	}
+	if err := c.doJSON(ctx, http.MethodPut, "/api/config/key", map[string]string{"key": key, "value": value}, &resp); err != nil {
+		return "", err
+	}
+	return resp.Value, nil
 }
 
 // Version returns the connected backend's version string (e.g. "3.1.2"),

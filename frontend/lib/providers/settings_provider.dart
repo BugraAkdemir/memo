@@ -484,7 +484,7 @@ class MemorySettingsNotifier extends AsyncNotifier<MemorySettings> {
       ));
     } catch (e) {
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: ${L10n.t('memory_settings_save_failed')} (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_memory_settings', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -503,7 +503,7 @@ class MemorySettingsNotifier extends AsyncNotifier<MemorySettings> {
     } catch (e) {
       state = AsyncData(withLearn(!on));
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: ${L10n.t('memory_settings_save_failed')} (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_memory_settings', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }
@@ -763,7 +763,7 @@ final syncAuthProvider = FutureProvider<bool>((ref) async {
     return await ref.read(apiClientProvider).checkSyncAuth();
   } catch (e) {
     ref.read(errorMessageProvider.notifier).state =
-        '${L10n.t('error')}: Sync durumu alınamadı (${FriendlyError.describeGeneric(e)})';
+        L10n.t('err_sync_state', {'e': FriendlyError.describeGeneric(e)});
     return false;
   }
 });
@@ -773,7 +773,7 @@ final syncAccountProvider = FutureProvider<Map<String, dynamic>>((ref) async {
     return await ref.read(apiClientProvider).getSyncAccount();
   } catch (e) {
     ref.read(errorMessageProvider.notifier).state =
-        '${L10n.t('error')}: Sync hesap bilgisi alınamadı (${FriendlyError.describeGeneric(e)})';
+        L10n.t('err_sync_account', {'e': FriendlyError.describeGeneric(e)});
     return {'authenticated': false};
   }
 });
@@ -783,7 +783,7 @@ final syncSettingsProvider = FutureProvider<Map<String, dynamic>>((ref) async {
     return await ref.read(apiClientProvider).getSyncSettings();
   } catch (e) {
     ref.read(errorMessageProvider.notifier).state =
-        '${L10n.t('error')}: Sync ayarları alınamadı (${FriendlyError.describeGeneric(e)})';
+        L10n.t('err_sync_settings', {'e': FriendlyError.describeGeneric(e)});
     return {};
   }
 });
@@ -887,7 +887,7 @@ class MemoryEnabledNotifier extends AsyncNotifier<bool> {
     } catch (e) {
       state = AsyncData(current);
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Hafıza durumu değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_memory_toggle', {'e': FriendlyError.describeGeneric(e)});
     } finally {
       _toggling = false;
     }
@@ -1009,7 +1009,7 @@ class WhisperEnabledNotifier extends AsyncNotifier<bool> {
     } catch (e) {
       state = AsyncData(current);
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Sesli komut durumu değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_whisper_toggle', {'e': FriendlyError.describeGeneric(e)});
     } finally {
       _toggling = false;
     }
@@ -1049,7 +1049,7 @@ class MinimalModeNotifier extends AsyncNotifier<bool> {
     } catch (e) {
       state = AsyncData(current);
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Minimal mod değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_minimal_mode', {'e': FriendlyError.describeGeneric(e)});
     } finally {
       _toggling = false;
     }
@@ -1093,7 +1093,7 @@ class MinimalModeOverridesNotifier extends AsyncNotifier<MinimalModeOverrides> {
     } catch (e) {
       state = AsyncData(previous);
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Minimal mod ayarları değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_minimal_mode_settings', {'e': FriendlyError.describeGeneric(e)});
     } finally {
       _saving = false;
     }
@@ -1107,7 +1107,7 @@ final appVersionProvider = FutureProvider<String>((ref) async {
     return await ref.read(apiClientProvider).getVersion();
   } catch (e) {
     ref.read(errorMessageProvider.notifier).state =
-        '${L10n.t('error')}: Uygulama sürümü alınamadı (${FriendlyError.describeGeneric(e)})';
+        L10n.t('err_app_version', {'e': FriendlyError.describeGeneric(e)});
     return 'unknown';
   }
 });
@@ -1350,6 +1350,22 @@ class LocaleNotifier extends StateNotifier<MemoLocale> {
           .setUILanguage(locale == MemoLocale.en ? 'en' : 'tr')
           .catchError((_) {}),
     );
+  }
+
+  /// Tells the backend a language the person chose here while it could not
+  /// hear it (not running, or a version that did not keep one yet). Only a
+  /// real choice, and only when the backend has none: the default of a fresh
+  /// browser or phone must not decide the language of the terminal, the
+  /// Telegram replies and the memory notes.
+  Future<void> shareChoiceWithBackend() async {
+    final saved = _prefs.getString('memo_locale');
+    if (saved == null) return;
+    try {
+      if ((await _apiClient.getUILanguage()).isNotEmpty) return;
+      await _apiClient.setUILanguage(saved == 'tr' ? 'tr' : 'en');
+    } catch (_) {
+      // Next launch tries again.
+    }
   }
 }
 

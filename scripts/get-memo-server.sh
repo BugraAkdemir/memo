@@ -449,14 +449,8 @@ elif [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && ! $IS_UPDATE
         echo ""
         echo -e "  ${GREEN}▸${NC} Service installed and started."
         if [ -n "$lan_flag" ]; then
-            echo -e "  ${YELLOW}Default auth mode is 'token' — a device token was just generated,"
-            echo -e "  but once bound to 0.0.0.0 the API requires a credential for every"
-            echo -e "  request, including local CLI calls — so it can't be read back via"
-            echo -e "  'memo remote status' (that itself would 401 without a token yet)."
-            echo -e "  Find it in the service log instead:"
-            echo -e "    ${CYAN}journalctl --user -u memo.service --no-pager | grep -i token${NC}"
-            echo -e "  Or skip tokens entirely and set a password:"
-            echo -e "    ${CYAN}memo remote set-mode password --username you --password ...${NC}"
+            echo -e "  ${YELLOW}Open Memo in a browser or in the phone app and create your account there."
+            echo -e "  It asks for a setup code, so that nobody else on your network can be first.${NC}"
         fi
         echo -e "  For it to also start on boot without a login session: ${CYAN}loginctl enable-linger $(whoami)${NC}"
     else
@@ -482,12 +476,23 @@ if [ -f "$UNIT_FILE" ] && command -v systemctl >/dev/null 2>&1 && systemctl --us
     [ -n "$unit_port" ] || unit_port="8090"
     echo ""
     if grep -q -- '--lan' "$UNIT_FILE"; then
+        # Only there until the first account exists; the backend may need a
+        # moment after the start, hence the few tries.
+        remote_status=""
+        for _ in 1 2 3 4 5; do
+            remote_status="$("$HOME/.local/bin/memo" remote status --port "$unit_port" 2>/dev/null)" && break
+            sleep 1
+        done
+        setup_code="$(printf '%s\n' "$remote_status" | sed -n 's/.*Setup code: //p')"
         lan_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
         if [ -n "$lan_ip" ]; then
             echo -e "  ${GREEN}${BOLD}➜ Open http://$lan_ip:$unit_port in your browser to get started${NC}"
         else
             echo -e "  ${YELLOW}Could not auto-detect this device's LAN IP — find it with 'ip addr' or"
             echo -e "  'hostname -I', then open http://<that-ip>:$unit_port in your browser.${NC}"
+        fi
+        if [ -n "$setup_code" ]; then
+            echo -e "  ${GREEN}${BOLD}  Setup code for the first account: $setup_code${NC}"
         fi
     else
         echo -e "  ${GREEN}${BOLD}➜ Open http://127.0.0.1:$unit_port in your browser on this machine to get started${NC}"

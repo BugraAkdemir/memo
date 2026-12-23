@@ -1,11 +1,13 @@
 package app
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"memo/internal/apierr"
 	"memo/internal/config"
 	"memo/internal/remoteauth"
 )
@@ -14,14 +16,14 @@ const testSigningKey = "test-signing-key-32-bytes-long!!"
 
 func TestSetRemoteAuthConfig_RejectsInvalidMode(t *testing.T) {
 	a := &App{cfg: &config.AppConfig{}}
-	if err := a.SetRemoteAuthConfig("bogus", "admin", "hunter2"); err == nil {
+	if err := a.SetRemoteAuthConfig("bogus", "admin", "hunter2-long-enough"); err == nil {
 		t.Fatal("expected an error for an unknown auth mode")
 	}
 }
 
 func TestSetRemoteAuthConfig_PasswordModeRequiresUsername(t *testing.T) {
 	a := &App{cfg: &config.AppConfig{}}
-	if err := a.SetRemoteAuthConfig("password", "", "hunter2"); err == nil {
+	if err := a.SetRemoteAuthConfig("password", "", "hunter2-long-enough"); err == nil {
 		t.Fatal("expected an error when username is empty in password mode")
 	}
 }
@@ -59,16 +61,16 @@ func TestSetRemoteAuthConfig_SuccessPersistsHashNotPlaintext(t *testing.T) {
 	}
 	a := &App{cfg: config.Get(), events: &eventRing{}}
 
-	if err := a.SetRemoteAuthConfig("password", "admin", "hunter2"); err != nil {
+	if err := a.SetRemoteAuthConfig("password", "admin", "hunter2-long-enough"); err != nil {
 		t.Fatalf("SetRemoteAuthConfig: %v", err)
 	}
 	if a.cfg.RemoteAccess.Username != "admin" {
 		t.Errorf("Username = %q, want %q", a.cfg.RemoteAccess.Username, "admin")
 	}
-	if a.cfg.RemoteAccess.PasswordHash == "" || a.cfg.RemoteAccess.PasswordHash == "hunter2" {
+	if a.cfg.RemoteAccess.PasswordHash == "" || a.cfg.RemoteAccess.PasswordHash == "hunter2-long-enough" {
 		t.Errorf("expected PasswordHash to be a hash, not empty or plaintext, got %q", a.cfg.RemoteAccess.PasswordHash)
 	}
-	ok, err := remoteauth.VerifyPassword(a.cfg.RemoteAccess.PasswordHash, "hunter2")
+	ok, err := remoteauth.VerifyPassword(a.cfg.RemoteAccess.PasswordHash, "hunter2-long-enough")
 	if err != nil || !ok {
 		t.Errorf("expected stored hash to verify against the original password, ok=%v err=%v", ok, err)
 	}
@@ -90,7 +92,7 @@ func TestSetRemoteAuthConfig_EmptyPasswordKeepsExistingHash(t *testing.T) {
 		t.Fatalf("config.Load: %v", err)
 	}
 	a := &App{cfg: config.Get(), events: &eventRing{}}
-	if err := a.SetRemoteAuthConfig("password", "admin", "hunter2"); err != nil {
+	if err := a.SetRemoteAuthConfig("password", "admin", "hunter2-long-enough"); err != nil {
 		t.Fatalf("initial SetRemoteAuthConfig: %v", err)
 	}
 	firstHash := a.cfg.RemoteAccess.PasswordHash
@@ -194,7 +196,7 @@ func TestVerifyRemoteDeviceToken_UpdatesLastSeenInMemory(t *testing.T) {
 
 func TestLoginRemotePassword_WrongModeRejected(t *testing.T) {
 	a := &App{cfg: &config.AppConfig{RemoteAccess: config.RemoteAccessConfig{AuthMode: "token"}}}
-	if _, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2", false); err == nil {
+	if _, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2-long-enough", false); err == nil {
 		t.Fatal("expected login to be rejected when auth mode doesn't support passwords")
 	}
 }
@@ -217,8 +219,8 @@ func newPasswordApp(t *testing.T, username, password string) *App {
 }
 
 func TestLoginRemotePassword_CorrectCredentialsIssueValidSession(t *testing.T) {
-	a := newPasswordApp(t, "admin", "hunter2")
-	token, role, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2", false)
+	a := newPasswordApp(t, "admin", "hunter2-long-enough")
+	token, role, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2-long-enough", false)
 	if err != nil {
 		t.Fatalf("LoginRemotePassword: %v", err)
 	}
@@ -234,7 +236,7 @@ func TestLoginRemotePassword_CorrectCredentialsIssueValidSession(t *testing.T) {
 }
 
 func TestLoginRemotePassword_WrongPasswordFails(t *testing.T) {
-	a := newPasswordApp(t, "admin", "hunter2")
+	a := newPasswordApp(t, "admin", "hunter2-long-enough")
 	if _, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "wrongpassword", false); err == nil {
 		t.Fatal("expected wrong password to fail")
 	}
@@ -245,8 +247,8 @@ func TestLoginRemotePassword_WrongPasswordFails(t *testing.T) {
 // lifetime (RememberSessionTTL), not the default 12h one — otherwise the
 // checkbox is a no-op and the client is re-prompted daily.
 func TestLoginRemotePassword_RememberIssuesLongLivedToken(t *testing.T) {
-	a := newPasswordApp(t, "admin", "hunter2")
-	token, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2", true)
+	a := newPasswordApp(t, "admin", "hunter2-long-enough")
+	token, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2-long-enough", true)
 	if err != nil {
 		t.Fatalf("LoginRemotePassword(remember): %v", err)
 	}
@@ -266,14 +268,14 @@ func TestLoginRemotePassword_RememberIssuesLongLivedToken(t *testing.T) {
 }
 
 func TestLoginRemotePassword_WrongUsernameFails(t *testing.T) {
-	a := newPasswordApp(t, "admin", "hunter2")
-	if _, _, err := a.LoginRemotePassword("1.2.3.4", "notadmin", "hunter2", false); err == nil {
+	a := newPasswordApp(t, "admin", "hunter2-long-enough")
+	if _, _, err := a.LoginRemotePassword("1.2.3.4", "notadmin", "hunter2-long-enough", false); err == nil {
 		t.Fatal("expected wrong username to fail")
 	}
 }
 
 func TestLoginRemotePassword_LocksOutAfterRepeatedFailures(t *testing.T) {
-	a := newPasswordApp(t, "admin", "hunter2")
+	a := newPasswordApp(t, "admin", "hunter2-long-enough")
 	var lastErr error
 	for i := 0; i < 10; i++ {
 		_, _, lastErr = a.LoginRemotePassword("1.2.3.4", "admin", "wrongpassword", false)
@@ -283,7 +285,7 @@ func TestLoginRemotePassword_LocksOutAfterRepeatedFailures(t *testing.T) {
 		t.Fatalf("expected a lockout error after repeated failures, got %v", lastErr)
 	}
 	// Even the correct password must be rejected while locked out.
-	if _, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2", false); err == nil {
+	if _, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2-long-enough", false); err == nil {
 		t.Error("expected correct credentials to still be rejected during lockout")
 	}
 }
@@ -299,8 +301,8 @@ func TestValidateRemoteSession_RejectsGarbage(t *testing.T) {
 }
 
 func TestValidateRemoteSession_RejectsTokenForRenamedUser(t *testing.T) {
-	a := newPasswordApp(t, "admin", "hunter2")
-	token, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2", false)
+	a := newPasswordApp(t, "admin", "hunter2-long-enough")
+	token, _, err := a.LoginRemotePassword("1.2.3.4", "admin", "hunter2-long-enough", false)
 	if err != nil {
 		t.Fatalf("LoginRemotePassword: %v", err)
 	}
@@ -329,7 +331,7 @@ func TestNeedsSetup_TrueOnFreshInstall(t *testing.T) {
 }
 
 func TestNeedsSetup_FalseWhenLegacyPasswordAlreadyConfigured(t *testing.T) {
-	a := newPasswordApp(t, "admin", "hunter2")
+	a := newPasswordApp(t, "admin", "hunter2-long-enough")
 	if a.NeedsSetup() {
 		t.Error("expected a pre-Faz-5.1 install with password auth already configured to not need setup")
 	}
@@ -337,7 +339,7 @@ func TestNeedsSetup_FalseWhenLegacyPasswordAlreadyConfigured(t *testing.T) {
 
 func TestCreateAdminAccount_Succeeds(t *testing.T) {
 	a := newAccountsApp(t)
-	token, err := a.CreateAdminAccount("alice", "hunter2")
+	token, err := a.CreateAdminAccount("alice", "hunter2-long-enough")
 	if err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
@@ -358,10 +360,10 @@ func TestCreateAdminAccount_Succeeds(t *testing.T) {
 
 func TestCreateAdminAccount_FailsWhenAlreadySetUp(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("alice", "hunter2"); err != nil {
+	if _, err := a.CreateAdminAccount("alice", "hunter2-long-enough"); err != nil {
 		t.Fatalf("first CreateAdminAccount: %v", err)
 	}
-	if _, err := a.CreateAdminAccount("mallory", "hunter3"); err == nil {
+	if _, err := a.CreateAdminAccount("mallory", "hunter3-long-enough"); err == nil {
 		t.Fatal("expected a second bootstrap call to be rejected")
 	}
 }
@@ -369,7 +371,7 @@ func TestCreateAdminAccount_FailsWhenAlreadySetUp(t *testing.T) {
 func TestCreateAdminAccount_PreservesTokenPasswordMode(t *testing.T) {
 	a := newAccountsApp(t)
 	a.cfg.RemoteAccess.AuthMode = "token_password"
-	if _, err := a.CreateAdminAccount("alice", "hunter2"); err != nil {
+	if _, err := a.CreateAdminAccount("alice", "hunter2-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
 	if a.cfg.RemoteAccess.AuthMode != "token_password" {
@@ -431,7 +433,7 @@ func TestBootstrapTokenAuth_FailsWhenAlreadySetUp(t *testing.T) {
 // other one too, not just its own.
 func TestBootstrapTokenAuth_FailsAfterAdminAccountCreated(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("alice", "hunter2"); err != nil {
+	if _, err := a.CreateAdminAccount("alice", "hunter2-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
 	if _, err := a.BootstrapTokenAuth("Auth setup"); err == nil {
@@ -444,25 +446,25 @@ func TestCreateAdminAccount_FailsAfterTokenBootstrap(t *testing.T) {
 	if _, err := a.BootstrapTokenAuth("Auth setup"); err != nil {
 		t.Fatalf("BootstrapTokenAuth: %v", err)
 	}
-	if _, err := a.CreateAdminAccount("alice", "hunter2"); err == nil {
+	if _, err := a.CreateAdminAccount("alice", "hunter2-long-enough"); err == nil {
 		t.Fatal("expected admin account creation to be rejected once token bootstrap already ran")
 	}
 }
 
 func TestLoginRemotePassword_UsesAccountsAndReturnsRole(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("alice", "adminpass"); err != nil {
+	if _, err := a.CreateAdminAccount("alice", "adminpass-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
-	if err := a.CreateAccount("bob", "userpass", "user", config.AccountPermissions{}); err != nil {
+	if err := a.CreateAccount("bob", "userpass-long-enough", "user", config.AccountPermissions{}); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 
-	_, role, err := a.LoginRemotePassword("1.2.3.4", "alice", "adminpass", false)
+	_, role, err := a.LoginRemotePassword("1.2.3.4", "alice", "adminpass-long-enough", false)
 	if err != nil || role != "admin" {
 		t.Errorf("alice login: role=%q err=%v, want role=admin err=nil", role, err)
 	}
-	_, role, err = a.LoginRemotePassword("1.2.3.4", "bob", "userpass", false)
+	_, role, err = a.LoginRemotePassword("1.2.3.4", "bob", "userpass-long-enough", false)
 	if err != nil || role != "user" {
 		t.Errorf("bob login: role=%q err=%v, want role=user err=nil", role, err)
 	}
@@ -480,13 +482,13 @@ func TestSessionRole_UnrecognizedTokenReturnsFalse(t *testing.T) {
 
 func TestSessionRole_DeletedAccountInvalidatesSession(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("alice", "adminpass"); err != nil {
+	if _, err := a.CreateAdminAccount("alice", "adminpass-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
-	if err := a.CreateAccount("bob", "userpass", "user", config.AccountPermissions{}); err != nil {
+	if err := a.CreateAccount("bob", "userpass-long-enough", "user", config.AccountPermissions{}); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	token, role, err := a.LoginRemotePassword("1.2.3.4", "bob", "userpass", false)
+	token, role, err := a.LoginRemotePassword("1.2.3.4", "bob", "userpass-long-enough", false)
 	if err != nil || role != "user" {
 		t.Fatalf("bob login: role=%q err=%v", role, err)
 	}
@@ -511,24 +513,24 @@ func TestSessionRole_DeletedAccountInvalidatesSession(t *testing.T) {
 
 func TestCreateAccount_DuplicateUsernameRejected(t *testing.T) {
 	a := newAccountsApp(t)
-	if err := a.CreateAccount("bob", "pass1", "user", config.AccountPermissions{}); err != nil {
+	if err := a.CreateAccount("bob", "pass1-long-enough", "user", config.AccountPermissions{}); err != nil {
 		t.Fatalf("first CreateAccount: %v", err)
 	}
-	if err := a.CreateAccount("bob", "pass2", "admin", config.AccountPermissions{}); err == nil {
+	if err := a.CreateAccount("bob", "pass2-long-enough", "admin", config.AccountPermissions{}); err == nil {
 		t.Error("expected a duplicate username to be rejected")
 	}
 }
 
 func TestCreateAccount_InvalidRoleRejected(t *testing.T) {
 	a := newAccountsApp(t)
-	if err := a.CreateAccount("bob", "pass1", "superuser", config.AccountPermissions{}); err == nil {
+	if err := a.CreateAccount("bob", "pass1-long-enough", "superuser", config.AccountPermissions{}); err == nil {
 		t.Error("expected an unrecognized role to be rejected")
 	}
 }
 
 func TestDeleteAccount_CannotRemoveLastAdmin(t *testing.T) {
 	a := newAccountsApp(t)
-	token, err := a.CreateAdminAccount("alice", "adminpass")
+	token, err := a.CreateAdminAccount("alice", "adminpass-long-enough")
 	if err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
@@ -547,10 +549,10 @@ func TestDeleteAccount_CannotRemoveLastAdmin(t *testing.T) {
 
 func TestDeleteAccount_AllowsRemovingNonLastAdmin(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("alice", "adminpass"); err != nil {
+	if _, err := a.CreateAdminAccount("alice", "adminpass-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
-	if err := a.CreateAccount("carol", "carolpass", "admin", config.AccountPermissions{}); err != nil {
+	if err := a.CreateAccount("carol", "carolpass-long-enough", "admin", config.AccountPermissions{}); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 	accounts := a.ListAccounts().([]AccountInfo)
@@ -570,10 +572,10 @@ func TestDeleteAccount_AllowsRemovingNonLastAdmin(t *testing.T) {
 
 func TestDeleteAccount_RemovingUserAccountNeverBlocked(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("alice", "adminpass"); err != nil {
+	if _, err := a.CreateAdminAccount("alice", "adminpass-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
-	if err := a.CreateAccount("bob", "userpass", "user", config.AccountPermissions{}); err != nil {
+	if err := a.CreateAccount("bob", "userpass-long-enough", "user", config.AccountPermissions{}); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 	accounts := a.ListAccounts().([]AccountInfo)
@@ -639,14 +641,14 @@ func TestSessionSubject_GarbageTokenFails(t *testing.T) {
 func TestChangeAccountPassword_SelfServiceNeedsCurrentPassword(t *testing.T) {
 	a := accountsApp(t)
 	tok := sessionTokenFor(t, a, "kaya", "user")
-	err := a.ChangeAccountPassword(tok, "a-user", "wrongpw", "newpw")
+	err := a.ChangeAccountPassword(tok, "a-user", "wrongpw", "newpw-long-enough")
 	if err == nil || err.Error() != "current password is incorrect" {
 		t.Fatalf("wrong current password: err = %v, want 'current password is incorrect'", err)
 	}
-	if err := a.ChangeAccountPassword(tok, "a-user", "userpw", "newpw"); err != nil {
+	if err := a.ChangeAccountPassword(tok, "a-user", "userpw", "newpw-long-enough"); err != nil {
 		t.Fatalf("self-service change: %v", err)
 	}
-	ok, verr := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[1].PasswordHash, "newpw")
+	ok, verr := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[1].PasswordHash, "newpw-long-enough")
 	if verr != nil || !ok {
 		t.Errorf("expected new password to verify, ok=%v err=%v", ok, verr)
 	}
@@ -655,10 +657,10 @@ func TestChangeAccountPassword_SelfServiceNeedsCurrentPassword(t *testing.T) {
 func TestChangeAccountPassword_AdminChangesOtherWithoutCurrentPassword(t *testing.T) {
 	a := accountsApp(t)
 	tok := sessionTokenFor(t, a, "admin", "admin")
-	if err := a.ChangeAccountPassword(tok, "a-user", "", "freshpw"); err != nil {
+	if err := a.ChangeAccountPassword(tok, "a-user", "", "freshpw-long-enough"); err != nil {
 		t.Fatalf("admin change: %v", err)
 	}
-	ok, verr := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[1].PasswordHash, "freshpw")
+	ok, verr := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[1].PasswordHash, "freshpw-long-enough")
 	if verr != nil || !ok {
 		t.Errorf("expected freshpw to verify, ok=%v err=%v", ok, verr)
 	}
@@ -694,7 +696,7 @@ func TestChangeAccountPassword_RequiresValidSessionAndNewPassword(t *testing.T) 
 	// the real current password — see TestChangeAccountPassword_
 	// AdminChangingOwnPasswordNeedsCurrentPassword for the dedicated
 	// regression test on that requirement.
-	if err := a.ChangeAccountPassword(tok, "a-admin", "adminpw", "xl"); err != nil {
+	if err := a.ChangeAccountPassword(tok, "a-admin", "adminpw", "xl-long-enough"); err != nil {
 		t.Fatalf("plain change: %v", err)
 	}
 }
@@ -887,10 +889,10 @@ func TestUpdateAccountPermissions_UnknownIDFails(t *testing.T) {
 // about what's actually consulted).
 func TestCreateAccount_AdminRoleIgnoresPermissionsInput(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("root", "rootpass"); err != nil {
+	if _, err := a.CreateAdminAccount("root", "rootpass-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
-	if err := a.CreateAccount("carol", "carolpass", "admin", config.AccountPermissions{Memory: true, Agent: true}); err != nil {
+	if err := a.CreateAccount("carol", "carolpass-long-enough", "admin", config.AccountPermissions{Memory: true, Agent: true}); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 
@@ -907,11 +909,11 @@ func TestCreateAccount_AdminRoleIgnoresPermissionsInput(t *testing.T) {
 // a "user"-role account's requested checkboxes are actually persisted.
 func TestCreateAccount_UserRoleStoresPermissions(t *testing.T) {
 	a := newAccountsApp(t)
-	if _, err := a.CreateAdminAccount("root", "rootpass"); err != nil {
+	if _, err := a.CreateAdminAccount("root", "rootpass-long-enough"); err != nil {
 		t.Fatalf("CreateAdminAccount: %v", err)
 	}
 	want := config.AccountPermissions{Models: true, Routines: true}
-	if err := a.CreateAccount("dave", "davepass", "user", want); err != nil {
+	if err := a.CreateAccount("dave", "davepass-long-enough", "user", want); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 
@@ -921,5 +923,98 @@ func TestCreateAccount_UserRoleStoresPermissions(t *testing.T) {
 	}
 	if acc.Permissions != want {
 		t.Errorf("stored permissions = %+v, want %+v", acc.Permissions, want)
+	}
+}
+
+// TestSetAccountPassword_OwnerWithoutASession: the owner gives a family member
+// a new password at the computer itself, where nobody is signed in.
+func TestSetAccountPassword_OwnerWithoutASession(t *testing.T) {
+	a := accountsApp(t)
+	if err := a.SetAccountPassword("a-user", "freshpw-long-enough"); err != nil {
+		t.Fatalf("SetAccountPassword: %v", err)
+	}
+	if ok, err := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[1].PasswordHash, "freshpw-long-enough"); err != nil || !ok {
+		t.Errorf("the new password does not work: ok=%v err=%v", ok, err)
+	}
+	if ok, _ := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[0].PasswordHash, "adminpw"); !ok {
+		t.Error("another account's password changed")
+	}
+	if err := a.SetAccountPassword("nope", "x"); apierr.Code(err) != apierr.AccountNotFound {
+		t.Errorf("unknown account: %v", err)
+	}
+	if err := a.SetAccountPassword("a-user", ""); apierr.Code(err) != apierr.PasswordRequired {
+		t.Errorf("empty password: %v", err)
+	}
+}
+
+// TestPasswordRule_AppliesToEveryPlaceAndSparesOldPasswords: "1" used to be a
+// fine password for a server the app offers to publish to the internet.
+func TestPasswordRule_AppliesToEveryPlaceAndSparesOldPasswords(t *testing.T) {
+	const short, nine, ten = "1", "ğüşiöçABC", "ğüşiöçABCD"
+	fresh := newAccountsApp(t)
+	for _, pw := range []string{short, nine} {
+		if _, err := fresh.CreateAdminAccount("alice", pw); apierr.Code(err) != apierr.PasswordTooShort {
+			t.Errorf("CreateAdminAccount(%q): %v", pw, err)
+		}
+		if err := fresh.SetRemoteAuthConfig("password", "alice", pw); apierr.Code(err) != apierr.PasswordTooShort {
+			t.Errorf("SetRemoteAuthConfig(%q): %v", pw, err)
+		}
+	}
+	if _, err := fresh.CreateAdminAccount("alice", ten); err != nil {
+		t.Errorf("ten letters must be enough, whatever the alphabet: %v", err)
+	}
+
+	a := accountsApp(t) // its passwords are from before the rule
+	if err := a.CreateAccount("bob", nine, "user", config.AccountPermissions{}); apierr.Code(err) != apierr.PasswordTooShort {
+		t.Errorf("CreateAccount: %v", err)
+	}
+	if err := a.SetAccountPassword("a-user", nine); apierr.Code(err) != apierr.PasswordTooShort {
+		t.Errorf("SetAccountPassword: %v", err)
+	}
+	tok := sessionTokenFor(t, a, "kaya", "user")
+	if err := a.ChangeAccountPassword(tok, "a-user", "userpw", nine); apierr.Code(err) != apierr.PasswordTooShort {
+		t.Errorf("ChangeAccountPassword: %v", err)
+	}
+	a.cfg.RemoteAccess.AuthMode = "password"
+	if _, _, err := a.LoginRemotePassword("10.0.0.2", "kaya", "userpw", false); err != nil {
+		t.Errorf("an old short password must keep working: %v", err)
+	}
+}
+
+func TestSetupCode_NeededOnceAndGoneAfterwards(t *testing.T) {
+	a := newAccountsApp(t)
+	code := a.SetupCode()
+	if code == "" || a.SetupCode() != code {
+		t.Fatalf("the code must stay the same while Memo runs, got %q", code)
+	}
+	if err := a.CheckSetupCode("10.0.0.2", ""); apierr.Code(err) != apierr.SetupCodeRequired {
+		t.Errorf("no code: %v", err)
+	}
+	if err := a.CheckSetupCode("10.0.0.2", "AAAA-AAAA"); apierr.Code(err) != apierr.SetupCodeWrong {
+		t.Errorf("wrong code: %v", err)
+	}
+	if err := a.CheckSetupCode("10.0.0.2", code); err != nil {
+		t.Errorf("the right code: %v", err)
+	}
+
+	// Guessing gets slower, like guessing a password.
+	locked := false
+	for i := 0; i < 20 && !locked; i++ {
+		var le interface{ LockedFor() time.Duration }
+		err := a.CheckSetupCode("10.0.0.3", "AAAA-AAAA")
+		locked = errors.As(err, &le) && le.LockedFor() > 0
+	}
+	if !locked {
+		t.Error("twenty wrong codes in a row were not slowed down")
+	}
+
+	if _, err := a.CreateAdminAccount("alice", "a-long-password"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.SetupCode(); got != "" {
+		t.Errorf("setup is done but the code is still shown: %q", got)
+	}
+	if err := a.CheckSetupCode("10.0.0.4", code); apierr.Code(err) != apierr.SetupDone {
+		t.Errorf("an old code after setup: %v", err)
 	}
 }

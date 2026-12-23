@@ -128,6 +128,29 @@ void main() {
       expect(scopeEpoch.value, before + 1);
     });
 
+    testWidgets('the link from the computer brings address and token',
+        (tester) async {
+      final container = await pump(tester,
+          (_) async => ServerProbeResult.ok(_status(mode: 'token', needsSetup: true)));
+      final before = scopeEpoch.value;
+      await type(tester, 'http://192.168.1.5:8090/#pair=memo-0a1b2c');
+      expect(
+        find.text(L10n.t('connect_will_use', {'url': 'http://192.168.1.5:8090'})),
+        findsOneWidget,
+        reason: 'the token is not part of the address and not shown',
+      );
+      await next(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(probed, ['http://192.168.1.5:8090']);
+      expect(container.read(backendUrlProvider), 'http://192.168.1.5:8090');
+      final prefs = container.read(prefsProvider);
+      expect(prefs.getString('memo_remote_access_token'), 'memo-0a1b2c');
+      expect(prefs.getBool('memo_auth_setup_done'), isTrue,
+          reason: 'a paired phone must not be asked to set the server up');
+      expect(scopeEpoch.value, before + 1);
+    });
+
     testWidgets('a failure stays on the screen, names the reason and saves nothing',
         (tester) async {
       final container = await pump(

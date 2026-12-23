@@ -84,6 +84,8 @@ func ResetForTests() {
 	dataDirCached = false
 	dataDirVal = ""
 	dataDirMu.Unlock()
+
+	fileutil.ReleaseWrites()
 }
 
 // DataPath joins one or more elements onto the resolved data directory.
@@ -133,6 +135,7 @@ type AppConfig struct {
 	Whisper        WhisperConfig      `yaml:"whisper" json:"whisper"`
 	TTS            TTSConfig          `yaml:"tts" json:"tts"`
 	Sync           SyncConfig         `yaml:"sync"`
+	Backup         BackupConfig       `yaml:"backup" json:"backup"`
 	WhatsApp       WhatsAppConfig     `yaml:"whatsapp"`
 	Mail           MailConfig         `yaml:"mail" json:"mail"`
 	Autonomy       AutonomyConfig     `yaml:"autonomy" json:"autonomy"`
@@ -509,6 +512,14 @@ type SyncConfig struct {
 	IntervalMessages int    `yaml:"interval_messages" json:"interval_messages"`
 }
 
+// BackupConfig is about the copies of the person's data Memo makes by itself
+// in its own data folder (internal/app/auto_backup.go). They are on unless
+// switched off, so the field says "off": a config file from before it exists
+// reads as on.
+type BackupConfig struct {
+	AutoOff bool `yaml:"auto_off" json:"auto_off"`
+}
+
 // WhatsAppConfig holds WhatsApp integration settings.
 type WhatsAppConfig struct {
 	Enabled        bool   `yaml:"enabled" json:"enabled"`
@@ -667,6 +678,11 @@ type ClaudeCodeCLIState struct {
 	Model        string `yaml:"model" json:"model"`
 	PrevModelSet bool   `yaml:"prev_model_set" json:"-"`
 	PrevModel    string `yaml:"prev_model" json:"-"`
+	// BaseURL is the address Memo wrote into settings.json, so that settings
+	// the user has changed since are recognized and left alone. Suspended:
+	// Memo is closed and the user's own values are back in the file.
+	BaseURL   string `yaml:"base_url" json:"-"`
+	Suspended bool   `yaml:"suspended" json:"-"`
 }
 
 type RemoteAccessConfig struct {

@@ -20,6 +20,12 @@ class AppUpdateInfo {
   /// What a failed (rolled-back) update attempt left behind, if anything.
   final String lastFailure;
 
+  /// Why the check itself could not answer ('' when it did). Technical text.
+  final String error;
+
+  /// When the backend asked, or null when it did not say.
+  final DateTime? checkedAt;
+
   const AppUpdateInfo({
     this.current = '',
     this.latest = '',
@@ -32,6 +38,8 @@ class AppUpdateInfo {
     this.downloadUrl = 'https://memocpp.com',
     this.components = const [],
     this.lastFailure = '',
+    this.error = '',
+    this.checkedAt,
   });
 
   bool get canUpdateInPlace => mode == 'auto' || mode == 'installer';
@@ -70,6 +78,10 @@ class AppUpdateInfo {
       downloadUrl: s('download_url', 'https://memocpp.com'),
       components: comps,
       lastFailure: s('last_failure'),
+      error: s('error'),
+      checkedAt: i('checked_at') > 0
+          ? DateTime.fromMillisecondsSinceEpoch(i('checked_at') * 1000)
+          : null,
     );
   }
 }

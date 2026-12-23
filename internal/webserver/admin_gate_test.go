@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -81,11 +83,17 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"POST", "/api/wipe"},
 		{"POST", "/api/uninstall"},
 		{"POST", "/api/shutdown"},
+		// Any setting of config.yaml by name (memo config set).
+		{"PUT", "/api/config/key"},
 		{"POST", "/api/cli/remove"},
 		{"POST", "/api/cli/reinstall"},
 		{"POST", "/api/sync/pull"},
 		{"POST", "/api/sync/now"},
 		{"POST", "/api/sync/disconnect"},
+		{"GET", "/api/sync/status"},
+		{"GET", "/api/backups"},
+		{"PUT", "/api/backups"},
+		{"POST", "/api/backups/restore"},
 		{"PUT", "/api/sync/settings"},
 		{"POST", "/api/dev-gateway/token/rotate"},
 		{"GET", "/api/dev-gateway/logs"},
@@ -204,5 +212,154 @@ func TestProviderModelEndpoint_NeedsTheModelsPermission(t *testing.T) {
 	}
 	if st, _ := do(t, "PUT", base+"/api/providers/model", "admin-session", `{"name":"p"}`); st != http.StatusBadRequest {
 		t.Errorf("PUT without a model: status %d, want 400", st)
+	}
+}
+
+// TestAccountWithoutPermissionsCanOnlyChat: the account dialog promises "with
+// nothing checked, the account can only chat". Such an account used to be able
+// to start Self-Driving lists (tools run without asking), answer the questions
+// another person's agent asked, rewrite the system prompt, remove skills and
+// switch memory off for everybody.
+func TestAccountWithoutPermissionsCanOnlyChat(t *testing.T) {
+	base := startRestricted(t)
+	refused := []struct{ method, path string }{
+		{"POST", "/api/tasklists"},
+		{"POST", "/api/tasklists/x/start"},
+		{"PUT", "/api/tasklists/x/plan"},
+		{"DELETE", "/api/tasklists/x"},
+		{"PUT", "/api/taskloop/settings"},
+		{"POST", "/api/tasks/x/resume"},
+		{"POST", "/api/v1/tasks/x/inject"},
+		{"POST", "/api/agent/permission"},
+		{"POST", "/api/v1/agent/permission"},
+		{"GET", "/api/livemode/session"},
+		{"PUT", "/api/livemode/active"},
+		{"PUT", "/api/livemode/engines"},
+		{"POST", "/api/send/cli-stream"},
+		{"POST", "/api/chats/cli-provider"},
+		{"POST", "/api/chats/cli-workdir"},
+		{"POST", "/api/chats/cli-model"},
+		{"POST", "/api/chats/code-mode"},
+		{"POST", "/api/chats/code-submode"},
+		{"PUT", "/api/system-prompt"},
+		{"POST", "/api/system-prompt/reset"},
+		{"PUT", "/api/system-prompt/ui-language"},
+		{"PUT", "/api/system-prompt/minimal-mode"},
+		{"PUT", "/api/system-prompt/minimal-mode/overrides"},
+		{"PUT", "/api/incognito-prompt"},
+		{"POST", "/api/code-mode/prompt"},
+		{"POST", "/api/code-mode/prompt/reset"},
+		{"PUT", "/api/memory/enabled"},
+		{"PUT", "/api/whisper/enabled"},
+		{"PUT", "/api/orchestra/config"},
+		{"POST", "/api/websearch"},
+		{"PUT", "/api/browser"},
+		{"POST", "/api/browser/install"},
+		{"PUT", "/api/proactive/settings"},
+		{"POST", "/api/proactive/respond"},
+		{"POST", "/api/proactive/patterns/forget"},
+		{"POST", "/api/proactive/clear"},
+		{"POST", "/api/skills/install"},
+		{"DELETE", "/api/skills/remove/x"},
+		{"PUT", "/api/mood/settings"},
+		{"PUT", "/api/mood/self-interest"},
+		{"PUT", "/api/mood/system-management"},
+		{"POST", "/api/swarm/host/create"},
+		{"POST", "/api/swarm/host/start"},
+		{"POST", "/api/swarm/join"},
+		{"PUT", "/api/tts/providers"},
+		{"PUT", "/api/stt/providers"},
+		{"DELETE", "/api/models/local"},
+		{"DELETE", "/api/tts/voices"},
+		{"POST", "/api/tts/voices/select"},
+		{"GET", "/api/whatsapp/messages"},
+		{"GET", "/api/whatsapp/chats"},
+		{"GET", "/api/whatsapp/search"},
+	}
+	for _, c := range refused {
+		if st, _ := do(t, c.method, base+c.path, "user-session", "{}"); st != http.StatusForbidden {
+			t.Errorf("%s %s without permissions: status %d, want 403", c.method, c.path, st)
+		}
+	}
+	// What the chat screen reads on its own must keep loading for it.
+	for _, path := range []string{
+		"/api/memory/enabled", "/api/websearch", "/api/orchestra/config", "/api/tasks/running",
+		"/api/tasklists", "/api/system-prompt/minimal-mode", "/api/livemode/active",
+		"/api/skills/list", "/api/chats/code-mode?id=x", "/api/whatsapp/status",
+	} {
+		if st, _ := do(t, "GET", base+path, "user-session", ""); st == http.StatusForbidden || st == http.StatusUnauthorized {
+			t.Errorf("GET %s without permissions: status %d, want it readable", path, st)
+		}
+	}
+}
+
+// openRoutes are the routes registered without a gate: whatever can be done
+// there, an account without a single permission can do too. A new route that
+// shows up here failed to say who may use it — wrap it in adminOnly,
+// adminWrites or requirePermission..., or add it with a reason.
+var openRoutes = map[string]string{
+	// chatting itself, the shared chat list included
+	"/api/send": "chat", "/api/send/stream": "chat", "/api/send_file": "chat", "/api/send_file/stream": "chat",
+	"/api/chats": "chat", "/api/chats/new": "chat", "/api/chats/switch": "chat", "/api/chats/delete": "chat",
+	"/api/chats/rename": "chat", "/api/chats/active": "chat", "/api/chats/streaming": "chat",
+	"/api/context": "chat", "/api/messages": "chat", "/api/messages/update": "chat",
+	"/api/messages/delete": "chat", "/api/messages/append": "chat", "/api/image": "chat",
+	"/api/messages/truncate": "chat", "/api/chats/stop": "chat", "/api/chats/turn": "chat",
+	"/api/chats/pin": "chat", "/api/chats/search": "chat",
+	"/api/chat/export": "chat", "/api/chat/title": "chat", "/api/incognito": "chat",
+	"/api/files/outbox/{token}": "chat, the token is the check", "/api/skills/active": "which skills this chat uses",
+	"/api/transcribe": "voice input", "/api/tts/synthesize": "reading aloud", "/api/tts/filler": "reading aloud",
+	"/api/onboarding": "which hints were shown",
+	// sessions and connections
+	"/api/clients/register": "presence", "/api/clients/heartbeat": "presence", "/api/clients/unregister": "presence",
+	"/api/auth/login": "sign-in", "/api/setup/status": "sign-in",
+	"/api/setup/create-admin": "checked in the handler", "/api/setup/create-device": "checked in the handler",
+	"/api/setup/decline": "checked in the handler", "/api/remote-access": "checked in the handler",
+	"/api/remote-access/devices": "checked in the handler", "/api/remote-access/devices/{id}": "checked in the handler",
+	"/api/accounts": "checked in the handler", "/api/accounts/{id}": "checked in the handler",
+	"/api/accounts/{id}/password": "checked in the handler", "/api/accounts/{id}/permissions": "checked in the handler",
+	"/api/swarm/host/workers/add": "room id and secret",
+	// read-only
+	"/api/status": "read", "/api/swarm/status": "read", "/api/stats/usage": "read", "/api/version": "read",
+	"/api/version/check": "read", "/api/update/check": "read", "/api/update/status": "read",
+	"/api/telemetry/status": "read", "/api/telemetry/preview": "read",
+	"/api/models/status": "read", "/api/models/embedding/status": "read", "/api/gpu": "read",
+	"/api/models/search": "read", "/api/models/files": "read", "/api/models/download/progress": "read",
+	"/api/models/llama/check": "read", "/api/cli/status": "read", "/api/cli/running": "read",
+	"/api/cli/commands": "read", "/api/cli/model-options": "read", "/api/events": "read",
+	"/api/openrouter/models": "read", "/api/kilo/models": "read", "/api/opencode-zen/models": "read",
+	"/api/cline/models": "read", "/api/proactive/pending": "read", "/api/proactive/patterns": "read",
+	"/api/tasks/running": "read", "/api/tasks/events": "read", "/api/mascot/activity": "read",
+	"/api/whatsapp/status": "read", "/api/whatsapp/avatar": "read", "/api/whatsapp/stats": "read",
+	"/api/browser/install/progress": "read", "/api/telegram/status": "read", "/api/mail/stats": "read",
+	"/api/skills/list": "read", "/api/skills/get/{name}": "read", "/api/skills/active-list": "read",
+	"/api/dev-gateway/models": "read", "/api/mood/score": "read", "/api/os/status": "read",
+	"/api/notices": "read, everybody should know that chats are not being saved",
+	// only use the key the caller sends along
+	"/api/providers/models": "caller's own key", "/api/tts/providers/test": "caller's own key",
+	"/api/tts/providers/models": "caller's own key", "/api/tts/providers/voices": "caller's own key",
+	"/api/livemode/engines/models": "caller's own key",
+}
+
+func TestEveryUngatedRouteIsListed(t *testing.T) {
+	src, err := os.ReadFile("server.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare := regexp.MustCompile(`(?m)^\s*route\("([^"]+)", s\.handle\w+\)`).FindAllStringSubmatch(string(src), -1)
+	if len(bare) == 0 {
+		t.Fatal("found no routes in server.go: did the registration change?")
+	}
+	seen := map[string]bool{}
+	for _, m := range bare {
+		seen[m[1]] = true
+		if openRoutes[m[1]] == "" {
+			t.Errorf("%s is open to every account: gate it or add it to openRoutes with a reason", m[1])
+		}
+	}
+	for path := range openRoutes {
+		if !seen[path] {
+			t.Errorf("%s is no longer an open route: remove it from openRoutes", path)
+		}
 	}
 }

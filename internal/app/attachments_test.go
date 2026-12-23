@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"memo/internal/agent/tools"
 	"memo/internal/api"
 	"memo/internal/config"
 	"memo/internal/doctext"
@@ -176,6 +177,27 @@ func TestAttachment_InACLIChatGoesToTheCLI(t *testing.T) {
 }
 
 // Deleting a chat with a photo of an ID card has to delete the photo.
+// An account that may only chat must not reach Claude Code by attaching a file:
+// the route for messages with a file is open to everybody.
+func TestAttachment_InACLIChatNeedsTheAgentPermission(t *testing.T) {
+	sm, err := sessions.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatID := sm.NewChat()
+	if err := sm.SetCLIProvider(chatID, "claude-code-cli"); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{cfg: &config.AppConfig{}, sessions: sm, lifecycleCtx: context.Background()}
+	ctx := tools.WithAgentAccess(context.Background(), false)
+	if msg := lastError(t, a.SendAttachmentStream(ctx, chatID, "delete everything", "a.txt", []byte("x"), false)); msg == "" {
+		t.Fatal("the message was accepted")
+	}
+	if a.IsCLIJobRunning(chatID) || len(sm.GetActiveMessagesForSession(chatID)) != 0 {
+		t.Error("the refused message left a job or a message behind")
+	}
+}
+
 func TestDeletedMessagesTakeTheirPicturesWithThem(t *testing.T) {
 	t.Setenv("MEMO_DATA_DIR", filepath.Join(t.TempDir(), "data"))
 	config.ResetForTests()

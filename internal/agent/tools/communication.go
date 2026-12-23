@@ -40,3 +40,17 @@ func CommunicationAllowed(ctx context.Context) bool {
 	allowed, known := ctx.Value(communicationAccessKey{}).(bool)
 	return !known || allowed // internal/local callers retain their established access
 }
+
+// agentAccessKey says whether the caller of a turn may use the agent at all.
+// An account without the Agent permission can still write into a project chat
+// or while agent mode is on for everybody; its turn is then answered without
+// the agent's tools (commands, files, sub-agents).
+type agentAccessKey struct{}
+
+func WithAgentAccess(ctx context.Context, allowed bool) context.Context {
+	return context.WithValue(ctx, agentAccessKey{}, allowed)
+}
+func AgentAllowed(ctx context.Context) bool {
+	allowed, known := ctx.Value(agentAccessKey{}).(bool)
+	return !known || allowed
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"memo/internal/api"
@@ -345,5 +346,24 @@ func TestClient_SendStream_StopsOnCallbackError(t *testing.T) {
 	}
 	if callCount != 1 {
 		t.Errorf("callCount = %d, want 1 (should stop after first error)", callCount)
+	}
+}
+
+// TestClient_ReadsTheTextOfAJSONError: some endpoints answer with
+// {"error": ..., "code": ...}; the terminal shows the sentence, not the JSON.
+func TestClient_ReadsTheTextOfAJSONError(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"error":"an account named \"bob\" already exists","code":"account_exists"}`: `(an account named "bob" already exists)`,
+		"GET only\n": "(GET only)",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, body)
+		}))
+		err := NewClient(srv.URL).Status(context.Background())
+		srv.Close()
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("error = %v, want it to end in %s", err, want)
+		}
 	}
 }

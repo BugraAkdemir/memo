@@ -20,6 +20,9 @@ type RemoteFullStatus struct {
 	// minted a fresh device token (see app.RemoteAccessStatus's identical
 	// field) — empty on an ordinary status check.
 	Token string `json:"token"`
+	// SetupCode is what another device has to type to create the first
+	// account; empty once Memo is set up.
+	SetupCode string `json:"setup_code"`
 }
 
 // RemoteFullAccessStatus returns the full remote-access/auth state.

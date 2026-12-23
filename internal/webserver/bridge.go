@@ -59,6 +59,9 @@ type FullBridge interface {
 	ResetCodeSubModePrompt(subMode string) error
 	GetUILanguage() string
 	SetUILanguage(lang string) error
+	// SetConfigKey changes one setting by its config.yaml name and returns the
+	// value that was stored; an unusable key or value is a *config.KeyError.
+	SetConfigKey(key, value string) (string, error)
 	GetMinimalMode() bool
 	SetMinimalMode(enabled bool) error
 	GetMinimalModeOverrides() (keepPersona, keepCapabilities, keepPassive, keepProactive bool)
@@ -262,6 +265,10 @@ type FullBridge interface {
 	// it is now pointed at a different Memo). Empty when unavailable —
 	// see internal/app/install_id.go.
 	InstallID() string
+	// CheckSetupCode is asked before the two calls below for a request that
+	// does not come from this computer: the code proves its sender can see the
+	// server's screen or log.
+	CheckSetupCode(remoteAddr, code string) error
 	CreateAdminAccount(username, password string) (token string, err error)
 	// BootstrapTokenAuth is the token-only counterpart to CreateAdminAccount
 	// — see its own doc comment (internal/app/remote_auth.go) for why the
@@ -278,6 +285,9 @@ type FullBridge interface {
 	UpdateAccountPermissions(id string, perms config.AccountPermissions) error
 	DeleteAccount(id string) error
 	ChangeAccountPassword(sessionToken, id, currentPassword, newPassword string) error
+	// SetAccountPassword is the same without a session, for the person at the
+	// computer Memo runs on (isLocalOwner).
+	SetAccountPassword(id, newPassword string) error
 
 	// Server-side file browser (Faz 5.1 follow-up) — lets the Flutter
 	// client browse the *backend's* filesystem instead of its own
@@ -412,9 +422,10 @@ type FullBridge interface {
 	GetSyncAccount() interface{}
 	GetSyncSettings() interface{}
 	UpdateSyncSettings(enabled bool, clientID, clientSecret, passphrase, tokenPath string, intervalMessages int) error
-	TriggerSync()
-	PullSync()
+	TriggerSync() error
+	PullSync(withoutCopy bool) error
 	SyncNow()
+	SyncStatus() models.SyncStatus
 	DisconnectSync() error
 
 	// WhatsApp
@@ -444,6 +455,11 @@ type FullBridge interface {
 	// Backup
 	ExportData(includeModels bool) ([]byte, error)
 	ImportData(data []byte) error
+	RestoreBackup(data []byte, password string, withoutCopy bool) error
+	ListBackupCopies() []models.BackupCopy
+	GetAutoBackup() models.AutoBackupStatus
+	SetAutoBackup(enabled bool) error
+	RestoreBackupCopy(name string, withoutCopy bool) error
 	WipeAllData() error
 
 	// CLI / uninstall

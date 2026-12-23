@@ -50,6 +50,12 @@ class SkippedUpdateNotifier extends StateNotifier<String> {
     state = version;
     await _ref.read(prefsProvider).setString(skippedUpdateKey, version);
   }
+
+  /// Takes a skip back: the version is offered again.
+  Future<void> clear() async {
+    state = '';
+    await _ref.read(prefsProvider).remove(skippedUpdateKey);
+  }
 }
 
 final skippedUpdateProvider = StateNotifierProvider<SkippedUpdateNotifier, String>(SkippedUpdateNotifier.new);

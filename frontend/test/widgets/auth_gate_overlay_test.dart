@@ -135,8 +135,8 @@ void main() {
     await tester.tap(find.text(L10n.t('auth_gate_method_password')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), 'admin');
-    await tester.enterText(find.byType(TextField).at(1), 'pw1');
-    await tester.enterText(find.byType(TextField).at(2), 'pw1');
+    await tester.enterText(find.byType(TextField).at(1), 'long-password-1');
+    await tester.enterText(find.byType(TextField).at(2), 'long-password-1');
     await tester.tap(find.text(L10n.t('auth_gate_create')));
     await tester.pumpAndSettle();
     expect(
@@ -195,6 +195,76 @@ void main() {
       adapter.requests.any((r) => r.path == '/api/setup/create-admin'),
       isFalse,
     );
+  });
+
+  testWidgets('first run: a short password is explained and not sent', (tester) async {
+    final adapter = _StatefulAuthAdapter({
+      '/api/setup/status': (200, {'needs_setup': true, 'auth_mode': 'token'}),
+    });
+    await pump(tester, adapter);
+    await tester.tap(find.text(L10n.t('auth_gate_other_devices_yes')));
+    await tester.pumpAndSettle();
+    // On the computer Memo runs on (or with an older server) no code is asked.
+    expect(find.text(L10n.t('auth_gate_setup_code')), findsNothing);
+    await tester.enterText(find.byType(TextField).at(0), 'admin');
+    await tester.enterText(find.byType(TextField).at(1), '12345');
+    await tester.enterText(find.byType(TextField).at(2), '12345');
+    await tester.tap(find.text(L10n.t('auth_gate_create')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('friendly_error_password_too_short')), findsOneWidget);
+    expect(adapter.requests.any((r) => r.path == '/api/setup/create-admin'), isFalse);
+  });
+
+  testWidgets('first run on another device: asks for the setup code and sends it',
+      (tester) async {
+    final adapter = _StatefulAuthAdapter({
+      '/api/setup/status': (200, {
+        'needs_setup': true,
+        'auth_mode': 'token',
+        'setup_code_required': true,
+      }),
+    });
+    await pump(tester, adapter);
+    await tester.tap(find.text(L10n.t('auth_gate_other_devices_yes')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'admin');
+    await tester.enterText(find.byType(TextField).at(1), 'long-password-1');
+    await tester.enterText(find.byType(TextField).at(2), 'long-password-1');
+    await tester.tap(find.text(L10n.t('auth_gate_create')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('friendly_error_setup_code_required')), findsOneWidget);
+    expect(adapter.requests.any((r) => r.path == '/api/setup/create-admin'), isFalse);
+
+    await tester.enterText(find.byType(TextField).at(3), 'ABCD-2345');
+    await tester.tap(find.text(L10n.t('auth_gate_create')));
+    await tester.pumpAndSettle();
+    final sent = adapter.requests
+        .firstWhere((r) => r.path == '/api/setup/create-admin');
+    expect((sent.data as Map)['setup_code'], 'ABCD-2345');
+  });
+
+  testWidgets('first run on another device: a wrong code is named as such',
+      (tester) async {
+    final adapter = _StatefulAuthAdapter({
+      '/api/setup/status': (200, {
+        'needs_setup': true,
+        'auth_mode': 'token',
+        'setup_code_required': true,
+      }),
+      '/api/setup/create-device': (403, {
+        'error': 'The setup code is wrong.',
+        'code': 'setup_code_wrong',
+      }),
+    });
+    await pump(tester, adapter);
+    await tester.tap(find.text(L10n.t('auth_gate_other_devices_yes')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('auth_gate_method_token')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), 'AAAA-AAAA');
+    await tester.tap(find.text(L10n.t('auth_gate_generate_token')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('friendly_error_setup_code_wrong')), findsOneWidget);
   });
 
   testWidgets('login gate: bad password shows error', (tester) async {

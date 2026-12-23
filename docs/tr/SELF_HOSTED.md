@@ -47,13 +47,9 @@ birebir aynı mantıkla, iki ayrı script/arşiv çifti var:
 
 Linux x86_64 **AppImage** aynı iki kanalı izler ama bu betiklerin kurduğu bir şey değil, doğrudan indirmedir: `memo.AppImage` (kararlı, etiket push'unda güncellenir) ve `memo_beta.AppImage` (`main`'e her push'ta), ikisi de `data.memocpp.com` altında. ARM64 derlemesinin henüz AppImage'ı yok.
 
-Bu sadece bir dokümantasyon ayrıntısı değil — hangisini gerçekten istediğini
-değiştiriyor. Self-hosting'e özgü işler (Docker/ARM CI, bu dört-modlu auth
-sistemi, `memo config`/`memo remote`/`memo service` komutları) önce
-`main`'e düşüyor, etiketli bir release'e ancak sonra ulaşıyor. Burada
-anlatılan bir özellik `get-memo-server.sh`'te henüz yokmuş gibi
-görünüyorsa, `get-memo-server-beta.sh`'te neredeyse kesinlikle vardır —
-o, her tek push'ta yeniden derleniyor. Herhangi birini daha sonra tekrar
+Kararlı olanı al: bu sayfadaki her şey onun içinde. Beta, bir değişikliği
+yayımlanmadan denemek içindir ve her push'ta yeniden derlenir. Herhangi
+birini daha sonra tekrar
 çalıştırmak mevcut kurulumu aynı şekilde yerinde günceller; stable'dan
 beta'ya (ya da tersine) geçmek de sadece diğer script'i bir kez
 çalıştırmak demek.
@@ -74,13 +70,16 @@ volume yapısı ve CasaOS'a özgü notlar için
 ## 2. Güvenli hale getirmek: auth modları
 
 Sadece `127.0.0.1`'e bağlı bir sunucu (masaüstü uygulamasının kendi yerel
-backend'i) hiçbir zaman kimlik bilgisi istemez — bu değişmedi. Ağdan
+backend'i) o bilgisayardaki programlardan kimlik bilgisi istemez. Bir tünelin
+ya da kendi ters proxy'nin aktardığı istek bunlardan sayılmaz: 5.3.0'dan beri
+Memo yalnızca `127.0.0.1`'i dinlese bile kimlik bilgisi ister (proxy'n zaten
+giriş soruyorsa aşağıdaki `none` modunu seç). Ağdan
 erişilebilir hale geldiği an (`--lan`, Docker'ın port yönlendirmesi,
 Tailscale, ngrok), dört auth modundan biri devreye giriyor:
 
 | Mod | Ne kontrol eder | Ne zaman kullanılır |
 |---|---|---|
-| `none` | Hiçbir şey — portu erişebilen herkes girer | Gerçek bir ağda asla. Bu mod açık bir dinleyicide aktifken her yerde (Settings, `--lan` başlangıç logu, `memo remote status`) göz ardı edilemeyecek bir uyarı gösteriliyor. |
+| `none` | Hiçbir şey — portu erişebilen herkes girer | Gerçek bir ağda asla. Bu mod açık bir dinleyicide aktifken her yerde (Settings, `--lan` başlangıç logu, `memo remote status`) göz ardı edilemeyecek bir uyarı gösteriliyor. Memo'nun kendi Tailscale ve ngrok tünelleri bu modda açılmaz. |
 | `token` (varsayılan) | Cihaz bazlı bir token | Varsayılan ve en basit seçenek — her cihazı bir kez eşleştir, biri kaybolursa tek tek iptal et. |
 | `password` | Kullanıcı adı + şifre (argon2id ile hash'lenmiş), giriş başına kısa ömürlü imzalı bir oturum token'ı | Her cihaza token kopyalamak yerine şifre yazmayı tercih edersen. |
 | `token_password` | Ya geçerli bir cihaz token'ı **ya da** geçerli bir oturum — ikisinden biri yeterli | İkisini de aynı anda istiyorsan (ör. kendi cihazların için token'lar, başka bir yerden ara sıra erişim için şifre). |
@@ -98,28 +97,26 @@ memo remote add-device "Telefonum"     # token'ı bir kez yazdırır — şimdi 
 memo remote revoke-device <id>
 ```
 
-Burada bilinçli olarak çok-kullanıcılı bir model yok — bu, tek bir kişinin
-**kendi** sunucusuna nasıl kimlik doğrulayacağına dair kendi tercihi, ayrı
-hafızası/verisi olan ayrı hesaplar değil.
+Bu komutlar sunucunun kendisinde, mod ne olursa olsun, token istemez: ilk token'a
+`memo remote add-device` ile ulaşılır. `--token` yalnızca istek bir konteyner,
+proxy ya da tünelden geçiyorsa gerekir (Docker'da komutu içeride çalıştır:
+`docker exec memo /app/memo remote add-device "Telefonum"`).
 
-> **İlk token'ı almak (bootstrap sorunu):** `0.0.0.0`'a (`--lan`) bağlandığı
-> an, API **her** istekte kimlik istiyor — SSH ile sunucunun kendisinde
-> çalıştırdığın `memo remote` komutları dahil. Auth kapısı sadece
-> dinleyicinin bağlandığı adrese bakıyor, isteğin nereden geldiğine değil.
-> Yani ilk `--lan` açılışında otomatik üretilen cihaz token'ı `memo remote
-> status` ile geri okunamaz (o çağrının kendisi de kimliksiz olduğu için
-> 401 alır). Bu token sadece backend'in kendi process log'una yazılıyor —
-> `memo service install` ile kurulduysa bu, senin terminalin değil,
-> systemd journal'ı demek:
-> ```bash
-> journalctl --user -u memo.service --no-pager | grep -i token
-> ```
-> `memo remote status`/`list-devices` gibi komutlar 401 aldıklarında bu
-> ipucunu zaten otomatik gösteriyor — yani ezberlemen gerekmiyor, sadece
-> önceden bilmek işini kolaylaştırır. Bunun yerine şifre belirlemek
-> (`memo remote set-mode password ...`) bu bootstrap sorununu tamamen
-> ortadan kaldırıyor, çünkü kimlik bilgisini geri okumak yerine kendin
-> belirliyorsun.
+Birden fazla hesap açılabilir, ama sohbetler ve hafıza ortaktır. Hiçbir izni
+olmayan bir hesap yalnızca sohbet edebilir: ajan araçlarını kullanamaz, görev
+başlatamaz, onay sorularını yanıtlayamaz. Herkesi etkileyen ayarları (sistem
+promptu, yetenekler, Orchestra, web araması) yalnızca yönetici değiştirir.
+
+> **İlk hesap:** tarayıcıda `http://<sunucu>:8090` adresini aç ya da adresi
+> telefon uygulamasına yaz ve hesabını orada oluştur. Memo bir **kurulum kodu**
+> sorar; böylece ağındaki başka biri senden önce davranamaz. Kodu kurulum
+> betiği yazar, SSH üzerinden `memo remote status` gösterir; servis günlüğünde
+> (`journalctl --user -u memo.service | grep "setup code"`) veya konteyner
+> günlüğünde (`docker logs memo`) de vardır. Her yeniden başlatmada değişir,
+> hesap oluşunca kaybolur. Memo'nun çalıştığı bilgisayarda kod gerekmez.
+
+Yeni bir şifre en az 10 karakter olmalı; 5.3.0'dan önceki şifreler çalışmaya
+devam eder.
 
 ---
 
@@ -151,10 +148,15 @@ ulaşılabilir:
 
 ```bash
 memo config get llama.port           # herhangi bir config.yaml anahtarını oku
-memo config set llama.ctx_size 8192  # birini yaz — bir sonraki restart'ta etkili olur
+memo config set llama.ctx_size 8192  # birini yaz, Memo çalışırken de olur
 memo remote status                   # auth modu, adresler, uyarılar
 memo service status                  # çalışıyor mu?
+memo doctor                          # her şey yerinde mi, değilse ne yapmalı
 ```
+
+`memo config set` değişikliği çalışan Memo'ya yaptırır (başka port için
+`--port`), böylece kaybolmaz. Yüklü bir model eski ayarıyla devam eder;
+`memo service restart` hepsini geçerli kılar.
 
 `memo config`, `remote_access.*` altındaki hiçbir şeye bilinçli olarak izin
 vermiyor — o bölümün yukarıdaki kendi komutları var, çünkü birkaç alanı
@@ -180,9 +182,9 @@ gerçek doğrulamayı yapıyor.
   (ikisi de taşımayı zaten senin için şifreliyor, ekstra kurulum yok).
 - **`memo service` sadece Linux'ta** (systemd). macOS için henüz bir
   launchd unit'i yok.
-- **CLI'dan tünel yönetimi henüz yok** — Tailscale/ngrok açma/kapama hâlâ
-  sadece Settings'te; `memo remote`/`memo config`/`memo service` auth,
-  config ve süreç yaşam döngüsünü kapsıyor, tünelleri değil.
+- **Tailscale yalnızca Ayarlar'dan açılır.** ngrok tünelini terminal
+  sohbetinden `/remote` ile açabilirsin; hepsini Ayarlar › Uzaktan erişim'deki
+  tek düğme kapatır.
 
 ---
 

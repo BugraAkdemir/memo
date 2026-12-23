@@ -309,8 +309,8 @@ Six sections switched with a pill bar:
 
 ### About
 - Version string
-- Check for Updates button
-- Build info
+- Check for Updates button with the last check, "up to date", and an undo for a skipped version
+- Links to the source code, the licence and the release notes
 
 ---
 

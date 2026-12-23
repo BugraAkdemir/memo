@@ -6,9 +6,13 @@ package backupdata
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"memo/internal/apierr"
 	"memo/internal/imgvault"
 	"os"
 	"path/filepath"
@@ -19,6 +23,9 @@ type Source struct{ Entry, Path string }
 
 const MaxFileBytes int64 = 200 << 20
 const MaxTotalBytes int64 = 500 << 20
+
+// ErrTooLarge means the data does not fit into one backup.
+var ErrTooLarge = errors.New("backup: archive exceeds restore size limit")
 
 var RootFiles = []string{"providers.json", "orchestra.json", "permissions.json", "machine.key", "session.key", "telegram.json", "active_skills.json", "skills_imported.json", "livemode_engines.json", "stt_providers.json", "tts_providers.json"}
 var DataDirectories = []string{"twin", "memory", "whatsapp", "mood", "calendar", "profile", "routines", "tasklists", "stats", "agent-backups", "skills"}
@@ -83,7 +90,7 @@ func writeSource(zw *zip.Writer, s Source, read func(string, string) ([]byte, er
 			return fmt.Errorf("backup: not a regular file: %s", path)
 		}
 		if total != nil && (info.Size() > MaxFileBytes || *total+info.Size() > MaxTotalBytes) {
-			return fmt.Errorf("backup: archive exceeds restore size limit: %s", path)
+			return fmt.Errorf("%w: %s", ErrTooLarge, path)
 		}
 		f, err := os.Open(path)
 		if err != nil {
@@ -105,7 +112,7 @@ func writeSource(zw *zip.Writer, s Source, read func(string, string) ([]byte, er
 			blob, err = read(path, entry)
 			if err == nil {
 				if total != nil && (int64(len(blob)) > MaxFileBytes || *total+int64(len(blob)) > MaxTotalBytes) {
-					return fmt.Errorf("backup: archive exceeds restore size limit: %s", path)
+					return fmt.Errorf("%w: %s", ErrTooLarge, path)
 				}
 				_, err = w.Write(blob)
 				if total != nil {
@@ -149,12 +156,36 @@ func writeSource(zw *zip.Writer, s Source, read func(string, string) ([]byte, er
 	}
 	return count, nil
 }
-func Archive(sources []Source) ([]byte, int, error) { return archive(sources, nil) }
-func ArchiveImages(sources []Source, dataDir string, portable bool) ([]byte, int, error) {
-	for _, dir := range []string{"images", "generated-images"} {
-		sources = append(sources, Source{"data/" + dir + "/", filepath.Join(dataDir, dir)})
+func Archive(sources []Source) ([]byte, int, error) {
+	var buf bytes.Buffer
+	count, err := archiveTo(&buf, sources, nil)
+	if err != nil {
+		return nil, 0, err
 	}
-	return archive(sources, func(path, entry string) ([]byte, error) {
+	return buf.Bytes(), count, nil
+}
+func ArchiveImages(sources []Source, dataDir string, portable bool) ([]byte, int, error) {
+	var buf bytes.Buffer
+	count, err := ArchiveImagesTo(&buf, sources, dataDir, portable)
+	if err != nil {
+		return nil, 0, err
+	}
+	return buf.Bytes(), count, nil
+}
+
+// withImages adds the picture folders, which Sources leaves to the caller.
+func withImages(sources []Source, dataDir string) []Source {
+	out := append([]Source(nil), sources...)
+	for _, dir := range []string{"images", "generated-images"} {
+		out = append(out, Source{"data/" + dir + "/", filepath.Join(dataDir, dir)})
+	}
+	return out
+}
+
+// ArchiveImagesTo is ArchiveImages written straight to w, for a caller that has
+// a file to put it in and need not hold the whole archive in memory.
+func ArchiveImagesTo(w io.Writer, sources []Source, dataDir string, portable bool) (int, error) {
+	return archiveTo(w, withImages(sources, dataDir), func(path, entry string) ([]byte, error) {
 		v, err := imgvault.Default()
 		if err != nil {
 			return nil, err
@@ -169,23 +200,53 @@ func ArchiveImages(sources []Source, dataDir string, portable bool) ([]byte, int
 		return v.SealData(plain)
 	})
 }
-func archive(sources []Source, read func(string, string) ([]byte, error)) ([]byte, int, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
+func archiveTo(w io.Writer, sources []Source, read func(string, string) ([]byte, error)) (int, error) {
+	zw := zip.NewWriter(w)
 	count := 0
 	var total int64
 	for _, s := range sources {
 		n, err := writeSource(zw, s, read, &total)
 		if err != nil {
 			zw.Close()
-			return nil, 0, err
+			return 0, err
 		}
 		count += n
 	}
 	if err := zw.Close(); err != nil {
-		return nil, 0, err
+		return 0, err
 	}
-	return buf.Bytes(), count, nil
+	return count, nil
+}
+
+// Fingerprint sums up what an archive of sources (pictures included) would be
+// made of, from names, sizes and change times only: the same value twice means
+// that nothing was written in between. size is what the files hold together.
+func Fingerprint(sources []Source, dataDir string) (sum string, size int64, err error) {
+	h := sha256.New()
+	for _, s := range withImages(sources, dataDir) {
+		if s.Path == "" {
+			continue
+		}
+		err := filepath.Walk(s.Path, func(path string, info os.FileInfo, err error) error {
+			if os.IsNotExist(err) {
+				return nil // an optional file, or one deleted just now
+			}
+			if err != nil {
+				return err
+			}
+			// SQLite rewrites its -shm file by merely opening the database.
+			if info.IsDir() || strings.HasSuffix(path, ".tmp") || strings.HasSuffix(path, "-shm") {
+				return nil
+			}
+			fmt.Fprintf(h, "%s|%s|%d|%d\n", s.Entry, path, info.Size(), info.ModTime().UnixNano())
+			size += info.Size()
+			return nil
+		})
+		if err != nil {
+			return "", 0, err
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), size, nil
 }
 
 // Pictures are portable only inside an encrypted archive. The source master
@@ -201,7 +262,7 @@ func RestoreContent(name string, blob []byte, dataDir string) ([]byte, error) {
 		}
 		plain, err := v.OpenData(blob)
 		if err != nil {
-			return nil, fmt.Errorf("restore image: use a password-protected portable backup: %w", err)
+			return nil, apierr.Newf(apierr.BackupOtherComputer, "restore image: use a password-protected portable backup: %w", err)
 		}
 		return v.SealData(plain)
 	}

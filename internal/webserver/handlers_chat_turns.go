@@ -98,5 +98,9 @@ func (s *Server) handleChatTurn(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "chat_id required", http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, b.ChatTurn(chatID))
+	st := b.ChatTurn(chatID)
+	if !s.callerHasPermission(r, hasAgentPerm) {
+		st.Permission = nil // this account could not answer it
+	}
+	writeJSON(w, st)
 }

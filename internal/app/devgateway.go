@@ -7,25 +7,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"memo/internal/config"
 	"memo/internal/memory"
 	"memo/internal/models"
 	"memo/internal/provider"
 	"memo/internal/remoteauth"
 )
-
-// gatewayToolsUnsupportedTypes lists provider types whose internal/provider
-// implementation doesn't decode/encode Tools/ToolCalls at all yet (a
-// pre-existing gap, not introduced by the dev gateway) — every other type
-// shares internal/provider's openAIProvider, which already has full
-// ChatCompletion (non-streaming) tool support, the same path Memo's own
-// agent pipeline uses. Checked before routing a tools-bearing request so the
-// caller gets a clear error instead of tools silently vanishing.
-var gatewayToolsUnsupportedTypes = map[provider.ProviderType]bool{
-	provider.ProviderGemini: true,
-	provider.ProviderClaude: true,
-	provider.ProviderOllama: true,
-}
 
 // GetDevGatewayConfig returns the dev gateway's settings.
 func (a *App) GetDevGatewayConfig() (requireAPIKey, useMemory bool, systemPrompt string) {
@@ -59,8 +48,8 @@ func (a *App) GetDevGatewayToken() string {
 	defer a.cfgMu.Unlock()
 	if a.cfg.DevGateway.Token == "" {
 		a.cfg.DevGateway.Token = remoteauth.GenerateDeviceToken()
+		config.Save(a.cfg)
 	}
-	config.Save(a.cfg)
 	return a.cfg.DevGateway.Token
 }
 
@@ -224,10 +213,6 @@ func (a *App) DevGatewayChatStream(ctx context.Context, modelSpec string, req pr
 // deltas. The caller (handleAnthropicMessages) replays the buffered
 // response as an SSE sequence itself when the client asked for streaming —
 // see anthropicapi.StreamSSEFromResponse.
-//
-// Returns a clear error, rather than silently dropping the tools, when
-// modelSpec resolves to a provider type that doesn't support Tools/ToolCalls
-// at all yet (gemini/claude/ollama — see gatewayToolsUnsupportedTypes).
 func (a *App) DevGatewayChat(ctx context.Context, modelSpec string, req provider.ChatRequest) (*provider.ChatResponse, string, error) {
 	typ, modelID, err := splitGatewayModelSpec(modelSpec)
 	if err != nil {
@@ -239,18 +224,21 @@ func (a *App) DevGatewayChat(ctx context.Context, modelSpec string, req provider
 		req.Messages = a.injectGatewayMemory(ctx, req.Messages)
 	}
 
-	prov, resolvedType, resolvedModel, err := a.resolveGatewayProvider(typ, modelID)
+	prov, _, resolvedModel, err := a.resolveGatewayProvider(typ, modelID)
 	if err != nil {
 		return nil, "", err
-	}
-	if len(req.Tools) > 0 && gatewayToolsUnsupportedTypes[resolvedType] {
-		return nil, "", fmt.Errorf("tool calling isn't supported yet for provider type %q through the dev gateway", typ)
 	}
 	req.Model = modelID
 
 	resp, err := prov.ChatCompletion(ctx, req)
 	if err != nil {
 		return nil, "", err
+	}
+	// The client answers a call by its id, and Gemini may leave the id out.
+	for i := range resp.ToolCalls {
+		if resp.ToolCalls[i].ID == "" {
+			resp.ToolCalls[i].ID = "call_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+		}
 	}
 	return resp, resolvedModel, nil
 }

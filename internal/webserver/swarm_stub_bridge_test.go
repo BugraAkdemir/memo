@@ -35,6 +35,16 @@ type swarmStubBridge struct {
 	mockBridge
 	token      string
 	uiLanguage string
+	authMode   string // "" = "token"
+	tunnelUp   bool
+
+	syncErr      error
+	syncStatus   models.SyncStatus
+	restoreErr   error
+	restoredCopy string
+	backupCopies []models.BackupCopy
+
+	autoBackupOff bool
 
 	// quota awareness for the chat stream
 	quotaForError func(errText string) *models.QuotaSignal
@@ -77,6 +87,7 @@ type swarmStubBridge struct {
 	needsSetup               bool
 	installID                string
 	createAdminAccount       func(username, password string) (string, error)
+	checkSetupCode           func(remoteAddr, code string) error
 	bootstrapTokenAuth       func(deviceName string) (string, error)
 	sessionRole              func(token string) (string, bool)
 	sessionPermissions       func(token string) (config.AccountPermissions, bool)
@@ -85,6 +96,7 @@ type swarmStubBridge struct {
 	updateAccountPermissions func(id string, perms config.AccountPermissions) error
 	deleteAccount            func(id string) error
 	changeAccountPassword    func(sessionToken, id, currentPassword, newPassword string) error
+	passwordsSet             []string // "id=password" of SetAccountPassword calls
 	browseServerPath         func(path string) (interface{}, error)
 	getOutboxFile            func(token string) (string, string, bool)
 
@@ -216,6 +228,7 @@ func (b *swarmStubBridge) GetIncognitoPrompt() string                        { r
 func (b *swarmStubBridge) SetIncognitoPrompt(prompt string) error            { return nil }
 func (b *swarmStubBridge) GetUILanguage() string                             { return b.uiLanguage }
 func (b *swarmStubBridge) SetUILanguage(lang string) error                   { b.uiLanguage = lang; return nil }
+func (b *swarmStubBridge) SetConfigKey(key, value string) (string, error)    { return value, nil }
 func (b *swarmStubBridge) GetMinimalMode() bool                              { return false }
 func (b *swarmStubBridge) SetMinimalMode(enabled bool) error                 { return nil }
 func (b *swarmStubBridge) GetMinimalModeOverrides() (bool, bool, bool, bool) {
@@ -440,7 +453,7 @@ func (b *swarmStubBridge) SetBeta(enabled bool) error                           
 func (b *swarmStubBridge) SetNgrokAutoStart(autoStart bool)                          {}
 func (b *swarmStubBridge) GetListenAddr() string                                     { return "127.0.0.1" }
 func (b *swarmStubBridge) SetListenAddr(addr string)                                 {}
-func (b *swarmStubBridge) GetRemoteAuthMode() string                                 { return "token" }
+func (b *swarmStubBridge) GetRemoteAuthMode() string                                 { return b.configuredAuthMode() }
 func (b *swarmStubBridge) SetRemoteAuthConfig(mode, username, password string) error { return nil }
 func (b *swarmStubBridge) VerifyRemoteDeviceToken(token string) bool {
 	return token != "" && token == b.token
@@ -461,6 +474,12 @@ func (b *swarmStubBridge) SetOnboardingState(completed, tourSeen, launchpadSeen 
 func (b *swarmStubBridge) NeedsSetup() bool                               { return b.needsSetup }
 func (b *swarmStubBridge) DeclineSetup() error                            { b.needsSetup = false; return nil }
 func (b *swarmStubBridge) InstallID() string                              { return b.installID }
+func (b *swarmStubBridge) CheckSetupCode(remoteAddr, code string) error {
+	if b.checkSetupCode != nil {
+		return b.checkSetupCode(remoteAddr, code)
+	}
+	return nil
+}
 func (b *swarmStubBridge) CreateAdminAccount(username, password string) (string, error) {
 	if b.createAdminAccount != nil {
 		return b.createAdminAccount(username, password)
@@ -656,9 +675,10 @@ func (b *swarmStubBridge) GetSyncSettings() interface{}                         
 func (b *swarmStubBridge) UpdateSyncSettings(enabled bool, clientID, clientSecret, passphrase, tokenPath string, intervalMessages int) error {
 	return nil
 }
-func (b *swarmStubBridge) TriggerSync()                            {}
-func (b *swarmStubBridge) PullSync()                               {}
+func (b *swarmStubBridge) TriggerSync() error                      { return b.syncErr }
+func (b *swarmStubBridge) PullSync(withoutCopy bool) error         { return b.syncErr }
 func (b *swarmStubBridge) SyncNow()                                {}
+func (b *swarmStubBridge) SyncStatus() models.SyncStatus           { return b.syncStatus }
 func (b *swarmStubBridge) DisconnectSync() error                   { return nil }
 func (b *swarmStubBridge) StartWhatsApp(ctx context.Context) error { return nil }
 func (b *swarmStubBridge) StopWhatsApp()                           {}
@@ -787,3 +807,36 @@ func (b *swarmStubBridge) MailSyncNow(ctx context.Context) error          { retu
 func (b *swarmStubBridge) MailGetWatcherStats() mail.WatcherStats         { return mail.WatcherStats{} }
 func (b *swarmStubBridge) GetMailConfig() config.MailConfig               { return config.MailConfig{} }
 func (b *swarmStubBridge) UpdateMailConfig(cfg config.MailConfig) error   { return nil }
+
+// TunnelUp is the optional method viaMemoTunnel looks for.
+func (b *swarmStubBridge) TunnelUp() bool { return b.tunnelUp }
+
+func (b *swarmStubBridge) configuredAuthMode() string {
+	if b.authMode != "" {
+		return b.authMode
+	}
+	return "token"
+}
+
+func (b *swarmStubBridge) RestoreBackup(data []byte, password string, withoutCopy bool) error {
+	if withoutCopy {
+		return nil
+	}
+	return b.restoreErr
+}
+
+func (b *swarmStubBridge) ListBackupCopies() []models.BackupCopy { return b.backupCopies }
+func (b *swarmStubBridge) GetAutoBackup() models.AutoBackupStatus {
+	return models.AutoBackupStatus{Enabled: !b.autoBackupOff}
+}
+func (b *swarmStubBridge) SetAutoBackup(enabled bool) error { b.autoBackupOff = !enabled; return nil }
+
+func (b *swarmStubBridge) RestoreBackupCopy(name string, withoutCopy bool) error {
+	b.restoredCopy = name
+	return b.restoreErr
+}
+
+func (b *swarmStubBridge) SetAccountPassword(id, newPassword string) error {
+	b.passwordsSet = append(b.passwordsSet, id+"="+newPassword)
+	return nil
+}

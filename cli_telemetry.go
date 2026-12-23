@@ -29,7 +29,7 @@ func runTelemetryCommand(args []string) int {
 	fs := flag.NewFlagSet("telemetry "+verb, flag.ContinueOnError)
 	fs.Usage = printTelemetryUsage
 	port := fs.Int("port", 8090, "Backend port")
-	token := fs.String("token", "", "Device or session token — required if the backend was started with --lan")
+	token := fs.String("token", "", tokenFlagHelp)
 	raw := fs.Bool("raw", false, "preview: print the exact bytes that would be sent, not an indented copy")
 	flagArgs, _ := splitFlagsAndPositional(args[1:], nil)
 	if err := fs.Parse(flagArgs); err != nil {

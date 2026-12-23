@@ -4,20 +4,25 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"memo/internal/logx"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"memo/internal/apierr"
 	"memo/internal/backupdata"
 	"memo/internal/cloudsync"
 	"memo/internal/config"
 	"memo/internal/fileutil"
+	"memo/internal/models"
 	"memo/internal/sessions"
+	"memo/internal/webchat"
 )
 
 // backupsDir returns the directory where pre-import snapshots are stored.
@@ -29,7 +34,7 @@ func (a *App) ExportData(includeModels bool) ([]byte, error) {
 }
 func (a *App) ExportEncryptedData(includeModels bool, password string) ([]byte, error) {
 	if len([]rune(password)) < 8 {
-		return nil, fmt.Errorf("backup password must contain at least 8 characters")
+		return nil, apierr.Newf(apierr.BackupPasswordShort, "backup password must contain at least 8 characters")
 	}
 	blob, err := a.exportData(includeModels, true)
 	if err != nil {
@@ -38,13 +43,42 @@ func (a *App) ExportEncryptedData(includeModels bool, password string) ([]byte, 
 	return cloudsync.EncryptBackup(password, blob)
 }
 func (a *App) ImportEncryptedData(data []byte, password string) error {
-	blob, err := cloudsync.DecryptBackup(password, data)
-	if err != nil {
-		return fmt.Errorf("backup password incorrect or archive damaged: %w", err)
+	return a.RestoreBackup(data, password, false)
+}
+
+// RestoreBackup replaces the person's data with the content of a .memo file;
+// password is empty for a file that was exported without one. A copy of the
+// current data is made first. When that copy cannot be made nothing is
+// touched and the error has the code apierr.SafetyCopyFailed: only the person
+// can decide to go on without one, which is what withoutCopy says.
+func (a *App) RestoreBackup(data []byte, password string, withoutCopy bool) error {
+	if password != "" || cloudsync.IsEncryptedBackup(data) {
+		blob, err := cloudsync.DecryptBackup(password, data)
+		if apierr.Code(err) == apierr.BackupInvalid {
+			return err
+		}
+		if err != nil {
+			return apierr.Newf(apierr.BackupPasswordWrong, "backup password incorrect or archive damaged: %w", err)
+		}
+		data = blob
 	}
-	return a.ImportData(blob)
+	return a.importData(data, withoutCopy)
 }
 func (a *App) exportData(includeModels, portable bool) ([]byte, error) {
+	sources, err := a.exportSources(includeModels)
+	if err != nil {
+		return nil, err
+	}
+	data, _, err := backupdata.ArchiveImages(sources, config.DataDir(), portable)
+	if errors.Is(err, backupdata.ErrTooLarge) {
+		err = apierr.New(apierr.BackupTooLarge, err)
+	}
+	return data, err
+}
+
+// exportSources writes what the databases still hold back into their files and
+// returns what belongs into a backup.
+func (a *App) exportSources(includeModels bool) ([]backupdata.Source, error) {
 	a.storeMu.RLock()
 	if a.store != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -65,8 +99,7 @@ func (a *App) exportData(includeModels, portable bool) ([]byte, error) {
 		memoryDir = a.cfg.Memory.PersistDir
 	}
 	a.cfgMu.RUnlock()
-	data, _, err := backupdata.ArchiveImages(backupdata.Sources(config.DataDir(), memoryDir, config.ConfigFilePath(), false, includeModels), config.DataDir(), portable)
-	return data, err
+	return backupdata.Sources(config.DataDir(), memoryDir, config.ConfigFilePath(), false, includeModels), nil
 }
 
 // resolveImportTarget maps a zip entry name (as written by ExportData) to its
@@ -113,15 +146,23 @@ func resolveImportTarget(name, dataDir, configDir string) (target, root string, 
 
 // ImportData restores user data from a .memo zip archive.
 func (a *App) ImportData(data []byte) error {
+	return a.importData(data, false)
+}
+
+func (a *App) importData(data []byte, withoutCopy bool) error {
+	a.backupMu.Lock() // not while the daily copy reads the same files
+	defer a.backupMu.Unlock()
 	// Validate the archive first — before touching anything on disk.
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return fmt.Errorf("import: invalid zip: %w", err)
+		return apierr.Newf(apierr.BackupInvalid, "import: invalid zip: %w", err)
 	}
 
-	// Snapshot existing data into the dedicated backups subdirectory.
-	// Non-fatal: a failed snapshot logs a warning but does not block the import.
-	a.snapshotPreImport()
+	if !withoutCopy {
+		if err := a.snapshotPreImport(); err != nil {
+			return err
+		}
+	}
 
 	// Two-phase import for atomicity. All archive entries are first extracted
 	// into a private staging directory; only once EVERY entry has been staged
@@ -161,7 +202,7 @@ func (a *App) ImportData(data []byte) error {
 		}
 
 		if f.UncompressedSize64 > 200<<20 || total+int64(f.UncompressedSize64) > 500<<20 {
-			return fmt.Errorf("import: archive exceeds size limit")
+			return apierr.Newf(apierr.BackupTooLarge, "import: archive exceeds size limit")
 		}
 		total += int64(f.UncompressedSize64)
 
@@ -209,7 +250,15 @@ func (a *App) ImportData(data []byte) error {
 
 		pending = append(pending, pendingMove{staged: staged, target: target})
 	}
+	if len(pending) == 0 {
+		return apierr.Newf(apierr.BackupInvalid, "import: the archive holds no Memo data")
+	}
 
+	targets := make([]string, 0, len(pending))
+	for _, m := range pending {
+		targets = append(targets, m.target)
+	}
+	holdRestored(targets)
 	a.closeStoresForRestore()
 
 	// Phase 2: every entry is safely staged. Move each staged file into its live
@@ -265,6 +314,23 @@ func (a *App) ImportData(data []byte) error {
 	a.reinitProviderAndOrchestra()
 
 	return nil
+}
+
+// holdRestored keeps the running app from writing its old settings over the
+// files a restore is about to put in place; only the restart loads them. Chats
+// and the provider settings are the exception: they are reloaded right after
+// the restore, so what is in memory is the restored content already.
+func holdRestored(files []string) {
+	reloaded := []string{config.DataPath("providers.json"), config.DataPath("orchestra.json")}
+	sessionsDir := config.DataPath("sessions") + string(filepath.Separator)
+	var hold []string
+	for _, f := range files {
+		if slices.Contains(reloaded, f) || strings.HasPrefix(f, sessionsDir) {
+			continue
+		}
+		hold = append(hold, f)
+	}
+	fileutil.HoldWrites(hold...)
 }
 
 // Close live SQLite handles before replacing files. Auxiliary stores stay
@@ -325,31 +391,84 @@ func (a *App) closeStoresForRestore() {
 
 // snapshotPreImport creates a timestamped backup of the current data in the
 // dedicated backups/ subdirectory, then prunes old backups keeping the most
-// recent maxImportBackups copies.
-func (a *App) snapshotPreImport() {
+// recent maxImportBackups copies. An error means there is no copy.
+func (a *App) snapshotPreImport() error {
 	const maxImportBackups = 3
 
 	dir := backupsDir()
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		logx.Printf("import: snapshot: mkdir %s: %v", dir, err)
-		return
+		return apierr.Newf(apierr.SafetyCopyFailed, "import: safety copy: %w", err)
 	}
 
 	existing, err := a.ExportData(false)
 	if err != nil {
-		logx.Printf("import: snapshot: export failed (proceeding anyway): %v", err)
-		return
+		return apierr.Newf(apierr.SafetyCopyFailed, "import: safety copy: %w", err)
 	}
 
-	name := fmt.Sprintf("pre_import_%s.zip", time.Now().Format("20060102_150405"))
-	path := filepath.Join(dir, name)
+	path := ""
+	for stamp := time.Now(); ; stamp = stamp.Add(time.Second) { // never over an earlier copy
+		path = filepath.Join(dir, importBackupPrefix+stamp.Format(importBackupTime)+importBackupSuffix)
+		if _, err := os.Lstat(path); err != nil {
+			break
+		}
+	}
 	if err := fileutil.AtomicWrite(path, existing, 0600); err != nil {
-		logx.Printf("import: snapshot: write failed (proceeding anyway): %v", err)
-		return
+		return apierr.Newf(apierr.SafetyCopyFailed, "import: safety copy: %w", err)
 	}
 	logx.Printf("import: snapshot saved → %s", path)
 
 	pruneImportBackups(dir, maxImportBackups)
+	return nil
+}
+
+// A safety copy is named pre_import_<local time>.zip; the daily copies follow
+// the same pattern with their own beginning (auto_backup.go).
+const (
+	importBackupPrefix = "pre_import_"
+	importBackupTime   = "20060102_150405"
+	importBackupSuffix = ".zip"
+)
+
+// ListBackupCopies returns the copies Memo made by itself, newest first: one
+// before each restore, so that a restore can be undone, and the daily ones.
+func (a *App) ListBackupCopies() []models.BackupCopy {
+	copies := []models.BackupCopy{}
+	entries, err := os.ReadDir(backupsDir())
+	if err != nil {
+		return copies // no folder: no restore yet
+	}
+	for _, e := range entries {
+		kind := "before_restore"
+		stamp, ok := strings.CutPrefix(strings.TrimSuffix(e.Name(), importBackupSuffix), importBackupPrefix)
+		if !ok {
+			kind = "automatic"
+			stamp, ok = strings.CutPrefix(strings.TrimSuffix(e.Name(), importBackupSuffix), autoBackupPrefix)
+		}
+		created, terr := time.ParseInLocation(importBackupTime, stamp, time.Local)
+		info, ierr := e.Info()
+		if !ok || terr != nil || ierr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		copies = append(copies, models.BackupCopy{Name: e.Name(), Kind: kind, CreatedAt: created, Size: info.Size()})
+	}
+	slices.SortFunc(copies, func(x, y models.BackupCopy) int { return y.CreatedAt.Compare(x.CreatedAt) })
+	return copies
+}
+
+// RestoreBackupCopy puts one of those copies back. The state it replaces is
+// copied first too, so this can be undone in the same way.
+func (a *App) RestoreBackupCopy(name string, withoutCopy bool) error {
+	for _, c := range a.ListBackupCopies() { // only names from the list, never a path
+		if c.Name != name {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(backupsDir(), c.Name))
+		if err != nil {
+			return fmt.Errorf("restore copy: %w", err)
+		}
+		return a.importData(data, withoutCopy)
+	}
+	return apierr.Newf(apierr.BackupNotFound, "restore copy: no copy named %q", name)
 }
 
 // pruneImportBackups removes the oldest pre_import_*.zip files, keeping only
@@ -386,21 +505,109 @@ func pruneImportBackups(dir string, keep int) {
 // wipe: the user's downloaded models plus the llama.cpp/runtime binaries, so a
 // reset does not force a multi-hundred-MB re-download. Everything else under
 // the data dir (sessions, memory, whatsapp, providers, mood, calendar,
-// profile, permissions, skills, datasets, backups…) is removed.
+// profile, permissions, skills, datasets, backups, the Tailscale identity…) is
+// removed. The app names what stays (l10n backup_wipe_keeps): keep both in step.
 var wipePreserve = map[string]bool{
 	"models":      true, // downloaded GGUF models
 	"bin":         true, // llama.cpp binaries
 	"binaries":    true, // downloaded runtime binaries
 	"tmp_llama":   true, // llama.cpp build/extract scratch
-	"tailscale":   true, // tsnet state
-	".machine-id": true, // cloud sync machine identity (encryption key derivation)
+	".machine-id": true, // opens Drive backups made without a passphrase
 }
 
-// WipeAllData removes ALL user data under the data directory except the
-// downloaded models and the llama/runtime binaries. This is a true factory
-// reset of personal state, not just memory.
+// wipedConfig is the config after a wipe: the defaults, plus what describes
+// this installation rather than the person — ports, engine choice, where the
+// models and programs are, the display language.
+func wipedConfig(old config.AppConfig) config.AppConfig {
+	cfg := *config.Default()
+	cfg.API.EmbeddingModel = old.API.EmbeddingModel
+	cfg.Identity.UILanguage = old.Identity.UILanguage
+	cfg.Memory.PersistDir = old.Memory.PersistDir
+	cfg.Memory.EmbeddingDimension = old.Memory.EmbeddingDimension
+	cfg.Memory.EmbeddingModelRepo = old.Memory.EmbeddingModelRepo
+	cfg.Memory.EmbeddingModelFile = old.Memory.EmbeddingModelFile
+	cfg.RemoteAccess.Port = old.RemoteAccess.Port
+	cfg.Llama = old.Llama
+	cfg.Whisper.BinaryPath = old.Whisper.BinaryPath
+	cfg.Whisper.ModelPath = old.Whisper.ModelPath
+	cfg.TTS.BinaryPath = old.TTS.BinaryPath
+	return cfg
+}
+
+// holdWiped keeps running parts of Memo from writing what they still remember
+// back into the emptied data folder. Chats, memory and the provider settings
+// start over right away, so they stay writable.
+func holdWiped() {
+	hold := []string{config.ConfigFilePath(), config.DataPath("mail"), config.DataPath("projects.json")}
+	for _, name := range backupdata.RootFiles {
+		if name != "providers.json" && name != "orchestra.json" && name != "machine.key" && name != "session.key" {
+			hold = append(hold, config.DataPath(name))
+		}
+	}
+	for _, name := range backupdata.DataDirectories {
+		if name != "memory" {
+			hold = append(hold, config.DataPath(name))
+		}
+	}
+	fileutil.HoldWrites(hold...)
+}
+
+// removeOutsideData deletes the person's files that the settings keep outside
+// the data directory. Only files Memo itself writes there: the folder may hold
+// other things.
+func removeOutsideData(root string, old config.AppConfig) []error {
+	var errs []error
+	outside := func(path string) bool {
+		absRoot, err1 := filepath.Abs(root)
+		abs, err2 := filepath.Abs(path)
+		if path == "" || err1 != nil || err2 != nil {
+			return false
+		}
+		rel, err := filepath.Rel(absRoot, abs)
+		return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	var files []string
+	if outside(old.Memory.PersistDir) {
+		for _, name := range []string{"memory.db", "memory.db-wal", "memory.db-shm"} {
+			files = append(files, filepath.Join(old.Memory.PersistDir, name))
+		}
+	}
+	if outside(old.Sync.TokenPath) {
+		files = append(files, old.Sync.TokenPath)
+	}
+	for _, f := range files {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
+// WipeAllData removes ALL user data: everything in the data directory except
+// the downloaded models and the llama/runtime binaries, and every setting in
+// config.yaml that belongs to the person (names, prompts, passwords, tokens,
+// client secrets). This is a true factory reset of personal state, not just
+// memory. Every way in from outside is closed: the accounts that guarded them
+// are gone.
 func (a *App) WipeAllData() error {
+	a.backupMu.Lock()
+	defer a.backupMu.Unlock()
 	root := config.DataDir()
+	a.stopTailscale() // its identity lives in the data directory
+	a.stopNgrok()
+	a.syncMu.Lock()
+	oldSync := a.syncManager
+	a.syncManager = nil
+	a.syncMu.Unlock()
+	if oldSync != nil {
+		oldSync.Stop()
+	}
+	if err := a.DisconnectClaudeCodeCLI(); err != nil {
+		logx.Printf("WARN: wipe: Claude Code keeps pointing at Memo: %v", err)
+	}
+	// These keep their sign-ins in the data directory and would write them back.
+	a.stopSubscriptions()
+	webchat.CloseAll()
 	if err := a.closeTwin(); err != nil {
 		return fmt.Errorf("wipe: twin close: %w", err)
 	}
@@ -469,15 +676,30 @@ func (a *App) WipeAllData() error {
 	if err != nil {
 		return fmt.Errorf("wipe: read data dir: %w", err)
 	}
+	var failed []error
 	for _, e := range entries {
 		name := e.Name()
 		if wipePreserve[name] || name == "providers.example.json" {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
-			return fmt.Errorf("wipe: %s: %w", name, err)
+			failed = append(failed, err) // one locked file must not save the rest
 		}
 	}
+
+	fileutil.ReleaseWrites() // a restore before this wipe holds config.yaml
+	var old config.AppConfig
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		old = *cfg
+		*cfg = wipedConfig(old)
+	}); err != nil {
+		failed = append(failed, err)
+	}
+	failed = append(failed, removeOutsideData(root, old)...)
+	holdWiped()
+	a.remoteAuthMu.Lock()
+	a.sessionKey = nil
+	a.remoteAuthMu.Unlock()
 
 	// Calendar/observer/stats/WhatsApp are left uninitialized here (nil) —
 	// every call site already guards on nil and no-ops, so a restart is
@@ -513,7 +735,21 @@ func (a *App) WipeAllData() error {
 		a.storeMu.Unlock()
 		logx.Info("WARN: wipe: no embedding/main client available, memory store left uninitialized")
 	}
+	a.reinitProviderAndOrchestra() // the old API keys are still in memory
 
+	if ws := a.getWebServer(); ws != nil && !a.networkClosed() {
+		// Not before the answer is out: the person may be connected from
+		// another device.
+		time.AfterFunc(restartGrace, func() {
+			if err := a.SetRemoteAccess(false, ws.GetPort()); err != nil {
+				logx.Printf("WARN: wipe: closing remote access: %v", err)
+			}
+		})
+	}
+
+	if len(failed) > 0 {
+		return apierr.Newf(apierr.WipeIncomplete, "wipe: %w", errors.Join(failed...))
+	}
 	logx.Info("All user data wiped")
 	return nil
 }

@@ -67,31 +67,26 @@ App Store → **Install a customized app** → paste `docker/docker-compose.yml`
 Without CasaOS, plain `docker compose up -d` from this directory works the
 same way.
 
-## 3. Get the access token
+## 3. Create your account
 
-The container binds `0.0.0.0:8090` (needed for Docker's own port-forwarding
-to reach it at all — a loopback-only bind is unreachable through `-p`/CasaOS
-port mapping) and, because of that, requires an `X-Memo-Token` header on
-*every* request, including from other containers/localhost. This is the same
-token/middleware Memo's desktop "Remote Access" feature already uses — see
-`AGENTS.md`'s Security section — just turned on unconditionally at boot via
-the `--lan` flag instead of through a Settings toggle, since there is no GUI
-to click here.
-
-The token is generated on first boot and persisted into the mounted volume
-(`/DATA/AppData/memo/config/config.yaml`, survives restarts/updates). Read it
-from the logs:
+The container listens on `0.0.0.0:8090` (Docker's port mapping needs that), so
+every request from outside needs a sign-in. Open `http://<casaos-ip>:8090` in a
+browser or in the phone app and create the first account. Memo asks for a setup
+code, so that nobody else on your network can be first:
 
 ```bash
-docker logs memo | grep "X-Memo-Token required"
+docker logs memo 2>&1 | grep "setup code"
+docker exec memo /app/memo remote status   # shows it too
 ```
+
+For scripts, make a device token: `docker exec memo /app/memo remote add-device
+"My script"`.
 
 ## 4. Connect a client
 
-**Open it in a browser** — go to `http://<casaos-ip>:8090`. First visit shows
-a token-entry screen (paste the token from step 3, stored in the browser's
-own `localStorage` so you only enter it once per browser); after that you
-land on a chat screen with a Settings tab for starting/stopping the local
+**Open it in a browser** — go to `http://<casaos-ip>:8090`. The first
+visit creates your account (step 3), later ones ask you to sign in; after that
+you land on a chat screen with a Settings tab for starting/stopping the local
 model and connecting an external provider. This is the built-in web UI
 (`internal/webserver/webui/`), served by the backend itself — no separate
 container or port.
@@ -99,7 +94,7 @@ container or port.
 **Flutter desktop app** — Settings → Remote Access → "Backend Server URL"
 section:
 - Backend URL: `http://<casaos-ip>:8090`
-- Access Token: the `memo-...` token from step 3
+- Access Token: a device token (step 3), or leave it empty and sign in with your account
 - Apply, then reconnect
 
 (This token field is new — added alongside this Docker image, since the
@@ -143,7 +138,8 @@ trusting it in production:
 ```bash
 docker build -t memo-backend:test .
 docker run --rm -p 8090:8090 -v memo-test-data:/memo memo-backend:test
-docker logs <container> # confirm it boots, binds 0.0.0.0, prints a token
+docker logs <container> # confirm it boots, binds 0.0.0.0, prints a setup code
+docker exec <container> /app/memo remote add-device test # prints a token
 curl -i http://127.0.0.1:8090/api/status                          # expect 401
 curl -i -H "X-Memo-Token: <token>" http://127.0.0.1:8090/api/status # expect 200
 ```

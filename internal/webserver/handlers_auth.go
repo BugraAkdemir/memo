@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"memo/internal/config"
+	"memo/internal/remoteauth"
 )
 
 // isRemoteLoginPath reports whether path is the password-login endpoint
@@ -55,7 +56,14 @@ func isLoopbackIP(ip string) bool {
 // proxies through a Cloudflare Tunnel — including one configured with
 // `service: http://localhost:<port>`, which is a completely ordinary,
 // commonly-suggested way to expose a self-hosted app.
-var forwardedHeaders = []string{"X-Forwarded-For", "X-Real-Ip", "Cf-Connecting-Ip", "Forwarded"}
+// Memo's own tunnel adds remoteauth.TunnelHeader on top, and Tailscale's
+// "serve"/"funnel" commands add the Tailscale-* ones.
+var forwardedHeaders = []string{
+	"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-Ip",
+	"Cf-Connecting-Ip", "Forwarded",
+	"Tailscale-User-Login", "Tailscale-Funnel-Request",
+	remoteauth.TunnelHeader,
+}
 
 // isForwardedRequest reports whether r carries any standard proxy-forwarding
 // header. Used only as a "don't extend loopback trust here" signal (see
@@ -77,11 +85,39 @@ var forwardedHeaders = []string{"X-Forwarded-For", "X-Real-Ip", "Cf-Connecting-I
 // run software on the machine.
 func isForwardedRequest(r *http.Request) bool {
 	for _, h := range forwardedHeaders {
-		if r.Header.Get(h) != "" {
+		// Present is enough: an empty value was still sent by a relay.
+		if len(r.Header.Values(h)) > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+// viaMemoTunnel reports whether r came in through a tunnel that Memo itself
+// keeps open (Tailscale or ngrok). Tailscale traffic carries our own label.
+// ngrok is a separate program that only adds the usual proxy headers, so for
+// it any forwarded request counts while a tunnel is up.
+func (s *Server) viaMemoTunnel(r *http.Request) bool {
+	if len(r.Header.Values(remoteauth.TunnelHeader)) > 0 {
+		return true
+	}
+	if !isForwardedRequest(r) {
+		return false
+	}
+	b, ok := s.fullBridge.(interface{ TunnelUp() bool })
+	return ok && b.TunnelUp()
+}
+
+// authModeFor is the auth mode that applies to r. "none" is an informed
+// choice for a home network or behind the person's own proxy; it is never
+// honoured for a visitor who came through Memo's own tunnel, who must bring a
+// device token instead.
+func (s *Server) authModeFor(r *http.Request) string {
+	mode := s.fullBridge.GetRemoteAuthMode()
+	if mode == "none" && s.viaMemoTunnel(r) {
+		return "token"
+	}
+	return mode
 }
 
 // handleRemoteLogin implements POST /api/auth/login for "password"/
@@ -241,6 +277,22 @@ func (s *Server) callerIsAdmin(r *http.Request) bool {
 	return role == "admin"
 }
 
+// isLocalOwner reports whether r comes from the app or terminal on the
+// computer Memo runs on, with nobody signed in to an account. Narrower than
+// callerIsAdmin on purpose: a paired phone passes that one too, but a device
+// token found on a lost phone must not be enough to take over the accounts.
+func (s *Server) isLocalOwner(r *http.Request) bool {
+	if !isLoopbackIP(requestIP(r)) || isForwardedRequest(r) {
+		return false
+	}
+	cred := remoteCredential(r)
+	if cred == "" {
+		return true
+	}
+	_, signedIn := s.fullBridge.SessionRole(cred)
+	return !signedIn
+}
+
 // callerHasPermission reports whether r's caller may proceed on an action
 // gated by one of AccountPermissions' checkboxes (Faz 5.1.1, yapacam.md).
 // check picks which field matters for this call site. Same fail-open shape
@@ -341,6 +393,7 @@ var secretJSONKeys = map[string]bool{
 	"token":              true,
 	"ngrok_token":        true,
 	"tailscale_auth_url": true,
+	"setup_code":         true,
 }
 
 // maskSecret keeps a secret's presence (and last four characters, for
@@ -429,8 +482,10 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]interface{}{
-		"needs_setup": s.fullBridge.NeedsSetup(),
-		"auth_mode":   s.fullBridge.GetRemoteAuthMode(),
+		// The first account is never created through a tunnel (see
+		// refuseSetupViaTunnel), so a visitor there gets the sign-in screen.
+		"needs_setup": s.fullBridge.NeedsSetup() && !s.viaMemoTunnel(r),
+		"auth_mode":   s.authModeFor(r),
 		// loopback mirrors remoteAuthOK's trust model exactly, including
 		// the isForwardedRequest exception — a client relayed through a
 		// local reverse proxy/tunnel to 127.0.0.1 must still see false
@@ -443,7 +498,53 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 		// secret material (see internal/app/install_id.go). Empty when the
 		// backend could not persist one; clients must tolerate that.
 		"install_id": s.fullBridge.InstallID(),
+		// Only this computer sets Memo up without the code (refuseSetupWithoutCode).
+		"setup_code_required": !fromThisComputer(r),
 	})
+}
+
+// fromThisComputer reports whether r was sent by software on the computer Memo
+// runs on. "Loopback" alone does not say that: a tunnel or proxy connects from
+// there too.
+func fromThisComputer(r *http.Request) bool {
+	return isLoopbackIP(requestIP(r)) && !isForwardedRequest(r)
+}
+
+// refuseSetupWithoutCode answers a first-run setup request from another device
+// that does not bring the setup code, and reports whether it did. Setup needs
+// no credential, so without this whoever opened the page first, a guest on the
+// Wi-Fi for example, became the owner of the server.
+func (s *Server) refuseSetupWithoutCode(w http.ResponseWriter, r *http.Request, code string) bool {
+	if fromThisComputer(r) {
+		return false
+	}
+	err := s.fullBridge.CheckSetupCode(requestIP(r), code)
+	if err == nil {
+		return false
+	}
+	if seconds, locked := asLockedError(err); locked {
+		w.Header().Set("Retry-After", strconv.Itoa(int(seconds)+1))
+		http.Error(w, "too many failed attempts", http.StatusTooManyRequests)
+		return true
+	}
+	writeAPIError(w, http.StatusForbidden, err)
+	return true
+}
+
+// refuseSetupViaTunnel answers a first-run setup request that came through
+// Memo's own tunnel and reports whether it did. Setup needs no credential, and
+// a public tunnel address is found by scanners within minutes: whoever came
+// first would own this Memo. Setup from this computer or the home network
+// stays possible.
+func (s *Server) refuseSetupViaTunnel(w http.ResponseWriter, r *http.Request) bool {
+	if !s.viaMemoTunnel(r) {
+		return false
+	}
+	writeAPIError(w, http.StatusForbidden, errors.New(s.t(
+		"İlk hesabı Memo'nun çalıştığı bilgisayarda oluştur: Ayarlar > Hesaplar.",
+		"Create the first account on the computer that runs Memo: Settings > Accounts.",
+	)))
+	return true
 }
 
 // handleSetupCreateAdmin implements POST /api/setup/create-admin —
@@ -459,12 +560,19 @@ func (s *Server) handleSetupCreateAdmin(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
+	if s.refuseSetupViaTunnel(w, r) {
+		return
+	}
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Username  string `json:"username"`
+		Password  string `json:"password"`
+		SetupCode string `json:"setup_code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	if s.refuseSetupWithoutCode(w, r, req.SetupCode) {
 		return
 	}
 	token, err := s.fullBridge.CreateAdminAccount(req.Username, req.Password)
@@ -473,7 +581,7 @@ func (s *Server) handleSetupCreateAdmin(w http.ResponseWriter, r *http.Request) 
 		if !s.fullBridge.NeedsSetup() {
 			status = http.StatusForbidden
 		}
-		http.Error(w, err.Error(), status)
+		writeAPIError(w, status, err)
 		return
 	}
 	writeJSON(w, map[string]string{"session_token": token, "role": "admin"})
@@ -494,11 +602,18 @@ func (s *Server) handleSetupCreateDevice(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
+	if s.refuseSetupViaTunnel(w, r) {
+		return
+	}
 	var req struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		SetupCode string `json:"setup_code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	if s.refuseSetupWithoutCode(w, r, req.SetupCode) {
 		return
 	}
 	token, err := s.fullBridge.BootstrapTokenAuth(req.Name)
@@ -507,7 +622,7 @@ func (s *Server) handleSetupCreateDevice(w http.ResponseWriter, r *http.Request)
 		if !s.fullBridge.NeedsSetup() {
 			status = http.StatusForbidden
 		}
-		http.Error(w, err.Error(), status)
+		writeAPIError(w, status, err)
 		return
 	}
 	writeJSON(w, map[string]string{"token": token})
@@ -565,7 +680,7 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.CreateAccount(req.Username, req.Password, req.Role, req.Permissions); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})
@@ -576,7 +691,8 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 
 // handleAccountByID implements DELETE /api/accounts/{id} (admin-only) and
 // POST /api/accounts/{id}/password (password change — role logic lives in
-// ChangeAccountPassword, see its doc comment).
+// ChangeAccountPassword, see its doc comment; the owner at the computer itself
+// has no session and sets it directly, see isLocalOwner).
 func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 	if s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusNotImplemented)
@@ -594,7 +710,7 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.DeleteAccount(id); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})
@@ -607,8 +723,16 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
+		if s.isLocalOwner(r) {
+			if err := s.fullBridge.SetAccountPassword(id, req.NewPassword); err != nil {
+				writeAPIError(w, changePasswordStatus(err), err)
+				return
+			}
+			writeJSON(w, map[string]bool{"ok": true})
+			return
+		}
 		if err := s.fullBridge.ChangeAccountPassword(remoteCredential(r), id, req.CurrentPassword, req.NewPassword); err != nil {
-			http.Error(w, err.Error(), changePasswordStatus(err))
+			writeAPIError(w, changePasswordStatus(err), err)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})

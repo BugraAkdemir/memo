@@ -85,13 +85,10 @@ func Run(baseURL, projectPath string, in io.Reader, out io.Writer, ownBackend bo
 	ctx := context.Background()
 	client := NewClient(baseURL)
 
-	// Follow the GUI's display language, if it's ever been set — best-effort,
-	// an unreachable/older backend or an unset value both just mean
-	// SetLanguage's own default (Turkish) applies, same as before this
-	// existed.
-	if lang, err := client.GetUILanguage(ctx); err == nil {
-		SetLanguage(lang)
-	}
+	// Follow the language chosen in Memo. Best-effort: an unreachable or older
+	// backend counts as "nobody chose one yet" (see ResolveLanguage).
+	savedLang, _ := client.GetUILanguage(ctx)
+	SetLanguage(ResolveLanguage(savedLang))
 
 	// Attach to the backend's client registry (internal/app/clients.go) so
 	// a backend spawned on demand for this session knows to stay up while
@@ -192,6 +189,9 @@ type session struct {
 	// makes is an agent chat in Code Mode) and web tools start on.
 	autoPermission bool
 	webTools       bool
+
+	// mailAcctID is the mailbox "/mail use" picked, "" for the first one.
+	mailAcctID string
 
 	// theme selects the welcome-banner/status-bar style (see theme.go,
 	// editor.go's statusBarLine). Loaded once at Run() startup and changed
@@ -341,6 +341,16 @@ func (s *session) promptLine(prompt string) (string, bool) {
 		return "", false
 	}
 	return s.scanner.Text(), true
+}
+
+// promptSecret is promptLine for a key or password: dots on the screen.
+func (s *session) promptSecret(prompt string) (string, bool) {
+	if s.ed == nil {
+		return s.promptLine(prompt)
+	}
+	s.ed.masked = true
+	defer func() { s.ed.masked = false }()
+	return s.ed.readLinePlain(prompt)
 }
 
 // startInterruptWatch resumes the Esc/Ctrl+C watcher for the in-flight turn,
@@ -817,10 +827,10 @@ func (s *session) printToolLine(ev AgentEvent) {
 	switch ev.Type {
 	case "tool_error":
 		msg := ev.Error
-		if len(msg) > 120 {
-			msg = msg[:120] + "…"
+		if r := []rune(msg); len(r) > 120 {
+			msg = string(r[:120]) + "…"
 		}
-		fmt.Fprintln(s.out, red("  ✗ "+ev.Tool+what)+dim("  "+msg))
+		fmt.Fprintln(s.out, red("  ✗ "+ev.Tool+what)+dim("  "+visibleText(msg)))
 	case "permission_denied":
 		fmt.Fprintln(s.out, yellow("  ⊘ "+ev.Tool+what))
 	default:
@@ -853,7 +863,7 @@ func toolArgSummary(tool string, raw json.RawMessage) string {
 	}
 	for _, k := range keys {
 		if v, ok := args[k].(string); ok && strings.TrimSpace(v) != "" {
-			one := strings.Join(strings.Fields(v), " ")
+			one := visibleText(strings.Join(strings.Fields(v), " "))
 			if r := []rune(one); len(r) > 120 {
 				one = string(r[:120]) + "…"
 			}
@@ -964,7 +974,7 @@ func (s *session) askPermission(ev AgentEvent) error {
 	if ev.DangerLevel == "dangerous" {
 		warnPrefix = t("danger_prefix")
 	}
-	fmt.Fprintln(s.out, "\n"+yellow(fmt.Sprintf(t("permission_ask"), warnPrefix, ev.Tool, describeToolCall(ev))))
+	fmt.Fprintln(s.out, "\n"+yellow(fmt.Sprintf(t("permission_ask"), warnPrefix, visibleText(ev.Tool), describeToolCall(ev))))
 
 	allowSession := ev.DangerLevel != "dangerous"
 	prompt := t("permission_prompt_simple")
@@ -1001,44 +1011,6 @@ func (s *session) askPermission(ev AgentEvent) error {
 		fmt.Fprintln(s.out, yellow(t("permission_closed")))
 	}
 	return nil
-}
-
-// describeToolCall prefers the backend's own curated, human-readable
-// preview (ev.Preview — populated server-side for tools with a PreviewFn,
-// e.g. edit_file/insert_line/delete_lines, internal/agent/pipeline.go) over
-// a blind truncation of the raw tool-call JSON args. The raw JSON is
-// whatever the model itself emitted, in whatever key order it chose — for
-// a long "content" field ahead of "path", a flat character truncation can
-// end before the target path ever appears, so the user approves a write
-// without ever seeing which file it targets.
-func describeToolCall(ev AgentEvent) string {
-	if ev.Preview != "" {
-		return cutPreview(ev.Preview)
-	}
-	return previewArgs(ev.Args)
-}
-
-// cutPreview keeps a long diff from pushing the question off the screen, and
-// says how much is missing.
-func cutPreview(preview string) string {
-	const max = 60
-	lines := strings.Split(preview, "\n")
-	if len(lines) <= max {
-		return preview
-	}
-	return strings.Join(lines[:max], "\n") + "\n" + fmt.Sprintf(t("permission_preview_cut"), len(lines)-max)
-}
-
-func previewArgs(args json.RawMessage) string {
-	if len(args) == 0 {
-		return ""
-	}
-	const max = 120
-	s := string(args)
-	if len(s) > max {
-		return s[:max] + "..."
-	}
-	return s
 }
 
 // friendlyError rewrites the raw dial/transport errors a missing model

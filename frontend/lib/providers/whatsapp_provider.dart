@@ -58,7 +58,7 @@ class WhatsAppChatModeNotifier extends StateNotifier<bool> {
     } catch (e) {
       debugPrint('whatsapp: toggle error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: WhatsApp sohbet modu değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_whatsapp_chat_mode', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }
@@ -195,7 +195,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: WhatsApp bağlantısı başlatılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_whatsapp_start', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -206,7 +206,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: WhatsApp bağlantısı kesilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_whatsapp_stop', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -217,7 +217,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: WhatsApp oturumu kapatılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_whatsapp_logout', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 

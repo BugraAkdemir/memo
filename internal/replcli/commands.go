@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"memo/internal/mail"
 	"memo/internal/memory/memcmd"
 	"memo/internal/twin"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -38,7 +40,7 @@ func (s *session) handleCommand(line string) bool {
 	case "/embedding":
 		s.cmdEmbedding(args)
 	case "/model-download":
-		s.cmdModelDownload()
+		s.cmdModelDownload(args)
 	case "/connect":
 		s.cmdConnect(args)
 	case "/disconnect":
@@ -56,13 +58,17 @@ func (s *session) handleCommand(line string) bool {
 	case "/remote":
 		s.cmdRemote()
 	case "/tasklist":
-		s.cmdTaskList(args)
+		if args, ok := s.taskListArgs(strings.TrimPrefix(strings.TrimSpace(line), cmd)); ok {
+			s.cmdTaskList(args)
+		}
 	case "/mail":
 		s.cmdMail(args)
 	case "/twin":
 		s.cmdTwin(args)
 	case "/update":
 		s.cmdUpdate()
+	case "/lang":
+		s.cmdLang(args)
 	case "/theme":
 		s.cmdTheme(args)
 	default:
@@ -114,9 +120,9 @@ func (s *session) showCommandMenu() bool {
 	case "/embedding":
 		s.pickAndStartModel(true)
 	case "/model-download":
-		s.cmdModelDownload()
+		s.cmdModelDownload(nil)
 	case "/connect":
-		fmt.Fprintln(s.out, yellow(t("connect_usage")))
+		s.cmdConnect(nil)
 	case "/disconnect":
 		s.cmdDisconnect()
 	case "/web":
@@ -139,6 +145,8 @@ func (s *session) showCommandMenu() bool {
 		s.cmdTwin(nil)
 	case "/update":
 		s.cmdUpdate()
+	case "/lang":
+		s.cmdLang(nil)
 	case "/theme":
 		s.pickTheme()
 	case "/remember", "/forget":
@@ -315,6 +323,40 @@ func (s *session) applyTheme(th replTheme) {
 	_ = saveTheme(th)
 	fmt.Fprintln(s.out, green(fmt.Sprintf(t("theme_switched"), th)))
 	s.printWelcome()
+}
+
+// cmdLang shows or changes the language Memo speaks. Unlike /theme this is
+// Memo's own setting, not the terminal's: it is saved in the backend, because
+// on a server without the desktop app there is no other place to choose it.
+func (s *session) cmdLang(args []string) {
+	choice := ""
+	switch {
+	case len(args) > 0:
+		choice = parseLanguage(args[0])
+		if choice == "" {
+			fmt.Fprintln(s.out, yellow(fmt.Sprintf(t("lang_unknown"), args[0])))
+			return
+		}
+	case s.keys != nil:
+		codes := []string{"en", "tr"}
+		idx := selectFromMenu(s.out, s.keys, t("menu_title_lang"), []menuItem{{Label: "English"}, {Label: "Türkçe"}})
+		if idx < 0 {
+			return
+		}
+		choice = codes[idx]
+	default:
+		fmt.Fprintln(s.out, t("lang_current"))
+		return
+	}
+
+	err := s.client.SetUILanguage(s.ctx, choice)
+	SetLanguage(choice)
+	if err != nil {
+		fmt.Fprintln(s.out, errorf(t("lang_save_failed"), err))
+	} else {
+		fmt.Fprintln(s.out, green(t("lang_switched")))
+	}
+	s.refreshLiveStatus()
 }
 
 // cmdSession dispatches /session's subcommands: bare (interactive picker on
@@ -714,7 +756,18 @@ func (s *session) startAndReport(model *LocalModel, wantEmbedding bool) {
 	}
 }
 
+// cmdConnect connects an external provider. Typed in full it takes the three
+// values as arguments; bare on a real terminal it asks for them one by one, so
+// that nobody has to know the order and the key is neither shown nor kept in
+// the input history.
 func (s *session) cmdConnect(args []string) {
+	if len(args) == 0 && s.keys != nil {
+		var ok bool
+		if args, ok = s.askConnection(); !ok {
+			fmt.Fprintln(s.out, dim(t("cancelled_dot")))
+			return
+		}
+	}
 	if len(args) < 3 {
 		fmt.Fprintln(s.out, yellow(t("connect_usage")))
 		return
@@ -737,6 +790,37 @@ func (s *session) cmdConnect(args []string) {
 	}
 	fmt.Fprintln(s.out, green(fmt.Sprintf(t("connected_to"), cfg.BaseURL, cfg.Model)))
 	s.refreshLiveStatus()
+}
+
+// askConnection asks for the address, the key (may stay empty: a local server
+// such as Ollama has none) and the model of a provider.
+func (s *session) askConnection() (args []string, ok bool) {
+	address, ok := s.promptLine(t("connect_ask_url"))
+	address = strings.TrimSpace(address)
+	if !ok || address == "" {
+		return nil, false
+	}
+	if !strings.Contains(address, "://") {
+		scheme := "https://"
+		host := address
+		if i := strings.IndexAny(host, ":/"); i >= 0 {
+			host = host[:i]
+		}
+		if host == "localhost" || net.ParseIP(host) != nil {
+			scheme = "http://" // a server at home seldom has a certificate
+		}
+		address = scheme + address
+	}
+	key, ok := s.promptSecret(t("connect_ask_key"))
+	if !ok {
+		return nil, false
+	}
+	model, ok := s.promptLine(t("connect_ask_model"))
+	model = strings.TrimSpace(model)
+	if !ok || model == "" {
+		return nil, false
+	}
+	return []string{address, strings.TrimSpace(key), model}, true
 }
 
 // cmdDisconnect clears the backend's active external/CLI provider so this
@@ -867,19 +951,6 @@ func guiBinaryName() string {
 	}
 }
 
-// cmdModelDownload used to run an in-terminal Hugging Face search-and-download
-// flow, but its progress loop only ever read from a ticker — never from the
-// keyboard — so once a download started there was no way to cancel it (not
-// even Esc/Ctrl+C, which raw mode turns into a plain keypress instead of a
-// signal) and a stalled connection left the whole REPL stuck until the
-// backend itself gave up. Model downloads are long-running and better shown
-// with real progress bars that don't block anything else, so this now just
-// opens the desktop app's Model Store instead of running the download here.
-func (s *session) cmdModelDownload() {
-	fmt.Fprintln(s.out, dim(t("model_download_moved")))
-	s.cmdGui()
-}
-
 // findModel looks up a model by case-insensitive substring match on its
 // filename, restricted to embedding or chat models depending on wantEmbedding.
 func (s *session) findModel(name string, wantEmbedding bool) (*LocalModel, error) {
@@ -913,12 +984,7 @@ func (s *session) findModel(name string, wantEmbedding bool) (*LocalModel, error
 // /remote's ngrok-token prompt and every agent tool permission prompt in
 // this codebase already treat carefully, never silently.
 func (s *session) cmdUpdate() {
-	script := "curl -fsSL https://data.memocpp.com/get-memo.sh | bash"
-	shellCmd, shellArgs := "bash", []string{"-c", script}
-	if runtime.GOOS == "windows" {
-		script = "irm https://data.memocpp.com/get-memo.ps1 | iex"
-		shellCmd, shellArgs = "powershell", []string{"-Command", script}
-	}
+	script, shellCmd, shellArgs := UpdateScript()
 
 	fmt.Fprintln(s.out, dim(script))
 	input, ok := s.promptLine(bold(t("update_confirm_prompt")))
@@ -1053,7 +1119,7 @@ func (s *session) cmdTaskList(args []string) {
 }
 
 func (s *session) cmdTaskListList() error {
-	lists, err := s.client.ListTaskLists(s.ctx)
+	lists, err := s.sortedTaskLists()
 	if err != nil {
 		fmt.Fprintf(s.out, "%s\n", red(fmt.Sprintf(t("generic_error"), err)))
 		return err
@@ -1063,10 +1129,11 @@ func (s *session) cmdTaskListList() error {
 		return nil
 	}
 	fmt.Fprintf(s.out, t("tasklist_lists_header"), bold(t("tasklist_lists_title")), len(lists))
-	for _, tl := range lists {
-		fmt.Fprintf(s.out, "  %s %s %s — %s (%d/%d)\n",
-			bold(tl.ID[:8]+"..."),
-			dim(tl.Title),
+	for i, tl := range lists {
+		fmt.Fprintf(s.out, "  %s %s %s %s — %s (%d/%d)\n",
+			bold(fmt.Sprintf("%d.", i+1)),
+			tl.Title,
+			dim(shortID(tl.ID)),
 			taskStatusText(tl.Status),
 			dim(tl.UpdatedAt),
 			tl.DoneCount,
@@ -1221,6 +1288,17 @@ func (s *session) setSkill(name string, on bool) {
 	}
 }
 
+// mailAccount is the account /mail works with: the one picked with "/mail
+// use", otherwise the first.
+func (s *session) mailAccount(accts []mail.Account) mail.Account {
+	for _, a := range accts {
+		if a.ID == s.mailAcctID {
+			return a
+		}
+	}
+	return accts[0]
+}
+
 func (s *session) cmdMail(args []string) {
 	accts, err := s.client.MailAccounts(s.ctx)
 	if err != nil {
@@ -1231,7 +1309,8 @@ func (s *session) cmdMail(args []string) {
 		fmt.Fprintln(s.out, dim(t("mail_no_accounts")))
 		return
 	}
-	acctID := accts[0].ID
+	acct := s.mailAccount(accts)
+	acctID := acct.ID
 
 	sub := "inbox"
 	if len(args) > 0 {
@@ -1241,8 +1320,15 @@ func (s *session) cmdMail(args []string) {
 	switch sub {
 	case "inbox", "list":
 		fmt.Fprintf(s.out, "%s\n", bold(t("mail_accounts_header")))
-		for _, a := range accts {
-			fmt.Fprintf(s.out, "  • %s (%s)\n", bold(a.Email), dim(a.ID))
+		for i, a := range accts {
+			mark := "  "
+			if a.ID == acctID {
+				mark = green("▶ ")
+			}
+			fmt.Fprintf(s.out, "  %s%d. %s\n", mark, i+1, bold(a.Email))
+		}
+		if len(accts) > 1 {
+			fmt.Fprintln(s.out, dim(t("mail_use_usage")))
 		}
 		if stats, err := s.client.MailStats(s.ctx); err == nil && stats != nil {
 			fmt.Fprintf(s.out, dim(t("mail_stats_line"))+"\n", stats.TotalEvaluated, stats.DroppedMarketing, stats.IndexedInRAG, stats.SecurityBlocked)
@@ -1256,7 +1342,7 @@ func (s *session) cmdMail(args []string) {
 			fmt.Fprintln(s.out, dim(t("mail_inbox_empty")))
 			return
 		}
-		fmt.Fprintf(s.out, t("mail_inbox_header")+"\n", bold(accts[0].Email), inbox.Total)
+		fmt.Fprintf(s.out, t("mail_inbox_header")+"\n", bold(acct.Email), inbox.Total)
 		for _, m := range inbox.Messages {
 			unread := " "
 			if !m.Seen {
@@ -1265,6 +1351,20 @@ func (s *session) cmdMail(args []string) {
 			fmt.Fprintf(s.out, "  %s [%d] %s — %s (%s)\n", unread, m.SeqNum, bold(m.Subject), m.From, dim(m.Date))
 		}
 		fmt.Fprintln(s.out, dim(t("mail_usage_footer")))
+
+	case "use":
+		if len(args) < 2 {
+			fmt.Fprintln(s.out, yellow(t("mail_use_usage")))
+			return
+		}
+		for i, a := range accts {
+			if fmt.Sprint(i+1) == args[1] || strings.EqualFold(a.Email, args[1]) || a.ID == args[1] {
+				s.mailAcctID = a.ID
+				fmt.Fprintln(s.out, green(fmt.Sprintf(t("mail_using"), a.Email)))
+				return
+			}
+		}
+		fmt.Fprintln(s.out, yellow(fmt.Sprintf(t("mail_account_not_found"), args[1])))
 
 	case "read":
 		if len(args) < 2 {

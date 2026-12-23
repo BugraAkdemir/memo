@@ -40,10 +40,10 @@ func (a *App) RemoveCLI() error {
 	}
 
 	if err := os.Remove(filepath.Join(home, ".local", "bin", "memo")); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("~/.local/bin/memo kaldırılamadı: %w", err)
+		return fmt.Errorf(a.t("~/.local/bin/memo kaldırılamadı: %w", "~/.local/bin/memo could not be removed: %w"), err)
 	}
 	if err := os.Remove(filepath.Join(memoHome, "bin", "memo")); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("~/.memo/bin/memo kaldırılamadı: %w", err)
+		return fmt.Errorf(a.t("~/.memo/bin/memo kaldırılamadı: %w", "~/.memo/bin/memo could not be removed: %w"), err)
 	}
 
 	logx.Info("CLI kaldırıldı")
@@ -66,7 +66,7 @@ func (a *App) ReinstallCLI() error {
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("çalışan binary bulunamadı: %w", err)
+		return fmt.Errorf(a.t("Memo'nun çalışan dosyası bulunamadı: %w", "Memo's running program file was not found: %w"), err)
 	}
 
 	binDir := filepath.Join(memoHome, "bin")
@@ -79,7 +79,7 @@ func (a *App) ReinstallCLI() error {
 	// of replacing it would silently corrupt whatever it pointed at.
 	os.Remove(targetBinary)
 	if err := copyFile(exe, targetBinary); err != nil {
-		return fmt.Errorf("binary kopyalanamadı: %w", err)
+		return fmt.Errorf(a.t("memo komutu kopyalanamadı: %w", "the memo command could not be copied: %w"), err)
 	}
 	if err := os.Chmod(targetBinary, 0755); err != nil {
 		return err
@@ -94,7 +94,7 @@ func (a *App) ReinstallCLI() error {
 	wrapper := fmt.Sprintf("#!/bin/bash\nexport MEMO_DATA_DIR=%q\nexec %q \"$@\"\n",
 		filepath.Join(memoHome, "data"), targetBinary)
 	if err := os.WriteFile(wrapperPath, []byte(wrapper), 0755); err != nil {
-		return fmt.Errorf("wrapper yazılamadı: %w", err)
+		return fmt.Errorf(a.t("memo komutu yazılamadı: %w", "the memo command could not be written: %w"), err)
 	}
 
 	logx.Info("CLI yeniden yüklendi")
@@ -114,6 +114,11 @@ func (a *App) ReinstallCLI() error {
 func (a *App) UninstallMemo(keepMemory bool) error {
 	dataDir := config.DataDir()
 	configDir := config.ConfigDir()
+
+	// Its backup lives in the config folder that is about to go.
+	if err := a.DisconnectClaudeCodeCLI(); err != nil {
+		logx.Printf("WARN: uninstall: Claude Code keeps pointing at Memo: %v", err)
+	}
 
 	if keepMemory {
 		if err := preserveMemoryDir(dataDir); err != nil {

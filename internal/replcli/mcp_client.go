@@ -77,6 +77,7 @@ type MCPApproval struct {
 	Tool      string    `json:"tool"`
 	Message   string    `json:"message"`
 	CreatedAt time.Time `json:"created_at"`
+	ExpiresIn int       `json:"expires_in"` // seconds left
 }
 
 // ListMCPApprovals returns the calls waiting for an answer.

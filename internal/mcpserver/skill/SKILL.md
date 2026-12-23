@@ -30,7 +30,9 @@ Memo runs on the user's machine and remembers the user across tools. You reach i
 ## Acting for the user (only if granted)
 
 - `mail_send`, `mail_save_draft`, `whatsapp_send`, `telegram_send` ask the user for approval on every call, in your client or in Memo. Prefer `mail_save_draft` when unsure.
+- The question is open for 55 seconds and shows the user the recipients and the text exactly as they will be sent. Arguments a tool does not have are refused.
 - "The user did not approve …" is a final answer for that request: do not retry the call unless the user asks again.
+- "Nobody answered the approval question …" is not a refusal. Nothing was sent: ask the user to approve it, then call the tool again.
 - Memo never lets you create routines or run shell commands through it; use your own tools for local work.
 
 ## Memo's own settings (only if granted)

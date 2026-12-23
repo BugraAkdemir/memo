@@ -164,7 +164,7 @@ func TestBridge_SurvivesARestartOfMemo(t *testing.T) {
 
 	// Nothing was running, so even a call that sends something is simply
 	// delivered to the new process, once.
-	if text, isErr := call(t, cs, "mail_send", map[string]any{"to": []string{"x@example.com"}}); isErr {
+	if text, isErr := call(t, cs, "mail_send", mailTo("x@example.com")); isErr {
 		t.Fatalf("call after the restart = %q", text)
 	}
 	after.mu.Lock()

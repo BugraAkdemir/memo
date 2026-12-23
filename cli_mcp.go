@@ -143,7 +143,7 @@ func runMCPCommand(args []string) int {
 			fmt.Println("bekleyen onay yok / no pending approvals")
 		}
 		for _, ap := range list {
-			fmt.Printf("── %s  (%s)\n%s\n\n", ap.ID, ap.CreatedAt.Local().Format("15:04:05"), ap.Message)
+			fmt.Printf("── %s  (%s, %d sn kaldı / %d s left)\n%s\n\n", ap.ID, ap.CreatedAt.Local().Format("15:04:05"), ap.ExpiresIn, ap.ExpiresIn, ap.Message)
 		}
 		return 0
 	case "approve", "deny":

@@ -130,23 +130,52 @@ func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args j
 
 // MCPApproval is one MCP call waiting for the user's answer in Memo.
 type MCPApproval struct {
-	ID        string    `json:"id"`
-	Client    string    `json:"client"`
-	Tool      string    `json:"tool"`
-	Message   string    `json:"message"`
-	CreatedAt time.Time `json:"created_at"`
-	answer    chan bool
+	ID     string `json:"id"`
+	Client string `json:"client"`
+	Tool   string `json:"tool"`
+	// Message is the whole question as text in the UI language; Fields are
+	// its parts, for a window that labels them itself.
+	Message   string                    `json:"message"`
+	Fields    []mcpserver.ApprovalField `json:"fields"`
+	CreatedAt time.Time                 `json:"created_at"`
+	// ExpiresIn is how many seconds the call still waits. Seconds and not a
+	// time: the phone's clock may differ from this machine's.
+	ExpiresIn int `json:"expires_in"`
+
+	deadline time.Time
+	answer   chan bool
+}
+
+// view is what leaves the backend, with the time left as of now.
+func (ap *MCPApproval) view() MCPApproval {
+	v := *ap
+	v.answer = nil
+	v.ExpiresIn = max(0, int(time.Until(ap.deadline).Round(time.Second).Seconds()))
+	return v
+}
+
+// mcpEndedApproval remembers why an approval is no longer waiting, so a late
+// answer can be told so.
+type mcpEndedApproval struct {
+	id  string
+	why error
 }
 
 // RequestApproval queues the call, tells the UI ("mcp:approval_request"),
-// and waits for ResolveMCPApproval or ctx's deadline (a refusal).
-func (b mcpBackend) RequestApproval(ctx context.Context, c mcpserver.Client, tool string, args json.RawMessage) (bool, error) {
+// and waits for ResolveMCPApproval or ctx's deadline.
+func (b mcpBackend) RequestApproval(ctx context.Context, c mcpserver.Client, r mcpserver.ApprovalRequest) (mcpserver.ApprovalAnswer, error) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return mcpserver.ApprovalRefused, errors.New("an approval needs a deadline")
+	}
 	ap := &MCPApproval{
 		ID:        remoteauth.GenerateDeviceID(),
 		Client:    c.Name,
-		Tool:      tool,
-		Message:   mcpserver.ApprovalMessage(c.Name, tool, args),
+		Tool:      r.Tool,
+		Message:   r.Message,
+		Fields:    r.Fields,
 		CreatedAt: time.Now(),
+		deadline:  deadline,
 		answer:    make(chan bool, 1),
 	}
 	b.a.mcpApprovalsMu.Lock()
@@ -155,21 +184,51 @@ func (b mcpBackend) RequestApproval(ctx context.Context, c mcpserver.Client, too
 	}
 	b.a.mcpApprovals[ap.ID] = ap
 	b.a.mcpApprovalsMu.Unlock()
-	defer func() {
-		b.a.mcpApprovalsMu.Lock()
-		delete(b.a.mcpApprovals, ap.ID)
-		b.a.mcpApprovalsMu.Unlock()
-	}()
 
-	if ev, err := json.Marshal(ap); err == nil {
+	// Without the text: events are logged, and a mail does not belong there.
+	if ev, err := json.Marshal(map[string]string{"id": ap.ID, "client": ap.Client, "tool": ap.Tool}); err == nil {
 		b.a.emitEvent("mcp:approval_request", string(ev))
 	}
-	select {
-	case ok := <-ap.answer:
-		return ok, nil
-	case <-ctx.Done():
-		return false, nil
+	answered := func(yes bool) (mcpserver.ApprovalAnswer, error) {
+		if yes {
+			return mcpserver.ApprovalGranted, nil
+		}
+		return mcpserver.ApprovalRefused, nil
 	}
+	select {
+	case yes := <-ap.answer:
+		return answered(yes)
+	case <-ctx.Done():
+		// Whoever takes the call off the list decides how it ended: a person
+		// told "approved" must not meet a call that has just expired.
+		if _, err := b.a.endMCPApproval(ap.ID, mcpserver.ErrApprovalExpired); err != nil {
+			return answered(<-ap.answer)
+		}
+		return mcpserver.ApprovalExpired, nil
+	}
+}
+
+// endMCPApproval takes a waiting call off the list. If it is not waiting any
+// more, the error says why.
+func (a *App) endMCPApproval(id string, why error) (*MCPApproval, error) {
+	a.mcpApprovalsMu.Lock()
+	defer a.mcpApprovalsMu.Unlock()
+	ap, ok := a.mcpApprovals[id]
+	if !ok {
+		for _, e := range a.mcpApprovalsEnded {
+			if e.id == id {
+				return nil, e.why
+			}
+		}
+		// Unknown after a restart: the agent that asked is gone too.
+		return nil, mcpserver.ErrApprovalExpired
+	}
+	delete(a.mcpApprovals, id)
+	a.mcpApprovalsEnded = append(a.mcpApprovalsEnded, mcpEndedApproval{id, why})
+	if extra := len(a.mcpApprovalsEnded) - 50; extra > 0 {
+		a.mcpApprovalsEnded = slices.Delete(a.mcpApprovalsEnded, 0, extra)
+	}
+	return ap, nil
 }
 
 // ListMCPApprovals returns the calls waiting for an answer, oldest first.
@@ -178,7 +237,7 @@ func (a *App) ListMCPApprovals() []MCPApproval {
 	defer a.mcpApprovalsMu.Unlock()
 	out := make([]MCPApproval, 0, len(a.mcpApprovals))
 	for _, ap := range a.mcpApprovals {
-		out = append(out, MCPApproval{ID: ap.ID, Client: ap.Client, Tool: ap.Tool, Message: ap.Message, CreatedAt: ap.CreatedAt})
+		out = append(out, ap.view())
 	}
 	slices.SortFunc(out, func(x, y MCPApproval) int { return x.CreatedAt.Compare(y.CreatedAt) })
 	return out
@@ -188,20 +247,32 @@ func (a *App) ListMCPApprovals() []MCPApproval {
 // import this package.
 func (a *App) MCPApprovalsJSON() any { return a.ListMCPApprovals() }
 
-// ResolveMCPApproval answers a waiting call.
+// ResolveMCPApproval answers a waiting call. The error is
+// mcpserver.ErrApprovalExpired or ErrApprovalAnswered when it no longer
+// waits: the answer had no effect, and the user has to be told.
 func (a *App) ResolveMCPApproval(id string, approve bool) error {
-	a.mcpApprovalsMu.Lock()
-	ap, ok := a.mcpApprovals[id]
-	a.mcpApprovalsMu.Unlock()
-	if !ok {
-		return fmt.Errorf("no pending MCP approval %q (answered already, or timed out)", id)
+	ap, err := a.endMCPApproval(id, mcpserver.ErrApprovalAnswered)
+	if err != nil {
+		return err
 	}
-	select {
-	case ap.answer <- approve:
-	default: // answered twice; the first answer stands
-	}
+	ap.answer <- approve // buffered, and only the one who ended it sends
 	return nil
 }
+
+func (b mcpBackend) MailAccount(id string) string {
+	for _, acct := range b.a.MailListAccounts() {
+		if acct.ID == id {
+			return acct.Email
+		}
+	}
+	return ""
+}
+
+func (b mcpBackend) ResolveChat(chat string) (string, string, error) {
+	return tools.FindWhatsAppChat(chat)
+}
+
+func (b mcpBackend) Localize(tr, en string) string { return b.a.t(tr, en) }
 
 // SkillPrompts offers the user's installed Memo skills as MCP prompts.
 func (b mcpBackend) SkillPrompts() []mcpserver.SkillPrompt {

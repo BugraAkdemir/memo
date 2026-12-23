@@ -258,14 +258,25 @@ func toolHandler(b Backend, c Client, name string) mcp.ToolHandler {
 			args = json.RawMessage(`{}`)
 		}
 		if needsApproval(name) {
-			ok, err := approve(ctx, b, c, req.Session, name, args)
+			question, clean, err := newApproval(b, c, name, args)
 			if err != nil {
-				return textResult(true, "could not ask the user for approval: %v", err), nil
+				return textResult(true, "%s was not run: %v", name, err), nil
 			}
-			if !ok {
+			answer, err := approve(ctx, b, c, req, question)
+			switch {
+			case err != nil:
+				return textResult(true, "could not ask the user for approval: %v", err), nil
+			case answer == ApprovalExpired:
+				return textResult(true, "Nobody answered the approval question within %d seconds, so nothing was sent or saved. "+
+					"This is not a refusal: ask the user to approve it (in your window or in Memo), then call %s again.",
+					int(approvalTimeout.Seconds()), name), nil
+			case answer != ApprovalGranted:
 				return textResult(true, "The user did not approve %s. Do not retry it unless the user asks again.", name), nil
 			}
-			ctx = withApproved(ctx)
+			if _, ok := mayUse(b, c, name); !ok {
+				return textResult(true, "%s", noLongerAllowed), nil
+			}
+			args, ctx = clean, withApproved(ctx)
 		}
 		out, err := b.CallTool(ctx, sessionID, name, args)
 		if err != nil {

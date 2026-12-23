@@ -35,7 +35,9 @@ type fakeBackend struct {
 	memAccess []MemoryAccess
 
 	approveAnswer bool
+	nobodyAnswers bool // RequestApproval waits until its time is up
 	approvalAsks  []string
+	lastAsk       ApprovalRequest
 	approvedCalls []bool // per CallTool: did ctx carry the approval?
 
 	// hold, when set, keeps every CallTool running until it is closed;
@@ -167,12 +169,37 @@ func (f *fakeBackend) Ask(_ context.Context, model, q string) (string, error) {
 	return "answer to " + q, nil
 }
 
-func (f *fakeBackend) RequestApproval(_ context.Context, c Client, tool string, args json.RawMessage) (bool, error) {
+func (f *fakeBackend) RequestApproval(ctx context.Context, c Client, r ApprovalRequest) (ApprovalAnswer, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.approvalAsks = append(f.approvalAsks, tool)
-	return f.approveAnswer, nil
+	f.approvalAsks = append(f.approvalAsks, r.Tool)
+	f.lastAsk = r
+	silent, yes := f.nobodyAnswers, f.approveAnswer
+	f.mu.Unlock()
+	switch {
+	case silent:
+		<-ctx.Done()
+		return ApprovalExpired, nil
+	case yes:
+		return ApprovalGranted, nil
+	}
+	return ApprovalRefused, nil
 }
+
+func (f *fakeBackend) MailAccount(id string) string {
+	if id == "acc1" {
+		return "me@example.com"
+	}
+	return ""
+}
+
+func (f *fakeBackend) ResolveChat(chat string) (string, string, error) {
+	if chat == "Ali" || chat == "905551234567@s.whatsapp.net" {
+		return "905551234567@s.whatsapp.net", "Ali Veli", nil
+	}
+	return "", "", fmt.Errorf("no WhatsApp chat matches %q", chat)
+}
+
+func (f *fakeBackend) Localize(tr, en string) string { return en }
 
 func (f *fakeBackend) SkillPrompts() []SkillPrompt {
 	return []SkillPrompt{

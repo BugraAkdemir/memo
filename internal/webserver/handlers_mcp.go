@@ -3,11 +3,13 @@ package webserver
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"memo/internal/config"
+	"memo/internal/mcpserver"
 )
 
 // mcpBridge is the optional slice of the app the MCP endpoints need
@@ -179,7 +181,8 @@ func (s *Server) handleMCPApprovals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"approvals": lister.MCPApprovalsJSON()})
 }
 
-// handleMCPApproval: POST /api/mcp/approvals/{id} {"approve": bool}.
+// handleMCPApproval: POST /api/mcp/approvals/{id} {"approve": bool}. 410 when
+// the call has expired, 409 when it was answered already.
 func (s *Server) handleMCPApproval(w http.ResponseWriter, r *http.Request) {
 	ab, ok := s.bridge.(mcpApprovalBridge)
 	if !ok {
@@ -199,7 +202,13 @@ func (s *Server) handleMCPApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	if err := ab.ResolveMCPApproval(id, body.Approve); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		// The answer had no effect; the app tells the person which of the
+		// two it was.
+		status := http.StatusGone // expired
+		if errors.Is(err, mcpserver.ErrApprovalAnswered) {
+			status = http.StatusConflict
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true})

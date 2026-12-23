@@ -268,9 +268,10 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST`/`GET`/`DELETE` | `/mcp` | MCP Streamable HTTP. Loopback and non-forwarded only; `Authorization: Bearer <client token>` on every request; 503 while the server is off |
 | `GET`/`PUT` | `/api/mcp/config` | `{enabled, clients, groups, url}` / `{enabled}`. Clients never include tokens or their hashes. PUT is admin-only |
 | `POST` | `/api/mcp/clients` | `{name, groups?, memory_scope?}` → `{client, token, url}`. The token is returned only here. Admin-only |
+| `PATCH` | `/api/mcp/clients/{id}` | `{groups?, memory_scope?}` → `{client}`. Same token; a removed right ends at once, also for a connected agent. Admin-only |
 | `DELETE` | `/api/mcp/clients/{id}` | Revoke a client; its token stops working at once. Admin-only |
-| `GET` | `/api/mcp/approvals` | Calls from the `actions` group waiting for the user (clients without elicitation). Admin-only |
-| `POST` | `/api/mcp/approvals/{id}` | `{approve}` — answer one waiting call. Unanswered calls are refused after 2 minutes. Admin-only |
+| `GET` | `/api/mcp/approvals` | Calls from the `actions` group waiting for the user (clients without elicitation): `{approvals: [{id, client, tool, message, fields: [{name, value, cut?}], created_at, expires_in}]}`; `fields` start with the recipient, `expires_in` is in seconds. Admin-only |
+| `POST` | `/api/mcp/approvals/{id}` | `{approve}` — answer one waiting call. A call waits 55 seconds. `410`: it has expired and nothing was sent; `409`: it was answered already. Admin-only |
 
 ### 🔑 Subscriptions & model selector
 | Method | Endpoint | Description |

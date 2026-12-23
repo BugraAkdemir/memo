@@ -59,19 +59,55 @@ class McpCreatedClient {
   );
 }
 
+/// One argument of a waiting call, in readable form ([name] is the tool's
+/// argument name: to, subject, body…). [cut] characters are missing from the
+/// end of [value].
+class McpApprovalField {
+  final String name;
+  final String value;
+  final int cut;
+
+  const McpApprovalField({required this.name, required this.value, this.cut = 0});
+
+  factory McpApprovalField.fromJson(Map<String, dynamic> j) => McpApprovalField(
+    name: j['name'] is String ? j['name'] as String : '',
+    value: j['value'] is String ? j['value'] as String : '',
+    cut: j['cut'] is num ? (j['cut'] as num).toInt() : 0,
+  );
+}
+
 /// An MCP call (actions group) waiting for the user's answer.
 class McpApproval {
   final String id;
   final String client;
   final String tool;
+
+  /// The whole question as text, for calls without [fields].
   final String message;
 
-  const McpApproval({required this.id, required this.client, required this.tool, required this.message});
+  /// The arguments, who the call goes to first.
+  final List<McpApprovalField> fields;
+
+  /// Seconds the call still waits, counted when the list was read.
+  final int? expiresIn;
+
+  const McpApproval({
+    required this.id,
+    required this.client,
+    required this.tool,
+    required this.message,
+    this.fields = const [],
+    this.expiresIn,
+  });
 
   factory McpApproval.fromJson(Map<String, dynamic> j) => McpApproval(
     id: j['id'] as String? ?? '',
     client: j['client'] as String? ?? '',
     tool: j['tool'] as String? ?? '',
     message: j['message'] as String? ?? '',
+    fields: j['fields'] is List
+        ? (j['fields'] as List).whereType<Map<String, dynamic>>().map(McpApprovalField.fromJson).toList()
+        : const [],
+    expiresIn: j['expires_in'] is num ? (j['expires_in'] as num).toInt() : null,
   );
 }

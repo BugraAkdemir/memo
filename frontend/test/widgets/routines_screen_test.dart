@@ -7,10 +7,13 @@ import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/routine_example.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
+import 'package:memo_flutter/providers/permissions_provider.dart';
+import 'package:memo_flutter/providers/settings_provider.dart';
 import 'package:memo_flutter/screens/app_shell.dart' show activeTabProvider, routinesTabIndex;
 import 'package:memo_flutter/screens/routines_screen.dart';
 import 'package:memo_flutter/widgets/notice_card.dart';
 import 'package:memo_flutter/widgets/routine_notice_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Api extends MemoApiClient {
   _Api() : super(baseUrl: 'http://fixture.invalid');
@@ -75,6 +78,14 @@ class _Api extends MemoApiClient {
   }
 }
 
+/// Who is signed in; nobody unless a test says so.
+late SharedPreferences _prefs;
+
+Future<void> _signIn(AccountPermissions may) async {
+  await _prefs.setString('memo_session_role', 'user');
+  await saveMyPermissions(_prefs, may);
+}
+
 class _Alert extends DesktopAlert {
   _Alert(super.ref);
   final raised = <String>[];
@@ -126,6 +137,7 @@ void main() {
         authGateProvider.overrideWith(
           (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
         ),
+        prefsProvider.overrideWithValue(_prefs),
       ],
     );
     addTearDown(container.dispose);
@@ -141,7 +153,11 @@ void main() {
     await tester.pump();
   }
 
-  setUp(() => api = _Api());
+  setUp(() async {
+    api = _Api();
+    SharedPreferences.setMockInitialValues({});
+    _prefs = await SharedPreferences.getInstance();
+  });
 
   Future<void> describe(WidgetTester tester, Map<String, dynamic> draft) async {
     api.draft = draft;
@@ -272,6 +288,73 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.updated!['prompt'], 'Shorter plan');
     expect(api.updated!['schedule'], {'time_of_day': '08:00', 'weekdays': [1, 2, 3, 4, 5, 6]});
+  });
+
+  /// A narrow window and large letters; what does not fit fails the test.
+  Future<void> onAPhone(WidgetTester tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.binding.setSurfaceSize(const Size(360, 1600));
+    await tester.pumpAndSettle();
+  }
+
+  // The backend refuses all of it: a routine runs as the agent.
+  testWidgets('without the Agent permission routines can be read and deleted', (tester) async {
+    await _signIn(const AccountPermissions(routines: true));
+    api.routines = [
+      _saved(more: {'last_generated_content': 'Two meetings today.'}),
+    ];
+    await mount(tester, const RoutinesScreen());
+    expect(
+      find.text(L10n.t('routines_needs_agent', {'perm': L10n.t('accounts_perm_agent')})),
+      findsOneWidget,
+    );
+    expect(find.byType(TextField), findsNothing);
+    for (final key in ['send', 'routines_run_now', 'edit', 'routines_examples']) {
+      expect(find.text(L10n.t(key)), findsNothing, reason: key);
+    }
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    await onAPhone(tester);
+
+    expect(find.text(L10n.t('delete')), findsOneWidget);
+    await tester.tap(find.textContaining(L10n.t('routines_last_result')));
+    await tester.pumpAndSettle();
+    expect(find.text('Two meetings today.'), findsOneWidget);
+  });
+
+  testWidgets('without the Agent permission and without routines nothing is offered', (tester) async {
+    await _signIn(const AccountPermissions(routines: true));
+    await mount(tester, const RoutinesScreen());
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text(routineExamples.first.title), findsNothing);
+  });
+
+  testWidgets('what a routine reads or writes needs its own permission', (tester) async {
+    await _signIn(const AccountPermissions(routines: true, agent: true));
+    api.routines = [
+      _saved(),
+      _saved(more: {'id': 'r2', 'delivery_whatsapp': true, 'whatsapp_target_jid': 'fam@g.us'}),
+      _saved(more: {'id': 'r3', 'context_source': {'type': 'insight'}}),
+    ];
+    await mount(tester, const RoutinesScreen());
+    expect(find.text(L10n.t('delete')), findsNWidgets(3));
+    expect(find.text(L10n.t('routines_run_now')), findsOneWidget);
+    expect(find.text(L10n.t('routines_run_and_send')), findsNothing);
+    for (final perm in ['accounts_perm_whatsapp', 'accounts_perm_memory']) {
+      expect(find.text(L10n.t('routines_needs_permission', {'perm': L10n.t(perm)})), findsOneWidget);
+    }
+    await onAPhone(tester);
+
+    // The ready-made one that looks into the memory is not offered either.
+    await tester.tap(find.text(L10n.t('routines_examples')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('routines_example_morning_desc')), findsOneWidget);
+    expect(find.text(L10n.t('routines_example_week_desc')), findsNothing);
+
+    await tester.tap(find.text(L10n.t('edit')));
+    await tester.pumpAndSettle();
+    expect(chip('Telegram'), findsOneWidget);
+    expect(chip('WhatsApp'), findsNothing);
   });
 
   testWidgets('a new result is open and seen when the screen is looked at', (tester) async {

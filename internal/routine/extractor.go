@@ -39,6 +39,9 @@ type Draft struct {
 	// NotConnected names the channels that were asked for but cannot be used
 	// ("whatsapp", "telegram").
 	NotConnected []string `json:"not_connected,omitempty"`
+
+	// Limits comes from the permissions of who creates it, see Limits.
+	Limits Limits `json:"-"`
 }
 
 // Extractor turns a free-text routine description into a Draft, mirroring

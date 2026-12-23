@@ -3847,6 +3847,10 @@ class L10n {
     'routines_notice_failed': 'Rutin çalışamadı: \${prompt}',
     'routines_read': 'Oku',
     'routines_open': 'Rutini aç',
+    'routines_needs_agent':
+        'Bu hesap rutinleri okuyabilir ve silebilir. Kurmak, değiştirmek ve çalıştırmak için şu izin de gerekir: \${perm}. Bunu yönetici verebilir.',
+    'routines_needs_permission':
+        'Değiştirmek ve çalıştırmak için bu hesaba şu izin de gerekir: \${perm}',
 
     // Agent tool display names
     'tool_read_file': 'Dosya Oku',
@@ -4043,7 +4047,7 @@ class L10n {
     'accounts_perm_calendar': 'Takvim',
     'accounts_perm_whatsapp': 'WhatsApp',
     'accounts_perm_telegram': 'Telegram',
-    'accounts_perm_routines': 'Rutinler',
+    'accounts_perm_routines': 'Rutinler (kurmak ve çalıştırmak için Agent izni de gerekir)',
     // In-app update
     'update_title': 'Güncelleme mevcut',
     'update_versions': 'Memo \${current} → \${latest}',
@@ -7958,6 +7962,10 @@ class L10n {
     'routines_notice_failed': 'A routine did not work: \${prompt}',
     'routines_read': 'Read',
     'routines_open': 'Open routine',
+    'routines_needs_agent':
+        'This account can read and delete routines. To create, change or run them it also needs this permission: \${perm}. An administrator can give it.',
+    'routines_needs_permission':
+        'To change or run it, this account also needs this permission: \${perm}',
 
     // Agent tool display names
     'tool_read_file': 'Read File',
@@ -8154,7 +8162,7 @@ class L10n {
     'accounts_perm_calendar': 'Calendar',
     'accounts_perm_whatsapp': 'WhatsApp',
     'accounts_perm_telegram': 'Telegram',
-    'accounts_perm_routines': 'Routines',
+    'accounts_perm_routines': 'Routines (creating and running them also needs Agent)',
     // In-app update
     'update_title': 'Update available',
     'update_versions': 'Memo \${current} → \${latest}',

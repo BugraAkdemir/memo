@@ -18,8 +18,8 @@ import (
 	"memo/internal/config"
 	"memo/internal/logx"
 	"memo/internal/routine"
-	"memo/internal/webserver"
 	"memo/internal/websearch"
+	"memo/internal/webserver"
 	"memo/internal/whatsapp"
 )
 
@@ -234,6 +234,7 @@ func (a *App) CreateRoutineFromDraft(originalText string, d routine.Draft, whats
 		WhatsAppTargetName: d.WhatsAppTargetName,
 		DeliveryTelegram:   d.DeliveryTelegram,
 		Language:           language,
+		Limits:             d.Limits,
 		Enabled:            true,
 	}
 	if err := r.Validate(); err != nil {
@@ -300,6 +301,15 @@ func (a *App) CreateRoutineFromChat(ctx context.Context, text string) (string, e
 		return "", fmt.Errorf(a.t("rutin ayrıştırılamadı: ", "could not parse routine: ")+"%w", err)
 	}
 
+	// A routine gives the account behind this chat no more than the chat does.
+	draft.Limits = routine.Limits{NoMemory: !tools.MemoryAllowed(ctx), NoMessages: !tools.CommunicationAllowed(ctx)}
+	if (draft.Limits.NoMessages && draft.ContextSourceType == string(routine.ContextWhatsApp)) ||
+		(draft.Limits.NoMemory && draft.ContextSourceType == string(routine.ContextInsight)) {
+		return "", errors.New(a.t(
+			"bu hesabın bunu okumaya izni yok. Rutin oluşturulmadı; kullanıcıya bunu söyle",
+			"this account is not allowed to read that. No routine was created; tell the user so"))
+	}
+
 	whatsAppTargetJID, deliveryWhatsApp, deliveryTelegram := a.resolveRoutineDeliveryTarget(ctx, draft.DeliveryWhatsApp, draft.DeliveryTelegram)
 	draft.DeliveryWhatsApp = deliveryWhatsApp
 	draft.DeliveryTelegram = deliveryTelegram
@@ -336,7 +346,13 @@ func (a *App) CreateRoutineFromChat(ctx context.Context, text string) (string, e
 // self-chat surface's forced one, never to pick what that channel's target
 // actually is (always the user's own connectedWhatsAppSelfChatJID /
 // linkedTelegramOwnerChatID, exactly like the no-source/normal-chat case).
+//
+// An account that cannot send messages from its chat gets no channel either:
+// its result is read in the app.
 func (a *App) resolveRoutineDeliveryTarget(ctx context.Context, draftWantsWhatsApp, draftWantsTelegram bool) (whatsAppTargetJID string, deliveryWhatsApp, deliveryTelegram bool) {
+	if !tools.CommunicationAllowed(ctx) {
+		return "", false, false
+	}
 	src, hasSource := selfChatSourceFromContext(ctx)
 
 	if hasSource && src.WhatsApp {
@@ -546,6 +562,7 @@ func (a *App) UpdateRoutine(r routine.Routine) (*routine.Routine, error) {
 	return a.routineStore.Modify(r.ID, func(cur *routine.Routine) {
 		restart := (r.Enabled && !cur.Enabled) || !r.Schedule.SameTimes(cur.Schedule)
 		r.CreatedAt, r.RunState = cur.CreatedAt, cur.RunState
+		r.Limits = r.Limits.Plus(cur.Limits) // an edit never gives it more rights
 		*cur = r
 		if restart {
 			cur.Restart(time.Now())
@@ -850,6 +867,12 @@ func (a *App) runAgentRoutine(ctx context.Context, r routine.Routine) (string, e
 	}
 
 	turnCtx := context.WithValue(withoutSkillCalls(ctx), routineTurnCtxKey{}, true)
+	if r.Limits.NoMemory {
+		turnCtx = tools.WithMemoryAccess(turnCtx, false)
+	}
+	if r.Limits.NoMessages {
+		turnCtx = tools.WithCommunicationAccess(turnCtx, false)
+	}
 	ch := a.sendMessageStreamCore(turnCtx, chatID, r.Prompt, true)
 
 	// If r.AutoApproveTools was true, SetAgentAutoPermission(true) above

@@ -6,6 +6,8 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../models/routine.dart';
 import '../providers/chat_provider.dart';
+import '../providers/permissions_provider.dart';
+import '../providers/settings_provider.dart' show prefsProvider;
 
 /// Everything about a routine a person can decide: what, when, on which days,
 /// which WhatsApp chat it reads and where the result goes. Used to confirm what
@@ -250,12 +252,14 @@ class _RoutineFormState extends ConsumerState<RoutineForm> {
             spacing: 8,
             runSpacing: 6,
             children: [
-              _channelChip(
-                label: 'WhatsApp',
-                connected: _channels.whatsApp,
-                selected: _whatsApp,
-                onSelected: (on) => setState(() => _whatsApp = on),
-              ),
+              // The backend refuses it to an account without that permission.
+              if (readMyPermissions(ref.read(prefsProvider)).whatsapp)
+                _channelChip(
+                  label: 'WhatsApp',
+                  connected: _channels.whatsApp,
+                  selected: _whatsApp,
+                  onSelected: (on) => setState(() => _whatsApp = on),
+                ),
               _channelChip(
                 label: 'Telegram',
                 connected: _channels.telegram,

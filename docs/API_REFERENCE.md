@@ -239,7 +239,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### ⏰ Routines
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET`/`POST` | `/api/routines` | List / create routines. Each carries `next_run`, `running`, the last result (`last_generated_content`, `last_generated_at`) and `last_error`, `next_attempt_at`, `missed_at` (routines permission also for reading). When creating, `draft.whatsapp_source_jid` is the chat that is read, `whatsapp_target_jid` the one the result is sent to |
+| `GET`/`POST` | `/api/routines` | List / create routines. Each carries `next_run`, `running`, the last result (`last_generated_content`, `last_generated_at`) and `last_error`, `next_attempt_at`, `missed_at` (routines permission also for reading). Creating, changing (`PUT`), `parse` and `run` also need the agent permission, the WhatsApp permission if the routine reads or writes a WhatsApp chat, and the memory permission if it reads the memory (`insight`). When creating, `draft.whatsapp_source_jid` is the chat that is read, `whatsapp_target_jid` the one the result is sent to |
 | `POST` | `/api/routines/parse` | Turn a plain-language description into a routine draft; `not_connected` names channels that were asked for but are not connected |
 | `GET` | `/api/routines/channels` | Where a result can go besides the app: `{whatsapp, whatsapp_self_jid, telegram}` |
 | `GET` | `/api/routines/notices` | The routines with news the person has not seen: `notice` is `ready` or `failed` |

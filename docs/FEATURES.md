@@ -343,7 +343,7 @@ Multiple AI models collaborate as a team:
 ### Routines (Scheduled Automations)
 - Describe a task and a schedule in plain language; Memo turns it into a routine that fires on schedule as a simple prompt or a full tool-using agent run.
 - **Create from chat, not just the Routines tab**: ask for a routine in plain language from a normal chat, or from the WhatsApp/Telegram self-chat assistant, and the `create_routine`/`list_routines`/`cancel_routine` agent tools handle it — no need to open the dedicated Routines screen.
-- A routine always has full agent + web-search tool access when it fires, regardless of how it was created — an earlier bug tied that access to a one-shot classification made at creation time, so it could silently "turn off" later; fixed to be unconditional.
+- A routine always has full agent + web-search tool access when it fires, regardless of how it was created — an earlier bug tied that access to a one-shot classification made at creation time, so it could silently "turn off" later; fixed to be unconditional. One written by an account with fewer permissions gets what a chat of that account gets.
 - **The result is always in the app**: the Routines screen shows the last result, when it runs next and, if something went wrong, why. A card tells you when a result is ready. WhatsApp and Telegram are optional extras.
 - **Ready-made routines**: morning plan, evening wrap-up and weekly review fill the form with one tap; change them before saving.
 - **You confirm before it is saved**: what it does, the time, the days, which WhatsApp chat it *reads* and where the result is *sent* are separate choices, and all of them can be edited later.

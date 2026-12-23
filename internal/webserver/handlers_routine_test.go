@@ -260,7 +260,7 @@ func TestHandleRoutinesSyncOffset_WrongMethod_Returns405(t *testing.T) {
 }
 
 func TestHandleRoutine_RunAndSeen(t *testing.T) {
-	bridge := &routineTestBridge{routines: map[string]routine.Routine{}}
+	bridge := &routineTestBridge{routines: map[string]routine.Routine{"r1": {ID: "r1"}}}
 	s := &Server{bridge: bridge}
 	post := func(method, path string) int {
 		w := httptest.NewRecorder()

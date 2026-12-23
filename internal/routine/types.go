@@ -141,6 +141,20 @@ type Channels struct {
 	Telegram        bool   `json:"telegram"`
 }
 
+// Limits is what the runs of a routine may not touch, because a chat of the
+// account that wrote it may not either: a run comes later, when nobody asks for
+// the account any more. The backend sets it, a client cannot take it away.
+// Empty for the owner, and for routines from before it existed.
+type Limits struct {
+	NoMemory   bool `json:"no_memory,omitempty"`
+	NoMessages bool `json:"no_messages,omitempty"` // mail, WhatsApp, Telegram, contacts
+}
+
+// Plus returns what l or o forbids.
+func (l Limits) Plus(o Limits) Limits {
+	return Limits{NoMemory: l.NoMemory || o.NoMemory, NoMessages: l.NoMessages || o.NoMessages}
+}
+
 // Routine is a single user-defined scheduled automation.
 type Routine struct {
 	ID              string   `json:"id"`
@@ -198,6 +212,8 @@ type Routine struct {
 	// user-facing text is intentional" note) — rather than requiring a
 	// migration.
 	Language string `json:"language,omitempty"`
+
+	Limits Limits `json:"limits,omitzero"`
 
 	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`

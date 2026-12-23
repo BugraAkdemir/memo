@@ -23,9 +23,9 @@ Memo doesn't just "call" Llama; it manages its lifecycle.
 When a user queries their memory:
 1. The query is embedded. If it's a compound, multi-topic question, it's also split into segments on conjunctions (`splitCompoundQuery`) — each segment is embedded and searched separately, so one topic doesn't get diluted into an averaged vector with the others.
 2. Vector search runs (`vec0`'s ANN index, or a Go-side sequential cosine-similarity scan as a fallback when `vec0` isn't available — not a parallel worker pool).
-3. FTS5 keyword search runs alongside it, words joined with `OR` (not `AND` — a natural-language question would otherwise never match any single row) and ranked by bm25.
+3. FTS5 keyword search runs alongside it, words joined with `OR` (not `AND` — a natural-language question would otherwise never match any single row) and ranked by bm25. Longer words also match by their beginning, so another ending ("kedim", "kedimin") still finds the row.
 4. The two result sets are merged via Reciprocal Rank Fusion (RRF), then re-weighted by each memory's `importance` field and filtered by `top_k`/`min_similarity` (a plain cosine, the same with and without sqlite-vec).
-5. Separately, every `source='explicit'` memory ("pinned fact" — set via `/remember` or automatic background detection) is added unconditionally, bypassing all of the above.
+5. Separately, the `source='explicit'` memories ("pinned facts": `/remember`, facts Memo learned) have places of their own in the prompt (`pinned_facts_per_turn`, 10). **All** of them are ranked against the message, by meaning and by shared words (words alone when no embedding model runs), and a few recent ones are always there.
 
 ## 5. E2E Sync Strategy
 1. Collect the SQLite database and all `.json` files.

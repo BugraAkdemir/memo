@@ -91,6 +91,29 @@ func Words(s string) []string {
 	})
 }
 
+// SameWord reports whether two folded words are one word with different
+// endings: Turkish hangs "my", "of" and "in" on the word itself ("kedim",
+// "kedimin", "köpek" and "köpeğim"), English an "s". They must share their
+// beginning, at least four letters of it, and all of the shorter word but one
+// letter. Numbers and shorter words only match themselves.
+func SameWord(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if a == "" || b == "" || a[0] != b[0] {
+		return false
+	}
+	x, y := []rune(a), []rune(b)
+	n := 0
+	for n < len(x) && n < len(y) && x[n] == y[n] {
+		if !unicode.IsLetter(x[n]) {
+			return false
+		}
+		n++
+	}
+	return n >= 4 && n >= min(len(x), len(y))-1
+}
+
 // HasWords reports whether every word of need is a whole word of text.
 func HasWords(text string, need []string) bool {
 	if len(need) == 0 {

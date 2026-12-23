@@ -657,7 +657,7 @@ func (a *App) retrieveMemory(ctx context.Context, sc memory.Scope, query string)
 		}
 	}
 
-	// Pinned facts (explicit saves, importance=5) are merged in unconditionally
+	// Pinned facts (explicit saves, importance=5) have a share of their own
 	// — never subject to RetrieveContext's topK/similarity ranking — so a core
 	// personal fact can't be crowded out by routine conversational noise. Uses
 	// its own timeout rather than reusing rctx: RetrieveContext can itself
@@ -665,11 +665,11 @@ func (a *App) retrieveMemory(ctx context.Context, sc memory.Scope, query string)
 	// decomposition, which would otherwise leave GetPinnedFacts almost no
 	// time and silently break the "unconditional" guarantee under load.
 	pinCtx, pinCancel := context.WithTimeout(ctx, 5*time.Second)
-	pinQuery := query
+	rankPinned := a.store.GetPinnedFactsRanked
 	if err != nil {
-		pinQuery = ""
+		rankPinned = a.store.GetPinnedFactsByWords // don't wait for the same outage twice
 	}
-	pinned, pinErr := a.store.GetPinnedFactsRanked(pinCtx, sc, pinQuery, a.cfg.Memory.PinnedFactsPerTurn)
+	pinned, pinErr := rankPinned(pinCtx, sc, query, a.cfg.Memory.PinnedFactsPerTurn)
 	pinCancel()
 	if pinErr != nil {
 		logx.Printf("MEMORY: GetPinnedFactsRanked: %v", pinErr)
@@ -757,8 +757,8 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 }
 
 // DebugMemorySearch searches memory WITHOUT similarity filter — for
-// debugging. Also merges in pinned facts (source='explicit'/importance=5,
-// see GetPinnedFacts) the same way retrieveMemory does for the real chat
+// debugging. Also merges in the pinned facts that fit it best
+// (GetPinnedFactsRanked) the same way retrieveMemory does for the real chat
 // path — otherwise this panel mislabels a pinned fact as a plain "Vektör"/
 // "FTS" match whenever it also happens to score well on the hybrid search
 // below, giving no visibility into which results are actually guaranteed to
@@ -773,9 +773,9 @@ func (a *App) DebugMemorySearch(query string) []memory.MemoryResult {
 	defer cancel()
 	results := a.store.DebugSearch(ctx, query, 10)
 
-	pinned, err := a.store.GetPinnedFacts(ctx, memory.AllProjects)
+	pinned, err := a.store.GetPinnedFactsRanked(ctx, memory.AllProjects, query, 10)
 	if err != nil {
-		logx.Printf("MEMORY: DebugMemorySearch GetPinnedFacts: %v", err)
+		logx.Printf("MEMORY: DebugMemorySearch pinned facts: %v", err)
 		return results
 	}
 	seen := make(map[string]struct{}, len(pinned))

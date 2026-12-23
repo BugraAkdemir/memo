@@ -76,6 +76,14 @@ func (s *Store) scopeClause(sc Scope, col string) (string, []any) {
 	return " AND " + col + " = ?", []any{sc.projectID}
 }
 
+// projectCol is the project id as a column of a SELECT on memories.
+func (s *Store) projectCol() string {
+	if s.hasProjectID {
+		return "project_id"
+	}
+	return "''"
+}
+
 // generalOnlySQL confines background maintenance (merge, dream) to the general
 // pool so it can never blend two projects' memories into one row.
 func (s *Store) generalOnlySQL() string {

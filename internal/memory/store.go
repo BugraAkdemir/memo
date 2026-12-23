@@ -607,17 +607,45 @@ const chunkOverlapTokens = 50
 // is worded differently each time.
 const duplicateInteractionSimilarity = 0.84
 
-// capForEmbedding returns text truncated to a single safe-sized piece for
-// one s.embed call, reusing splitLongWord's conservative byte-per-token
-// margin (see BUG-H3). For callers that need one bounded string rather than
-// chunkText's full multi-chunk split: saveChunk's embedText still has the
-// full assistant reply appended unconditionally with no size bound of its
-// own (chunkText only ever chunks the user's side), and RetrieveContext
-// embeds the raw query/expanded-query/compound-segment text directly with
-// no chunking at all — both were left able to overflow the embedding
-// server's batch-size limit even after chunkText itself was fixed.
+// capForEmbedding returns the beginning of text that is safe for one s.embed
+// call: the embedding server refuses more than 512 tokens (BUG-H3). Text
+// within maxTokens by the usual estimate goes whole. From longer text it takes
+// words while they fit into one and a half times that, counting two bytes a
+// token, which is on the safe side for Turkish too. A word nobody would write
+// (base64, a hash, a language without spaces) can cost a token per byte and is
+// counted, and cut, that way.
 func capForEmbedding(text string, maxTokens int) string {
-	return splitLongWord(text, maxTokens)[0]
+	if truncate.EstimateTokens(text) <= maxTokens {
+		return text
+	}
+	budget := maxTokens * 3 / 2
+	end := 0
+	for {
+		i := strings.IndexFunc(text[end:], func(r rune) bool { return !unicode.IsSpace(r) })
+		if i < 0 {
+			return text[:end]
+		}
+		from, to := end+i, len(text)
+		if j := strings.IndexFunc(text[from:], unicode.IsSpace); j >= 0 {
+			to = from + j
+		}
+		cost := (to-from)/2 + 1
+		if to-from > 30 {
+			cost = to - from
+		}
+		if cost > budget {
+			if to-from <= 30 {
+				return text[:end]
+			}
+			cut := from + budget
+			for cut > from && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+			return text[:cut]
+		}
+		budget -= cost
+		end = to
+	}
 }
 
 func (s *Store) SaveInteraction(ctx context.Context, sc Scope, userMsg, assistantMsg string) error {
@@ -801,17 +829,44 @@ func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float3
 // supplement silently contributes zero candidates to the hybrid RRF merge.
 // OR makes each word an independent candidate match instead, which is what a
 // keyword-recall pass over a multi-topic question needs.
+//
+// Longer words also match by their beginning (ftsStem), because Turkish writes
+// "my cat's" as one word: "kedimin" must find what was said about "kedim".
 func escapeFTSQuery(q string) string {
 	words := strings.Fields(q)
 	if len(words) == 0 {
 		return q
 	}
-	parts := make([]string, len(words))
-	for i, w := range words {
-		w = strings.ReplaceAll(w, `"`, `""`)
-		parts[i] = `"` + w + `"`
+	parts := make([]string, 0, len(words))
+	for _, w := range words {
+		parts = append(parts, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+		if stem := ftsStem(w); stem != "" {
+			parts = append(parts, `"`+stem+`"*`)
+		}
 	}
 	return strings.Join(parts, " OR ")
+}
+
+// ftsStem is the part of a word that stays when its ending changes: all but
+// the last two letters, at least four and at most six. "" for words of fewer
+// than five letters and for anything that is not a plain word.
+func ftsStem(w string) string {
+	letters := []rune(strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+	if len(letters) < 5 {
+		return ""
+	}
+	for _, r := range letters {
+		if !unicode.IsLetter(r) {
+			return ""
+		}
+	}
+	n := min(max(len(letters)-2, 4), 6)
+	for i := 4; i < n; i++ {
+		if letters[i] == 'ğ' || letters[i] == 'Ğ' {
+			n = i // "köpeğimin" and "köpek" only share "köpe"
+		}
+	}
+	return string(letters[:n])
 }
 
 func (s *Store) ftsSearch(ctx context.Context, query string, topK int, sc Scope) ([]MemoryResult, error) {
@@ -1460,212 +1515,206 @@ func (s *Store) goSearch(ctx context.Context, queryEmbedding []float32, topK int
 	return results, nil
 }
 
-// pinnedFactsLimit bounds how many explicit facts GetPinnedFacts returns.
-// Pinned facts are injected into every system prompt in full, unconditionally
-// — unlike RAG results they are never trimmed by relevance — so this cap is
-// what keeps prompt size bounded as the set grows over weeks of use.
-//
-// Raised from 50 to 75 (2026-07-21): the general consolidation pass
-// (FindMergeCandidates) deliberately excludes source='explicit' rows (see its
-// doc comment — merging two pinned facts together used to silently un-pin the
-// result), so contrary to what this comment previously claimed, nothing was
-// actually shrinking the pinned set over time; the cap was a bare
-// most-recent-75-win truncation with no size-limiting mechanism behind it at
-// all. FindPinnedMergeCandidates/runPinnedConsolidation (below) now cover
-// that gap directly, so the higher cap has some real backing — but the two
-// changes both help independently: the higher number buys more headroom even
-// with duplicates, and dedup slows how fast that headroom fills.
-//
-// BuildSystemPrompt (internal/identity) separately caps the *entire* memory
-// block (pinned + RAG results combined) at ~16K tokens regardless of this
-// constant, so raising it cannot blow past the model's actual context window
-// on its own — worst case, more of that existing budget goes to pinned facts
-// and less to RAG results, since pinned facts are prepended first.
+// pinnedFactsLimit bounds the pinned facts of one prompt when the caller sets
+// no limit of its own (config.Memory.PinnedFactsPerTurn does), and how many
+// facts the duplicate passes look at. It is never a limit on which facts can
+// be found: ranking always sees all of them.
 const pinnedFactsLimit = 75
 
-// GetPinnedFacts returns explicit (importance=5, source="explicit") memories,
-// most recent first. Callers are expected to inject the full result into
-// every system prompt unconditionally, bypassing RetrieveContext's RAG
-// ranking entirely — a core personal fact must not depend on winning a
-// similarity contest against routine conversational noise (see AGENTS.md's
-// Known Pitfalls, Memory / Vector Store section, 2026-07-15 entries, for the
-// bug class this exists to sidestep).
+// pinnedCoreShare: at most one in this many facts of a prompt is there only
+// because it is recent, the rest because it fits what was asked.
+const pinnedCoreShare = 3
+
+// GetPinnedFacts returns every explicit (importance=5, source="explicit")
+// memory, most recent first: the whole of what Memo knows, for screens and
+// duplicate checks. A prompt gets GetPinnedFactsRanked's selection.
 func (s *Store) GetPinnedFacts(ctx context.Context, sc Scope) ([]MemoryResult, error) {
+	facts, err := s.pinnedRows(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	var out []MemoryResult
+	for _, f := range facts {
+		f.r.Similarity = 1.0
+		out = append(out, f.r)
+	}
+	return out, nil
+}
+
+type pinnedRow struct {
+	r   MemoryResult
+	vec []float32
+}
+
+func (s *Store) pinnedRows(ctx context.Context, sc Scope) ([]pinnedRow, error) {
 	if s.scopeUnavailable(sc) {
 		return nil, nil
 	}
 	scopeSQL, scopeArgs := s.scopeClause(sc, "project_id")
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT uuid, content, timestamp, user_msg, assist_msg,
-		       importance, source, tags, session_id, retrieve_count
+		       importance, source, tags, session_id, retrieve_count, `+s.projectCol()+`, embedding
 		FROM memories
 		WHERE source = 'explicit' AND importance = 5 AND pending_deletion = 0`+scopeSQL+`
-		ORDER BY timestamp DESC
-		LIMIT ?
-	`, append(scopeArgs, pinnedFactsLimit)...)
+		ORDER BY timestamp DESC, id DESC`, scopeArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("memory.GetPinnedFacts: %w", err)
+		return nil, fmt.Errorf("memory.pinnedRows: %w", err)
 	}
 	defer rows.Close()
-
-	var out []MemoryResult
+	var out []pinnedRow
 	for rows.Next() {
-		var r MemoryResult
-		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.UserMsg, &r.AssistMsg,
-			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount); err != nil {
+		var f pinnedRow
+		var blob []byte
+		if err := rows.Scan(&f.r.ID, &f.r.Content, &f.r.Timestamp, &f.r.UserMsg, &f.r.AssistMsg,
+			&f.r.Importance, &f.r.Source, &f.r.Tags, &f.r.SessionID, &f.r.RetrieveCount, &f.r.ProjectID, &blob); err != nil {
 			continue
 		}
-		r.MatchType = "pinned"
-		r.Similarity = 1.0
-		out = append(out, r)
+		f.r.MatchType = "pinned"
+		f.vec = blobToFloats(blob)
+		out = append(out, f)
 	}
 	return out, rows.Err()
 }
 
-// GetPinnedFactsRanked returns at most `limit` pinned facts, chosen by
-// relevance to `query` rather than dumping the whole set. Pinned facts were
-// injected into every prompt unconditionally (up to pinnedFactsLimit=75,
-// most-recent-first, no query involved) — the single biggest reason
-// retrieval returned a near-identical large set every turn regardless of
-// what was asked. This scores each candidate by cosine similarity to the
-// query embedding, always keeps a small most-recent core (so a fact the
-// user just pinned still surfaces on an unrelated next turn), and returns
-// the union, score-sorted, capped at `limit`, with near-duplicate facts
-// collapsed. Similarity on each result is the real cosine, not a hardcoded
-// 1.0, so the formatted prompt shows an honest relevance figure.
+// GetPinnedFactsRanked returns at most `limit` pinned facts, the ones that fit
+// `query` best out of all of them: by meaning (cosine to the query), helped by
+// the words they share with it, because an exact name must win even when the
+// embedding model is weak in the person's language. A few of the most recent
+// ones are always there, so that a fact just pinned still counts on an
+// unrelated next turn. Near-duplicates are collapsed. Similarity is the plain
+// cosine, or the share of matching words where there is no vector.
 //
-// limit <= 0 falls back to GetPinnedFacts (whole set). An embedding failure
-// falls back to most-recent-`limit` — pinned facts are important enough
-// that "recent ones" beats "none".
+// limit <= 0 means pinnedFactsLimit. When the query cannot be embedded, words
+// alone decide.
 func (s *Store) GetPinnedFactsRanked(ctx context.Context, sc Scope, query string, limit int) ([]MemoryResult, error) {
+	return s.rankPinned(ctx, sc, query, limit, true)
+}
+
+// GetPinnedFactsByWords is GetPinnedFactsRanked without the embedding model,
+// for a caller that already knows it does not answer.
+func (s *Store) GetPinnedFactsByWords(ctx context.Context, sc Scope, query string, limit int) ([]MemoryResult, error) {
+	return s.rankPinned(ctx, sc, query, limit, false)
+}
+
+func (s *Store) rankPinned(ctx context.Context, sc Scope, query string, limit int, useEmbedding bool) ([]MemoryResult, error) {
 	if limit <= 0 {
-		return s.GetPinnedFacts(ctx, sc)
+		limit = pinnedFactsLimit
 	}
-	if s.scopeUnavailable(sc) {
-		return nil, nil
-	}
-
-	scopeSQL, scopeArgs := s.scopeClause(sc, "project_id")
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT uuid, content, timestamp, user_msg, assist_msg,
-		       importance, source, tags, session_id, retrieve_count, embedding
-		FROM memories
-		WHERE source = 'explicit' AND importance = 5 AND pending_deletion = 0`+scopeSQL+`
-		ORDER BY timestamp DESC
-		LIMIT ?
-	`, append(scopeArgs, pinnedFactsLimit)...)
-	if err != nil {
-		return nil, fmt.Errorf("memory.GetPinnedFactsRanked: %w", err)
-	}
-	defer rows.Close()
-
-	type cand struct {
-		r   MemoryResult
-		vec []float32
-	}
-	var cands []cand
-	for rows.Next() {
-		var r MemoryResult
-		var blob []byte
-		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.UserMsg, &r.AssistMsg,
-			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount, &blob); err != nil {
-			continue
-		}
-		r.MatchType = "pinned"
-		cands = append(cands, cand{r: r, vec: blobToFloats(blob)})
-	}
-	if err := rows.Err(); err != nil {
+	facts, err := s.pinnedRows(ctx, sc)
+	if err != nil || len(facts) == 0 {
 		return nil, err
-	}
-	if len(cands) == 0 {
-		return nil, nil
-	}
-
-	// cands is already most-recent-first from the ORDER BY.
-	coreN := 3
-	if coreN > limit {
-		coreN = limit
-	}
-	// Clamp to what we actually have — otherwise a user with only 1-2 pinned
-	// facts indexes past cands below (the `len(cands) == 0` guard above only
-	// covers the empty case). The embErr fallback path is already bounded
-	// this way.
-	if coreN > len(cands) {
-		coreN = len(cands)
 	}
 
 	var queryEmb []float32
-	var embErr error
-	// An empty query requests the recent-facts fallback directly. The caller
-	// already knows embeddings are down; don't wait for the same outage twice.
-	if strings.TrimSpace(query) != "" {
-		queryEmb, embErr = s.embed(ctx, capForEmbedding(query, chunkMaxTokens))
-	}
-	if embErr != nil || len(queryEmb) != s.dim {
-		logx.Printf("MEMORY: GetPinnedFactsRanked embed failed (%v), falling back to most-recent-%d", embErr, limit)
-		out := make([]MemoryResult, 0, limit)
-		for i := 0; i < len(cands) && i < limit; i++ {
-			c := cands[i].r
-			c.Similarity = 1.0
-			out = append(out, c)
+	if useEmbedding && strings.TrimSpace(query) != "" {
+		if queryEmb, err = s.embedChecked(ctx, query); err != nil {
+			logx.Printf("MEMORY: ranking pinned facts by words: %v", err)
+			queryEmb = nil
 		}
-		return out, nil
 	}
 	qNorm := vectorNorm(queryEmb)
-	for i := range cands {
-		if len(cands[i].vec) == s.dim {
-			cands[i].r.Similarity = cosineSimilarityFast(queryEmb, qNorm, cands[i].vec, vectorNorm(cands[i].vec))
-		} else {
-			cands[i].r.Similarity = 0
+	texts := make([]string, len(facts))
+	for i := range facts {
+		texts[i] = facts[i].r.Content
+	}
+	words := wordMatch(query, texts)
+
+	type scored struct {
+		r     MemoryResult
+		score float32
+	}
+	ranked := make([]scored, len(facts))
+	for i, f := range facts {
+		f.r.Similarity = words[i]
+		score := words[i]
+		if len(queryEmb) > 0 && len(f.vec) == len(queryEmb) {
+			f.r.Similarity = cosineSimilarityFast(queryEmb, qNorm, f.vec, vectorNorm(f.vec))
+			score = f.r.Similarity + words[i]/2
 		}
+		ranked[i] = scored{f.r, score}
 	}
 
-	picked := make([]MemoryResult, 0, limit)
+	picked := make([]scored, 0, min(limit, len(ranked)))
 	inPicked := make(map[string]struct{}, limit)
-	add := func(m MemoryResult) bool {
-		if len(picked) >= limit {
-			return false
-		}
-		if _, dup := inPicked[m.ID]; dup {
-			return true
+	add := func(m scored) {
+		if _, dup := inPicked[m.r.ID]; dup {
+			return
 		}
 		for _, p := range picked {
-			if NearDuplicateContent(p.Content, m.Content) {
-				return true // collapse near-identical pinned facts
+			if NearDuplicateContent(p.r.Content, m.r.Content) {
+				return // collapse near-identical pinned facts
 			}
 		}
 		picked = append(picked, m)
-		inPicked[m.ID] = struct{}{}
-		return true
+		inPicked[m.r.ID] = struct{}{}
 	}
 
-	// Always-on recent core first, then fill by score.
-	for i := 0; i < coreN; i++ {
-		add(cands[i].r)
-	}
-	byScore := make([]MemoryResult, len(cands))
-	for i := range cands {
-		byScore[i] = cands[i].r
-	}
-	sort.Slice(byScore, func(i, j int) bool {
-		if byScore[i].Similarity != byScore[j].Similarity {
-			return byScore[i].Similarity > byScore[j].Similarity
-		}
-		return byScore[i].ID < byScore[j].ID
-	})
-	for _, m := range byScore {
-		if !add(m) {
+	// ranked is still most recent first. In a plain chat the recent ones come
+	// from the general pool: a project's newest notes are not news there.
+	core := min(3, limit/pinnedCoreShare)
+	for _, m := range ranked {
+		if core == 0 {
 			break
 		}
+		if sc.all && m.r.ProjectID != "" {
+			continue
+		}
+		add(m)
+		core--
+	}
+	// Equal scores (nothing matched at all) stay in order of recency.
+	byScore := slices.Clone(ranked)
+	sort.SliceStable(byScore, func(i, j int) bool { return byScore[i].score > byScore[j].score })
+	for _, m := range byScore {
+		if len(picked) >= limit {
+			break
+		}
+		add(m)
 	}
 
-	sort.Slice(picked, func(i, j int) bool {
-		if picked[i].Similarity != picked[j].Similarity {
-			return picked[i].Similarity > picked[j].Similarity
+	sort.SliceStable(picked, func(i, j int) bool { return picked[i].score > picked[j].score })
+	out := make([]MemoryResult, len(picked))
+	for i, p := range picked {
+		out[i] = p.r
+	}
+	return out, nil
+}
+
+// wordMatch says how well each text fits query by the words they share, 0 to
+// 1. Endings do not matter (memcmd.SameWord), and a word that many of the
+// texts have ("user", "the") counts for little.
+func wordMatch(query string, texts []string) []float32 {
+	out := make([]float32, len(texts))
+	need := memcmd.Words(query)
+	slices.Sort(need)
+	need = slices.Compact(need)
+	if len(need) > 64 {
+		need = need[:64] // a pasted page; its meaning is what the vector is for
+	}
+	have := make([][]string, len(texts))
+	for i, t := range texts {
+		have[i] = memcmd.Words(t)
+	}
+	total := 0.0
+	for _, w := range need {
+		var hits []int
+		for i := range have {
+			if slices.ContainsFunc(have[i], func(x string) bool { return memcmd.SameWord(w, x) }) {
+				hits = append(hits, i)
+			}
 		}
-		return picked[i].ID < picked[j].ID
-	})
-	return picked, nil
+		weight := math.Log(1 + float64(len(texts))/float64(max(len(hits), 1)))
+		total += weight
+		for _, i := range hits {
+			out[i] += float32(weight)
+		}
+	}
+	if total > 0 {
+		for i := range out {
+			out[i] /= float32(total)
+		}
+	}
+	return out
 }
 
 // NearDuplicateContent reports whether two memory contents are near-identical
@@ -1798,8 +1847,12 @@ func (s *Store) incrementRetrieveCounts(ids []string) {
 func (s *Store) DebugSearch(ctx context.Context, query string, topK int) []MemoryResult {
 	results, err := s.RetrieveContext(ctx, AllProjects, query, topK, 0)
 	if err != nil {
-		logx.Printf("DEBUG SEARCH ERROR: %v", err)
-		return nil
+		logx.Printf("DEBUG SEARCH: %v — searching by words", err)
+		results, err = s.RetrieveLexicalContext(ctx, AllProjects, query, topK)
+		if err != nil {
+			logx.Printf("DEBUG SEARCH ERROR: %v", err)
+			return nil
+		}
 	}
 	return results
 }
@@ -2221,18 +2274,16 @@ func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUU
 
 	// Without an embedding the fact is still saved — the same choice
 	// saveMergedAs makes. An explicit memory is a pinned fact, and pinned
-	// facts reach every turn through GetPinnedFactsRanked, which already
-	// falls back to recency when it can't embed; keyword (FTS) search finds
+	// facts reach a turn through GetPinnedFactsRanked, which goes by the
+	// words when it can't embed; keyword (FTS) search finds
 	// it too. Refusing the save instead (what this did) meant a user with
 	// only cloud providers and no local embedding model could not save a
 	// single "remember this" — the request failed with a raw
 	// "connection refused" to a local server they never set up (found live).
 	var embedding []float32
 	var embedBlob []byte
-	if emb, err := s.embed(ctx, content); err != nil {
-		logx.Printf("MEMORY: SaveExplicit embed failed (uuid=%s): %v — saved without a vector (pinned-fact recency and keyword search still find it)", uuid, err)
-	} else if len(emb) != s.dim {
-		logx.Printf("MEMORY: SaveExplicit embed dimension mismatch (uuid=%s): got %d, want %d — saved without a vector", uuid, len(emb), s.dim)
+	if emb, err := s.embedChecked(ctx, content); err != nil {
+		logx.Printf("MEMORY: SaveExplicit (uuid=%s): %v — saved without a vector (word and keyword search still find it)", uuid, err)
 	} else {
 		embedding = emb
 		embedBlob = floatsToBlob(emb)
@@ -2338,7 +2389,7 @@ func (s *Store) ListConversationMemories(ctx context.Context, limit, offset int)
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT uuid, content, timestamp, user_msg, assist_msg,
-		       importance, source, tags, session_id, retrieve_count,
+		       importance, source, tags, session_id, retrieve_count, `+s.projectCol()+`,
 		       COUNT(*) OVER() AS total
 		FROM memories
 		WHERE source != 'explicit' AND pending_deletion = 0
@@ -2355,7 +2406,7 @@ func (s *Store) ListConversationMemories(ctx context.Context, limit, offset int)
 	for rows.Next() {
 		var r MemoryResult
 		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.UserMsg, &r.AssistMsg,
-			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount, &total); err != nil {
+			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount, &r.ProjectID, &total); err != nil {
 			continue
 		}
 		r.MatchType = "conversation"
@@ -2453,8 +2504,7 @@ const (
 
 	// dreamThreshold gates runDream: below this many facts written by Memo
 	// itself, there is nothing worth tidying yet. Deliberately well under
-	// pinnedFactsLimit (75) so Dream kicks in with headroom to spare, rather
-	// than only once the set is already at its cap.
+	// pinnedFactsLimit (75), the most Dream looks at in one pass.
 	dreamThreshold = 40
 )
 
@@ -2487,9 +2537,8 @@ func (s *Store) FindMergeCandidates(ctx context.Context, limit int) ([]MergeCand
 // FindPinnedMergeCandidates is FindMergeCandidates' counterpart for the
 // pinned-facts pool (source='explicit', importance=5) — the set
 // FindMergeCandidates itself deliberately excludes. Its sample size is
-// pinnedFactsLimit itself rather than consolidateSampleSize: the pinned pool
-// is already capped that small, so scanning all of it is cheap, and there is
-// no reason to look at only a fraction of a set this size. Results must be
+// pinnedFactsLimit rather than consolidateSampleSize: new duplicates are among
+// the most recent facts, and this pass runs every day. Results must be
 // saved via savePinnedMerged, not saveMerged, or the merge would silently
 // un-pin the fact (the exact bug this split was built to keep impossible).
 // Only facts Memo wrote itself are eligible (machineMade): what a person
@@ -2672,9 +2721,8 @@ func (s *Store) runConsolidation(ctx context.Context, fn ConsolidationFunc) {
 // runPinnedConsolidation is runConsolidation's counterpart for the pinned
 // facts pool — dedups near-duplicate pinned facts (e.g. auto-extraction
 // pinning the same durable fact twice, worded differently, on separate
-// occasions) while keeping the merge result pinned, so pinnedFactsLimit's
-// recency cap has fewer near-duplicates competing for its slots over weeks
-// of use. See pinnedFactsLimit's doc comment for the gap this closes.
+// occasions) while keeping the merge result pinned, so near-duplicates do not
+// compete for the few places a prompt has.
 func (s *Store) runPinnedConsolidation(ctx context.Context, fn ConsolidationFunc) {
 	s.runConsolidationWith(ctx, fn, s.FindPinnedMergeCandidates, s.savePinnedMerged, pinnedConsolidateMaxPairs, "pinned consolidation")
 }

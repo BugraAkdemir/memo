@@ -22,9 +22,9 @@ Memo sadece Llama'yı "çağırmaz"; onun yaşam döngüsünü yönetir.
 Bir kullanıcı hafızasını sorguladığında:
 1. Sorgu vektörleştirilir (embedded). Çok-konulu bir soruysa (`splitCompoundQuery`) bağlaçlara göre segmentlere bölünür, her segment ayrı ayrı embed edilip aranır.
 2. Vektör araması çalışır (`vec0`'ın ANN indeksi, ya da `vec0` yoksa Go tarafında sıralı bir cosine-similarity taraması — paralel bir worker havuzu değil).
-3. FTS5 anahtar kelime araması eşzamanlı çalışır (kelimeler `OR` ile birleştirilir, `AND` değil — doğal dil bir soru aksi halde hiçbir satırla eşleşmezdi), bm25 ile sıralanır.
+3. FTS5 anahtar kelime araması eşzamanlı çalışır (kelimeler `OR` ile birleştirilir, `AND` değil — doğal dil bir soru aksi halde hiçbir satırla eşleşmezdi), bm25 ile sıralanır. Uzun kelimeler başlangıçlarıyla da eşleşir; ek değişse de ("kedim", "kedimin") satır bulunur.
 4. İki sonuç kümesi Reciprocal Rank Fusion (RRF) ile birleştirilir, `importance` alanına göre yeniden ağırlıklandırılır, `top_k`/`min_similarity` (sqlite-vec olsun olmasın aynı, düz kosinüs) ile filtrelenir.
-5. Ayrıca, her `source='explicit'` hafıza kaydı ("sabitlenmiş gerçek" — `/remember` ile veya otomatik arka plan tespitiyle kaydedilir) yukarıdakinin tamamını atlayarak koşulsuz eklenir. Sabitlenmiş havuz 75 kayıtla sınırlı (önceden 50), kendi içinde ayrı bir consolidation geçişiyle dedup ediliyor.
+5. Ayrıca `source='explicit'` hafıza kayıtlarının ("sabitlenmiş bilgiler": `/remember`, Memo'nun öğrendikleri) istemde kendi yerleri var (`pinned_facts_per_turn`, 10). **Hepsi** mesaja göre sıralanır, anlamca ve ortak kelimelere göre (gömme modeli çalışmıyorsa yalnız kelimelere göre); en yeni birkaçı her zaman oradadır.
 
 ## 5. E2E Senkronizasyon Stratejisi
 1. SQLite veritabanını ve tüm `.json` dosyalarını topla.

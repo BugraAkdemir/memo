@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"memo/internal/logx"
+	"memo/internal/truncate"
 )
 
 // A memory is saved whether or not the embedding model answers: with its text
@@ -55,9 +56,11 @@ func (s *Store) embedChecked(ctx context.Context, text string) ([]float32, error
 	return emb, nil
 }
 
-// turnEmbedText is the text a chat turn's vector stands for.
+// turnEmbedText is the text a chat turn's vector stands for: what the person
+// said, and the reply as far as it fits (capForEmbedding cuts from the end).
+// Next to a long message there is no room for a reply.
 func turnEmbedText(userMsg, assistMsg string) string {
-	if assistMsg == "" {
+	if assistMsg == "" || truncate.EstimateTokens(userMsg) > chunkMaxTokens*2/3 {
 		return userMsg
 	}
 	return userMsg + "\n" + assistMsg

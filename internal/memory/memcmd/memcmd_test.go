@@ -35,6 +35,32 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestSameWord(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"kedim", "kedimin", true},
+		{"kedi", "kedide", true},
+		{"köpek", "köpeğim", true},
+		{"address", "addresses", true},
+		{"kedi", "kedi", true},
+		{"ev", "evim", false}, // too short to be sure
+		{"kart", "karabas", false},
+		{"kedi", "kelime", false},
+		{"5000", "50001", false},
+		{"", "kedi", false},
+	}
+	for _, c := range cases {
+		if got := SameWord(c.a, c.b); got != c.want {
+			t.Errorf("SameWord(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+		if got := SameWord(c.b, c.a); got != c.want {
+			t.Errorf("SameWord(%q, %q) = %v, want %v", c.b, c.a, got, c.want)
+		}
+	}
+}
+
 func TestHasWords(t *testing.T) {
 	cases := []struct {
 		text, need string

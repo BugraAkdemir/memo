@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"memo/internal/logx"
 	"memo/internal/taskloop"
@@ -116,6 +117,9 @@ func (a *App) publishTaskEvent(name, data string) {
 		if _, err := a.taskloopStore.Get(listID); err != nil {
 			return
 		}
+	}
+	if name == "taskloop:waiting_retry" {
+		extra = a.retryNotice(extra)
 	}
 	ev := taskChatEvent{
 		Event:  strings.TrimPrefix(strings.TrimPrefix(name, "taskloop:"), "tasklist:"),
@@ -252,6 +256,20 @@ func (a *App) taskFailureText(tl *taskloop.TaskList) string {
 	return b.String()
 }
 
+// retryNotice words what the engine reports when a list waits to try again,
+// "attempt/total:delay:reason".
+func (a *App) retryNotice(detail string) string {
+	p := strings.SplitN(detail, ":", 3)
+	if len(p) != 3 {
+		return strings.TrimSpace(detail)
+	}
+	wait, _ := time.ParseDuration(p[1])
+	return fmt.Sprintf(a.t(
+		"%d dk sonra yeniden denenecek (%s. deneme). Sebep: %s",
+		"trying again in %d min (attempt %s). Reason: %s"),
+		max(int(wait.Minutes()), 1), p[0], strings.TrimSpace(p[2]))
+}
+
 // postTaskParkMessage writes a plain, persistent line into a parked task's own
 // chat so the user always has an in-transcript record even when no push channel
 // (Telegram/WhatsApp) is configured. kind is "waiting_user" | "waiting_retry".
@@ -270,15 +288,7 @@ func (a *App) postTaskParkMessage(listID, kind, detail string) {
 	var msg string
 	switch kind {
 	case "waiting_retry":
-		// detail: "attempt/total:delay:errSummary"
-		attempt, delay, reason := "?", "", strings.TrimSpace(detail)
-		if p := strings.SplitN(detail, ":", 3); len(p) == 3 {
-			attempt, delay, reason = p[0], p[1], strings.TrimSpace(p[2])
-		}
-		msg = fmt.Sprintf(a.t(
-			"⏳ Geçici sağlayıcı hatası — %s sonra tekrar denenecek (%s. deneme). Sebep: %s",
-			"⏳ Transient provider error — retrying in %s (attempt %s). Reason: %s"),
-			delay, attempt, reason)
+		msg = a.t("⏳ Geçici sağlayıcı hatası — ", "⏳ Transient provider error — ") + detail
 	case "waiting_user":
 		reason := strings.TrimSpace(detail)
 		if reason == "" {

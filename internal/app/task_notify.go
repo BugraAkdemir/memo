@@ -109,7 +109,7 @@ func (a *App) dispatchTaskEvent(name, data string) {
 	case "taskloop:waiting_user":
 		event, detail = "waiting_user", strings.TrimSpace(extra)
 	case "taskloop:waiting_retry":
-		event, detail = "waiting_retry", strings.TrimSpace(extra)
+		event, detail = "waiting_retry", a.retryNotice(extra)
 	case "taskloop:provider_switched":
 		event, detail = "provider_switched", extra
 		if a.taskloopEngine != nil {

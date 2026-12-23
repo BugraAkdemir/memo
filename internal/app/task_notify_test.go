@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -86,6 +88,50 @@ func TestDispatchTaskEvent_ProviderChangedInTheirLanguage(t *testing.T) {
 		a.dispatchTaskEvent("taskloop:provider_switched", "L1:home")
 		if !strings.HasSuffix(line, want) {
 			t.Errorf("%s: %q, want %q", lang, line, want)
+		}
+	}
+}
+
+type notifySenderFunc func(taskloop.Notification)
+
+func (f notifySenderFunc) SendNotification(_ context.Context, n taskloop.Notification) error {
+	f(n)
+	return nil
+}
+
+// A list that waits to try again says when and why in words, wherever a person reads
+// it: in its chat, on the live card there and in the message to the phone.
+func TestWaitingToTryAgain_InWords(t *testing.T) {
+	for lang, want := range map[string]string{
+		"en": "trying again in 5 min (attempt 1/2). Reason: No answer: try later.",
+		"tr": "5 dk sonra yeniden denenecek (1/2. deneme). Sebep: No answer: try later.",
+	} {
+		a, sm := newSelfDrivingTaskApp(t)
+		a.cfg.Identity.UILanguage = lang
+		tl, _ := listFromTaskMd(t, a, sm, "- [ ] a\n")
+		phone := ""
+		a.taskNotifyBus = taskloop.NewNotifyBus()
+		a.taskNotifyBus.AddSender(notifySenderFunc(func(n taskloop.Notification) { phone = formatTaskNotification(n, lang) }))
+		card, unsub := a.SubscribeTaskEvents()
+
+		const event = "taskloop:waiting_retry"
+		data := tl.ID + ":1/2:5m0s:No answer: try later."
+		a.publishTaskEvent(event, data)
+		a.dispatchTaskEvent(event, data)
+		unsub()
+
+		var ev taskChatEvent
+		if err := json.Unmarshal([]byte(<-card), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Detail != want {
+			t.Errorf("%s: live card: %q, want %q", lang, ev.Detail, want)
+		}
+		if !strings.HasSuffix(phone, "("+want+")") {
+			t.Errorf("%s: phone: %q, want %q in it", lang, phone, want)
+		}
+		if msgs := sm.GetActiveMessagesForSession(tl.ChatID); len(msgs) != 1 || !strings.HasSuffix(msgs[0].Content, " — "+want) {
+			t.Errorf("%s: chat: %+v, want one message with %q", lang, msgs, want)
 		}
 	}
 }

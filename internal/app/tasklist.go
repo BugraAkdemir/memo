@@ -100,6 +100,7 @@ func (a *App) CreateTaskListFromTaskMd(chatID, title, taskMdPath string) (*taskl
 			}
 		}
 	}
+	a.noteNamedProviders(tl) // the file may be gone before the first start
 	return a.taskloopStore.Get(tl.ID)
 }
 

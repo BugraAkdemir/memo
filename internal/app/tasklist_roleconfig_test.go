@@ -284,6 +284,27 @@ func TestNamedProviders_KeptWhileTheListRuns(t *testing.T) {
 	}
 }
 
+// The file can also be gone before the list was ever started.
+func TestNamedProviders_KnownBeforeTheFirstStart(t *testing.T) {
+	a, sm := taskProvidersApp(t)
+	for _, mod := range []string{"", "# mod: worker\n"} {
+		for _, name := range []string{"home", "local"} {
+			tl, md := listFromTaskMd(t, a, sm, mod+"# sağlayıcı: "+name+"\n\n- [ ] a\n")
+			if err := os.Remove(md); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.prepareTaskListStart(tl.ID); err != nil {
+				t.Fatal(err)
+			}
+			for _, role := range []string{"planner", "coder", "verifier"} {
+				if got := a.roleChoiceFor(tl.ID, role); got.Name != name {
+					t.Errorf("%q: %s = %q, want %q", mod, role, got.Name, name)
+				}
+			}
+		}
+	}
+}
+
 // A list that names somebody who cannot be used does not start, and the reason is
 // on the list and in its chat, once.
 func TestStartTaskList_RefusedWhenANamedProviderCannotBeUsed(t *testing.T) {

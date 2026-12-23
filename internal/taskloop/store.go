@@ -63,9 +63,9 @@ type TaskList struct {
 	// next coder/worker turn consumes and clears them (v4.6.0 Faz F).
 	ResumeNotes []string `json:"resume_notes,omitempty"`
 	// Providers is what the files of the project named for the roles "planner",
-	// "coder" and "verifier" when the list was last started. A running list keeps
-	// to it: its file may be moved, or rewritten by the agent itself. nil = never
-	// read.
+	// "coder" and "verifier" when the list was made or last started. A running
+	// list keeps to it: its file may be moved, or rewritten by the agent itself.
+	// nil = never read.
 	Providers map[string]NamedProvider `json:"providers,omitempty"`
 	CreatedAt string                   `json:"created_at"`
 	UpdatedAt string                   `json:"updated_at"`

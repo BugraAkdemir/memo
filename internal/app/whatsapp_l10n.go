@@ -74,6 +74,8 @@ var waTr = map[string]string{
 	"wa_help": `📖 Komutlar
 
 /new — Yeni bir sohbet başlat (baştan)
+/pause — Memo'nun kendiliğinden yaptığı her şeyi durdur
+/resume — Yeniden başlat
 /agent on — Agent modunu aç (dosya/komut araçları)
 /agent off — Agent modunu kapat
 /agent — Agent modunun durumunu göster
@@ -85,8 +87,6 @@ var waTr = map[string]string{
 /auto-perm — Otomatik izin durumunu göster
 /model — Modelleri listele ve değiştir (/model 3, /model gemini)
 /image <açıklama> — Görsel çiz; bir görsele yazarsan onu düzenler
-/pause — Memo'nun kendiliğinden yaptığı her şeyi durdur
-/resume — Yeniden başlat
 /status — Memo'nun anlık durumunu göster
 /help — Bu listeyi göster
 
@@ -129,6 +129,8 @@ var waEn = map[string]string{
 	"wa_help": `📖 Commands
 
 /new — Start a new chat (from scratch)
+/pause — Stop everything Memo does by itself
+/resume — Start it again
 /agent on — Turn agent mode on (file/command tools)
 /agent off — Turn agent mode off
 /agent — Show agent mode's status
@@ -140,8 +142,6 @@ var waEn = map[string]string{
 /auto-perm — Show auto-approve's status
 /model — List and switch models (/model 3, /model gemini)
 /image <prompt> — Draw a picture; captioning a photo edits it
-/pause — Stop everything Memo does by itself
-/resume — Start it again
 /status — Show Memo's current status
 /help — Show this list
 

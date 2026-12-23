@@ -195,7 +195,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: ${L10n.t('whatsapp_connect_failed')} (${FriendlyError.describeGeneric(e)})';
+          '${L10n.t('error')}: WhatsApp bağlantısı başlatılamadı (${FriendlyError.describeGeneric(e)})';
     }
   }
 
@@ -207,7 +207,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: ${L10n.t('whatsapp_pause_failed')} (${FriendlyError.describeGeneric(e)})';
+          '${L10n.t('error')}: WhatsApp bağlantısı kesilemedi (${FriendlyError.describeGeneric(e)})';
     }
   }
 
@@ -218,7 +218,7 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: ${L10n.t('whatsapp_logout_failed')} (${FriendlyError.describeGeneric(e)})';
+          '${L10n.t('error')}: WhatsApp oturumu kapatılamadı (${FriendlyError.describeGeneric(e)})';
     }
   }
 

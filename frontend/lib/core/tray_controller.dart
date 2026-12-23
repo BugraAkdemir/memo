@@ -329,12 +329,12 @@ class _TrayControllerState extends ConsumerState<TrayController>
       // polling modelStatusProvider already does for the in-app engine
       // strip (see engine_strip.dart) — no separate polling loop needed.
       ref.listen(modelStatusProvider, (_, _) => _rebuildMenu());
+      ref.listen(everythingPausedProvider, (_, _) => _rebuildMenu());
       // Keeps the tray menu's "Show/Hide Desktop Mascot" label correct
       // whether it was opened/closed from here, from Settings, or by the
       // mascot's own hover close button (mascot_provider.dart's
       // onWindowsChanged listener is what notices that last one).
       ref.listen(mascotWindowProvider, (_, _) => _rebuildMenu());
-      ref.listen(everythingPausedProvider, (_, _) => _rebuildMenu());
     }
     return widget.child;
   }

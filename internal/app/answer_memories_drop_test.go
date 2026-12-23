@@ -33,6 +33,13 @@ func TestDeletedMemoriesLeaveOldAnswers(t *testing.T) {
 			return err
 		},
 		"its line in the memory notes": func(a *App, chat string) error { return deleteFromNotes(a, "Ankara") },
+		"by its id over the API": func(a *App, chat string) error {
+			fact, err := factAbout(a, "Ankara")
+			if err != nil {
+				return err
+			}
+			return a.DeleteMemoryFile(fact.UUID)
+		},
 		"in Settings, in the words that replaced it": func(a *App, chat string) error {
 			fact, err := factAbout(a, "Ankara")
 			if err != nil {

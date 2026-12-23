@@ -872,13 +872,13 @@ func (a *App) ListMemoryFiles() []memory.GobFileInfo {
 
 // DeleteMemoryFile deletes a specific gob file from the memory store.
 func (a *App) DeleteMemoryFile(relPath string) error {
-	a.storeMu.Lock()
-	defer a.storeMu.Unlock()
-	if a.store == nil {
-		return fmt.Errorf("no memory store")
-	}
 	logx.Printf("Deleting memory file: %s", relPath)
-	return a.store.DeleteGobFile(relPath)
+	err := a.withStore(func(_ context.Context, st *memory.Store) error { return st.DeleteGobFile(relPath) })
+	if err == nil {
+		a.dropDeletedMemoryTexts()
+		a.notifyMemoryNotes()
+	}
+	return err
 }
 
 // GetMemorySettings returns memory configuration.

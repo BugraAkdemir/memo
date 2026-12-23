@@ -279,7 +279,7 @@ Ayarlar aranabilir bir rayla çalışır, sekme duvarı değil — aradığın
 
 - **Sistem Promptu / Gizli Mod Promptu** — Memo'nun seninle nasıl
   konuştuğu, ve Gizli Mod oturumları için ayrı bir prompt.
-- **Bellek** — hafızayı tamamen kapat, ya da neyin saklandığını yönet.
+- **Hafıza** — hafızayı tamamen kapat, ya da neyin saklandığını yönet.
 - **Öğrenme** — kurulum sihirbazındaki proaktif-öneri ayarları, istediğin
   zaman tekrar ziyaret et.
 - **Cloud Sync** — Google Drive'a uçtan uca şifreli veri yedeği.

@@ -159,7 +159,7 @@ Write, and the downloaded model starts by itself. Downloads continue where they 
 <td valign="top">
 
 **🔌 Memo for more coding agents (MCP)**<br/>
-One press connects Claude Code, Codex, Cursor, VS Code, Gemini CLI, Antigravity, opencode or Zed. <code>memo mcp doctor</code> says why one does not reach Memo.<br/>
+One press connects Claude Code, Codex, Cursor, VS Code, Gemini CLI, Antigravity, opencode or Zed (Zed sometimes asks you to paste a few lines). <code>memo mcp doctor</code> says why one does not reach Memo.<br/>
 <sub><a href="docs/MCP.md">Docs →</a></sub>
 
 </td>

@@ -1709,7 +1709,7 @@ class L10n {
         'Bir karakter seç, aşağıdaki metne uygulansın — kaydetmeden önce dilediğin gibi düzenleyebilirsin.',
 
     // Settings — Memory
-    'memory': 'Bellek',
+    'memory': 'Hafıza',
     'memory_section': 'Hafıza',
     'memory_active': 'Hafıza Aktif',
     'memory_disabled': 'Hafıza Kapalı',
@@ -1795,9 +1795,9 @@ class L10n {
         '\${n} hafıza şimdilik yalnız kelimeyle bulunuyor. Gömme modeli çalışırken Memo bunları arka planda anlam aramasına ekler.',
     'memory_top_k': 'Gösterilecek Anı Sayısı',
     'memory_min_similarity': 'Minimum Benzerlik',
-    'memory_debug_search': 'Bellek Ara (Debug)',
+    'memory_debug_search': 'Hafızada Ara (Debug)',
     'memory_debug_hint':
-        'Bir sorgu yaz, hangi belleklerin geldiğini ve neden geldiğini gör.',
+        'Bir sorgu yaz, hangi anıların geldiğini ve neden geldiğini gör.',
     'memory_debug_placeholder': 'Sorgu...',
     'memory_debug_search_btn': 'Ara',
     'memory_debug_no_results': 'Sonuç bulunamadı.',
@@ -1932,7 +1932,7 @@ class L10n {
     'memory_tab_facts': 'Bilinen Bilgiler',
     'memory_tab_history': 'Sohbet Geçmişi',
     'memory_tab_debug': 'Hata Ayıklama',
-    'memory_stats_title': 'Bellek Analizi',
+    'memory_stats_title': 'Hafıza Analizi',
     'memory_stats_total': 'Toplam',
     'memory_stats_pinned': 'Sabitlenmiş',
     'memory_stats_pinned_tokens': 'Sabit Token',

@@ -160,7 +160,7 @@ Yazman yeter, indirdiğin model kendiliğinden başlar. İndirmeler kaldığı y
 <td valign="top">
 
 **🔌 Daha çok kod ajanı için Memo (MCP)**<br/>
-Claude Code, Codex, Cursor, VS Code, Gemini CLI, Antigravity, opencode ya da Zed tek basışla bağlanır. <code>memo mcp doctor</code> birinin Memo'ya neden ulaşamadığını söyler.<br/>
+Claude Code, Codex, Cursor, VS Code, Gemini CLI, Antigravity, opencode ya da Zed tek basışla bağlanır (Zed'de bazen birkaç satırı senin yapıştırman gerekir). <code>memo mcp doctor</code> birinin Memo'ya neden ulaşamadığını söyler.<br/>
 <sub><a href="docs/tr/MCP.md">Belgeler →</a></sub>
 
 </td>

@@ -162,12 +162,12 @@ void main() {
   testWidgets('search looks inside the pages, says why and opens the right section',
       (tester) async {
     await _pumpSettingsDialog(tester); // Turkish
-    await tester.enterText(find.byType(TextField), 'hafıza');
+    await tester.enterText(find.byType(TextField), 'bellek');
     await tester.pump();
     expect(
       find.descendant(of: _railList, matching: find.text(L10n.t('memory'))),
       findsOneWidget,
-      reason: 'the page is called Bellek, people type hafıza',
+      reason: 'the page is called Hafıza; up to 5.2 it was Bellek',
     );
 
     await tester.enterText(find.byType(TextField), L10n.t('agent_mode_section'));

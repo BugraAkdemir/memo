@@ -171,6 +171,9 @@ class MemoryStats {
   // system prompt. Same len/3 heuristic Memo's own backend uses elsewhere
   // for context budgeting (internal/truncate.EstimateTokens).
   final int pinnedTokens;
+  // Memories saved while no embedding model was running: keyword search finds
+  // them, and Memo embeds them in the background once a model is there.
+  final int unembedded;
   final List<MemorySearchResult> topRetrieved;
 
   const MemoryStats({
@@ -179,6 +182,7 @@ class MemoryStats {
     required this.addedThisWeek,
     required this.pendingDeletion,
     required this.pinnedTokens,
+    this.unembedded = 0,
     required this.topRetrieved,
   });
 
@@ -188,6 +192,7 @@ class MemoryStats {
         addedThisWeek: json['added_this_week'] as int? ?? 0,
         pendingDeletion: json['pending_deletion'] as int? ?? 0,
         pinnedTokens: json['pinned_tokens'] as int? ?? 0,
+        unembedded: json['unembedded'] as int? ?? 0,
         topRetrieved: json['top_retrieved'] is List
             ? (json['top_retrieved'] as List)
                 .map((e) => MemorySearchResult.fromJson(e as Map<String, dynamic>))

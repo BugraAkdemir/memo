@@ -207,16 +207,34 @@ func (s *Store) writeIndexRows(tx *sql.Tx, rowID int64, content string, emb []fl
 
 // indexRow writes a row's search entries; emb may be nil (keyword search only).
 func (s *Store) indexRow(tx *sql.Tx, rowID int64, content, userMsg, assistMsg string, emb []float32) error {
-	if s.useVec && emb != nil {
-		vecJSON, _ := json.Marshal(emb)
-		if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
-			return fmt.Errorf("insert vec: %w", err)
+	if emb != nil {
+		if err := s.writeVecRow(tx, rowID, emb); err != nil {
+			return err
 		}
 	}
 	if s.useFTS {
 		if _, err := tx.Exec("INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, ?)", rowID, content, userMsg, assistMsg); err != nil {
 			return fmt.Errorf("insert fts: %w", err)
 		}
+	}
+	return nil
+}
+
+// writeVecRow puts a row's vector into the sqlite-vec index, if there is one.
+func (s *Store) writeVecRow(tx *sql.Tx, rowID int64, emb []float32) error {
+	if !s.useVec {
+		return nil
+	}
+	vecJSON, err := json.Marshal(emb)
+	if err != nil {
+		return err
+	}
+	// vec0 knows no INSERT OR REPLACE.
+	if _, err := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", rowID); err != nil {
+		return fmt.Errorf("delete vec: %w", err)
+	}
+	if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
+		return fmt.Errorf("insert vec: %w", err)
 	}
 	return nil
 }

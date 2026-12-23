@@ -32,7 +32,7 @@ Memo için yaygın sorunlar ve çözümleri.
 **Sorun:** Yapay zeka geçmiş konuşmaları hatırlamıyor gibi görünüyor.
 **Çözüm:**
 - "Gizli Mod"un aktif olup olmadığını kontrol edin (Hafızayı devre dışı bırakır).
-- Bir embedding modelinin yüklü olduğundan emin olun. RAG, aktif bir embedding sunucusu gerektirir (genellikle port 8082).
+- Bir embedding modelinin yüklü olduğundan emin olun (genellikle port 8082). Model yokken de Memo her konuşmayı kaydeder ve kelimeyle bulur; anlama göre arama için model gerekir. O sırada kaydedilenler model çalışınca arka planda işlenir, Ayarlar › Hafıza kaç tane kaldığını gösterir.
 - Hafıza deposunun aktif olup olmadığını kontrol edin. Hafıza, SQLite (sqlite-vec) vektör deposu kullanır.
 
 ## 6. macOS: Açılışta "Bağlantı Hatası"

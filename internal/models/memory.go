@@ -48,6 +48,9 @@ type MemoryStats struct {
 	ExplicitCount   int   `json:"explicit_count"`
 	AddedThisWeek   int   `json:"added_this_week"`
 	PendingDeletion int   `json:"pending_deletion"`
+	// Unembedded counts memories that have no vector yet: keyword search
+	// finds them, search by meaning will once they are embedded.
+	Unembedded int `json:"unembedded"`
 	// PinnedTokens is the estimated token footprint of every pinned fact
 	// (ExplicitCount rows) combined — i.e. what GetPinnedFacts unconditionally
 	// adds to every future system prompt. Same len/3 heuristic as

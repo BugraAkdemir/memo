@@ -217,6 +217,7 @@ type App struct {
 	llamaServer      *llama.Server
 	llamaEmbedServer *llama.Server      // dedicated embedding model server
 	memoryStoreReady <-chan struct{}    // initial placeholder store has finished
+	storeSwapping    atomic.Bool        // reinitMemoryStore is replacing the store
 	embeddingMu      sync.Mutex         // serializes embedding start/stop/store rewiring
 	embeddingCancel  context.CancelFunc // cfgMu; cancels download/readiness on intentional stop
 	embeddingPaused  bool               // cfgMu; engine update temporarily owns the embedding process

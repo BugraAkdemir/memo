@@ -55,6 +55,7 @@ type Store struct {
 	useVec        bool
 	useFTS        bool
 	stopCh        chan struct{}
+	backfillKick  chan struct{} // see KickBackfill
 
 	// hasProjectID is true once memories.project_id exists (see
 	// migrateProjectColumn). Written once in initSchema before NewStore returns.
@@ -160,6 +161,7 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 		dreamSettings:       cfg.DreamSettings,
 		recencyHalfLifeDays: cfg.RecencyHalfLifeDays,
 		snapshotDir:         cfg.SnapshotDir,
+		backfillKick:        make(chan struct{}, 1),
 	}
 
 	if err := s.initSchema(); err != nil {
@@ -168,6 +170,7 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 	}
 
 	s.stopCh = make(chan struct{})
+	logx.GoRecover("memory.Store.runBackfill", s.runBackfill)
 	logx.GoRecover("memory.Store.runImportanceDecay", s.runImportanceDecay)
 	if cfg.DreamSettings != nil {
 		logx.GoRecover("memory.Store.runDreamScheduler", s.runDreamScheduler)
@@ -626,28 +629,36 @@ func (s *Store) saveInteraction(ctx context.Context, sc Scope, userMsg, assistan
 	parentUUID := fmt.Sprintf("mem_%d", time.Now().UnixNano())
 	totalChunks := len(chunks)
 
+	embedding := true // until the first chunk that gets no vector
 	for i, chunk := range chunks {
-		if err := s.saveChunk(ctx, projectID, chunk, assistantMsg, parentUUID, i, totalChunks, source); err != nil {
+		var err error
+		if embedding, err = s.saveChunk(ctx, projectID, chunk, assistantMsg, parentUUID, i, totalChunks, source, embedding); err != nil {
 			return fmt.Errorf("memory.SaveInteraction chunk[%d]: %w", i, err)
 		}
 	}
 	return nil
 }
 
-func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMsg, parentUUID string, chunkIndex, totalChunks int, source string) error {
+// saveChunk stores one chunk of a turn. Without a vector — tryEmbed is false,
+// or the embedding model does not answer — the text is saved all the same,
+// keyword search finds it, and BackfillEmbeddings adds the vector later. It
+// reports whether the embedding model answered.
+func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMsg, parentUUID string, chunkIndex, totalChunks int, source string, tryEmbed bool) (embedded bool, err error) {
 	embedStart := time.Now()
-	embedText := userChunk
-	if assistantMsg != "" {
-		embedText = userChunk + "\n" + assistantMsg
+	var embedding []float32
+	var embedBlob []byte
+	if tryEmbed {
+		if embedding, err = s.embedChecked(ctx, turnEmbedText(userChunk, assistantMsg)); err != nil {
+			logx.Printf("MEMORY: %v — saved without a vector, embedded later", err)
+			embedding = nil
+		} else {
+			embedBlob = floatsToBlob(embedding)
+		}
 	}
-	embedding, err := s.embed(ctx, capForEmbedding(embedText, chunkMaxTokens))
-	if err != nil {
-		return fmt.Errorf("embed: %w", err)
-	}
-	if len(embedding) != s.dim {
-		return fmt.Errorf("embedding dimension %d != expected %d", len(embedding), s.dim)
-	}
+	embedded = embedding != nil
 	embedDur := time.Since(embedStart)
+	ctx, cancel := writeCtx(ctx)
+	defer cancel()
 
 	// Only single-chunk saves are eligible for dedup. A long message split
 	// into multiple chunks (see chunkText) deliberately produces several
@@ -656,7 +667,13 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 	// duplicates of each other would silently drop pieces of a single long
 	// message instead of catching a genuinely repeated short turn.
 	if totalChunks == 1 && source == "conversation" {
-		if dupUUID, err := s.findDuplicateInteraction(ctx, embedding, userChunk, ProjectScope(projectID)); err != nil {
+		find := func() (string, error) {
+			if embedded {
+				return s.findDuplicateInteraction(ctx, embedding, userChunk, ProjectScope(projectID))
+			}
+			return s.findRepeatByText(ctx, userChunk, assistantMsg, ProjectScope(projectID))
+		}
+		if dupUUID, err := find(); err != nil {
 			logx.Printf("memory: duplicate check failed, saving anyway: %v", err)
 		} else if dupUUID != "" {
 			// Said again: the memory is as recent as the last time it was said.
@@ -664,7 +681,7 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 				logx.Printf("memory: refreshing %s: %v", dupUUID, err)
 			}
 			logx.Printf("MEMORY SAVE SKIPPED: a repeat of %s", dupUUID)
-			return nil
+			return embedded, nil
 		}
 	}
 
@@ -682,8 +699,6 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 
 	writeStart := time.Now()
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
-		embedBlob := floatsToBlob(embedding)
-
 		res, err := tx.Exec(
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
@@ -703,26 +718,7 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 			return fmt.Errorf("attach project: %w", err)
 		}
 
-		if s.useVec {
-			vecJSON, _ := json.Marshal(embedding)
-			if _, err := tx.Exec(
-				"INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)",
-				rowID, string(vecJSON),
-			); err != nil {
-				return fmt.Errorf("insert vector: %w", err)
-			}
-		}
-
-		if s.useFTS {
-			if _, err := tx.Exec(
-				"INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, ?)",
-				rowID, content, userChunk, storedAssist,
-			); err != nil {
-				return fmt.Errorf("insert fts: %w", err)
-			}
-		}
-
-		return nil
+		return s.indexRow(tx, rowID, content, userChunk, storedAssist, embedding)
 	})
 	writeDur := time.Since(writeStart)
 
@@ -737,7 +733,7 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 		totalChunks,
 	)
 
-	return err
+	return embedded, err
 }
 
 // touch gives a row the current time.
@@ -1887,16 +1883,17 @@ func (s *Store) Stats() models.MemoryStats {
 	// produce per-row (there are simply no rows to sum), which used to
 	// fail this Scan outright ("converting NULL to int is unsupported")
 	// on a fresh install before any memory is ever saved.
-	var total, explicit, thisWeek, pending, pinnedChars int
+	var total, explicit, thisWeek, pending, pinnedChars, unembedded int
 	scanErr := s.db.QueryRowContext(ctx, `
 		SELECT
 			COALESCE(SUM(CASE WHEN pending_deletion = 0 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND source = 'explicit' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND julianday('now') - julianday(timestamp) <= 7 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN pending_deletion = 1 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND source = 'explicit' THEN LENGTH(content) ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND source = 'explicit' THEN LENGTH(content) ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND (embedding IS NULL OR LENGTH(embedding) = 0) THEN 1 ELSE 0 END), 0)
 		FROM memories
-	`).Scan(&total, &explicit, &thisWeek, &pending, &pinnedChars)
+	`).Scan(&total, &explicit, &thisWeek, &pending, &pinnedChars, &unembedded)
 	if scanErr != nil {
 		logx.Printf("MEMORY: stats count query: %v", scanErr)
 	}
@@ -1904,7 +1901,8 @@ func (s *Store) Stats() models.MemoryStats {
 	stats.ExplicitCount = explicit
 	stats.AddedThisWeek = thisWeek
 	stats.PendingDeletion = pending
-	stats.VecCount = stats.Count
+	stats.VecCount = total - unembedded
+	stats.Unembedded = unembedded
 	// Same len/3 heuristic as truncate.EstimateTokens (applied here to a
 	// SQL-computed character sum rather than a Go string, to avoid pulling
 	// every pinned row's content into memory just to measure it).
@@ -2228,6 +2226,8 @@ func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUU
 		embedding = emb
 		embedBlob = floatsToBlob(emb)
 	}
+	ctx, cancel := writeCtx(ctx)
+	defer cancel()
 	took := false // the old fact's place
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		took = false

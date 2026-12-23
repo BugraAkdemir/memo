@@ -92,6 +92,37 @@ func (a *App) memorySaveWorker() {
 	}
 }
 
+// storeForSave returns the open store. While it is being opened or swapped
+// (the first seconds after a start, or when the embedding model starts or
+// stops) it waits for it: a turn said in that moment must not be lost.
+func (a *App) storeForSave(ctx context.Context) *memory.Store {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		a.storeMu.RLock()
+		store := a.store
+		a.storeMu.RUnlock()
+		if store != nil || !a.storeOpening() || time.Now().After(deadline) || ctx.Err() != nil {
+			return store
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (a *App) storeOpening() bool {
+	if a.storeSwapping.Load() {
+		return true
+	}
+	if a.memoryStoreReady == nil {
+		return false
+	}
+	select {
+	case <-a.memoryStoreReady:
+		return false
+	default:
+		return true
+	}
+}
+
 func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, reply string) {
 	if !a.GetMemoryEnabled() {
 		return
@@ -115,11 +146,9 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 		return
 	}
 
-	// Hold the lock only long enough to grab the store reference so that the
-	// heavy embedding I/O below does not block concurrent memory reads/writes.
-	a.storeMu.RLock()
-	store := a.store
-	a.storeMu.RUnlock()
+	// The reference is taken without holding the lock, so that the heavy
+	// embedding I/O below does not block concurrent memory reads/writes.
+	store := a.storeForSave(ctx)
 	if store == nil {
 		logx.Info("MEMORY SAVE SKIPPED: store not initialized")
 		a.emitEvent("memory:error", "Hafıza kaydedilemedi: depo başlatılmamış")
@@ -134,12 +163,20 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 		// user's side (BuildMemoryBlock strips the reply), so keep a short excerpt.
 		reply = truncate.Text(reply, projectReplyStoreChars)
 	}
-	if err := store.SaveInteraction(mctx, sc, userMsg, reply); err != nil {
+	err := store.SaveInteraction(mctx, sc, userMsg, reply)
+	if err != nil {
+		// The embedding model was started or stopped right now and this store
+		// closed under the save: the turn goes into the one that took over.
+		if next := a.storeForSave(ctx); next != nil && next != store {
+			err = next.SaveInteraction(mctx, sc, userMsg, reply)
+		}
+	}
+	if err != nil {
+		// Not the embedding model being away — then the turn is saved without
+		// a vector. The memory itself could not be written.
 		logx.Printf("LATENCY app.memory_save_sync total_ms=%d status=error", time.Since(start).Milliseconds())
 		logx.Printf("MEMORY SAVE FAILED: %v", err)
-		if !isEmbeddingBackendDown(err) {
-			a.emitEvent("memory:error", fmt.Sprintf("Hafıza kaydedilemedi: %v", err))
-		}
+		a.emitEvent("memory:error", a.t("Hafıza kaydedilemedi: ", "Could not save to memory: ")+err.Error())
 	} else {
 		logx.Printf("LATENCY app.memory_save_sync total_ms=%d status=ok", time.Since(start).Milliseconds())
 		logx.Printf("Memory saved: %q → %d chars reply", truncate.Text(userMsg, 60), len(reply))
@@ -655,6 +692,8 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	// (retrieveMemory etc.) return early while we build the replacement.
 	// If NewStore fails we restore the old store; on success we close the
 	// old one under lock and swap in the new one — no permanent nil window.
+	a.storeSwapping.Store(true) // saves wait for the new store (storeForSave)
+	defer a.storeSwapping.Store(false)
 	a.storeMu.Lock()
 	oldStore := a.store
 	a.store = nil
@@ -697,6 +736,16 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	a.store = newStore
 	a.storeMu.Unlock()
 	logx.Info("Memory store re-initialized")
+}
+
+// backfillMemoryVectors embeds the memories that were saved while no
+// embedding model was there. Called once one is.
+func (a *App) backfillMemoryVectors() {
+	a.storeMu.RLock()
+	defer a.storeMu.RUnlock()
+	if a.store != nil {
+		a.store.KickBackfill()
+	}
 }
 
 // DebugMemorySearch searches memory WITHOUT similarity filter — for

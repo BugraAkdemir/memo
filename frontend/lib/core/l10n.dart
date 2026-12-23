@@ -1406,6 +1406,8 @@ class L10n {
     'memory_retrieval_settings': 'Gelişmiş Hatırlama Ayarları',
     'memory_advanced_hint':
         'Bu ayarlar hafızayı silmez; sadece her yanıtta modele kaç anı ve hangi benzerlik eşiğiyle gönderileceğini belirler.',
+    'memory_unembedded':
+        '\${n} hafıza şimdilik yalnız kelimeyle bulunuyor. Gömme modeli çalışırken Memo bunları arka planda anlam aramasına ekler.',
     'memory_top_k': 'Gösterilecek Anı Sayısı',
     'memory_min_similarity': 'Minimum Benzerlik',
     'memory_debug_search': 'Bellek Ara (Debug)',
@@ -1522,8 +1524,8 @@ class L10n {
     'setup_local_none': 'Henüz indirilmiş sohbet modeli yok. Devam etmek için mağazadan bir model indir (ya da API/abonelik seç).',
     'setup_step_embedding': 'Gömme modeli',
     'setup_embedding_desc': 'Hafıza ve arama için küçük bir model. Önerilir ama zorunlu değil.',
-    'setup_embedding_why': 'Memo’nun seni hatırlaması ve geçmiş konuşmalarda arama yapabilmesi için küçük, yerel bir gömme modeli gerekir. Sohbet modelini nasıl bağladığından bağımsızdır.',
-    'setup_embedding_skip_note': 'Atlarsan hafıza özelliği çalışmaz. Sonra Ayarlar’dan ekleyebilirsin.',
+    'setup_embedding_why': 'Memo’nun geçmiş konuşmalarda kelimeye değil anlama göre arama yapabilmesi için küçük, yerel bir gömme modeli gerekir. Sohbet modelini nasıl bağladığından bağımsızdır.',
+    'setup_embedding_skip_note': 'Atlarsan Memo yine hatırlar ama geçmişi yalnız kelimeyle arar. Modeli sonra Ayarlar’dan ekleyebilirsin; eski konuşmalar da o zaman işlenir.',
     'setup_embedding_ready': 'Gömme modeli hazır.',
     'setup_embedding_download': 'Önerileni indir',
     'setup_embedding_store': 'Mağazadan seç',
@@ -4707,6 +4709,8 @@ class L10n {
     'memory_retrieval_settings': 'Advanced Retrieval Settings',
     'memory_advanced_hint':
         'These settings do not delete memory; they only control how many memories are sent to the model and the similarity threshold.',
+    'memory_unembedded':
+        '\${n} memories are found by keyword only for now. While the embedding model runs, Memo adds them to search by meaning in the background.',
     'memory_top_k': 'Memories To Include',
     'memory_min_similarity': 'Minimum Similarity',
     'memory_debug_search': 'Memory Search (Debug)',
@@ -4825,8 +4829,8 @@ class L10n {
     'setup_local_none': 'No chat model is downloaded yet. Download one from the store to continue (or choose an API or subscription).',
     'setup_step_embedding': 'Embedding model',
     'setup_embedding_desc': 'A small model for memory and search. Recommended, not required.',
-    'setup_embedding_why': 'For Memo to remember you and search past conversations it needs a small local embedding model. It is independent of how the chat model is connected.',
-    'setup_embedding_skip_note': 'If you skip it, memory will not work. You can add it later in Settings.',
+    'setup_embedding_why': 'To search past conversations by meaning, not only by keyword, Memo needs a small local embedding model. It is independent of how the chat model is connected.',
+    'setup_embedding_skip_note': 'If you skip it, Memo still remembers, but it searches the past by keyword only. You can add the model later in Settings; older conversations are processed then too.',
     'setup_embedding_ready': 'Embedding model is ready.',
     'setup_embedding_download': 'Download the recommended one',
     'setup_embedding_store': 'Choose from the store',

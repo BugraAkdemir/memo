@@ -146,6 +146,7 @@ func (a *App) launchEmbeddingLocked(ctx context.Context, modelPath string, gpuLa
 	a.clientMu.Unlock()
 
 	a.reinitMemoryStore(embClient, embeddingModel)
+	a.backfillMemoryVectors()
 	logx.Printf("Embedding server ready on %s", embBaseURL)
 
 	return nil
@@ -221,6 +222,7 @@ func (a *App) reconnectEmbeddingIfAlreadyRunning() {
 	a.embeddingClient = embClient
 	a.clientMu.Unlock()
 	a.reinitMemoryStore(embClient, embeddingModel)
+	a.backfillMemoryVectors()
 }
 
 // superviseEmbedding retries at a fixed, bounded rate, never in a hot crash loop.

@@ -425,6 +425,15 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                 L10n.t('memory_advanced_hint'),
                 style: TextStyle(color: theme.textDim, fontSize: 13),
               ),
+              if ((_memoryStats?.unembedded ?? 0) > 0) ...[
+                const SizedBox(height: 6),
+                Text(
+                  L10n.t('memory_unembedded', {
+                    'n': '${_memoryStats!.unembedded}',
+                  }),
+                  style: TextStyle(color: MemoTheme.warningOrange, fontSize: 13),
+                ),
+              ],
               const SizedBox(height: 18),
               // Sub-navigation instead of one long vertical stack: each
               // section used to render fully every time regardless of what

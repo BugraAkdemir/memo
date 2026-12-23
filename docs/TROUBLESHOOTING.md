@@ -32,7 +32,7 @@ Common issues and their solutions for Memo.
 **Issue:** The AI doesn't seem to remember past conversations.
 **Solution:**
 - Check if "Incognito Mode" is active (it disables memory).
-- Ensure an embedding model is loaded. RAG requires an active embedding server (usually port 8082).
+- Ensure an embedding model is loaded (usually on port 8082). Without one Memo still saves every conversation and finds it by keyword; search by meaning needs the model. Conversations saved meanwhile are embedded in the background once it runs, and Settings › Memory shows how many are left.
 - Check if memory store is active and embedding model is loaded. The memory store uses SQLite (sqlite-vec) for vector storage.
 
 ## 6. External Provider Connection Issues

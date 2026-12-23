@@ -21,6 +21,7 @@ import '../providers/whatsapp_provider.dart';
 import '../widgets/chat_sidebar.dart';
 import '../widgets/chat_message_list.dart';
 import '../widgets/chat_input.dart';
+import '../widgets/agent/auto_approve.dart';
 import '../widgets/agent/browser_pane.dart';
 import '../widgets/agent/subagent_pane.dart';
 import '../widgets/new_chat_landing.dart';
@@ -1330,6 +1331,8 @@ class ChatTopBar extends ConsumerWidget {
                     builder: (_) => TasksScreen(initialChatId: activeChatId),
                   ),
                 );
+              case 'approve':
+                switchAutoApprove(context, ref, on: !isAutoPermission);
               case 'undo':
                 handleUndo();
               case 'whatsapp':
@@ -1350,6 +1353,19 @@ class ChatTopBar extends ConsumerWidget {
                   leading: Icon(Icons.checklist, size: 18, color: c.textMuted),
                   label: L10n.t('taskloop_title'),
                   isActive: false,
+                ),
+              ),
+            if (isAgentEnabled)
+              PopupMenuItem(
+                value: 'approve',
+                child: _QuickModelMenuRow(
+                  leading: Icon(
+                    Icons.lock_open_rounded,
+                    size: 18,
+                    color: isAutoPermission ? MemoTheme.warningOrange : c.textMuted,
+                  ),
+                  label: L10n.t('auto_approve_menu'),
+                  isActive: isAutoPermission,
                 ),
               ),
             if (isAgentEnabled)
@@ -1477,6 +1493,15 @@ class ChatTopBar extends ConsumerWidget {
                 ],
                 if (isAgentEnabled)
                   row(
+                    icon: isAutoPermission ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+                    label: isAutoPermission
+                        ? L10n.t('auto_permission_tooltip')
+                        : L10n.t('auto_approve_menu'),
+                    isActive: isAutoPermission,
+                    onTap: () => switchAutoApprove(context, ref, on: !isAutoPermission),
+                  ),
+                if (isAgentEnabled)
+                  row(
                     icon: Icons.undo,
                     label: L10n.t('agent_undo'),
                     isActive: false,
@@ -1549,7 +1574,9 @@ class ChatTopBar extends ConsumerWidget {
           ],
         ),
       );
-      if (onTap != null) chip = GestureDetector(onTap: onTap, child: chip);
+      if (onTap != null) {
+        chip = InkWell(onTap: onTap, borderRadius: BorderRadius.circular(6), child: chip);
+      }
       chip = Tooltip(message: tooltip, child: chip);
       return flexible && !compactBadges ? Flexible(child: chip) : chip;
     }
@@ -1618,11 +1645,12 @@ class ChatTopBar extends ConsumerWidget {
                 ],
                 if (isAgentEnabled && isAutoPermission) ...[
                   badge(
-                    icon: Icons.auto_awesome,
-                    color: MemoTheme.green,
-                    label: L10n.t('auto_mode_label'),
+                    icon: Icons.lock_open_rounded,
+                    color: MemoTheme.warningOrange,
+                    label: L10n.t('auto_permission_short'),
                     tooltip: L10n.t('auto_permission_tooltip'),
-                    onTap: () => ref.read(agentAutoPermissionProvider.notifier).toggle(),
+                    onTap: () => switchAutoApprove(context, ref, on: false),
+                    flexible: true,
                   ),
                   SizedBox(width: badgeGap),
                 ],

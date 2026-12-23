@@ -11,6 +11,7 @@ import '../models/provider_models.dart';
 import '../providers/chat_provider.dart';
 import '../providers/models_provider.dart';
 import '../providers/agent_provider.dart';
+import 'agent/auto_approve.dart';
 import 'context_ring.dart';
 import 'mood_gauge.dart';
 import 'svg_icon.dart';
@@ -174,21 +175,20 @@ class EngineStrip extends ConsumerWidget {
                     _divider(c.borderSoft),
                     Tooltip(
                       message: L10n.t('auto_permission_tooltip'),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7, height: 7,
-                            decoration: BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 6),
-                          Icon(Icons.auto_awesome, size: 13, color: MemoTheme.green),
-                          const SizedBox(width: 4),
-                          Text(
-                            L10n.t('auto_permission_short'),
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: MemoTheme.green),
-                          ),
-                        ],
+                      child: InkWell(
+                        key: const Key('auto_approve_strip'),
+                        onTap: () => switchAutoApprove(context, ref, on: false),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.lock_open_rounded, size: 13, color: MemoTheme.warningOrange),
+                            const SizedBox(width: 4),
+                            Text(
+                              L10n.t('auto_permission_short'),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: MemoTheme.warningOrange),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],

@@ -12,6 +12,7 @@ import '../core/l10n.dart';
 import '../core/mention_style.dart';
 import '../core/platform_capabilities.dart';
 import '../core/theme.dart';
+import 'agent/auto_approve.dart';
 import 'file_mention_popup.dart';
 import 'glass_surface.dart';
 import '../models/agent.dart';
@@ -74,6 +75,11 @@ class _PopupDismissIntent extends Intent {
 /// the text box lost the keyboard right after a file was picked.
 class _PopupTabIntent extends Intent {
   const _PopupTabIntent();
+}
+
+/// Shift+Tab in the composer of an agent: auto-approve on or off.
+class _AutoApproveIntent extends Intent {
+  const _AutoApproveIntent();
 }
 
 class _PopupCallbackAction<T extends Intent> extends CallbackAction<T> {
@@ -338,9 +344,8 @@ class _ChatInputState extends ConsumerState<ChatInput> {
   }
 
   /// Ctrl+Tab: cycle Code Mode's plan/auto/build sub-mode if Code Mode is on
-  /// for the active chat — app-wide, like Shift+Tab's auto-permission
-  /// toggle (app_shell.dart), deliberately NOT gated on the composer having
-  /// focus (a user reasonably expects a mode-switch chord to work regardless
+  /// for the active chat — app-wide, deliberately NOT gated on the composer
+  /// having focus (a user reasonably expects a mode-switch chord to work regardless
   /// of whether they've clicked into the text field first). Plain Tab:
   /// confirm the file-mention/template popup if one is open — this part
   /// DOES require composer focus, since a popup is always tied to it —
@@ -384,8 +389,8 @@ class _ChatInputState extends ConsumerState<ChatInput> {
 
     if (!_focusNode.hasFocus) return false;
 
-    // Shift+Tab (no Ctrl) is reserved app-wide for the auto-permission
-    // toggle (app_shell.dart's _ToggleAutoPermissionIntent) — never claim it.
+    // Shift+Tab (no Ctrl) is the auto-approve switch (_AutoApproveIntent) —
+    // never claim it.
     if (HardwareKeyboard.instance.isShiftPressed) return false;
 
     if (_popupHasRows) {
@@ -1744,6 +1749,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                       // used to confirm a popup (see _tabConfirmedPopup); any other
                       // Tab is not claimed and keeps its normal focus traversal.
                       SingleActivator(LogicalKeyboardKey.tab): _PopupTabIntent(),
+                      SingleActivator(LogicalKeyboardKey.tab, shift: true): _AutoApproveIntent(),
                     },
                     child: Actions(
                       actions: {
@@ -1776,6 +1782,19 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                           isEnabledWhen: () => _tabConfirmedPopup,
                           onInvoke: (_) {
                             _tabConfirmedPopup = false;
+                            return null;
+                          },
+                        ),
+                        // Only here, and only where an agent answers: in any
+                        // other field Shift+Tab goes to the previous one.
+                        _AutoApproveIntent: _PopupCallbackAction<_AutoApproveIntent>(
+                          isEnabledWhen: () => !_isCLIChat && ref.read(agentEnabledProvider),
+                          onInvoke: (_) {
+                            switchAutoApprove(
+                              context,
+                              ref,
+                              on: !ref.read(agentAutoPermissionProvider),
+                            );
                             return null;
                           },
                         ),

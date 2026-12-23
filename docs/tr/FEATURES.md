@@ -108,6 +108,7 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 - **Bağlam halkası (v4.6.0)**: sohbetin altındaki motor şeridinde bir halka, modelin bağlam penceresinin ne kadar dolu olduğunu gösterir (sıkıştırma noktasına yaklaştıkça turuncu, sonra kırmızı); tıklayınca kullanılan / pencere, parçalı bir çubuk, mesajlar, özetlenmiş eski konuşma, sistem istemi, hafıza, skill'ler, araç tanımları ve yeni mesaj için birer satır, boş alan ve otomatik sıkıştırma payı — ve bir Abonelikler modelinde hesabın kullanım sayaçları (Codex/Claude için 5 saatlik oturum ve haftalık, Antigravity için modelin kendi rakamı) yenilenme süresiyle birlikte — içeren bir pencere açılır. Boyut, sağlayıcı bildirdiyse onun istem + cevap token sayısıdır (parçalar ona oranlanır), yoksa `~` tahmini. `GET /api/context`.
 - **Her sağlayıcıda %90'da otomatik sıkıştırma (v4.6.0)**: tüm istem — sistem istemi, araç şeması, geçmiş ve yeni mesaj — modelin gerçek penceresinin `CompactThresholdPct` (varsayılan 90; kayıtlı 60 taşınır) oranına ulaşınca ya da sağlayıcının önceki turdaki kendi sayısı zaten oradaysa, geçmişin en eski ~%60'ı tek bir özet mesaja sıkıştırılır, kalanı olduğu gibi durur. Yerel, API ve Abonelikler modellerinde aynı kural (Minimal Mod atlar: Memo'nun kendi model çağrısı yapmama sözü var). Ajan araç şeması artık API turlarında da geçmişin payından düşülüyor.
 - **Okunabilir sağlayıcı hataları (v4.6.0)**: başarısız bir istek, `⚠️ [custom] status 400: … request ID …` yerine arayüz dilinde bir cümleyle ve küçük bir HTTP etiketiyle anlatılır — güvenlik reddi, biten kullanım hakkı, hız sınırı, yanlış/süresi dolmuş anahtar (Abonelikler: "yeniden giriş yap"), yasak, bilinmeyen model, fazla uzun konuşma, zaman aşımı, çöken sağlayıcı, ağ yok, diğer retler. Bir hatanın insanın okuduğu şeye dönüştüğü yerde uygulanır (SSE parçası ve kaydedilen mesaj); böylece kota kartı, görev döngüsü ve yeniden denemeler ham metni görmeye devam eder; ham metin günlüğe yazılır.
+- **Bir sohbeti yeniden bulmak**: liste günlere göre gruplanır, sohbetler üste sabitlenebilir, arama kutusu başlıkları ve mesajların içindeki kelimeleri bulur. Silinen bir sohbet altı saniye boyunca geri getirilebilir.
 - **Hâlâ çalışan diğer sohbetler** kenar çubuğunda aynı küçük döneni (ve bir "az önce bitti" işaretini) gösterir — arka plan görevleri, WhatsApp/Telegram cevapları ve ikinci bir tarayıcı sekmesi dahil.
 - **Sohbetteki görseller** sunucuda saklanır ve sunucu üzerinden yüklenir; yalnızca sunucunun yanındaki masaüstü uygulamada değil, web sürümünde ve telefonlarda da görünür.
 
@@ -211,6 +212,7 @@ Memo, tam bilgisayar kontrolüne sahip bir yapay zeka ajanı olarak davranır:
 
 ### İzin Sistemi
 - **6 Politika Tipi:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever.
+- **Oto-onay:** ajan, sen kapatana kadar bütün sohbetlerde sormadan çalışır. Açılmadan önce uygulama bir kez daha sorar (sohbet menüsü ya da mesaj kutusunda Shift+Tab); etiketine dokununca kapanır.
 - **Oturum Kalıcılığı:** İzinler `data/permissions.json`'da saklanır.
 - **Argüman Hash'leme:** İzin eşleştirme için SHA-256 hash'leme.
 

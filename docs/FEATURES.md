@@ -108,6 +108,7 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 - **Context ring (v4.6.0)**: a ring in the engine strip at the foot of the chat shows how full the model's context window is (amber, then red as it nears the compact point); tapping it opens a popover with used / window, a segmented bar, a row each for messages, summarized earlier conversation, system prompt, memory, skills, tool definitions and the new message, the free space and the auto-compact buffer — and, for a Subscriptions model, the account's usage meters (5-hour session and weekly for Codex/Claude, the model's own figure for Antigravity) with time to refill. The size is the provider's own prompt + reply token count when reported (the parts are scaled to it), else a `~` estimate. `GET /api/context`.
 - **Auto-compact at 90% on every provider (v4.6.0)**: once the whole prompt — system prompt, tool schema, history and the new message — reaches `CompactThresholdPct` (default 90; a saved 60 is migrated) of the model's real window, or the provider's own count from the previous turn is already there, the oldest ~60% of the history is condensed into one summary message and the rest stays verbatim. The same rule for local, API and Subscriptions models (Minimal Mode skips it: it promises no Memo-initiated model calls). The agent tool schema is now taken off the history's share on API turns too.
 - **Readable provider errors (v4.6.0)**: a failed request is explained in a sentence in the UI language with the HTTP status as a small tag — safety refusal, used-up allowance, rate limit, wrong/expired key (Subscriptions: "sign in again"), forbidden, unknown model, conversation too long, timeout, provider down, no network, other refusals — instead of `⚠️ [custom] status 400: … request ID …`. Applied where a failure becomes something a person reads (the SSE chunk and the saved message), so the quota card, the task loop and retries still see the raw text; the raw text is logged.
+- **Finding a chat again**: the list is grouped by day, chats can be pinned to the top, and the search field finds titles and words inside the messages. A deleted chat can be brought back for six seconds.
 - **Other chats that are still working** show the same small spinner (and a "just finished" mark) in the sidebar — background tasks, WhatsApp/Telegram replies and a second browser tab included.
 - **Images in chat** are stored on the server and loaded through it, so they show up in the web build and on phones too, not only in the desktop app next to the server.
 
@@ -211,6 +212,7 @@ Memo acts as an AI agent with full computer control:
 
 ### Permission System
 - **6 Policy Types:** PromptAlways, AllowOnce, AllowSession, AllowForever, DenyOnce, DenyForever
+- **Auto-approve:** lets the agent work without asking, in every chat, until it is turned off. The app asks once more before it is turned on (chat menu, or Shift+Tab in the message box); a tap on its label turns it off
 - **Session Persistence:** Permissions stored in `data/permissions.json`
 - **Arg Hashing:** SHA-256 hashing for permission matching
 

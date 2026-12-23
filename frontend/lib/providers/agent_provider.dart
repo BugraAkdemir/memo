@@ -261,20 +261,8 @@ class AgentAutoPermissionNotifier extends StateNotifier<bool> {
     }
   }
 
-  Future<void> toggle() async {
-    final next = !state;
-    state = next;
-    try {
-      await _ref.read(apiClientProvider).setAgentAutoPermission(next);
-    } catch (e) {
-      debugPrint('agent: auto-permission toggle error: ${FriendlyError.describeGeneric(e)}');
-      if (!mounted) return; // disposed mid-request — see _init
-      state = !next;
-      _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Otomatik izin değiştirilemedi (${FriendlyError.describeGeneric(e)})';
-    }
-  }
-
+  /// The person switches it with [switchAutoApprove] (widgets/agent/
+  /// auto_approve.dart), which asks before it is turned on.
   Future<void> setEnabled(bool enabled) async {
     final previous = state;
     state = enabled;
@@ -285,7 +273,7 @@ class AgentAutoPermissionNotifier extends StateNotifier<bool> {
       if (!mounted) return; // disposed mid-request — see _init
       state = previous;
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Otomatik izin değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('auto_permission_failed', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }

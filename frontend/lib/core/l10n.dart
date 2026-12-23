@@ -412,7 +412,6 @@ class L10n {
     'subagent_parallel_help': 'Bu sınır normal ajan sohbetlerinde aynı anda kaç alt ajanın çalışacağını belirler. Fazla görevler sırada bekler; bir ajan bitince sıradaki başlar.',
 
  'memo_monogram': 'M',
- 'auto_mode_label': 'Otomatik',
  'auto_route': 'Auto Route',
  'auto_route_tag': 'İsteğe göre seç',
  'auto_route_help': 'Her mesajda bağlı modeller arasından seçim yapar. Aynı sohbet geçmişi kullanılır; bağlam sınırına göre özetlenebilir. Model bilgileri çevrimdışı önbellekten de kullanılabilir.',
@@ -3111,8 +3110,15 @@ class L10n {
     'agent_mode_active': 'Ajan Modu Aktif',
     'agent_project_label': 'Proje: \${path}',
     'auto_permission_tooltip':
-        'Shift+Tab ile kapat — tüm araçlar otomatik onaylı',
-    'auto_permission_short': 'Auto',
+        'Ajan sormadan çalışıyor. Yeniden sorması için dokun.',
+    'auto_permission_short': 'Oto-onay',
+    'auto_approve_menu': 'Sormadan çalış',
+    'auto_approve_ask_title': 'Ajan artık sormasın mı?',
+    'auto_approve_ask_body':
+        'Sana sormadan komut çalıştırır, dosya değiştirip siler ve mesaj gönderir. Sen kapatana kadar bütün sohbetlerde geçerli olur. Kapatmak için üstteki veya alttaki "Oto-onay" etiketine dokun.',
+    'auto_approve_keep_asking': 'Sormaya devam et',
+    'auto_approve_turn_on': 'Sormadan çalışsın',
+    'auto_permission_failed': 'Oto-onay değiştirilemedi: \${e}',
     'mood_score_tooltip': 'Ruh hali: \${score}',
     'mood_breaking': 'Kırılma',
     'mood_furious': 'Öfkeli',
@@ -3728,7 +3734,6 @@ class L10n {
     'subagent_parallel_help': 'Controls how many sub-agents can work at once in normal agent chats. Additional tasks wait in the queue; the next starts when a slot is free.',
 
  'memo_monogram': 'M',
- 'auto_mode_label': 'Auto',
  'auto_route': 'Auto Route',
  'auto_route_tag': 'Choose per request',
  'auto_route_help': 'Chooses among connected models for each message. Uses the same chat history; it may be summarized to fit the context limit. Cached model information is also available offline.',
@@ -6380,8 +6385,15 @@ class L10n {
     'agent_mode_active': 'Agent Mode Active',
     'agent_project_label': 'Project: \${path}',
     'auto_permission_tooltip':
-        'Shift+Tab to toggle off — all tools auto-approved',
-    'auto_permission_short': 'Auto',
+        'The agent works without asking. Tap to make it ask again.',
+    'auto_permission_short': 'Auto-approve',
+    'auto_approve_menu': 'Work without asking',
+    'auto_approve_ask_title': 'Stop asking for permission?',
+    'auto_approve_ask_body':
+        'The agent will run commands, change and delete files and send messages without asking you. This counts for every chat until you turn it off. To turn it off, tap the "Auto-approve" label at the top or bottom.',
+    'auto_approve_keep_asking': 'Keep asking',
+    'auto_approve_turn_on': 'Work without asking',
+    'auto_permission_failed': 'Auto-approve could not be changed: \${e}',
     'mood_score_tooltip': 'Mood: \${score}',
     'mood_breaking': 'Breaking',
     'mood_furious': 'Furious',

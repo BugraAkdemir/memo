@@ -7,6 +7,7 @@ import 'package:memo_flutter/models/gpu_info.dart';
 import 'package:memo_flutter/models/local_model.dart';
 import 'package:memo_flutter/models/orchestra_config.dart';
 import 'package:memo_flutter/models/provider_config.dart';
+import 'package:memo_flutter/providers/agent_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
 import 'package:memo_flutter/providers/mood_provider.dart';
 import 'package:memo_flutter/providers/orchestra_provider.dart';
@@ -40,6 +41,18 @@ class _FakeActiveProvider extends ActiveProviderNotifier {
 class _FakeOrchestraConfig extends OrchestraConfigNotifier {
   @override
   Future<OrchestraConfig> build() async => const OrchestraConfig();
+}
+
+class _AutoApproveOn extends AgentAutoPermissionNotifier {
+  _AutoApproveOn(super.ref) {
+    state = true;
+  }
+  final saved = <bool>[];
+  @override
+  Future<void> setEnabled(bool enabled) async {
+    saved.add(enabled);
+    state = enabled;
+  }
 }
 
 LocalModel _embeddingModel() => LocalModel.fromJson({
@@ -135,6 +148,19 @@ void main() {
 
     expect(find.text(L10n.t('engine_no_model')), findsOneWidget);
     expect(find.text(L10n.t('engine_memory_missing')), findsNothing);
+  });
+
+  testWidgets('auto-approve is shown while it is on, and a tap turns it off', (tester) async {
+    late _AutoApproveOn auto;
+    await _pumpEngineStrip(tester, overrides: [
+      ...baseline(),
+      agentAutoPermissionProvider.overrideWith((ref) => auto = _AutoApproveOn(ref)),
+    ]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('auto_permission_short')));
+    await tester.pumpAndSettle();
+    expect(auto.saved, [false]);
+    expect(find.text(L10n.t('auto_permission_short')), findsNothing);
   });
 
   testWidgets('shows the chat model filename when a local model is running',

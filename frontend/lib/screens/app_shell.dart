@@ -378,20 +378,6 @@ class _AppShellState extends ConsumerState<AppShell> {
         // what canPop:false otherwise suppresses.
         SystemNavigator.pop();
       },
-      child: Shortcuts(
-        shortcuts: {
-          const SingleActivator(LogicalKeyboardKey.tab, shift: true):
-              _ToggleAutoPermissionIntent(),
-        },
-        child: Actions(
-          actions: {
-            _ToggleAutoPermissionIntent: CallbackAction<_ToggleAutoPermissionIntent>(
-              onInvoke: (intent) {
-                ref.read(agentAutoPermissionProvider.notifier).toggle();
-                return null;
-              },
-            ),
-          },
           child: Scaffold(
             key: _scaffoldKey,
             backgroundColor: MemoTheme.of(context).bgApp,
@@ -469,8 +455,6 @@ class _AppShellState extends ConsumerState<AppShell> {
               ],
             ),
           ),
-        ),
-      ),
     ));
   }
 
@@ -1113,8 +1097,4 @@ class _NavRailButton extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ToggleAutoPermissionIntent extends Intent {
-  const _ToggleAutoPermissionIntent();
 }

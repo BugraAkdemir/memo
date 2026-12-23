@@ -46,6 +46,10 @@ class SetupSnapshot {
   final int mailAccounts;
   final bool mailReplyModelSet;
 
+  /// A chat model is on its way. It does not complete the model step, but there
+  /// is no reason to hold the person on that page meanwhile.
+  final bool chatModelDownloading;
+
   /// The morning briefing is switched on.
   final bool briefingOn;
 
@@ -56,6 +60,7 @@ class SetupSnapshot {
     this.mailAccounts = 0,
     this.mailReplyModelSet = false,
     this.briefingOn = false,
+    this.chatModelDownloading = false,
   });
 
   bool get hasModel => hasActiveProvider || localChatModels > 0;
@@ -104,6 +109,11 @@ SetupStepState stepState(SetupStepId id, SetupSnapshot s) {
       ? SetupStepState.requiredTodo
       : SetupStepState.optional;
 }
+
+/// Whether "next" stays off on this step until it is done.
+bool blocksNextStep(SetupStepId id, SetupSnapshot s) =>
+    stepState(id, s) == SetupStepState.requiredTodo &&
+    !(id == SetupStepId.model && s.chatModelDownloading);
 
 List<SetupStepId> requiredSteps(SetupSnapshot s) => [
   for (final id in setupStepOrder)

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,7 +24,7 @@ import 'package:memo_flutter/widgets/setup_wizard_view.dart';
 
 class _Api extends MemoApiClient {
   _Api({this.localModels = const []}) : super(baseUrl: 'http://memo.test');
-  final List<LocalModel> localModels;
+  List<LocalModel> localModels;
   String active = '', prompt = '';
   Map<String, dynamic> replyModel = {};
   bool completed = false, loginStarted = false, memoryDeclined = false;
@@ -38,6 +40,17 @@ class _Api extends MemoApiClient {
       TwinState(const [], const {}, const [], const [], replyModel);
   @override
   Future<List<LocalModel>> listLocalModels() async => localModels;
+
+  /// What trying a provider answers.
+  Map<String, dynamic> testResult = {'connected': true, 'error': ''};
+  @override
+  Future<Map<String, dynamic>> testProvider(ProviderConfig config) async =>
+      testResult;
+
+  final cancelledDownloads = <String>[];
+  @override
+  Future<void> cancelDownload(String repoId, String filename) async =>
+      cancelledDownloads.add('$repoId/$filename');
   @override
   Future<String> getActiveProvider() async => active;
   @override
@@ -80,8 +93,10 @@ class _Mail extends MailAccountsNotifier {
 }
 
 class _Providers extends ProviderListNotifier {
+  _Providers([this.saved = const []]);
+  final List<ProviderConfig> saved;
   @override
-  Future<List<ProviderConfig>> build() async => [];
+  Future<List<ProviderConfig>> build() async => saved;
 }
 
 class _Active extends ActiveProviderNotifier {
@@ -192,6 +207,9 @@ void main() {
             (ref) => Stream.value(AuthGateInfo(gate)),
           ),
           gpuInfoProvider.overrideWith((ref) async => const GPUInfo()),
+          downloadProgressProvider.overrideWith(
+            (ref) => Stream.value(<DownloadProgress>[]),
+          ),
         ],
         child: const MaterialApp(home: Scaffold(body: SetupWizardOverlay())),
       ),
@@ -255,6 +273,8 @@ void main() {
     WidgetTester tester,
     _Api api, {
     List<MailAccount> mail = const [],
+    List<ProviderConfig> providers = const [],
+    Stream<List<DownloadProgress>>? downloads,
   }) async {
     tester.view.physicalSize = const Size(1100, 900);
     tester.view.devicePixelRatio = 1;
@@ -266,13 +286,13 @@ void main() {
         overrides: [
           prefsProvider.overrideWithValue(prefs),
           apiClientProvider.overrideWithValue(api),
-          providerListProvider.overrideWith(_Providers.new),
+          providerListProvider.overrideWith(() => _Providers(providers)),
           activeProviderTypeProvider.overrideWith(_Active.new),
           mailAccountsProvider.overrideWith(() => _Mail(mail)),
           subscriptionsProvider.overrideWith(() => _Subs(api)),
           gpuInfoProvider.overrideWith((ref) async => const GPUInfo()),
           downloadProgressProvider.overrideWith(
-            (ref) => Stream.value(<DownloadProgress>[]),
+            (ref) => downloads ?? Stream.value(<DownloadProgress>[]),
           ),
         ],
         child: const MaterialApp(home: Scaffold(body: SetupWizardOverlay())),
@@ -513,6 +533,136 @@ void main() {
       await tester.tap(find.byKey(const Key('setup_store_done')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('setup_model_store_dialog')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  // The window said "downloads continue in the background", and then the step
+  // held the person until they opened the store again.
+  testWidgets(
+    'a running chat download lets the person move on and unlocks Start when done',
+    (tester) async {
+      const running = DownloadProgress(
+        active: true,
+        repoId: 'maker/chat-GGUF',
+        filename: 'chat-Q4_K_M.gguf',
+        totalBytes: 100,
+        downloaded: 40,
+        percent: 40,
+      );
+      final downloads = StreamController<List<DownloadProgress>>();
+      addTearDown(downloads.close);
+      final api = _Api();
+      await pumpDesktopWizard(tester, api, downloads: downloads.stream);
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      expect(nextButton(tester).onPressed, isNull);
+
+      // The memory model alone is not something to chat with.
+      downloads.add(const [
+        DownloadProgress(
+          active: true,
+          repoId: 'nomic-ai/nomic-embed-text-v1.5-GGUF',
+          filename: 'nomic-embed-text-v1.5.Q8_0.gguf',
+          percent: 10,
+        ),
+      ]);
+      await tester.pump();
+      await tester.pump();
+      expect(nextButton(tester).onPressed, isNull);
+
+      downloads.add(const [running]);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('setup_local_downloading')), findsOneWidget);
+      expect(find.textContaining('%40'), findsOneWidget);
+      expect(nextButton(tester).onPressed, isNotNull);
+
+      // On the last page the progress is shown and Start waits for the file.
+      await tapStep(tester, L10n.t('setup_step_check'));
+      expect(find.byKey(const Key('setup_wait_for_download')), findsOneWidget);
+      expect(find.byKey(const Key('setup_missing_required')), findsNothing);
+      expect(nextButton(tester).onPressed, isNull);
+
+      api.localModels = chatModel;
+      downloads.add(const []);
+      await tester.pumpAndSettle();
+      expect(nextButton(tester).onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'a chat download that stopped says why, blocks again and can be given up',
+    (tester) async {
+      final api = _Api();
+      await pumpDesktopWizard(
+        tester,
+        api,
+        downloads: Stream.value(const [
+          DownloadProgress(
+            active: true,
+            repoId: 'maker/chat-GGUF',
+            filename: 'chat.gguf',
+            percent: 40,
+            error: 'Not enough space on the disk.',
+          ),
+        ]),
+      );
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      expect(find.text('Not enough space on the disk.'), findsOneWidget);
+      expect(find.byKey(const Key('setup_download_resume')), findsOneWidget);
+      expect(nextButton(tester).onPressed, isNull);
+      await tester.tap(find.byKey(const Key('setup_download_cancel')));
+      await tester.pumpAndSettle();
+      expect(api.cancelledDownloads, ['maker/chat-GGUF/chat.gguf']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'a saved provider counts as connected only after it has answered',
+    (tester) async {
+      final api = _Api()
+        ..active = 'Groq'
+        ..testResult = {'connected': false, 'error': 'This key was not accepted.'};
+      await pumpDesktopWizard(
+        tester,
+        api,
+        providers: const [
+          ProviderConfig(type: 'groq', name: 'Groq', model: 'm', enabled: true),
+        ],
+      );
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('setup_connection_api')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(L10n.t('setup_provider_unverified', {'name': 'Groq'})),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('setup_provider_check')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('This key was not accepted.'), findsOneWidget);
+      expect(find.byKey(const Key('setup_provider_edit')), findsOneWidget);
+      // Offline is a fair reason to go on, so nothing is locked.
+      expect(nextButton(tester).onPressed, isNotNull);
+
+      api.testResult = {'connected': true, 'error': ''};
+      await tester.tap(find.byKey(const Key('setup_provider_check')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(L10n.t('setup_provider_connected', {'name': 'Groq'})),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('setup_provider_check')), findsNothing);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: TargetPlatformVariant({TargetPlatform.linux}),

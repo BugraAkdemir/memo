@@ -25,6 +25,13 @@ void main() {
       expect(canFinishSetup(s), isTrue);
     });
 
+    test('a chat model that is still downloading frees "next", not "start"', () {
+      const s = SetupSnapshot(chatModelDownloading: true);
+      expect(blocksNextStep(SetupStepId.model, s), isFalse);
+      expect(canFinishSetup(s), isFalse);
+      expect(blocksNextStep(SetupStepId.model, const SetupSnapshot()), isTrue);
+    });
+
     test('an embedding model alone is not a chat model', () {
       const s = SetupSnapshot(hasEmbeddingModel: true);
       expect(canFinishSetup(s), isFalse);

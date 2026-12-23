@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/api_client.dart';
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/notification_service.dart';
@@ -10,6 +11,7 @@ import '../core/theme.dart';
 import '../models/curated_models.dart';
 import '../models/local_model.dart';
 import '../models/persona_presets.dart';
+import '../models/provider_config.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/mail_provider.dart';
@@ -169,6 +171,9 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
             .read(apiClientProvider)
             .getActiveProvider();
         _providerConfigured = activeProvider.isNotEmpty;
+        if (activeProvider != (_activeProviderName ?? '')) {
+          _providerProblem = null; // that was said about another one
+        }
         _activeProviderName = activeProvider.isEmpty ? null : activeProvider;
         try {
           final twin = await ref.read(apiClientProvider).getTwinState();
@@ -316,6 +321,42 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     );
   }
 
+  /// The chat model that is being downloaded, else one whose download stopped.
+  DownloadProgress? get _chatDownload {
+    final chat = (ref.read(downloadProgressProvider).valueOrNull ??
+            const <DownloadProgress>[])
+        .where((d) => d.isChatModel && (d.running || d.failed));
+    return chat.where((d) => d.running).firstOrNull ?? chat.firstOrNull;
+  }
+
+  Future<void> _resumeChatDownload(DownloadProgress d) => _changeDownload(
+    (api) => api.downloadModel(d.repoId, d.filename, expectedSize: d.totalBytes),
+  );
+
+  Future<void> _cancelChatDownload(DownloadProgress d) =>
+      _changeDownload((api) => api.cancelDownload(d.repoId, d.filename));
+
+  Future<void> _changeDownload(
+    Future<void> Function(MemoApiClient api) change,
+  ) async {
+    try {
+      await change(ref.read(apiClientProvider));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              L10n.t('download_failed_e', {
+                'e': FriendlyError.describeGeneric(e),
+              }),
+            ),
+          ),
+        );
+      }
+    }
+    if (mounted) ref.invalidate(downloadProgressProvider);
+  }
+
   /// Polls until none of [models]' downloads are still active. A download no
   /// longer present in the backend's list has already finished successfully
   /// (the backend prunes completed entries after a few seconds).
@@ -384,6 +425,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     mailAccounts: mailAccounts,
     mailReplyModelSet: _replyModelSet,
     briefingOn: _briefingOn,
+    chatModelDownloading: _chatDownload?.running ?? false,
   );
 
   SetupSnapshot get _snapshot =>
@@ -421,6 +463,11 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   String _connection = 'local';
   bool _connectingSubscription = false;
   String? _subscriptionError;
+
+  /// How the last try of the provider in use went: null = not tried, '' = it
+  /// answered, otherwise why it did not.
+  String? _providerProblem;
+  bool _checkingProvider = false;
   final _pageScroll = ScrollController();
 
   void _goTo(int page) {
@@ -436,6 +483,20 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   @override
   Widget build(BuildContext context) {
     final c = _colors;
+    // Followed on every page, so that the wizard moves on by itself when a
+    // download that was started here is through.
+    ref.watch(downloadProgressProvider);
+    ref.listen<AsyncValue<List<DownloadProgress>>>(downloadProgressProvider, (
+      before,
+      now,
+    ) {
+      bool chatRunning(AsyncValue<List<DownloadProgress>>? v) =>
+          (v?.valueOrNull ?? const <DownloadProgress>[]).any(
+            (d) => d.running && d.isChatModel,
+          );
+      // Finished or cancelled: only the installed files say which.
+      if (chatRunning(before) && !chatRunning(now)) _checkDiagnostics();
+    });
     return Theme(
       data: Theme.of(context).copyWith(
         brightness: _brightness,
@@ -465,13 +526,11 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
           // A required step must be done before moving past it.
           final blocksNext =
               _page < pageSteps.length &&
-              stepState(pageSteps[_page], snapshot) ==
-                  SetupStepState.requiredTodo;
+              blocksNextStep(pageSteps[_page], snapshot);
           // Warn about a required step only once the user has reached it, so the
           // list does not open with an alarm; before that the * is enough.
           bool needsAttention(int i) =>
-              i <= _page &&
-              stepState(pageSteps[i], snapshot) == SetupStepState.requiredTodo;
+              i <= _page && blocksNextStep(pageSteps[i], snapshot);
           String labelOf(SetupStepId id) => L10n.t(switch (id) {
             SetupStepId.languageTheme => 'setup_step_language_theme',
             SetupStepId.model => 'setup_step_model',
@@ -795,10 +854,50 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                         SizedBox(height: 8),
                         SetupDiagRow(
                           title: L10n.t('setup_check_ready'),
-                          ok: _modelsOk || _providerConfigured,
+                          ok: _providerConfigured
+                              ? (_providerProblem ?? '').isEmpty
+                              : _modelsOk,
                           color: c,
                         ),
-                        if (missing.isNotEmpty) ...[
+                        if (_providerConfigured &&
+                            (_providerProblem ?? '').isNotEmpty) ...[
+                          SizedBox(height: 8),
+                          Text(
+                            L10n.t('setup_provider_fails', {
+                              'name': _activeProviderName ?? '',
+                              'e': _providerProblem!,
+                            }),
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: MemoTheme.red,
+                            ),
+                          ),
+                        ],
+                        if (_chatDownload != null && !snapshot.hasModel) ...[
+                          SizedBox(height: 14),
+                          SetupDownloadProgressRow(
+                            progress: _chatDownload!,
+                            color: c,
+                          ),
+                          SizedBox(height: 6),
+                          Text(
+                            _chatDownload!.failed
+                                ? _chatDownload!.error!
+                                : L10n.t('setup_wait_for_download'),
+                            key: const Key('setup_wait_for_download'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: _chatDownload!.failed
+                                  ? MemoTheme.red
+                                  : c.textDim,
+                            ),
+                          ),
+                        ],
+                        if (missing.any(
+                          (s) => blocksNextStep(s, snapshot),
+                        )) ...[
                           SizedBox(height: 12),
                           Container(
                             key: const Key('setup_missing_required'),
@@ -812,7 +911,11 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                             child: Text(
                               L10n.t('setup_missing_required', {
                                 'steps': missing
-                                    .where(pageSteps.contains)
+                                    .where(
+                                      (s) =>
+                                          pageSteps.contains(s) &&
+                                          blocksNextStep(s, snapshot),
+                                    )
                                     .map(
                                       (s) => baseLabels[pageSteps.indexOf(s)],
                                     )
@@ -1184,6 +1287,15 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
             checking: _checking,
             chatModelCount: _localModelCount,
             onOpenStore: _openStore,
+            download: _chatDownload,
+            onCancelDownload: () {
+              final d = _chatDownload;
+              if (d != null) _cancelChatDownload(d);
+            },
+            onResumeDownload: () {
+              final d = _chatDownload;
+              if (d != null) _resumeChatDownload(d);
+            },
           ),
         if (_connection == 'api')
           SetupCard(
@@ -1191,16 +1303,18 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_providerConfigured)
-                  Text(
-                    L10n.t('setup_provider_connected', {
-                      'name': _activeProviderName ?? '',
-                    }),
-                    style: TextStyle(color: c.textMain, fontSize: 13),
-                  ),
-                const SizedBox(height: 12),
+                if (_providerConfigured) ...[
+                  _buildProviderState(c),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.icon(
-                  onPressed: _connectProvider,
+                  onPressed: () async {
+                    final before = _activeProviderName;
+                    await _connectProvider();
+                    if (mounted && _activeProviderName != before) {
+                      await _checkProvider();
+                    }
+                  },
                   icon: const Icon(Icons.add_link, size: 18),
                   label: Text(L10n.t('setup_provider_connect_button')),
                 ),
@@ -1250,6 +1364,139 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
               _subscriptionError!,
               style: TextStyle(color: MemoTheme.red, fontSize: 13),
             ),
+          ),
+      ],
+    );
+  }
+
+  /// Tries the provider in use with one short message. Saving a key proves nothing:
+  /// a mistyped one or an account without credit would only show up at the first
+  /// real message, ten pages later.
+  Future<void> _checkProvider() async {
+    final name = _activeProviderName;
+    if (name == null || _checkingProvider) return;
+    setState(() {
+      _checkingProvider = true;
+      _providerProblem = null;
+    });
+    String? problem;
+    try {
+      final config = (await ref.read(providerListProvider.future))
+          .where((p) => p.name == name)
+          .firstOrNull;
+      // A CLI agent has no key to check; nothing is claimed about it.
+      if (config != null && !ProviderDefaults.isCLIType(config.type)) {
+        final result = await ref.read(apiClientProvider).testProvider(config);
+        final error = result['error'];
+        problem = result['connected'] == true
+            ? ''
+            : error is String && error.isNotEmpty
+            ? FriendlyError.describeGeneric(error)
+            : L10n.t('setup_provider_no_answer');
+      }
+    } catch (e) {
+      problem = FriendlyError.describeGeneric(e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _checkingProvider = false;
+      if (name == _activeProviderName) _providerProblem = problem;
+    });
+  }
+
+  /// Corrects the key or model of the provider in use, instead of adding it a
+  /// second time.
+  Future<void> _editProvider() async {
+    ProviderConfig? config;
+    try {
+      config = (await ref.read(providerListProvider.future))
+          .where((p) => p.name == _activeProviderName)
+          .firstOrNull;
+    } catch (e) {
+      debugPrint('setup: could not read the saved provider: $e');
+    }
+    if (config == null || !mounted) return;
+    final saved = await showDialog<Object>(
+      context: context,
+      builder: (_) => ProviderConfigDialog(existing: config),
+    );
+    if (saved == null || !mounted) return;
+    ref.invalidate(providerListProvider);
+    await _checkDiagnostics(); // it may have a new name now
+    if (mounted) await _checkProvider();
+  }
+
+  Widget _buildProviderState(ThemeColors c) {
+    final name = {'name': _activeProviderName ?? ''};
+    final problem = _providerProblem;
+    final works = !_checkingProvider && problem == '';
+    final fails = !_checkingProvider && (problem ?? '').isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_checkingProvider)
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(
+                works
+                    ? Icons.check_circle_outline
+                    : fails
+                    ? Icons.error_outline
+                    : Icons.info_outline,
+                size: 18,
+                color: works
+                    ? MemoTheme.green
+                    : fails
+                    ? MemoTheme.red
+                    : c.textDim,
+              ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _checkingProvider
+                    ? L10n.t('setup_provider_checking', name)
+                    : works
+                    ? L10n.t('setup_provider_connected', name)
+                    : fails
+                    ? L10n.t('setup_provider_fails', {...name, 'e': problem!})
+                    : L10n.t('setup_provider_unverified', name),
+                key: const Key('setup_provider_state'),
+                style: TextStyle(
+                  color: works
+                      ? MemoTheme.green
+                      : fails
+                      ? MemoTheme.red
+                      : c.textMain,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (!_checkingProvider && !works)
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                key: const Key('setup_provider_check'),
+                onPressed: _checkProvider,
+                child: Text(L10n.t('setup_provider_check')),
+              ),
+              if (fails)
+                TextButton(
+                  key: const Key('setup_provider_edit'),
+                  onPressed: _editProvider,
+                  child: Text(L10n.t('setup_provider_edit')),
+                ),
+            ],
           ),
       ],
     );

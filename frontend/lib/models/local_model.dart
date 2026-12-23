@@ -170,6 +170,14 @@ class DownloadProgress {
   bool get running => active && !failed;
   bool get failed => error != null && error!.isNotEmpty;
 
+  /// A model to chat with: not the small model behind the memory (the words the
+  /// backend's isEmbeddingModel goes by) and not a model's picture component.
+  bool get isChatModel {
+    final name = '$filename $repoId'.toLowerCase();
+    return !filename.toLowerCase().contains('mmproj') &&
+        !const ['embed', 'nomic', 'bge', 'e5-', 'gte-'].any(name.contains);
+  }
+
   const DownloadProgress({
     this.active = false,
     this.repoId = '',

@@ -55,7 +55,11 @@ class SetupSummaryStep extends StatelessWidget {
     final label = missing || requiredSteps(snapshot).contains(id)
         ? '${labelOf(id)} *'
         : labelOf(id);
-    final status = missing
+    // Still counts as missing for "Start", but nothing is left to do for it.
+    final downloading = missing && !blocksNextStep(id, snapshot);
+    final status = downloading
+        ? 'setup_summary_downloading'
+        : missing
         ? 'setup_summary_missing'
         : done
         ? 'setup_summary_done'
@@ -74,7 +78,9 @@ class SetupSummaryStep extends StatelessWidget {
         child: Row(
           children: [
             Icon(
-              missing
+              downloading
+                  ? Icons.downloading_rounded
+                  : missing
                   ? Icons.error_outline
                   : done
                   ? Icons.check_circle_outline

@@ -830,6 +830,14 @@ void main() {
       expect(DownloadProgress.fromJson({'active': true}).running, true);
     });
 
+    test('knows a chat model from the memory model and picture components', () {
+      bool chat(String repo, String file) =>
+          DownloadProgress(repoId: repo, filename: file).isChatModel;
+      expect(chat('Qwen/Qwen3-4B-GGUF', 'Qwen3-4B-Q4_K_M.gguf'), true);
+      expect(chat('nomic-ai/nomic-embed-text-v1.5-GGUF', 'nomic-embed-text-v1.5.Q8_0.gguf'), false);
+      expect(chat('Qwen/Qwen3-4B-GGUF', 'mmproj-F16.gguf'), false);
+    });
+
     test('fromJson defaults to inactive', () {
       final prog = DownloadProgress.fromJson({});
       expect(prog.active, false);

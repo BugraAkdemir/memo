@@ -74,20 +74,21 @@ func (a *App) handleTaskControl(ctx context.Context, s taskSurface, text string)
 	case "task_change", "/task_change":
 		id := a.resolveTaskRef(arg)
 		if id == "" {
-			return "Geçerli bir görev id ya da sırası ver: task_change <id|no>", true
+			return a.t("Geçerli bir görev id ya da sırası ver: task_change <id|no>", "Give a valid task id or its number: task_change <id|no>"), true
 		}
 		a.taskFocus.set(s, id)
-		return "🎯 Bu görev odağa alındı: " + a.taskTitle(id) + "\nKomutlar: dur | devam | atla | durum | task_exit", true
+		return a.t("🎯 Bu görev odağa alındı: ", "🎯 This task is in focus: ") + a.taskTitle(id) +
+			a.t("\nKomutlar: dur | devam | atla | durum | task_exit", "\nCommands: stop | resume | skip | status | task_exit"), true
 	case "task_exit", "/task_exit":
 		a.taskFocus.set(s, "")
-		return "Görev odağı bırakıldı. Normal sohbete dönüldü.", true
+		return a.t("Görev odağı bırakıldı. Normal sohbete dönüldü.", "The task is no longer in focus. Back to the normal chat."), true
 	case "task_pause", "task_resume", "task_cancel", "/task_pause", "/task_resume", "/task_cancel":
 		id := a.resolveTaskRef(arg)
 		if id == "" {
 			id = a.taskFocus.get(s)
 		}
 		if id == "" {
-			return "Önce bir görevi odağa al (task_change <id>) ya da id ver.", true
+			return a.t("Önce bir görevi odağa al (task_change <id>) ya da id ver.", "First put a task in focus (task_change <id>) or give its id."), true
 		}
 		return a.applyTaskAction(ctx, strings.TrimPrefix(cmd, "/"), id), true
 	}
@@ -105,24 +106,24 @@ func (a *App) handleTaskControl(ctx context.Context, s taskSurface, text string)
 		return a.applyTaskAction(ctx, "task_resume", focus), true
 	case "atla", "skip":
 		if err := a.SkipCurrentItem(focus); err != nil {
-			return "Atlanamadı: " + err.Error(), true
+			return a.t("Atlanamadı: ", "Could not skip: ") + err.Error(), true
 		}
-		return "Mevcut madde atlandı.", true
+		return a.t("Mevcut madde atlandı.", "The current item was skipped."), true
 	case "durum", "status":
 		if info, ok := a.taskloopEngine.Runtime(focus); ok {
-			return fmt.Sprintf("📋 %s — %s\nMadde %d/%d, geçen süre %ds\nŞu an: %s",
+			return fmt.Sprintf(a.t("📋 %s — %s\nMadde %d/%d, geçen süre %ds\nŞu an: %s", "📋 %s — %s\nItem %d/%d, %ds so far\nNow: %s"),
 				info.Title, info.Phase, info.DoneCount, info.ItemCount, info.ElapsedSec, info.CurrentItem), true
 		}
-		return a.taskTitle(focus) + " şu an çalışmıyor.", true
+		return a.taskTitle(focus) + a.t(" şu an çalışmıyor.", " is not running right now."), true
 	}
 
 	// Natural-language instruction -> inject into the task's chat.
 	out, err := a.InjectTaskMessage(ctx, focus, trimmed)
 	if err != nil {
-		return "Görev sohbetine iletilemedi: " + err.Error(), true
+		return a.t("Görev sohbetine iletilemedi: ", "Could not be passed on to the task's chat: ") + err.Error(), true
 	}
 	if out == "" {
-		out = "(iletildi)"
+		out = a.t("(iletildi)", "(passed on)")
 	}
 	return out, true
 }
@@ -131,19 +132,19 @@ func (a *App) applyTaskAction(ctx context.Context, action, id string) string {
 	switch action {
 	case "task_pause":
 		a.StopTaskList(id)
-		return "⏸ Görev duraklatıldı: " + a.taskTitle(id)
+		return a.t("⏸ Görev duraklatıldı: ", "⏸ Task paused: ") + a.taskTitle(id)
 	case "task_resume":
 		if err := a.StartTaskList(context.Background(), id); err != nil {
-			return "Devam ettirilemedi: " + err.Error()
+			return a.t("Devam ettirilemedi: ", "Could not resume: ") + err.Error()
 		}
-		return "▶️ Görev devam ediyor: " + a.taskTitle(id)
+		return a.t("▶️ Görev devam ediyor: ", "▶️ Task resumed: ") + a.taskTitle(id)
 	case "task_cancel":
 		if err := a.CancelTaskList(id); err != nil {
-			return "İptal edilemedi: " + err.Error()
+			return a.t("İptal edilemedi: ", "Could not cancel: ") + err.Error()
 		}
-		return "⏹ Görev iptal edildi: " + a.taskTitle(id)
+		return a.t("⏹ Görev iptal edildi: ", "⏹ Task cancelled: ") + a.taskTitle(id)
 	}
-	return "Bilinmeyen komut."
+	return a.t("Bilinmeyen komut.", "Unknown command.")
 }
 
 // resolveTaskRef accepts a raw list id or a 1-based index into the running
@@ -180,13 +181,13 @@ func (a *App) taskTitle(id string) string {
 func (a *App) taskListSummary() string {
 	running := a.runningTaskList()
 	if len(running) == 0 {
-		return "Şu an çalışan görev yok."
+		return a.t("Şu an çalışan görev yok.", "No task is running right now.")
 	}
 	var b strings.Builder
-	b.WriteString("📋 Çalışan görevler:\n")
+	b.WriteString(a.t("📋 Çalışan görevler:\n", "📋 Running tasks:\n"))
 	for i, r := range running {
 		fmt.Fprintf(&b, "%d. %s — %s (%d/%d)\n", i+1, r.Title, r.Phase, r.DoneCount, r.ItemCount)
 	}
-	b.WriteString("Yönetmek için: task_change <no>")
+	b.WriteString(a.t("Yönetmek için: task_change <no>", "To manage one: task_change <no>"))
 	return b.String()
 }

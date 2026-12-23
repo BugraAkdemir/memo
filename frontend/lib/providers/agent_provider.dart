@@ -182,7 +182,7 @@ class AgentPermissionsNotifier extends AsyncNotifier<List<AgentPermission>> {
     } catch (e) {
       debugPrint('agent: revoke error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: İzin kaldırılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_permission_revoke', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -193,7 +193,7 @@ class AgentPermissionsNotifier extends AsyncNotifier<List<AgentPermission>> {
     } catch (e) {
       debugPrint('agent: clearAll error: ${FriendlyError.describeGeneric(e)}');
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: İzinler temizlenemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_permission_clear', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }
@@ -261,7 +261,7 @@ class AgentAutoPermissionNotifier extends StateNotifier<bool> {
       if (!mounted) return; // disposed mid-request — see _init
       state = !next;
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Otomatik izin değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_auto_permission', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -275,7 +275,7 @@ class AgentAutoPermissionNotifier extends StateNotifier<bool> {
       if (!mounted) return; // disposed mid-request — see _init
       state = previous;
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Otomatik izin değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_auto_permission', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 }

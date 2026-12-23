@@ -264,7 +264,7 @@ func (a *App) provisionFirstDevice() {
 	if len(a.cfg.RemoteAccess.Devices) > 0 || (mode != "token" && mode != "token_password") {
 		return
 	}
-	tok, err := a.CreateRemoteDevice("Varsayılan")
+	tok, err := a.CreateRemoteDevice(a.t("İlk cihaz", "First device"))
 	if err != nil {
 		logx.Printf("remote_auth: failed to auto-provision default device: %v", err)
 		return

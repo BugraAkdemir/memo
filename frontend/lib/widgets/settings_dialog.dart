@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/l10n.dart';
 import '../core/theme.dart';
+import '../core/top_messenger.dart';
 import '../providers/permissions_provider.dart';
 import '../providers/settings_provider.dart';
 import 'settings/tabs/appearance_tab.dart';
@@ -84,6 +85,16 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   late int _activeTab = widget.initialTab;
   final _searchController = TextEditingController();
   String _searchQuery = '';
+
+  /// The dialog's own messenger: while Settings is open, app-wide messages
+  /// (errorMessageProvider) are shown in it, above the window.
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  void initState() {
+    super.initState();
+    TopMessenger.add(_messengerKey);
+  }
 
   static const _tabIcons = [
     'lib/icon/slash/gear.svg',
@@ -196,6 +207,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
 
   @override
   void dispose() {
+    TopMessenger.remove(_messengerKey);
     _searchController.dispose();
     super.dispose();
   }
@@ -297,6 +309,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
           borderRadius: BorderRadius.circular(MemoTheme.radiusLg),
         ),
         child: ScaffoldMessenger(
+          key: _messengerKey,
           child: Scaffold(
               backgroundColor: theme.bgApp,
               drawer: narrow

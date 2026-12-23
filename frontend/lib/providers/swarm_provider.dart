@@ -95,7 +95,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: createHost error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Swarm oda oluşturulamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_create', {'e': FriendlyError.describeGeneric(e)});
       return null;
     }
   }
@@ -107,7 +107,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: removeWorker error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Worker kaldırılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_worker_remove', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -118,7 +118,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: reorderWorkers error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Worker sırası değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_worker_order', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -129,7 +129,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: setShare error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Pay oranı ayarlanamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_share', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -140,7 +140,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: start error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Swarm başlatılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_start', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -151,7 +151,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: stop error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Swarm durdurulamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_stop', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -162,7 +162,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: closeRoom error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Swarm odası kapatılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_close', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -174,7 +174,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: join error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Swarm\'a katılınamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_join', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 
@@ -185,7 +185,7 @@ class SwarmNotifier extends StateNotifier<AsyncValue<SwarmStatus>> {
     } catch (e) {
       debugPrint('swarm: leave error: ${FriendlyError.describeGeneric(e)}');
       _ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Swarm\'dan ayrılamadı (${FriendlyError.describeGeneric(e)})';
+          L10n.t('err_swarm_leave', {'e': FriendlyError.describeGeneric(e)});
     }
   }
 

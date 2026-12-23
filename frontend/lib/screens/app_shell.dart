@@ -9,6 +9,7 @@ import '../core/l10n.dart';
 import '../core/platform_capabilities.dart';
 import '../core/startup_timing.dart';
 import '../core/theme.dart';
+import '../core/top_messenger.dart';
 import '../models/agent.dart';
 import '../providers/settings_provider.dart';
 import '../providers/auth_gate_provider.dart';
@@ -154,7 +155,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     // it will be shown regardless of which screen is currently active.
     ref.listen<String>(errorMessageProvider, (previous, next) {
       if (next.isNotEmpty && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        // Above the Settings window when that is open, not behind it.
+        TopMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(next),
             backgroundColor: MemoTheme.red,

@@ -316,6 +316,7 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                 streamTiming: ref.watch(streamTimingProvider),
                 isCLIChat: isCLIChat,
                 apiBaseUrl: ref.watch(apiClientProvider).baseUrl,
+                chatId: taskChatId,
                 taskActivity: task,
                 onEdit: (index, newContent) {
                   ref.read(messagesProvider.notifier).updateMessage(index, newContent);

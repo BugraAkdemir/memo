@@ -220,6 +220,9 @@ class ChatMessageList extends StatefulWidget {
   final void Function(int index, String newContent)? onEdit;
   final void Function(int index)? onDelete;
 
+  /// The chat these messages belong to: another one opens at its end.
+  final String chatId;
+
   /// Live Self-Driving task bound to this chat, or null. Rendered as the last
   /// item, styled like an assistant turn (v4.6.0 in-chat task block).
   final ChatTaskState? taskActivity;
@@ -242,6 +245,7 @@ class ChatMessageList extends StatefulWidget {
     this.statusText = '',
     this.isCLIChat = false,
     required this.apiBaseUrl,
+    this.chatId = '',
     this.onEdit,
     this.onDelete,
     this.taskActivity,
@@ -258,20 +262,74 @@ class _ChatMessageListState extends State<ChatMessageList> {
   final ValueNotifier<bool> _showJumpToLatest = ValueNotifier(false);
   int _jumpGeneration = 0;
 
+  /// The view goes along with new text. Ends when the person scrolls up, and
+  /// begins again at the end of the chat.
+  bool _follow = true;
+
+  /// Opened and not touched yet: it stays at its end while messages and pictures
+  /// are still being loaded.
+  bool _opening = true;
+
+  /// The first frame would show the beginning of the chat.
+  bool _placed = false;
+
+  /// We are scrolling, not the person.
+  bool _autoScroll = false;
+
+  double _lastPixels = 0;
+  double? _viewport;
+
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(_updateJumpVisibility);
+    _scrollController.addListener(_onScroll);
+    _toEnd(animate: false);
+  }
+
+  void _onScroll() {
+    if (!mounted) return;
+    final position = _scrollController.position;
+    final moved = position.pixels - _lastPixels;
+    _lastPixels = position.pixels;
+    if (!_autoScroll && moved != 0) {
+      if (position.extentAfter < 1) {
+        _follow = true;
+      } else if (moved < 0) {
+        _follow = false;
+      } else if (_isNearBottom()) {
+        _follow = true;
+      }
+    }
+    _updateJumpVisibility();
   }
 
   void _updateJumpVisibility() {
     if (!mounted) return;
-    _showJumpToLatest.value = !_isNearBottom();
+    _showJumpToLatest.value = !_autoScroll && !_isNearBottom();
+  }
+
+  /// The person takes over: with a finger, the wheel, a click or the keyboard.
+  void _onUserScroll() {
+    _jumpGeneration++;
+    _autoScroll = false;
+    _opening = false;
   }
 
   @override
   void didUpdateWidget(ChatMessageList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.chatId != oldWidget.chatId) {
+      _opening = true;
+      _toEnd(animate: false);
+      return;
+    }
+    // Their own new message is always shown, wherever they had scrolled to.
+    if (widget.messages.length > oldWidget.messages.length &&
+        !_opening &&
+        widget.messages.skip(oldWidget.messages.length).any((m) => m.isUser)) {
+      _toEnd();
+      return;
+    }
     final messagesChanged = widget.messages.length != oldWidget.messages.length;
     final streamingLenChanged =
         widget.streamingContent.length != oldWidget.streamingContent.length ||
@@ -292,7 +350,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         typingStarted ||
         taskAppeared ||
         taskLogGrew) {
-      _scrollToBottom();
+      if (_follow || _opening) _toEnd(animate: !_opening);
     }
   }
 
@@ -302,39 +360,42 @@ class _ChatMessageListState extends State<ChatMessageList> {
     return pos.maxScrollExtent - pos.pixels < 50;
   }
 
-  void _scrollToBottom() {
-    if (!_isNearBottom()) return; // don't yank if user scrolled up
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: Duration(milliseconds: 300),
+  /// Goes to the end of the chat, once the frame that is being built is laid out,
+  /// and follows from there.
+  Future<void> _toEnd({bool animate = true}) async {
+    final generation = ++_jumpGeneration;
+    _follow = true;
+    _autoScroll = true;
+    bool current() =>
+        mounted && generation == _jumpGeneration && _scrollController.hasClients;
+    await WidgetsBinding.instance.endOfFrame;
+    // Lazy lists estimate the end from the items already laid out. Recheck
+    // after each step so tall messages farther down are not left out.
+    for (var step = 0;
+        step < 50 && current() && _scrollController.position.extentAfter > 1;
+        step++) {
+      final end = _scrollController.position.maxScrollExtent;
+      if (animate) {
+        await _scrollController.animateTo(
+          end,
+          duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
+      } else {
+        _scrollController.jumpTo(end);
       }
-    });
-  }
-
-  Future<void> _jumpToLatest() async {
-    final generation = ++_jumpGeneration;
-    // Lazy lists estimate the end from the items already laid out. Recheck
-    // after each animation so tall messages farther down still take one click.
-    while (mounted &&
-        generation == _jumpGeneration &&
-        _scrollController.hasClients &&
-        _scrollController.position.extentAfter > 1) {
-      await _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
       await WidgetsBinding.instance.endOfFrame;
     }
+    if (!mounted) return;
+    if (!_placed) setState(() => _placed = true);
+    if (generation != _jumpGeneration) return;
+    _autoScroll = false;
+    _updateJumpVisibility();
   }
 
   @override
   void dispose() {
-    _scrollController.removeListener(_updateJumpVisibility);
+    _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _showJumpToLatest.dispose();
     super.dispose();
@@ -415,23 +476,37 @@ class _ChatMessageListState extends State<ChatMessageList> {
         if (notification.depth == 0 &&
             notification.direction != ScrollDirection.idle) {
           // A new user scroll takes priority over an unfinished jump.
-          _jumpGeneration++;
+          _onUserScroll();
         }
         return false;
       },
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (notification) {
           if (notification.depth == 0) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _updateJumpVisibility();
-            });
+            final viewport = notification.metrics.viewportDimension;
+            final resized = _viewport != null && _viewport != viewport;
+            _viewport = viewport;
+            // The keyboard of a phone opened, or a picture arrived in a chat that
+            // was just opened: the end stays in view.
+            if (!_autoScroll &&
+                notification.metrics.extentAfter > 1 &&
+                (_opening || (resized && _follow))) {
+              _toEnd(animate: false);
+            } else {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _updateJumpVisibility();
+              });
+            }
           }
           return false;
         },
         child: Stack(
           fit: StackFit.expand,
           children: [
-            messageList,
+            Listener(
+              onPointerDown: (_) => _opening = false,
+              child: Opacity(opacity: _placed ? 1 : 0, child: messageList),
+            ),
             Positioned(
               bottom: 12,
               left: 0,
@@ -450,7 +525,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
                       ),
                       child: IconButton(
                         tooltip: L10n.t('chat_jump_to_latest'),
-                        onPressed: _jumpToLatest,
+                        onPressed: _toEnd,
                         icon: const Icon(Icons.arrow_downward_rounded),
                         color: colors.textMain,
                       ),

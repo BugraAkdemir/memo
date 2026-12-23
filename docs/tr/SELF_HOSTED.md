@@ -107,9 +107,11 @@ proxy ya da tünelden geçiyorsa gerekir (Docker'da komutu içeride çalıştır
 `docker exec memo /app/memo remote add-device "Telefonum"`).
 
 Birden fazla hesap açılabilir, ama sohbetler ve hafıza ortaktır. Hiçbir izni
-olmayan bir hesap yalnızca sohbet edebilir: ajan araçlarını kullanamaz, görev
-başlatamaz, onay sorularını yanıtlayamaz. Herkesi etkileyen ayarları (sistem
-promptu, yetenekler, Orchestra, web araması) yalnızca yönetici değiştirir.
+olmayan bir hesap yalnızca sohbet edebilir: takvimi, hafızayı, görev listelerini,
+rutinleri ve mesajları okuyamaz (Memo da bunları ona verdiği yanıtlara katmaz),
+ajan araçlarını kullanamaz, görev başlatamaz, onay sorularını yanıtlayamaz.
+Herkesi etkileyen ayarları (sistem promptu, yetenekler, Orchestra, web araması)
+yalnızca yönetici değiştirir.
 
 > **İlk hesap:** tarayıcıda `http://<sunucu>:8090` adresini aç ya da adresi
 > telefon uygulamasına yaz ve hesabını orada oluştur. Memo bir **kurulum kodu**

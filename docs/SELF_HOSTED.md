@@ -107,6 +107,9 @@ On top of that, `password`/`token_password` modes support a real **multi-account
 model**: an admin account plus any number of user accounts, each with its
 own password and its own set of seven granular permissions (Models, Memory,
 Agent, Calendar, WhatsApp, Telegram, Routines) an admin can grant or deny.
+With none of them an account can only chat: it cannot read the calendar, the
+memory, task lists, routines or messages, and Memo leaves them out of its
+answers. The chats themselves are the same for every account.
 This is still access control to one shared backend, not per-account
 separate memory/data (see [§5](#5-known-limitations)) — but it's no longer
 just "how one person authenticates to their own server." Manage accounts
@@ -227,7 +230,7 @@ to — see [Memo on your phone](../obsidian-doc-en/Memo/Mobile%20App.md).
   permission-gating, not per-user data isolation. Real per-user isolation
   is a separate, not-yet-started roadmap item.
 - **Agent permission is one switch per account.** Without the `agent`
-  permission an account gets no agent tools, cannot start Self-Driving lists,
+  permission an account gets no agent tools, cannot see or start Self-Driving lists,
   cannot create, change or run routines (with `routines` it can read and delete
   them) and cannot answer approval questions, also inside somebody else's project
   chat; it can't yet scope down to individual tools (e.g. allow `write_file`

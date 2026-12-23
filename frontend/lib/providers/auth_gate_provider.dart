@@ -67,6 +67,10 @@ final authGateProvider = StreamProvider.autoDispose<AuthGateInfo>((ref) async* {
       // the setup gate while every request 401s.
       await _resetIfServerReplaced(prefs, api, ss.installId);
       var declined = prefs.getBool(authSetupDoneKey) ?? false;
+      if (ss.needsSetup && ss.loopback) {
+        await _startLocally(api);
+        declined = true;
+      }
       // Layer 2 — reachability. Independent of layer 1 on purpose: it
       // works against any backend, including ones too old to report an
       // install id, and against a client whose id was never recorded.
@@ -78,10 +82,7 @@ final authGateProvider = StreamProvider.autoDispose<AuthGateInfo>((ref) async* {
           declined = false;
         }
       }
-      if (ss.needsSetup && ss.loopback) {
-        await _startLocally(api);
-        yield const AuthGateInfo(AuthGateState.ok);
-      } else if (ss.needsSetup && !declined) {
+      if (ss.needsSetup && !declined) {
         yield AuthGateInfo(AuthGateState.setupNeeded, authMode: ss.authMode);
       } else if (!ss.needsSetup) {
         if (ss.loopback || ss.authMode == 'none') {

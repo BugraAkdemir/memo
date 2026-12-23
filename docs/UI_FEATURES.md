@@ -10,6 +10,7 @@
 - SetupWizardOverlay (first launch; see §5.9)
 - LlamaInstallerOverlay (download progress)
 - VersionBanner (update notification)
+- **Command palette** (`widgets/command_palette.dart`): Ctrl+K (Cmd+K on macOS), "Search and commands" in the phone's menu and in the chat's "more" menu. One searchable list: open a chat, new chat, Incognito, switch the model, go to a page, open a settings page, change the design or light/dark. Arrows, Enter, Escape, or a tap
 - Theme: light/dark toggle (System, Light, Dark)
 
 ---

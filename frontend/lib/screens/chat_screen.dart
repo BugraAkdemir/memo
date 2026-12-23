@@ -21,6 +21,7 @@ import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/whatsapp_provider.dart';
 import '../widgets/chat_config_notice.dart';
+import '../widgets/command_palette.dart';
 import '../widgets/chat_sidebar.dart';
 import '../widgets/chat_message_list.dart';
 import '../widgets/chat_input.dart';
@@ -629,9 +630,12 @@ class QuickModelDropdown extends ConsumerWidget {
   /// almost no room, and they were drawn over each other.
   final double maxWidth;
 
-  Future<void> _openMenu(BuildContext context, WidgetRef ref) async {
-    final button = context.findRenderObject() as RenderBox;
-    final anchor = button.localToGlobal(Offset.zero) & button.size;
+  /// Opens the list under [anchor], or under the widget [context] belongs to.
+  static Future<void> openMenu(BuildContext context, WidgetRef ref, {Rect? anchor}) async {
+    if (anchor == null) {
+      final button = context.findRenderObject() as RenderBox;
+      anchor = button.localToGlobal(Offset.zero) & button.size;
+    }
 
     final api = ref.read(apiClientProvider);
     final c = MemoTheme.of(context);
@@ -836,7 +840,7 @@ class QuickModelDropdown extends ConsumerWidget {
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
-            onTap: () => _openMenu(btnContext, ref),
+            onTap: () => openMenu(btnContext, ref),
             child: Container(
               margin: const EdgeInsets.only(right: 8),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1314,6 +1318,8 @@ class ChatTopBar extends ConsumerWidget {
                     : openBrowserPane(ref);
               case 'export':
                 handleExport();
+              case 'palette':
+                ref.read(commandPaletteRequestProvider.notifier).state++;
             }
           },
           itemBuilder: (_) => [
@@ -1383,6 +1389,14 @@ class ChatTopBar extends ConsumerWidget {
               child: _QuickModelMenuRow(
                 leading: Icon(Icons.file_download_outlined, size: 18, color: c.textMuted),
                 label: L10n.t('export_chat'),
+                isActive: false,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'palette',
+              child: _QuickModelMenuRow(
+                leading: Icon(Icons.search_rounded, size: 18, color: c.textMuted),
+                label: '${L10n.t('palette_title')}  ·  $paletteShortcutLabel',
                 isActive: false,
               ),
             ),

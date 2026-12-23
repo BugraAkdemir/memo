@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
 import 'dart:io';
 
 import '../core/calendar_reminder_bridge.dart';
@@ -27,6 +28,7 @@ import '../providers/whatsapp_provider.dart';
 import '../providers/swarm_provider.dart';
 import '../providers/agent_provider.dart';
 import '../providers/mail_provider.dart';
+import '../widgets/command_palette.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/memo_mascot.dart';
 import '../widgets/llama_installer_view.dart';
@@ -111,8 +113,51 @@ class _AppShellState extends ConsumerState<AppShell> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    super.dispose();
+  }
+
+  /// Ctrl+K / Cmd+K, wherever the focus is. A keyboard handler and not a
+  /// Shortcuts widget: that one only hears keys while something inside the
+  /// shell has the focus.
+  bool _handleKey(KeyEvent event) {
+    if (!isPaletteShortcut(event) || !mounted) return false;
+    // A window on top, the setup and the sign-in screen come first.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true) || !_canOpenPalette) return false;
+    _openPalette();
+    return true;
+  }
+
+  bool get _canOpenPalette =>
+      ref.read(setupCompleteProvider) &&
+      !authGateBlocked(ref.read(authGateProvider).valueOrNull) &&
+      !_showLaunchpad &&
+      !_showTour;
+
+  void _openPalette() {
+    unawaited(showCommandPalette(
+      context,
+      paletteItems(
+        context,
+        ref,
+        openTab: _handleTabChange,
+        switchModel: () {
+          final width = MediaQuery.sizeOf(context).width;
+          QuickModelDropdown.openMenu(
+            context,
+            ref,
+            anchor: Rect.fromLTWH(0, 0, (width + 360) / 2, 66),
+          );
+        },
+      ),
+    ));
+  }
+
+  @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       StartupTiming.instance.mark('first_frame_rasterized');
       StartupTiming.instance.reportOnce();
@@ -182,6 +227,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         }
       }
     });
+
+    ref.listen<int>(commandPaletteRequestProvider, (_, _) => _openPalette());
 
     ref.listen(setupCompleteProvider, (prev, next) {
       if (prev == true && next == false) {
@@ -751,6 +798,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: [
+        item(
+          icon: Icons.search_rounded,
+          activeIcon: Icons.search_rounded,
+          label: L10n.t('palette_title'),
+          isActive: false,
+          onTap: () {
+            Navigator.of(context).pop();
+            _openPalette();
+          },
+        ),
         item(
           icon: Icons.chat_bubble_outline,
           activeIcon: Icons.chat_bubble,

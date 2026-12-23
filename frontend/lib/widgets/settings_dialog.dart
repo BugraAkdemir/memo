@@ -82,6 +82,21 @@ class SettingsDialog extends ConsumerStatefulWidget {
   /// its own standalone tab, see docs/plans/PLAN_live_mode_v2.md.
   static const liveModeTabIndex = 24;
 
+  /// Every page this account can open, as (index, name), in the order of the
+  /// rail. For the command palette.
+  static List<(int, String)> pages(WidgetRef ref) {
+    final hidden = _SettingsDialogState._hiddenTabIndices(
+      ref,
+      beta: ref.read(betaEnabledProvider),
+    );
+    return [
+      for (final (_, tabs) in _SettingsDialogState._groups)
+        for (final tab in tabs)
+          if (!hidden.contains(tab))
+            (tab, L10n.t(_SettingsDialogState._tabKeys[tab])),
+    ];
+  }
+
   @override
   ConsumerState<SettingsDialog> createState() => _SettingsDialogState();
 }
@@ -139,39 +154,41 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
     ('settings_group_other', [16, 19, 17]),
   ];
 
-  List<String> get _tabs => [
-    L10n.t('general'),
-    L10n.t('system_prompt'),
-    L10n.t('incognito_prompt'),
-    L10n.t('memory'),
-    L10n.t('tab_memory_import'),
-    L10n.t('tab_providers'),
-    L10n.t('tab_cli_connections'),
-    L10n.t('tab_orchestra'),
-    L10n.t('tab_agent_permissions'),
-    L10n.t('tab_learning'),
-    L10n.t('tab_mood'),
-    L10n.t('tab_skills'),
-    L10n.t('tab_gpu_config'),
-    L10n.t('tab_stats'),
-    L10n.t('backup'),
-    L10n.t('remote_access'),
-    L10n.t('tab_beta_features'),
-    L10n.t('about'),
-    L10n.t('tab_taskloop'),
-    L10n.t('tab_report_bug'),
-    L10n.t('tab_accounts'),
-    L10n.t('tab_dream'),
-    L10n.t('tab_whatsapp'),
-    L10n.t('tab_telegram'),
-    L10n.t('tab_live_mode'),
-    L10n.t('tab_subscriptions'),
-    L10n.t('code_submode_prompts_tab_title'),
-    L10n.t('tab_web_chat'),
-    L10n.t('tab_privacy'),
-    L10n.t('mail_autonomy_tab'),
-    L10n.t('tab_appearance'),
+  static const _tabKeys = [
+    'general',
+    'system_prompt',
+    'incognito_prompt',
+    'memory',
+    'tab_memory_import',
+    'tab_providers',
+    'tab_cli_connections',
+    'tab_orchestra',
+    'tab_agent_permissions',
+    'tab_learning',
+    'tab_mood',
+    'tab_skills',
+    'tab_gpu_config',
+    'tab_stats',
+    'backup',
+    'remote_access',
+    'tab_beta_features',
+    'about',
+    'tab_taskloop',
+    'tab_report_bug',
+    'tab_accounts',
+    'tab_dream',
+    'tab_whatsapp',
+    'tab_telegram',
+    'tab_live_mode',
+    'tab_subscriptions',
+    'code_submode_prompts_tab_title',
+    'tab_web_chat',
+    'tab_privacy',
+    'mail_autonomy_tab',
+    'tab_appearance',
   ];
+
+  List<String> get _tabs => [for (final key in _tabKeys) L10n.t(key)];
 
   /// Tab indices hidden for the current session's account permissions
   /// (Faz 5.1.1, yapacam.md) — e.g. a "user" account without the Models
@@ -182,7 +199,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   ///
   /// Beta-only tabs are absent, not disabled, while Beta Features is off: the
   /// web chat tab has no row in the rail and no search hit until it is on.
-  Set<int> _hiddenTabIndices({required bool beta}) {
+  static Set<int> _hiddenTabIndices(WidgetRef ref, {required bool beta}) {
     final perms = readMyPermissions(ref.read(prefsProvider));
     final hidden = <int>{};
     if (ref.read(prefsProvider).getString('memo_session_role') == 'user') {
@@ -210,7 +227,7 @@ class _SettingsDialogState extends ConsumerState<SettingsDialog> {
   Widget build(BuildContext context) {
     ref.watch(localeProvider);
     final tabs = _tabs;
-    final hidden = _hiddenTabIndices(beta: ref.watch(betaEnabledProvider));
+    final hidden = _hiddenTabIndices(ref, beta: ref.watch(betaEnabledProvider));
     var tabIndex = _activeTab.clamp(0, tabs.length - 1);
     // Land somewhere visible if the requested/previously-active tab is one
     // this account's permissions hide — General (0) is never gated.

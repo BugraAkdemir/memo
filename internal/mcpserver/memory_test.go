@@ -160,7 +160,7 @@ func TestMemory_GroupIncludesSave(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"memory_forget", "memory_known_facts", "memory_list", "memory_save", "memory_search", "memory_update"}) {
+	if !slices.Equal(names, []string{"memo_status", "memory_forget", "memory_known_facts", "memory_list", "memory_save", "memory_search", "memory_update"}) {
 		t.Fatalf("tools = %v", names)
 	}
 }

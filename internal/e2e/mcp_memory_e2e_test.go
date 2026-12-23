@@ -271,6 +271,17 @@ func TestMCPServer_ActionsWaitForApprovalInMemo(t *testing.T) {
 		t.Fatalf("approved call = %q (err=%v)", text, isErr)
 	}
 	t.Logf("approved call reached the mail tool: %s", text)
+
+	seen = answer(true)
+	text, isErr = mcpCall(t, cs, "add_calendar_event", map[string]any{"title": "Review the PR", "start": "2027-01-08T10:00"})
+	if got := <-seen; isErr || !strings.HasPrefix(got, "add_calendar_event|") || !strings.Contains(got, "2027-01-08 10:00") {
+		t.Fatalf("event = %q, question %q", text, got)
+	}
+	from := time.Date(2027, 1, 8, 0, 0, 0, 0, time.Local)
+	events, err := h.App.ListCalendarEvents(from, from.AddDate(0, 0, 1))
+	if err != nil || len(events) != 1 || events[0].Title != "Review the PR" {
+		t.Fatalf("calendar = %+v, %v", events, err)
+	}
 }
 
 // TestMCPServer_AllScopeLabelsProjectsApart is the "two near-identical

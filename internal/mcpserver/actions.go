@@ -30,7 +30,8 @@ import (
 const GroupActions = "actions"
 
 func init() {
-	groupTools[GroupActions] = []string{"mail_send", "mail_save_draft", "whatsapp_send", "telegram_send"}
+	groupTools[GroupActions] = []string{"mail_send", "mail_save_draft", "whatsapp_send", "telegram_send", "add_calendar_event"}
+	nativeTools["add_calendar_event"] = addCalendarEventTool()
 }
 
 func needsApproval(tool string) bool { return slices.Contains(groupTools[GroupActions], tool) }
@@ -110,6 +111,7 @@ const (
 	argLine      argKind = iota // one line
 	argText                     // a message
 	argAddresses                // a list of mail addresses
+	argTime                     // a date with a time
 )
 
 type actionArg struct {
@@ -136,6 +138,8 @@ var actionArgs = map[string][]actionArg{
 	"mail_save_draft": mailArgs,
 	"whatsapp_send":   {{"jid", argLine, true}, {"text", argText, true}},
 	"telegram_send":   {{"text", argText, true}},
+
+	"add_calendar_event": {{"title", argLine, true}, {"start", argTime, true}, {"end", argTime, false}, {"description", argText, false}},
 }
 
 const (
@@ -234,6 +238,13 @@ func actionValue(b Backend, a actionArg, raw json.RawMessage) (any, string, erro
 	if a.kind == argLine && strings.ContainsAny(s, "\r\n") {
 		return nil, "", fmt.Errorf("%s must be a single line", a.key)
 	}
+	if a.kind == argTime {
+		t, err := parseEventTime(s)
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", a.key, err)
+		}
+		return t.Format(time.RFC3339), b.Localize(weekdaysTR[t.Weekday()], t.Weekday().String()) + ", " + t.Format("2006-01-02 15:04"), nil
+	}
 	switch a.key {
 	case "account_id":
 		if address := b.MailAccount(s); address != "" {
@@ -278,6 +289,8 @@ var actionTitles = map[string][2]string{
 	"mail_save_draft": {"%q mail taslağı kaydetmek istiyor", "%q wants to save an email draft"},
 	"whatsapp_send":   {"%q WhatsApp mesajı göndermek istiyor", "%q wants to send a WhatsApp message"},
 	"telegram_send":   {"%q Telegram botundan sana mesaj göndermek istiyor", "%q wants to send you a message through your Telegram bot"},
+
+	"add_calendar_event": {"%q takvimine bir etkinlik eklemek istiyor", "%q wants to add an event to your calendar"},
 }
 
 var argLabels = map[string][2]string{
@@ -287,6 +300,9 @@ var argLabels = map[string][2]string{
 	"account_id":  {"Gönderen hesap", "From account"},
 	"subject":     {"Konu", "Subject"},
 	"in_reply_to": {"Yanıtlanan mail", "In reply to"},
+	"title":       {"Başlık", "Title"},
+	"start":       {"Başlangıç", "Start"},
+	"end":         {"Bitiş", "End"},
 }
 
 func approvalMessage(b Backend, clientName string, r ApprovalRequest) string {
@@ -327,6 +343,31 @@ func approve(ctx context.Context, b Backend, c Client, req *mcp.CallToolRequest,
 		return ApprovalRefused, nil
 	}
 	return answer, err
+}
+
+// askFirst asks the user about one call of an action. It returns the
+// arguments to run it with, exactly what the user was shown, or the answer for
+// the agent when it must not run.
+func askFirst(ctx context.Context, b Backend, c Client, req *mcp.CallToolRequest, name string, args json.RawMessage) (json.RawMessage, *mcp.CallToolResult) {
+	question, clean, err := newApproval(b, c, name, args)
+	if err != nil {
+		return nil, textResult(true, "%s was not run: %v", name, err)
+	}
+	answer, err := approve(ctx, b, c, req, question)
+	switch {
+	case err != nil:
+		return nil, textResult(true, "could not ask the user for approval: %v", err)
+	case answer == ApprovalExpired:
+		return nil, textResult(true, "Nobody answered the approval question within %d seconds, so nothing was sent or saved. "+
+			"This is not a refusal: ask the user to approve it (in your window or in Memo), then call %s again.",
+			int(approvalTimeout.Seconds()), name)
+	case answer != ApprovalGranted:
+		return nil, textResult(true, "The user did not approve %s. Do not retry it unless the user asks again.", name)
+	}
+	if _, ok := mayUse(b, c, name); !ok {
+		return nil, textResult(true, "%s", noLongerAllowed)
+	}
+	return clean, nil
 }
 
 // ask puts the question to the person: in the client's own window when it

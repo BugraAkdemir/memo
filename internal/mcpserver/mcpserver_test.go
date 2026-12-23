@@ -48,6 +48,8 @@ type fakeBackend struct {
 
 	features   []Feature
 	featureSet []string // "name=on|off" per SetFeature
+
+	events []CalendarEntry
 }
 
 type fakeCall struct {
@@ -184,6 +186,25 @@ func (f *fakeBackend) RequestApproval(ctx context.Context, c Client, r ApprovalR
 		return ApprovalGranted, nil
 	}
 	return ApprovalRefused, nil
+}
+
+func (f *fakeBackend) MemoryState(context.Context) MemoryState {
+	return MemoryState{On: f.MemoryEnabled(), Ready: true}
+}
+
+func (f *fakeBackend) GroupProblem(_ context.Context, group string) string {
+	if group == GroupMail {
+		return "no mail account is connected in Memo"
+	}
+	return ""
+}
+
+func (f *fakeBackend) AddCalendarEvent(ctx context.Context, e CalendarEntry) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.approvedCalls = append(f.approvedCalls, Approved(ctx))
+	f.events = append(f.events, e)
+	return 30, nil
 }
 
 func (f *fakeBackend) MailAccount(id string) string {
@@ -462,13 +483,13 @@ func TestServer_ListsOnlyTheClientsGroupTools(t *testing.T) {
 		// Read-only tools carry the hint clients use to skip their own
 		// approval prompt; anything else must not claim it.
 		ro := tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-		if want := tool.Name == "web_search"; ro != want {
+		if want := tool.Name != "fetch_page"; ro != want {
 			t.Fatalf("%s readOnlyHint = %v, want %v", tool.Name, ro, want)
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"fetch_page", "web_search"}) {
-		t.Fatalf("web client tools = %v, want [fetch_page web_search]", names)
+	if !slices.Equal(names, []string{"fetch_page", "memo_status", "web_search"}) {
+		t.Fatalf("web client tools = %v, want [fetch_page memo_status web_search]", names)
 	}
 
 	none, err := connect(t, srv.URL, "tok-none")
@@ -479,8 +500,8 @@ func TestServer_ListsOnlyTheClientsGroupTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 0 {
-		t.Fatalf("group-less client sees %d tools, want 0", len(res.Tools))
+	if len(res.Tools) != 1 || res.Tools[0].Name != "memo_status" {
+		t.Fatalf("group-less client sees %+v, want only memo_status", res.Tools)
 	}
 }
 
@@ -559,8 +580,8 @@ func TestServer_BrokenSchemaSkipsToolInsteadOfPanicking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 1 || res.Tools[0].Name != "fetch_page" {
-		t.Fatalf("tools = %+v, want only fetch_page", res.Tools)
+	if slices.ContainsFunc(res.Tools, func(tool *mcp.Tool) bool { return tool.Name == "web_search" }) || len(res.Tools) != 2 {
+		t.Fatalf("tools = %+v, want fetch_page and memo_status", res.Tools)
 	}
 }
 

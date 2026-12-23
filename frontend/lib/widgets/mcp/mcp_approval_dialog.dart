@@ -182,7 +182,7 @@ class _McpApprovalDialogState extends State<McpApprovalDialog> {
   }
 
   Widget _field(ThemeColors theme, McpApprovalField f) {
-    final isText = f.name == 'body' || f.name == 'text';
+    final isText = const {'body', 'text', 'description'}.contains(f.name);
     final value = SelectableText(f.value, style: TextStyle(color: theme.textMain));
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

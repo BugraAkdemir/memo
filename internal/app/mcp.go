@@ -92,7 +92,10 @@ func (b mcpBackend) ToolSpec(name string) (mcpserver.ToolSpec, bool) {
 // only with the user's approval for that very call (mcpserver.approve,
 // marked by mcpserver.Approved). A second line of defence behind the
 // mcpserver handler: whatever reaches CallTool without it is refused.
-var errMCPNotApproved = errors.New("this Memo tool runs only with the user's approval for the call")
+var (
+	errMCPNotApproved = errors.New("this Memo tool runs only with the user's approval for the call")
+	errMCPNoCalendar  = errors.New("Memo's calendar is not open; restarting Memo may help")
+)
 
 func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args json.RawMessage) (string, error) {
 	ex := b.a.agentExecutor

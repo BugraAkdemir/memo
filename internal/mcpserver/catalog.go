@@ -61,10 +61,17 @@ func textResource(uri, text string) *mcp.ReadResourceResult {
 
 // addCatalog registers the prompts and resources the client's groups grant.
 func addCatalog(srv *mcp.Server, b Backend, c Client) {
+	seen := map[string]bool{}
+	if hasGroup(c, GroupMemory) {
+		addMemoryPrompts(srv, b, c)
+		seen[promptStart], seen[promptWrapUp] = true, true
+	}
 	if hasGroup(c, GroupSkills) {
-		seen := map[string]bool{}
 		for _, sp := range b.SkillPrompts() {
 			name := promptName(sp.Name)
+			if name == promptStart || name == promptWrapUp {
+				name = "skill-" + name // Memo's own prompts have these names
+			}
 			if name == "" || seen[name] || strings.TrimSpace(sp.Instructions) == "" {
 				continue
 			}

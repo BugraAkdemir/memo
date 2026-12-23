@@ -19,8 +19,12 @@ import (
 func TestToolTexts_PlainEnglishAndNoToolAClientCannotHave(t *testing.T) {
 	names := map[string]bool{} // tools and arguments a text may mention
 	texts := map[string]string{}
+	lists := [][]string{alwaysTools}
 	for _, g := range KnownGroups() {
-		for _, name := range groupTools[g] {
+		lists = append(lists, groupTools[g])
+	}
+	for _, list := range lists {
+		for _, name := range list {
 			names[name] = true
 			text, schema := toolTexts[name].description, toolTexts[name].schema
 			if nt, ok := nativeTools[name]; ok {

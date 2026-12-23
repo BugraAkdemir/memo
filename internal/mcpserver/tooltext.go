@@ -4,6 +4,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -124,22 +125,22 @@ var toolTexts = map[string]toolText{
 	},
 }
 
-// outsideTools reach something outside this computer (openWorldHint).
-var outsideTools = func() map[string]bool {
-	m := map[string]bool{}
+// reachesOutside reports whether a tool talks to something outside this
+// computer (openWorldHint).
+func reachesOutside(name string) bool {
 	for _, g := range []string{GroupWeb, GroupMail, GroupMessages, GroupActions} {
-		for _, name := range groupTools[g] {
-			m[name] = true
+		if slices.Contains(groupTools[g], name) {
+			return true
 		}
 	}
-	return m
+	return false
 }
 
 // annotationsFor are the hints a client uses to decide whether to ask its
 // user before a call. Left out, a hint means the worst: "destructive" and
 // "open world".
 func annotationsFor(name string, readOnly bool) *mcp.ToolAnnotations {
-	outside := outsideTools()[name]
+	outside := reachesOutside(name)
 	a := &mcp.ToolAnnotations{ReadOnlyHint: readOnly, OpenWorldHint: &outside}
 	if readOnly || name == "mail_save_draft" {
 		notDestructive := false

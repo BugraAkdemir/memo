@@ -269,7 +269,7 @@ func TestBridge_AnswersTheAgentWhileMemoStarts(t *testing.T) {
 	}
 	time.AfterFunc(300*time.Millisecond, func() { ready.Store(true) })
 	tools, err := cs.ListTools(context.Background(), nil)
-	if err != nil || len(tools.Tools) != 2 {
+	if err != nil || len(tools.Tools) != 3 {
 		t.Fatalf("tools once Memo is up = %+v, %v", tools, err)
 	}
 }

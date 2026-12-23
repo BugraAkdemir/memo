@@ -28,7 +28,7 @@ func TestCatalog_SkillsBecomePromptsOnlyWithTheSkillsGroup(t *testing.T) {
 	}
 	slices.Sort(names)
 	// Unsafe characters are folded to "-", empty skills are skipped.
-	if !slices.Equal(names, []string{"T-rk-e-zet", "commit-style"}) {
+	if !slices.Equal(names, []string{"T-rk-e-zet", "commit-style", "start", "wrap-up"}) {
 		t.Fatalf("prompts = %v", names)
 	}
 

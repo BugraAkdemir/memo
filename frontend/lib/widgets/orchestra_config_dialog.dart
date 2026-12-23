@@ -5,6 +5,7 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../models/orchestra_config.dart';
 import '../models/provider_config.dart';
+import '../models/provider_models.dart';
 import '../providers/chat_provider.dart';
 import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
@@ -21,6 +22,36 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
   OrchestraConfig? _config;
   bool _saving = false;
   bool _loaded = false;
+
+  /// Shown above the buttons. Not a SnackBar: that one appears behind this dialog.
+  String? _notice;
+  bool _noticeIsError = false;
+
+  /// The models of the signed-in accounts. Subscriptions is one provider with many
+  /// of them; its own config only knows the one in use.
+  List<String> _subscriptionModels = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSubscriptionModels();
+  }
+
+  Future<void> _loadSubscriptionModels() async {
+    try {
+      final providers = await ref.read(providerListProvider.future);
+      if (!providers.any((p) => p.enabled && p.name == kSubscriptionsProviderName)) return;
+      final list = await ref.read(apiClientProvider).listProviderModels(kSubscriptionsProviderName);
+      if (mounted) setState(() => _subscriptionModels = [for (final m in list.models) m.id]);
+    } catch (e) {
+      debugPrint('orchestra: subscription models unavailable, offering the one in use: $e');
+    }
+  }
+
+  void _show(String text, {bool error = true}) => setState(() {
+        _notice = text;
+        _noticeIsError = error;
+      });
 
   /// Role ids whose card is expanded (progressive disclosure — collapsed by default).
   final Set<String> _expanded = {};
@@ -70,7 +101,7 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
   }
 
   Widget _buildContent(BuildContext context, OrchestraConfig config, AsyncValue<List<ProviderConfig>> providersAsync) {
-    final modelChoices = _buildModelChoices(providersAsync);
+    final modelChoices = _buildModelChoices(config, providersAsync.valueOrNull ?? const []);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -265,11 +296,7 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
           chiefModel: choice.model,
           roles: newRoles,
         ));
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(L10n.t('quick_model_applied', {'label': choice.label})), behavior: SnackBarBehavior.floating),
-      );
-    }
+    _show(L10n.t('quick_model_applied', {'label': choice.label}), error: false);
   }
 
   void _addCustomRole(OrchestraConfig config) {
@@ -288,21 +315,37 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(border: Border(top: BorderSide(color: MemoTheme.of(context).borderSoft))),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-            child: Text(L10n.t('cancel')),
-          ),
-          const SizedBox(width: 12),
-          FilledButton(
-            onPressed: _saving ? null : () => _save(config),
-            style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent, minimumSize: const Size(96, 44)),
-            child: _saving
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : Text(L10n.t('save')),
+          if (_notice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                _notice!,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: _noticeIsError ? MemoTheme.red : MemoTheme.green,
+                ),
+              ),
+            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                child: Text(L10n.t('cancel')),
+              ),
+              const SizedBox(width: 12),
+              FilledButton(
+                onPressed: _saving ? null : () => _save(config),
+                style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent, minimumSize: const Size(96, 44)),
+                child: _saving
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : Text(L10n.t('save')),
+              ),
+            ],
           ),
         ],
       ),
@@ -313,17 +356,41 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
     return Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: MemoTheme.of(context).textMain));
   }
 
-  List<_ModelChoice> _buildModelChoices(AsyncValue<List<ProviderConfig>> providersAsync) {
-    final choices = <_ModelChoice>[];
-    choices.add(_ModelChoice('local', 'local', '▣', L10n.t('local_model_option')));
-    if (providersAsync case AsyncData(:final value)) {
-      for (final p in value) {
-        if (p.enabled) {
-          choices.add(_ModelChoice(p.name, p.model, providerIcon(p.type), '${p.name} → ${p.model}'));
+  /// The provider a chief or role refers to: by its name, or by its type like in
+  /// older files. The backend looks it up the same way.
+  static ProviderConfig? _providerOf(List<ProviderConfig> providers, String nameOrType) {
+    final enabled = providers.where((p) => p.enabled);
+    return enabled.where((p) => p.name == nameOrType).firstOrNull ??
+        enabled.where((p) => p.type == nameOrType).firstOrNull;
+  }
+
+  /// Every model of every provider that is on, and whatever is assigned already.
+  List<_ModelChoice> _buildModelChoices(OrchestraConfig config, List<ProviderConfig> providers) {
+    final choices = <String, _ModelChoice>{};
+    void add(_ModelChoice choice) => choices.putIfAbsent(choice.key, () => choice);
+
+    add(_ModelChoice('local', 'local', '▣', L10n.t('local_model_option')));
+    for (final p in providers.where((p) => p.enabled)) {
+      for (final model in [
+        ...p.configuredModels.map((m) => m.id),
+        p.model,
+        if (p.name == kSubscriptionsProviderName) ..._subscriptionModels,
+      ]) {
+        if (model.isNotEmpty) {
+          add(_ModelChoice(p.name, model, providerIcon(p.type), '${p.name} → $model'));
         }
       }
     }
-    return choices;
+    for (final (type, model) in [
+      (config.chiefType, config.chiefModel),
+      for (final role in config.roles) (role.modelType, role.modelName),
+    ]) {
+      final p = _providerOf(providers, type);
+      if (p != null && model.isNotEmpty) {
+        add(_ModelChoice(type, model, providerIcon(p.type), '${p.name} → $model'));
+      }
+    }
+    return choices.values.toList();
   }
 
   Widget _buildChiefSelector(OrchestraConfig config, List<_ModelChoice> choices) {
@@ -332,9 +399,10 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
     return DropdownButtonFormField<String>(
       key: ValueKey('chief_${choices.length}'),
       initialValue: validChoice ? currentKey : null,
+      isExpanded: true,
       hint: Text(L10n.t('select_model'), style: TextStyle(fontSize: 12, color: MemoTheme.of(context).textDim)),
       decoration: InputDecoration(isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), border: OutlineInputBorder(borderRadius: BorderRadius.circular(MemoTheme.radiusMd))),
-      items: choices.map((c) => DropdownMenuItem(value: c.key, child: Text('${c.icon} ${c.label}', style: const TextStyle(fontSize: 12)))).toList(),
+      items: choices.map((c) => DropdownMenuItem(value: c.key, child: Text('${c.icon} ${c.label}', style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis))).toList(),
       onChanged: (val) {
         if (val == null) return;
         final choice = choices.firstWhere((c) => c.key == val);
@@ -342,6 +410,10 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
       },
     );
   }
+
+  /// A role carries the provider's name, which can be anything.
+  bool _isOpenRouter(String nameOrType) =>
+      _providerOf(ref.read(providerListProvider).valueOrNull ?? const [], nameOrType)?.type == 'openrouter';
 
   bool _isBuiltinRole(String role) {
     return OrchestraDefaults.defaultRoles.any((r) => r['role'] == role);
@@ -454,7 +526,7 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
                       updateRole(role.copyWith(modelType: choice.type, modelName: choice.model));
                     },
                   ),
-                  if (role.modelType == 'openrouter') ...[
+                  if (_isOpenRouter(role.modelType)) ...[
                     const SizedBox(height: 6),
                     InkWell(
                       onTap: () => _pickModelForRole(index, role),
@@ -535,17 +607,13 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
     try {
       final result = await apiClient.fetchOpenRouterModels('');
       if (result['status'] != 'ok') {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('❌ ${result['error'] ?? L10n.t('openrouter_models_need_config')}')),
-          );
-        }
+        if (mounted) _show('${result['error'] ?? L10n.t('openrouter_models_need_config')}');
         return;
       }
       final rawModels = result['models'];
       models = (rawModels is List) ? rawModels.cast<Map<String, dynamic>>() : <Map<String, dynamic>>[];
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L10n.t('error_with_detail', {'e': FriendlyError.describeGeneric(e)}))));
+      if (mounted) _show(L10n.t('error_with_detail', {'e': FriendlyError.describeGeneric(e)}));
       return;
     }
     if (!mounted) return;
@@ -566,15 +634,20 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
     final noModelRoles = config.roles.where((r) => r.enabled && (r.modelType.isEmpty || r.modelName.isEmpty));
     if (config.enabled) {
       if (config.chiefType.isEmpty || config.chiefModel.isEmpty) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L10n.t('assign_chief_model'))));
+        _show(L10n.t('assign_chief_model'));
         return;
       }
       if (noModelRoles.isNotEmpty) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L10n.t('assign_role_models'))));
+        // Open the first one, so that the empty field is in sight.
+        _expanded.add(noModelRoles.first.role);
+        _show(L10n.t('assign_role_models'));
         return;
       }
     }
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _notice = null;
+    });
     try {
       await ref.read(orchestraConfigProvider.notifier).save(config);
       if (mounted) {
@@ -583,7 +656,7 @@ class _OrchestraConfigDialogState extends ConsumerState<OrchestraConfigDialog> {
         messenger.showSnackBar(SnackBar(content: Text(L10n.t('orchestra_saved'))));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(L10n.t('orchestra_save_failed', {'e': FriendlyError.describeGeneric(e)}))));
+      if (mounted) _show(L10n.t('orchestra_save_failed', {'e': FriendlyError.describeGeneric(e)}));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -725,8 +798,8 @@ class _RoleModelBrowserDialogState extends State<_RoleModelBrowserDialog> {
   List<Map<String, dynamic>> get _filtered {
     final models = List<Map<String, dynamic>>.from(widget.models);
     models.sort((a, b) {
-      final aFree = (a['pricing']?['prompt'] ?? 0.0) == 0.0;
-      final bFree = (b['pricing']?['prompt'] ?? 0.0) == 0.0;
+      final aFree = a['is_free'] == true;
+      final bFree = b['is_free'] == true;
       if (aFree != bFree) return aFree ? -1 : 1;
       return (a['name'] as String? ?? '').compareTo(b['name'] as String? ?? '');
     });
@@ -785,13 +858,9 @@ class _RoleModelBrowserDialogState extends State<_RoleModelBrowserDialog> {
                 final m = filtered[i];
                 final id = m['id'] as String? ?? '';
                 final name = m['name'] as String? ?? '';
-                final pricing = m['pricing'] as Map<String, dynamic>? ?? {};
-                final promptVal = pricing['prompt'];
-                final promptPrice = promptVal is double
-                    ? promptVal
-                    : double.tryParse(promptVal?.toString() ?? '0') ?? 0.0;
-                final contextLen = m['context_length'] ?? 0;
-                final isFree = promptPrice == 0.0;
+                final promptPrice = (m['prompt_price'] as num?)?.toDouble() ?? 0;
+                final contextLen = (m['context_length'] as num?)?.toInt() ?? 0;
+                final isFree = m['is_free'] == true;
                 return ListTile(
                   dense: true,
                   title: Text(name, style: const TextStyle(fontSize: 13)),

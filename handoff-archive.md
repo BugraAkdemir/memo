@@ -1,3 +1,24 @@
+# 23 Aralık — 5.3.0: her özelliğe yeniden bakış
+- **Ne:** 12 alan ve 4 kullanıcı gözüyle yapılan taramada ~190 kanıtlı bulgu çıktı; ayrı dallarda düzeltildi, gözden geçirildi ve `release/5.3.0`'da birleştirildi. Kullanıcıya görünen liste `versinNote/v5.3.0.md` ve `versinNote/tr/v5.3.0.md`.
+- **En ağırları:** durdur düğmesi Claude Code/Codex'i durdurmuyordu; uzaktan erişimi kapatmak Tailscale tünelini açık bırakıyordu; web sunucusu yeniden başlayınca kendini kapalı sanıp ağdan çekilemiyordu; Gizli Mod yanıtı kaydedilebiliyordu; Dream ve /forget anı yok edebiliyordu; "yerel" seçiliyken metin buluta gidiyordu; başkasının mesajı takvimi değiştiriyordu; Mac'te yerel model hiç çalışmıyordu; ARM'a x86 motoru iniyordu.
+- **Arayüz:** beş tasarım (Klasik, Sayfa, Yumuşak, Stüdyo, Konsol), 8 renk, yazı boyutu. `tool/gallery` gerçek uygulamayı PNG'ye çizer; "UI Gallery" iş akışı README resimlerini de üretir.
+- **Mimari notlar:** tur süresi `internal/app/turn_budget.go`; bulut kapısı `internal/localonly`; açık rotalar `admin_gate_test.go` içindeki `openRoutes`; takvimde silinenler `deleted_at` (her sorgu elemeli); ağı oda ya da tünel açtıysa son kalan kapatır (`swarm_network.go`, `remote.go`).
+- **Doğrulama:** uzak CI `51400025721` tamamen yeşil (Go `-race`, `govulncheck`, Flutter 1545 test); Linux/Windows/Android paketleri derlendi, macOS motoru CI'da gerçek modelle yanıt verdi. Bu makinede Go/Flutter yok, yerelde hiçbir şey çalıştırılmadı.
+
+**5.3.0 yayını — 23 Aralık akşamı burada duruldu (yayımlanmadı)**
+- **Durum:** `main` hâlâ 5.2.0 kodu (yalnız bu handoff eklendi). 5.3.0'ın tamamı `release/5.3.0` (`27f4340c`); CI yeşil (kod `b12378b3`, koşu `51400025721`), beş platformun paketi derlendi (`check/builds-530`, eski sidecar piniyle). En güncel kod **`fix/last-look`**: üstüne başka web sitelerinden gelen istekleri reddeden güvenlik düzeltmesi (`2b0c6932`, CI `51408426997` yeşil), sürüm notu ve bu handoff. Yayın bunsuz çıkmamalı.
+- **Gerçek deneme (bu ARM makine):** 5.3.0 açılıyor; model indirme, kendiliğinden başlama, durdurma, takvim, ağ aç/kapat çalıştı. 5.2.0 → 5.3.0 güncelleme, 5.2.0'a dönüş ve yeniden 5.3.0 veri kaybetmedi (sohbet, hafıza, takvim, rutin, sağlayıcı, MCP).
+- **Nereden devam:**
+  1. Son inceleme yarım kaldı: 3 alan bitti (yükseltme, birleştirme, güvenlik/kilit; 27 bulgu), "notlardaki iddialar + arayüz" alanı ve bulguları çürütme adımı bitmedi. Bulgular `/home/bugraa/memo-wt/audit/last-look.json`, kararlar `/home/bugraa/memo-wt/packages/last-look.md` (yalnız bu makinede).
+  2. Düzeltmeler başlamadı, kod yazılmadı. Hazır boş dallar (yerel, tabanı `fix/last-look`): `fix/ll-privacy`, `fix/ll-app`, `fix/ll-install` (`/home/bugraa/memo-wt/ll-*`). Bunların dışında kalan ağ kısmı: telefon erişiminin yeniden başlatmadan sonra da sürmesi, eşleştirmenin ağ zaten açıkken de kaydedilmesi, kapatıldıktan sonra kalkan ngrok, kapanınca açık kalan akışlar.
+  3. Birleştir → CI → beş platform derlemesi → sürüm notu tarihini düzelt.
+  4. Yayın sırası: `vendor-cliproxy.yml` dry_run=false (R2'ye v8.1.36) → geçmiş temizliği (`/home/bugraa/memo-wt/hist/rewrite.sh`; provada 502 → 46 MB, tag ağaçları aynı) → `main` ve 33 tag'i zorla it (tag'leri tek seferde, itme sırasında derleme iş akışları kapalı) → birleşmiş iş dallarını uzaktan sil → `main` CI yeşil → tag `v5.3.0` → `scripts/verify_update_manifest.sh` (Go ister) → beacon en son.
+- **Onay:** kullanıcı 23 Aralık'ta geçmiş temizliği + zorla itme ve 5.3.0 yayınını (R2, tag, duyuru) onayladı; tag'den hemen önce kural gereği yeniden sorulur.
+- Yedek: `/home/bugraa/memo-repo-backup/original.git`. Özel notlar (depoya yazılmaz): `/home/bugraa/memo-wt/NOTES.md`.
+- Kullanıcının elinde: özel notlardaki "iptal et" listesi (bekletme), gerçek cihaz kabulü, npm `memo-mcp` yayını, NLnet başvurusu (**son gün 3 Ocak 2027**, metni kendisi yazmalı), FUTO postası, Lemonade başvurusu.
+
+---
+
 # 23 Aralık sıkıştırmasından önceki handoff.md (3–4 Aralık durumu)
 
 ## Açık işler

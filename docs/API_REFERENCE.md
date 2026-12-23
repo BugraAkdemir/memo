@@ -78,7 +78,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/providers` | List all provider configs. `connected` is true only after a message or test with exactly that key and model went through; `error` says in words why the last one failed |
-| `PUT` | `/api/providers` | Add/update a provider config. `models` (`[{"id"}]`) replaces the saved list, `context_tokens` the context window; leave either out to keep it |
+| `PUT` | `/api/providers` | Add/update a provider config. `models` (`[{"id"}]`) replaces the saved list, `context_tokens` the context window; leave either out to keep it. `original_name` renames the provider of that name: whatever uses it (active provider, Orchestra, decisions, pictures, mail replies) moves along; a taken name answers 409 |
 | `DELETE` | `/api/providers` | Delete a provider config |
 | `POST` | `/api/providers/test` | Test provider connection with one short message. A failure carries `error` (a sentence in the UI language), `code` (`key`, `credit`, `access`, `model`, `network`, `other`) and `detail` (the provider's own words) |
 | `GET` | `/api/providers/active` | Get active provider type |

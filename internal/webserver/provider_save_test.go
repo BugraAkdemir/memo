@@ -2,6 +2,7 @@ package webserver
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -57,5 +58,48 @@ func TestProviderSave_KeepsModelsAndContextWindow(t *testing.T) {
 	put(`{"type":"custom","name":"mine","base_url":"http://x","model":"b","context_tokens":0}`)
 	if b.saved[0].ContextTokens != 0 {
 		t.Errorf("context window = %d after it was emptied", b.saved[0].ContextTokens)
+	}
+}
+
+// renamingBridge is an app that can rename.
+type renamingBridge struct {
+	*savedProviderBridge
+	from string
+	err  error
+}
+
+func (b *renamingBridge) RenameProvider(oldName string, cfg provider.ProviderConfig) error {
+	b.from = oldName
+	b.saved = []provider.ProviderConfig{cfg}
+	return b.err
+}
+
+func TestProviderSave_ANewNameIsARenameNotACopy(t *testing.T) {
+	b := &renamingBridge{savedProviderBridge: &savedProviderBridge{swarmStubBridge: &swarmStubBridge{}}}
+	b.saved = []provider.ProviderConfig{{Name: "old", ContextTokens: 8000}}
+	s := New(b)
+	put := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.handleProviders(w, httptest.NewRequest(http.MethodPut, "/api/providers", strings.NewReader(body)))
+		return w
+	}
+
+	if w := put(`{"type":"custom","name":"new","original_name":"old","model":"m"}`); w.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d: %s", w.Code, w.Body.String())
+	}
+	if b.from != "old" || b.saved[0].Name != "new" || b.saved[0].ContextTokens != 8000 {
+		t.Errorf("renamed from %q to %+v", b.from, b.saved[0])
+	}
+
+	b.from = ""
+	put(`{"type":"custom","name":"new","original_name":"new","model":"m"}`)
+	if b.from != "" {
+		t.Error("an unchanged name went through the rename")
+	}
+
+	b.err = errors.New("taken")
+	w := put(`{"type":"custom","name":"x","original_name":"new","model":"m"}`)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error":"taken"`) {
+		t.Errorf("refused rename = %d %s", w.Code, w.Body.String())
 	}
 }

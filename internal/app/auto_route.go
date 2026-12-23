@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // AutoRouteProvider is a selection mode, never a real provider or saved model.
@@ -39,11 +40,41 @@ func includes(xs []string, x string) bool {
 	}
 	return false
 }
+
+// codingWords are whole words that speak of code. The short ones stand here with
+// their Turkish endings: as a part of a word "bug" is also in "bugün" (today)
+// and "kod" in "barkod" and "Kodak".
+var codingWords = func() map[string]bool {
+	words := make(map[string]bool)
+	for _, w := range []string{"code", "codes", "coder", "coding", "codebase", "bug", "bugs", "buggy", "bugfix", "kod"} {
+		words[w] = true
+	}
+	for _, ending := range []string{"u", "um", "umu", "umun", "umda", "umdaki", "umdan", "un", "unu", "una", "unda", "undaki", "undan", "umuz", "unuz", "a", "da", "daki", "dan"} {
+		words["kod"+ending] = true
+	}
+	for _, ending := range []string{"ı", "ın", "da", "dan", "lar", "ları", "ların", "lı"} {
+		words["bug"+ending] = true
+	}
+	return words
+}()
+
+// codingWordStarts are long enough to be taken with any ending.
+var codingWordStarts = []string{"kodla", "kodlu", "debug", "refactor", "implement", "function", "fonksiyon", "flutter", "golang", "typescript", "button", "buton"}
+
 func codingRequest(s string) bool {
-	s = strings.ToLower(s)
-	for _, w := range []string{"```", "kod", "code", "bug", "debug", "refactor", "implement", "function", "fonksiyon", "flutter", "golang", "typescript", "button", "buton"} {
-		if strings.Contains(s, w) {
+	if strings.Contains(s, "```") {
+		return true
+	}
+	// Marks belong to the word: macOS writes "ü" as "u" and a combining mark.
+	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) }
+	for _, word := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !inWord(r) }) {
+		if codingWords[word] {
 			return true
+		}
+		for _, start := range codingWordStarts {
+			if strings.HasPrefix(word, start) {
+				return true
+			}
 		}
 	}
 	return false

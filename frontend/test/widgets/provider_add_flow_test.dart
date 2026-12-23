@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/provider_config.dart';
+import 'package:memo_flutter/models/provider_models.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/widgets/provider_config_dialog.dart';
 import 'package:memo_flutter/widgets/settings/tabs/providers_tab.dart';
@@ -30,6 +31,13 @@ class _Api extends MemoApiClient {
   Future<void> setActiveProvider(String type) async => activated.add(type);
   @override
   Future<void> updateProvider(ProviderConfig config) async => saved = config;
+  String? renamedFrom;
+  @override
+  Future<void> renameProvider(String oldName, ProviderConfig config) async {
+    renamedFrom = oldName;
+    saved = config;
+  }
+
   @override
   Future<Map<String, dynamic>> testProvider(ProviderConfig config) async {
     tried.add(config.model);
@@ -194,6 +202,41 @@ void main() {
     expect(api.checked, isEmpty);
     expect(api.activated, isEmpty);
     expect(api.tried, isEmpty);
+  });
+
+  testWidgets('another name renames the provider instead of copying it', (tester) async {
+    final api = _Api();
+    final results = await _open(
+      tester,
+      api,
+      existing: const ProviderConfig(
+        type: 'custom',
+        name: 'Work',
+        baseUrl: 'http://10.0.0.2/v1',
+        model: 'm',
+        enabled: true,
+      ),
+    );
+    await tester.enterText(_field(L10n.t('display_name')), 'Office');
+    await _press(tester, L10n.t('save'));
+    expect(results, ['Office']);
+    expect(api.renamedFrom, 'Work');
+    expect(api.saved?.name, 'Office');
+  });
+
+  testWidgets('Subscriptions is known by its name and cannot be renamed', (tester) async {
+    await _open(
+      tester,
+      _Api(),
+      existing: const ProviderConfig(
+        type: 'custom',
+        name: kSubscriptionsProviderName,
+        baseUrl: 'http://127.0.0.1:1/v1',
+        model: 'm',
+        enabled: true,
+      ),
+    );
+    expect(_field(L10n.t('display_name')), findsNothing);
   });
 
   testWidgets('a failed connection test says why', (tester) async {

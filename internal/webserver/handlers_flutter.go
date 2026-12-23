@@ -2063,6 +2063,8 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			// saved value stays then (UpdateProvider does it for the models).
 			Models        []provider.ConfiguredModel `json:"models"`
 			ContextTokens *int                       `json:"context_tokens"`
+			// The name it had when a provider that exists is edited.
+			OriginalName string `json:"original_name"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
@@ -2086,11 +2088,26 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			cfg.ContextTokens = max(0, *req.ContextTokens)
 		} else {
 			for _, old := range s.fullBridge.GetProviders() {
-				if old.Name == cfg.Name {
+				if old.Name == cfg.Name || (req.OriginalName != "" && old.Name == req.OriginalName) {
 					cfg.ContextTokens = old.ContextTokens
 					break
 				}
 			}
+		}
+		if req.OriginalName != "" && req.OriginalName != cfg.Name {
+			b, ok := s.fullBridge.(providerRenameBridge)
+			if !ok {
+				http.Error(w, "renaming is not available", http.StatusNotImplemented)
+				return
+			}
+			if err := b.RenameProvider(req.OriginalName, cfg); err != nil {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				writeJSON(w, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, map[string]string{"ok": "true"})
+			return
 		}
 		if err := s.fullBridge.UpdateProvider(cfg); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -2166,6 +2183,12 @@ func (s *Server) handleProviderTest(w http.ResponseWriter, r *http.Request) {
 		"connected": true,
 		"error":     "",
 	})
+}
+
+// providerRenameBridge gives a provider another name. Optional, like
+// providerProblemBridge.
+type providerRenameBridge interface {
+	RenameProvider(oldName string, cfg provider.ProviderConfig) error
 }
 
 // providerProblemBridge words a provider failure for the person who is setting

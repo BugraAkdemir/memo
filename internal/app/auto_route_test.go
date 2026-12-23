@@ -47,6 +47,28 @@ func TestEligibleRouteCandidates(t *testing.T) {
 	}
 }
 
+// "bugün" (today) contains "bug", so every question about today went to a coder
+// model.
+func TestCodingRequest_WholeWords(t *testing.T) {
+	for _, text := range []string{
+		"", "Bugün hava nasıl?", "BUGÜN ne yapsam", "bugu\u0308n toplantım var mı",
+		"Ürünün barkodu okunmuyor", "decode this riddle", "Kodak hangi yıl kuruldu",
+	} {
+		if codingRequest(text) {
+			t.Errorf("%q was taken for a coding request", text)
+		}
+	}
+	for _, text := range []string{
+		"bug var", "There's a bug.", "bug'ı bul", "kodu düzelt", "Bana Python'da bir oyun kodla",
+		"koddaki hata nerede", "Kodlarımı incele", "write code for a timer",
+		"debugging this takes long", "fonksiyonu yeniden yaz", "neden çalışmıyor? ```x = 1```",
+	} {
+		if !codingRequest(text) {
+			t.Errorf("%q was not taken for a coding request", text)
+		}
+	}
+}
+
 func TestAutoRouteSetupReturnsBeforeModelLoads(t *testing.T) {
 	a := &App{activeProviderName: AutoRouteProvider}
 	ready := make(chan struct{})

@@ -10,6 +10,9 @@ import '../core/theme.dart';
 import '../models/provider_config.dart';
 import '../models/provider_models.dart';
 import '../providers/chat_provider.dart';
+import '../providers/image_config_provider.dart';
+import '../providers/learning_provider.dart';
+import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
 import '../core/friendly_error.dart';
 
@@ -801,7 +804,14 @@ class _ProviderConfigDialogState
       // ChatScreen's listener even exists). Catching it here means a failed
       // save always surfaces in THIS dialog, which is guaranteed visible.
       final api = ref.read(apiClientProvider);
-      await api.updateProvider(config);
+      if (existing != null && existing.name.isNotEmpty && existing.name != finalName) {
+        await api.renameProvider(existing.name, config);
+        ref.invalidate(orchestraConfigProvider); // these name the provider too
+        ref.invalidate(imageConfigProvider);
+        ref.invalidate(learningSettingsProvider);
+      } else {
+        await api.updateProvider(config);
+      }
       // Somebody who adds a provider wants to use it. A CLI agent is chosen for
       // one chat only and never becomes everybody's provider.
       var inUse = existing == null && _enabled && !ProviderDefaults.isCLIType(_type);
@@ -1024,15 +1034,18 @@ class _ProviderConfigDialogState
                     ),
                   ),
                   const SizedBox(height: 12),
-                  TextField(
-                    controller: _nameCtrl,
-                    decoration: InputDecoration(
-                      labelText: L10n.t('display_name'),
-                      border: const OutlineInputBorder(),
-                      helperText: L10n.t('display_name_helper'),
+                  // Subscriptions is recognised by its name.
+                  if (widget.existing?.name != kSubscriptionsProviderName) ...[
+                    TextField(
+                      controller: _nameCtrl,
+                      decoration: InputDecoration(
+                        labelText: L10n.t('display_name'),
+                        border: const OutlineInputBorder(),
+                        helperText: L10n.t('display_name_helper'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
+                    const SizedBox(height: 12),
+                  ],
                 ],
 
                 // ── Model (auto-filled, editable) ──

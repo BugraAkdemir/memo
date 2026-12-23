@@ -2226,6 +2226,15 @@ class MemoApiClient {
     await _dio.put('/api/providers', data: config.toJson());
   }
 
+  /// Saves [config] in place of the provider called [oldName]. Everything that
+  /// uses the provider (chats, Orchestra, decisions, pictures) moves along.
+  Future<void> renameProvider(String oldName, ProviderConfig config) async {
+    await _dio.put(
+      '/api/providers',
+      data: {...config.toJson(), 'original_name': oldName},
+    );
+  }
+
   /// Delete a provider config. [name] disambiguates when multiple providers
   /// share the same type (the backend deletes by name when given).
   Future<void> deleteProvider(String type, {String? name}) async {

@@ -42,6 +42,12 @@ func (a *App) GetProviders() []provider.ProviderConfig {
 
 // UpdateProvider saves a provider config and rebuilds the router.
 func (a *App) UpdateProvider(cfg provider.ProviderConfig) error {
+	return a.saveProvider(cfg.Name, cfg)
+}
+
+// saveProvider saves cfg in place of the provider called oldName, or as a new
+// one, and rebuilds the router.
+func (a *App) saveProvider(oldName string, cfg provider.ProviderConfig) error {
 	if a.providerCfgMgr == nil {
 		return fmt.Errorf("provider system not initialized")
 	}
@@ -54,7 +60,7 @@ func (a *App) UpdateProvider(cfg provider.ProviderConfig) error {
 		}
 	} else {
 		for _, old := range a.providerCfgMgr.GetAll() {
-			if old.Name == cfg.Name {
+			if old.Name == oldName {
 				cfg.Models = append([]provider.ConfiguredModel(nil), old.Models...)
 				if old.Model != "" && (len(cfg.Models) == 0 || cfg.ModelKind(old.Model) == "") {
 					cfg.Models = append(cfg.Models, provider.ConfiguredModel{ID: old.Model})
@@ -69,13 +75,20 @@ func (a *App) UpdateProvider(cfg provider.ProviderConfig) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	if err := a.providerCfgMgr.Set(cfg); err != nil {
+	if oldName == cfg.Name {
+		if err := a.providerCfgMgr.Set(cfg); err != nil {
+			return err
+		}
+	} else if err := a.providerCfgMgr.Rename(oldName, cfg); err != nil {
 		return err
 	}
 	telemetry.NoteMilestone("provider_added")
 	configs := a.providerCfgMgr.GetEnabled()
 
 	a.providerMu.Lock()
+	if oldName != "" && a.activeProviderName == oldName {
+		a.activeProviderName = cfg.Name
+	}
 	a.providerRouter = provider.NewRouter(configs)
 	// Re-apply the active provider restriction: NewRouter starts with no active
 	// provider, so without this the router would forget the user's selection after

@@ -35,7 +35,11 @@ UninstallDisplayIcon={app}\memo_flutter.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-CloseApplications=yes
+; An open `memo` terminal, or the bridge of a connected agent (`memo mcp`) and the
+; Memo it starts again, use the files as well and do not all end when asked to.
+CloseApplications=force
+; Terminals opened after Setup know the new PATH (EnvAddPath) without signing out.
+ChangesEnvironment=yes
 DisableWelcomePage=no
 DisableReadyPage=yes
 
@@ -48,6 +52,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "build_output\stage\Memo\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The `memo` command: the same program under the name people type.
+Source: "build_output\stage\Memo\memo-backend.exe"; DestDir: "{app}"; DestName: "memo.exe"; Flags: ignoreversion
 
 [Dirs]
 Name: "{app}\data\models"

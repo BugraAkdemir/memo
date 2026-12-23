@@ -35,7 +35,9 @@ Ayrıntılı (İngilizce) anlatım: [`../AUTO_UPDATE.md`](../AUTO_UPDATE.md). Ta
 * **macOS 14'ten eskiyse:** uygulama o sürümler için derlenmiyor. Güncelleyici hiçbir şey
   değiştirmez, eski sürümü yeniden açar ve nedenini nota yazar.
 * **Windows:** `memo.exe` (Inno Setup) indirilir, doğrulanır, kabuk üzerinden başlatılır
-  (normal UAC isteği çıkar) ve Memo kapanır; kurulumu kullanıcı bitirir.
+  (normal UAC isteği çıkar) ve Memo kapanır; kurulumu kullanıcı bitirir. Kurulum, program
+  dosyalarını hâlâ kullananları (açık bir `memo` terminali, bağlı bir ajanın köprüsü gibi)
+  kapatmayı önerir.
 * **Motor bileşenleri:** yeni dosyalar kurulum klasörüne değil `<veri>/components/…` altına
   inip gömülü kopyadan **önce** aranır. Motor durdurulur, değiştirilir, yeniden başlatılır ve
   yeni ikili çalıştırılıp sürümü doğrulanır; tutmazsa klasör silinir, gömülü motor kullanılır.

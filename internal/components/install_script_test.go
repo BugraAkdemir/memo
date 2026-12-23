@@ -164,3 +164,22 @@ func TestInstallers_EmbedTheSameMacAppBlock(t *testing.T) {
 		}
 	}
 }
+
+// Setup puts its folder on the PATH for the `memo` command, so a program of that name has
+// to be in it. An open terminal keeps that program in use: Setup must be able to end it.
+func TestWindowsSetup_BringsTheMemoCommand(t *testing.T) {
+	raw, err := os.ReadFile("../../installer.iss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	for _, line := range []string{
+		`Source: "build_output\stage\Memo\memo-backend.exe"; DestDir: "{app}"; DestName: "memo.exe"; Flags: ignoreversion`,
+		"CloseApplications=force",
+		"ChangesEnvironment=yes",
+	} {
+		if !strings.Contains(setup, "\n"+line+"\n") {
+			t.Errorf("installer.iss lacks the line %s", line)
+		}
+	}
+}

@@ -48,6 +48,8 @@ the old version again and says why in the note.
 **Windows.** The backend downloads `memo.exe` (the Inno Setup program), verifies it,
 starts it through the shell (so the normal UAC prompt appears) and exits. The person
 finishes in the installer; it upgrades in place (stable AppId, data in ProgramData).
+Setup asks to close what still uses the program files, for example an open `memo`
+terminal or the bridge of a connected agent.
 
 **Engine components.** New files are downloaded into `<data>/components/binaries/<os>/<flavor>/`
 — never into the install (on Windows that is Program Files and needs an administrator)

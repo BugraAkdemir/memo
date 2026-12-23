@@ -27,6 +27,7 @@ import '../models/subscriptions.dart';
 import '../models/server_browse_entry.dart';
 import '../models/dev_gateway.dart';
 import '../models/mcp.dart';
+import '../models/memory_lifecycle.dart';
 import '../models/dream.dart';
 import '../models/swarm.dart';
 import '../models/task_list.dart';
@@ -1088,6 +1089,40 @@ class MemoApiClient {
     );
     final data = _guard<Map<String, dynamic>>(res.data);
     return (data['deleted'] as num?)?.toInt() ?? 0;
+  }
+
+  /// The memories deleted, replaced or tidied up in the last 30 days.
+  Future<DeletedMemoriesPage> listDeletedMemories({
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final res = await _dio.get(
+      '/api/memory/deleted',
+      queryParameters: {'limit': limit, 'offset': offset},
+    );
+    return DeletedMemoriesPage.fromJson(
+      _guard<Map<String, dynamic>>(res.data),
+    );
+  }
+
+  /// Brings deleted memories back. Returns how many came back.
+  Future<int> restoreMemories(List<String> ids) async {
+    final res = await _dio.post(
+      '/api/memory/deleted/restore',
+      data: {'ids': ids},
+    );
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return (data['restored'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Removes already deleted memories for good.
+  Future<int> purgeDeletedMemories(List<String> ids) async {
+    final res = await _dio.post(
+      '/api/memory/deleted/purge',
+      data: {'ids': ids},
+    );
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return (data['purged'] as num?)?.toInt() ?? 0;
   }
 
   /// A page of conversation-history (non-pinned) memories, for the

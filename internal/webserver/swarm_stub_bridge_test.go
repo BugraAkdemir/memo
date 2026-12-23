@@ -284,6 +284,11 @@ func (b *swarmStubBridge) RunDreamNow(ctx context.Context) (before, after int, r
 func (b *swarmStubBridge) DebugMemorySearch(query string) []memory.MemoryResult { return nil }
 func (b *swarmStubBridge) GetKnownFacts() []memory.MemoryResult                 { return nil }
 func (b *swarmStubBridge) DeleteMemoriesByIDs(ids []string) (int, error)        { return 0, nil }
+func (b *swarmStubBridge) RestoreMemories(ids []string) (int, error)            { return 0, nil }
+func (b *swarmStubBridge) PurgeDeletedMemories(ids []string) (int, error)       { return 0, nil }
+func (b *swarmStubBridge) ListDeletedMemories(limit, offset int) ([]memory.DeletedMemory, int, error) {
+	return nil, 0, nil
+}
 func (b *swarmStubBridge) ListConversationMemories(limit, offset int) ([]memory.MemoryResult, int, error) {
 	return nil, 0, nil
 }

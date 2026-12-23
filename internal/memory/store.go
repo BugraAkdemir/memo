@@ -221,6 +221,13 @@ func (s *Store) initSchema() error {
 		{"md_id", "TEXT NOT NULL DEFAULT ''"},
 		{"md_hash", "TEXT NOT NULL DEFAULT ''"},
 		{"md_note", "TEXT NOT NULL DEFAULT ''"},
+		// Soft delete (lifecycle.go): when a pending_deletion row was deleted,
+		// why, the uuid of the row that took its place, and the run or
+		// command it belongs to.
+		{"deleted_at", "TEXT NOT NULL DEFAULT ''"},
+		{"deleted_reason", "TEXT NOT NULL DEFAULT ''"},
+		{"replaced_by", "TEXT NOT NULL DEFAULT ''"},
+		{"change_id", "TEXT NOT NULL DEFAULT ''"},
 	} {
 		var count int
 		_ = s.db.QueryRowContext(ctx,
@@ -237,6 +244,7 @@ func (s *Store) initSchema() error {
 	}
 
 	s.migrateProjectColumn(s.snapshotDir)
+	s.stampDeleted(ctx)
 
 	if _, err := s.db.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS _metadata (
@@ -442,7 +450,8 @@ func (s *Store) migrateFTS(ctx context.Context) error {
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, content, user_msg, assist_msg FROM memories
-		 WHERE id NOT IN (SELECT rowid FROM memories_fts)`)
+		 WHERE pending_deletion = 0
+		   AND id NOT IN (SELECT rowid FROM memories_fts)`)
 	if err != nil {
 		return err
 	}
@@ -500,6 +509,7 @@ func (s *Store) migrateEmbeddingsToVec(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, embedding FROM memories
 		 WHERE embedding IS NOT NULL
+		   AND pending_deletion = 0
 		   AND id NOT IN (SELECT rowid FROM vec_memories)`)
 	if err != nil {
 		return err
@@ -1770,13 +1780,15 @@ func (s *Store) Count() int {
 	defer cancel()
 
 	var count int
-	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM memories").Scan(&count)
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM memories WHERE pending_deletion = 0").Scan(&count)
 	if err != nil {
 		return 0
 	}
 	return count
 }
 
+// ClearAll removes every memory for good, recently deleted ones included —
+// the only delete that cannot be undone.
 func (s *Store) ClearAll() error {
 	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		if s.useVec {
@@ -1801,7 +1813,7 @@ func (s *Store) ListGobFiles() []MemoryFileInfo {
 	defer cancel()
 
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT uuid, timestamp, LENGTH(user_msg) + LENGTH(assist_msg) FROM memories ORDER BY id DESC LIMIT 100",
+		"SELECT uuid, timestamp, LENGTH(user_msg) + LENGTH(assist_msg) FROM memories WHERE pending_deletion = 0 ORDER BY id DESC LIMIT 100",
 	)
 	if err != nil {
 		return nil
@@ -1825,29 +1837,16 @@ func (s *Store) ListGobFiles() []MemoryFileInfo {
 	return files
 }
 
+// DeleteGobFile soft-deletes one row by uuid.
 func (s *Store) DeleteGobFile(relPath string) error {
-	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
-		var id int64
-		err := tx.QueryRow("SELECT id FROM memories WHERE uuid = ?", relPath).Scan(&id)
-		if err != nil {
-			return fmt.Errorf("memory not found: %s", relPath)
-		}
-
-		if s.useVec {
-			if _, err := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", id); err != nil {
-				return err
-			}
-		}
-		if s.useFTS {
-			if _, err := tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", id); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", id); err != nil {
-			return err
-		}
-		return nil
-	})
+	n, err := s.retireByUUIDs(context.Background(), []string{relPath}, retirement{reason: ReasonUser})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("memory not found: %s", relPath)
+	}
+	return nil
 }
 
 func (s *Store) Stats() models.MemoryStats {
@@ -2246,93 +2245,37 @@ func (s *Store) DeleteByContent(ctx context.Context, pattern string) (int, error
 	if len(entries) == 0 {
 		return 0, nil
 	}
+	ids := make([]int64, len(entries))
+	for i, e := range entries {
+		ids[i] = e.id
+	}
 	deleted := 0
-	writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, e := range entries {
-			if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", e.id); err != nil {
-				return err
-			}
-			if s.useVec {
-				if _, vecErr := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", e.id); vecErr != nil {
-					logx.Printf("MEMORY: DeleteByContent vec cascade id=%d: %v", e.id, vecErr)
-				}
-			}
-			if s.useFTS {
-				if _, ftsErr := tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", e.id); ftsErr != nil {
-					logx.Printf("MEMORY: DeleteByContent fts cascade id=%d: %v", e.id, ftsErr)
-				}
-			}
-			deleted++
-		}
-		return nil
-	})
-	return deleted, writeErr
+	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		n, err := s.retireRows(tx, ids, retirement{reason: ReasonUser})
+		deleted = n
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	return deleted, nil
 }
 
-// DeleteByUUIDs hard-deletes exactly the rows named by uuids — the
+// DeleteByUUIDs deletes exactly the rows named by uuids — the
 // Settings > Memory tab's checkbox-based deletion, for both pinned facts
 // and plain conversation history. Deliberately exact-match on the unique
-// `uuid` column (see initSchema) rather than DeleteByContent's LIKE
-// %pattern% matching: a substring pattern can match rows the caller never
-// selected (a fact whose wording happens to contain another fact's text),
-// silently deleting more than intended. The Settings UI always has the
-// exact uuid of every row it displays, so there is no reason to accept
-// anything looser here — this is the safe primitive that UI is built on.
+// `uuid` column (see initSchema): a text pattern can match rows the caller
+// never selected (a fact whose wording happens to contain another fact's
+// text). The Settings UI always has the exact uuid of every row it displays,
+// so there is no reason to accept anything looser here.
 // Unknown/already-gone uuids are silently skipped (not an error), so a
 // stale selection from a since-refreshed list can't fail the whole batch.
+// The rows can be restored for DeletedKeepDays (lifecycle.go).
 func (s *Store) DeleteByUUIDs(ctx context.Context, uuids []string) (int, error) {
-	if len(uuids) == 0 {
-		return 0, nil
-	}
-	placeholders := make([]string, len(uuids))
-	args := make([]any, len(uuids))
-	for i, u := range uuids {
-		placeholders[i] = "?"
-		args[i] = u
-	}
-	type entry struct{ id int64 }
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT id FROM memories WHERE uuid IN ("+strings.Join(placeholders, ",")+")",
-		args...,
-	)
+	n, err := s.retireByUUIDs(ctx, uuids, retirement{reason: ReasonUser})
 	if err != nil {
 		return 0, fmt.Errorf("memory.DeleteByUUIDs: %w", err)
 	}
-	var entries []entry
-	for rows.Next() {
-		var e entry
-		if scanErr := rows.Scan(&e.id); scanErr == nil {
-			entries = append(entries, e)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if len(entries) == 0 {
-		return 0, nil
-	}
-	deleted := 0
-	writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, e := range entries {
-			if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", e.id); err != nil {
-				return err
-			}
-			if s.useVec {
-				if _, vecErr := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", e.id); vecErr != nil {
-					logx.Printf("MEMORY: DeleteByUUIDs vec cascade id=%d: %v", e.id, vecErr)
-				}
-			}
-			if s.useFTS {
-				if _, ftsErr := tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", e.id); ftsErr != nil {
-					logx.Printf("MEMORY: DeleteByUUIDs fts cascade id=%d: %v", e.id, ftsErr)
-				}
-			}
-			deleted++
-		}
-		return nil
-	})
-	return deleted, writeErr
+	return n, nil
 }
 
 // ListConversationMemories returns a timestamp-descending page of
@@ -2375,11 +2318,10 @@ func (s *Store) ListConversationMemories(ctx context.Context, limit, offset int)
 }
 
 func (s *Store) MarkStaleForDeletion(ctx context.Context) (int, error) {
-	var marked int
+	marked := 0
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.Exec(`
-			UPDATE memories
-			SET pending_deletion = 1
+		rows, err := tx.Query(`
+			SELECT id FROM memories
 			WHERE pending_deletion = 0
 			  AND source != 'explicit'
 			  AND importance <= 2
@@ -2389,50 +2331,23 @@ func (s *Store) MarkStaleForDeletion(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		n, _ := res.RowsAffected()
-		marked = int(n)
-		return nil
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		marked, err = s.retireRows(tx, ids, retirement{reason: ReasonStale})
+		return err
 	})
-	return marked, err
-}
-
-func (s *Store) PurgePendingDeletions(ctx context.Context) (int, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id FROM memories
-		WHERE pending_deletion = 1
-		  AND julianday('now') - julianday(timestamp) > 187
-	`)
 	if err != nil {
 		return 0, err
 	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if scanErr := rows.Scan(&id); scanErr == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	deleted := 0
-	writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, id := range ids {
-			if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", id); err != nil {
-				return err
-			}
-			if s.useVec {
-				_, _ = tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", id)
-			}
-			if s.useFTS {
-				_, _ = tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", id)
-			}
-			deleted++
-		}
-		return nil
-	})
-	return deleted, writeErr
+	return marked, nil
 }
 
 func (s *Store) applyImportanceRules() {
@@ -2680,7 +2595,7 @@ func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64
 				logx.Printf("MEMORY: saveMergedAs fts insert: %v", err)
 			}
 		}
-		_, err = tx.Exec("UPDATE memories SET pending_deletion = 1 WHERE id IN (?, ?)", id1, id2)
+		_, err = s.retireRows(tx, []int64{id1, id2}, retirement{reason: ReasonMerged, replacedBy: uuid, changeID: "merge_" + uuid})
 		return err
 	})
 }

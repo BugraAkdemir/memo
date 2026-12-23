@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../core/l10n.dart';
+import '../../../core/api_client.dart';
 import 'package:flutter/services.dart';
 import '../../../models/gpu_info.dart';
 import '../../../providers/settings_provider.dart';
@@ -9,6 +10,7 @@ import '../../../providers/chat_provider.dart';
 import '../../../core/friendly_error.dart';
 import '../section_tab_bar.dart';
 import '../../memory/memory_notes_card.dart';
+import '../../memory/recently_deleted_section.dart';
 
 String _formatCompactCount(int n) {
   if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
@@ -166,16 +168,19 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
     if (!await _confirmDelete(ids.length)) return;
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
+    final api = ref.read(apiClientProvider);
     setState(() => isFacts ? _factsBusy = true : _convBusy = true);
     try {
-      final deleted = await ref
-          .read(apiClientProvider)
-          .deleteMemoriesByIds(ids);
+      final deleted = await api.deleteMemoriesByIds(ids);
       if (mounted) {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
               L10n.t('memory_deleted_success', {'n': '$deleted'}),
+            ),
+            action: SnackBarAction(
+              label: L10n.t('memory_restore_btn'),
+              onPressed: () => _restoreIds(api, messenger, ids),
             ),
           ),
         );
@@ -206,6 +211,38 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
         setState(() => isFacts ? _factsBusy = false : _convBusy = false);
       }
     }
+  }
+
+  /// Undo of the delete above, from its SnackBar — which can outlive this
+  /// tab, so it brings its own client and messenger.
+  Future<void> _restoreIds(
+    MemoApiClient api,
+    ScaffoldMessengerState messenger,
+    List<String> ids,
+  ) async {
+    try {
+      final n = await api.restoreMemories(ids);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(L10n.t('memory_restored_success', {'n': '$n'})),
+        ),
+      );
+      _reloadLists();
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}',
+          ),
+        ),
+      );
+    }
+  }
+
+  void _reloadLists() {
+    if (!mounted) return;
+    _loadKnownFacts();
+    _loadConversationMemories();
   }
 
   Future<void> _showAddFactDialog() async {
@@ -417,6 +454,10 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                     count: _convTotal,
                   ),
                   SectionTabItem(
+                    Icons.restore_from_trash_outlined,
+                    L10n.t('memory_tab_deleted'),
+                  ),
+                  SectionTabItem(
                     Icons.insights_outlined,
                     L10n.t('memory_tab_analytics'),
                   ),
@@ -453,6 +494,10 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
       case 2:
         return _sectionScroll(_buildHistorySection(context));
       case 3:
+        return _sectionScroll(
+          RecentlyDeletedSection(onRestored: _reloadLists),
+        );
+      case 4:
         return _sectionScroll(_buildAnalyticsSection(context));
       default:
         return _sectionScroll(_buildDebugSection(context));

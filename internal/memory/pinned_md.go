@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"memo/internal/logx"
@@ -177,24 +176,25 @@ func (s *Store) SetPinnedMirror(ctx context.Context, rowID int64, mdID, mdHash, 
 	})
 }
 
-// RetirePinned marks rows for deletion — recoverable, the same soft delete
-// Dream and consolidation use — when their entries left the notes.
+// RetirePinned soft-deletes rows whose entries left the notes; they can be
+// restored from "Recently deleted" (lifecycle.go).
 func (s *Store) RetirePinned(ctx context.Context, rowIDs []int64) error {
 	if len(rowIDs) == 0 {
 		return nil
 	}
-	ph := strings.TrimSuffix(strings.Repeat("?,", len(rowIDs)), ",")
-	args := make([]any, len(rowIDs))
-	for i, id := range rowIDs {
-		args[i] = id
-	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE memories SET pending_deletion = 1 WHERE id IN ("+ph+")", args...)
+		_, err := s.retireRows(tx, rowIDs, retirement{reason: ReasonNotes})
 		return err
 	})
 }
 
+// writeIndexRows indexes a pinned row: its text is both content and user_msg.
 func (s *Store) writeIndexRows(tx *sql.Tx, rowID int64, content string, emb []float32) error {
+	return s.indexRow(tx, rowID, content, content, "", emb)
+}
+
+// indexRow writes a row's search entries; emb may be nil (keyword search only).
+func (s *Store) indexRow(tx *sql.Tx, rowID int64, content, userMsg, assistMsg string, emb []float32) error {
 	if s.useVec && emb != nil {
 		vecJSON, _ := json.Marshal(emb)
 		if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
@@ -202,7 +202,7 @@ func (s *Store) writeIndexRows(tx *sql.Tx, rowID int64, content string, emb []fl
 		}
 	}
 	if s.useFTS {
-		if _, err := tx.Exec("INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, '')", rowID, content, content); err != nil {
+		if _, err := tx.Exec("INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, ?)", rowID, content, userMsg, assistMsg); err != nil {
 			return fmt.Errorf("insert fts: %w", err)
 		}
 	}

@@ -53,10 +53,12 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/memory/files` | List memory files |
 | `DELETE` | `/api/memory/files` | Delete a memory file |
-| `POST` | `/api/memory/clear` | Clear all memory |
+| `POST` | `/api/memory/clear` | Clear all memory for good, recently deleted included (the only delete that cannot be undone) |
 | `GET` | `/api/memory/known-facts` | Every currently pinned fact ("what Memo knows about you") — same shape as the debug-search results, no query needed |
 | `GET` | `/api/memory/conversation?limit=&offset=` | A page of ordinary (non-pinned) conversation memories: `{results, total}` |
-| `POST` | `/api/memory/delete-by-ids` | `{ids: [...]}` — delete exactly those records (never a pattern); returns `{deleted: n}` |
+| `POST` | `/api/memory/delete-by-ids` | `{ids: [...]}` — delete exactly those records (never a pattern); returns `{deleted: n}`. They stay restorable for 30 days |
+| `GET` | `/api/memory/deleted?limit=&offset=` | Recently deleted: `{results: [{id, content, user_msg, deleted_at, reason, replaced_by}], total, keep_days}`; `reason` is `user`, `notes`, `replaced`, `dream`, `merged` or `stale` |
+| `POST` | `/api/memory/deleted/restore`, `/api/memory/deleted/purge` | `{ids: [...]}` — bring deleted records back (`{restored: n}`) or remove them for good now (`{purged: n}`) |
 | `POST` | `/api/memory/pinned/update` | `{id, content, tags}` — rewrite one pinned fact |
 | `POST` | `/api/memory/explicit/save`, `/api/memory/explicit/delete` | Save / remove an explicit "remember this" memory (works with no embedding model configured) |
 

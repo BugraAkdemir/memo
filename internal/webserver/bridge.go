@@ -103,6 +103,10 @@ type FullBridge interface {
 	SaveExplicitMemory(content, tags string) error
 	DeleteExplicitMemory(pattern string) (int, error)
 	DeleteMemoriesByIDs(ids []string) (int, error)
+	// Recently deleted memories (internal/memory/lifecycle.go).
+	ListDeletedMemories(limit, offset int) ([]memory.DeletedMemory, int, error)
+	RestoreMemories(ids []string) (int, error)
+	PurgeDeletedMemories(ids []string) (int, error)
 	ListConversationMemories(limit, offset int) ([]memory.MemoryResult, int, error)
 	UpdatePinnedFact(oldID, content, tags string) error
 	ImportMemoryFromText(ctx context.Context, rawText string) (factsSaved int, styleUpdated bool, err error)

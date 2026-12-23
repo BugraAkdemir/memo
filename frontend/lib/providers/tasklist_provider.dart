@@ -193,13 +193,14 @@ class RunningTasksNotifier extends AsyncNotifier<List<RunningTaskInfo>> {
   Future<void> skip(String id) =>
       _act(() => ref.read(apiClientProvider).skipTaskItem(id));
 
-  Future<String> inject(String id, String text) async {
+  /// What the backend answered, or null when it did not get the text.
+  Future<String?> inject(String id, String text) async {
     try {
       return await ref.read(apiClientProvider).injectTask(id, text);
     } catch (e) {
       ref.read(errorMessageProvider.notifier).state =
           '${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}';
-      return '';
+      return null;
     }
   }
 }

@@ -46,6 +46,7 @@ class _ListAdapter implements HttpClientAdapter {
   String note;
   List<Map<String, Object?>> items;
   bool planFails = false;
+  bool refuses = false;
   final posts = <String>[];
 
   @override
@@ -58,6 +59,10 @@ class _ListAdapter implements HttpClientAdapter {
     var code = 200;
     if (options.method == 'POST') {
       posts.add(options.path);
+      if (refuses) {
+        code = 500;
+        body = {'error': 'database is locked'};
+      }
     } else if (options.path.endsWith('/plan')) {
       if (planFails) {
         code = 500;
@@ -159,6 +164,24 @@ void main() {
     expect(find.text(L10n.t('task_resume')), findsNothing);
     expect(find.text(L10n.t('task_cancel')), findsOneWidget);
     expect(find.text(L10n.t('task_skip')), findsOneWidget);
+  });
+
+  testWidgets('an instruction that could not be delivered stays in the field', (tester) async {
+    final adapter = _ListAdapter(status: 'executing')..refuses = true;
+    await _pumpList(tester, adapter, running: const [
+      RunningTaskInfo(id: 'L1', title: 'Ship feature', phase: 'executing', itemCount: 3),
+    ]);
+    await tester.enterText(find.byType(TextField), 'Write the tests first');
+    await tester.tap(find.byTooltip(L10n.t('task_inject_send')));
+    await _frames(tester);
+    expect(adapter.posts, ['/api/tasks/L1/inject']);
+    expect(find.text('Write the tests first'), findsOneWidget);
+
+    adapter.refuses = false;
+    await tester.tap(find.byTooltip(L10n.t('task_inject_send')));
+    await _frames(tester);
+    expect(adapter.posts.length, 2);
+    expect(find.text('Write the tests first'), findsNothing);
   });
 
   // After a run the screen used to say "Paused" whatever had happened, with

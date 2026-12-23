@@ -280,94 +280,101 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
       for (final e in routineExamples)
         if (_lacks(RoutineChoices.fromDraft(e.toDraft())) == null) e,
     ];
-    return ListView(
+    // Not a ListView: that one drops what is out of sight, and with it whatever
+    // was changed in an open form.
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      children: [
-        Padding(
-          padding: EdgeInsets.only(left: MemoTheme.menuInset(context)),
-          child: Text(L10n.t('routines_title'),
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.textMain)),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          mayCreate
-              ? L10n.t('routines_example')
-              : L10n.t('routines_needs_agent', {'perm': L10n.t('accounts_perm_agent')}),
-          style: TextStyle(fontSize: 13, color: c.textSecondary),
-        ),
-        const SizedBox(height: 16),
-        if (mayCreate)
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _textController,
-                  decoration: InputDecoration(
-                    hintText: L10n.t('routines_hint'),
-                    border: const OutlineInputBorder(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(left: MemoTheme.menuInset(context)),
+            child: Text(L10n.t('routines_title'),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.textMain)),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            mayCreate
+                ? L10n.t('routines_example')
+                : L10n.t('routines_needs_agent', {'perm': L10n.t('accounts_perm_agent')}),
+            style: TextStyle(fontSize: 13, color: c.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          if (mayCreate)
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _textController,
+                    decoration: InputDecoration(
+                      hintText: L10n.t('routines_hint'),
+                      border: const OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) => _parse(),
                   ),
-                  onSubmitted: (_) => _parse(),
+                ),
+                const SizedBox(width: 12),
+                FilledButton(
+                  onPressed: _parsing ? null : _parse,
+                  child: _parsing
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Text(L10n.t('send')),
+                ),
+              ],
+            ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: TextStyle(color: MemoTheme.red)),
+          ],
+          if (draft != null) ...[
+            const SizedBox(height: 16),
+            RoutineForm(
+              key: ObjectKey(draft),
+              initial: RoutineChoices.fromDraft(draft),
+              showAutoApprove: draft['needs_agent_mode'] == true,
+              notConnected: [
+                if (draft['not_connected'] case final List<dynamic> asked)
+                  ...asked.whereType<String>(),
+              ],
+              onSave: (choices) => _create(draft, choices),
+              onCancel: () => setState(() => _draft = null),
+            ),
+          ],
+          const SizedBox(height: 24),
+          if (_loading)
+            const Center(child: CircularProgressIndicator())
+          else ...[
+            if (_routines.isEmpty && draft == null && examples.isNotEmpty)
+              ..._examples(c, examples, L10n.t('routines_examples_empty')),
+            for (final r in _routines)
+              Padding(
+                // Something that appears above must not move the form elsewhere.
+                key: ValueKey(r.id),
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _editing == r.id
+                    ? RoutineForm(
+                        key: ValueKey('edit_${r.id}'),
+                        initial: r.choices,
+                        showAutoApprove: true,
+                        onSave: (choices) => _saveEdit(r, choices),
+                        onCancel: () => setState(() => _editing = null),
+                      )
+                    : _tile(r, c),
+              ),
+            if (_routines.isNotEmpty && examples.isNotEmpty) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _showExamples = !_showExamples),
+                  icon: Icon(_showExamples ? Icons.expand_less : Icons.expand_more, size: 18),
+                  label: Text(L10n.t('routines_examples')),
                 ),
               ),
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: _parsing ? null : _parse,
-                child: _parsing
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text(L10n.t('send')),
-              ),
+              if (_showExamples) ..._examples(c, examples, L10n.t('routines_examples_desc')),
             ],
-          ),
-        if (_error != null) ...[
-          const SizedBox(height: 8),
-          Text(_error!, style: TextStyle(color: MemoTheme.red)),
-        ],
-        if (draft != null) ...[
-          const SizedBox(height: 16),
-          RoutineForm(
-            key: ObjectKey(draft),
-            initial: RoutineChoices.fromDraft(draft),
-            showAutoApprove: draft['needs_agent_mode'] == true,
-            notConnected: [
-              if (draft['not_connected'] case final List<dynamic> asked)
-                ...asked.whereType<String>(),
-            ],
-            onSave: (choices) => _create(draft, choices),
-            onCancel: () => setState(() => _draft = null),
-          ),
-        ],
-        const SizedBox(height: 24),
-        if (_loading)
-          const Center(child: CircularProgressIndicator())
-        else ...[
-          if (_routines.isEmpty && draft == null && examples.isNotEmpty)
-            ..._examples(c, examples, L10n.t('routines_examples_empty')),
-          for (final r in _routines)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _editing == r.id
-                  ? RoutineForm(
-                      key: ValueKey('edit_${r.id}'),
-                      initial: r.choices,
-                      showAutoApprove: true,
-                      onSave: (choices) => _saveEdit(r, choices),
-                      onCancel: () => setState(() => _editing = null),
-                    )
-                  : _tile(r, c),
-            ),
-          if (_routines.isNotEmpty && examples.isNotEmpty) ...[
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: () => setState(() => _showExamples = !_showExamples),
-                icon: Icon(_showExamples ? Icons.expand_less : Icons.expand_more, size: 18),
-                label: Text(L10n.t('routines_examples')),
-              ),
-            ),
-            if (_showExamples) ..._examples(c, examples, L10n.t('routines_examples_desc')),
           ],
         ],
-      ],
+      ),
     );
   }
 

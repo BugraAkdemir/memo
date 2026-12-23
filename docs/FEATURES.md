@@ -127,7 +127,7 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - **Images in chat** are stored on the server and loaded through it, so they show up in the web build and on phones too, not only in the desktop app next to the server.
 
 ### Live Mode v2 — Native Audio-to-Audio Voice
-- A small voice icon next to the chat input box — not a separate sidebar tab. Real native audio-to-audio conversation via **Google Live** or **OpenAI Realtime**, not a transcribe-then-TTS round trip. These two need the desktop app on **Linux** for now; on Windows, macOS, phones and in the browser Memo says so and uses speech to text and read-aloud instead.
+- A small voice icon next to the chat input box — not a separate sidebar tab. Real native audio-to-audio conversation via **Google Live** or **OpenAI Realtime**, not a transcribe-then-TTS round trip. These two need the desktop app on **Linux** for now; on Windows, macOS and phones Memo says so and uses speech to text and read-aloud instead. In the browser there is no voice: use the app for that.
 - **Delegate or standalone modes**: run Live Mode as its own conversation, or delegate it into an existing chat so the two share memory/context.
 - **One-directional barge-in**: speak again while Memo is talking and it stops to listen instead of talking over you. Switching voice chat off is silence at once.
 - **Mid-session memory refresh**: memory context is re-pulled during a long conversation, not just once at the start, so Memo can recall something you mentioned partway through.

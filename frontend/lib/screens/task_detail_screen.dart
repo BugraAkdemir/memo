@@ -85,10 +85,10 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
     setState(() => _sending = true);
     final reply = await ref.read(runningTasksProvider.notifier).inject(widget.taskListId, text);
     if (!mounted) return;
-    setState(() {
-      _sending = false;
-      _injectCtrl.clear();
-    });
+    setState(() => _sending = false);
+    if (reply == null) return; // the text stays for another try
+    // Something may have been typed after it meanwhile.
+    if (_injectCtrl.text.trim() == text) _injectCtrl.clear();
     if (reply.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(reply)));
     }

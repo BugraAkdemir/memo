@@ -302,6 +302,29 @@ void main() {
     expect(api.updated!['schedule'], {'time_of_day': '08:00', 'weekdays': [1, 2, 3, 4, 5, 6]});
   });
 
+  testWidgets('an open form keeps what was changed when it leaves the screen', (tester) async {
+    api.routines = [
+      _saved(),
+      for (var i = 2; i < 12; i++) _saved(more: {'id': 'r$i', 'prompt': 'Plan $i'}),
+    ];
+    await mount(tester, const RoutinesScreen());
+    await tester.binding.setSurfaceSize(const Size(900, 500));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('edit')).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Morning plan'), 'Shorter plan');
+    FocusManager.instance.primaryFocus?.unfocus(); // a field in use is kept anyway
+    await tester.pumpAndSettle();
+
+    final page = find.byType(Scrollable).first;
+    await tester.drag(page, const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    expect(find.text('Shorter plan').hitTestable(), findsNothing);
+    await tester.drag(page, const Offset(0, 3000));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Shorter plan'), findsOneWidget);
+  });
+
   /// A narrow window and large letters; what does not fit fails the test.
   Future<void> onAPhone(WidgetTester tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;

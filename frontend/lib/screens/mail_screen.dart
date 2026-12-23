@@ -1515,6 +1515,15 @@ class _MailComposeDialogState extends ConsumerState<_MailComposeDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // On top: below the text a phone would not show it, only a
+              // button that sends the mail a second time.
+              if (_uncertain) ...[
+                Text(
+                  L10n.t('mail_send_uncertain'),
+                  style: TextStyle(fontSize: 13, height: 1.4, color: MemoTheme.warningOrange),
+                ),
+                const SizedBox(height: 10),
+              ],
               TextField(
                 controller: _toCtrl,
                 decoration: InputDecoration(
@@ -1544,13 +1553,6 @@ class _MailComposeDialogState extends ConsumerState<_MailComposeDialog> {
                 maxLines: 8,
                 decoration: InputDecoration(hintText: L10n.t('mail_body_hint')),
               ),
-              if (_uncertain) ...[
-                const SizedBox(height: 10),
-                Text(
-                  L10n.t('mail_send_uncertain'),
-                  style: TextStyle(fontSize: 13, height: 1.4, color: MemoTheme.warningOrange),
-                ),
-              ],
             ],
           ),
         ),

@@ -127,7 +127,7 @@ Ayarlar › Hafıza, Memo'nun senin hakkında bildikleriyle açılır; en üstte
 - **Sohbetteki görseller** sunucuda saklanır ve sunucu üzerinden yüklenir; yalnızca sunucunun yanındaki masaüstü uygulamada değil, web sürümünde ve telefonlarda da görünür.
 
 ### Live Mode v2 — Native Sesten-Sese Konuşma
-- Sohbet giriş kutusunun yanında küçük bir ses ikonu — ayrı bir kenar çubuğu sekmesi değil. **Google Live** ya da **OpenAI Realtime** üzerinden gerçek native sesten-sese konuşma — transkribe-sonra-TTS akışı değil. Bu ikisi şimdilik yalnız **Linux**'taki masaüstü uygulamasında çalışır; Windows, macOS, telefon ve tarayıcıda Memo bunu söyler ve yerine konuşmayı yazıya çevirme ile sesli okumayı kullanır.
+- Sohbet giriş kutusunun yanında küçük bir ses ikonu — ayrı bir kenar çubuğu sekmesi değil. **Google Live** ya da **OpenAI Realtime** üzerinden gerçek native sesten-sese konuşma — transkribe-sonra-TTS akışı değil. Bu ikisi şimdilik yalnız **Linux**'taki masaüstü uygulamasında çalışır; Windows, macOS ve telefonda Memo bunu söyler ve yerine konuşmayı yazıya çevirme ile sesli okumayı kullanır. Tarayıcıda ses yok: onun için uygulamayı kullan.
 - **Devretme (delegate) ya da bağımsız modlar**: Live Mode'u kendi başına bir konuşma olarak çalıştırın, ya da mevcut bir sohbete devredin ki ikisi hafıza/bağlamı paylaşsın.
 - **Tek yönlü barge-in**: Memo konuşurken tekrar konuşmaya başlayın, üstünüze konuşmak yerine dinlemek için durur. Sesli sohbeti kapattığınız an ses kesilir.
 - **Oturum-ortası hafıza yenileme**: Hafıza bağlamı uzun bir konuşma sırasında yeniden çekilir, sadece başta değil — böylece Memo, konuşmanın ortasında bahsettiğiniz bir şeyi hatırlayabilir.

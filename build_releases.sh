@@ -416,7 +416,8 @@ elif [ "$OS" == "darwin" ]; then
     # down). Runtime code expects "binaries/<GOOS>/...", so keep the darwin/
     # subdir instead of flattening it.
     mkdir -p "$STAGEDIR/binaries/darwin"
-    cp -r binaries/darwin/* "$STAGEDIR/binaries/darwin/" 2>/dev/null || true
+    scripts/fetch_macos_engines.sh
+    cp -r binaries/darwin/* "$STAGEDIR/binaries/darwin/"
 
     cp config/config.yaml.example "$STAGEDIR/config/config.yaml" 2>/dev/null || true
     cp config/config.yaml.example "$STAGEDIR/config/config.yaml.example" 2>/dev/null || true

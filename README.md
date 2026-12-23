@@ -441,7 +441,7 @@ Four auth modes (open / token / password / token+password) with per-device token
 **Prerequisites:** Go 1.26+ · Flutter 3.10+ · SQLite dev libraries (for CGO)
 
 ```bash
-git clone https://github.com/BugraAkdemir/memo.git && cd memo
+git clone --depth 1 https://github.com/BugraAkdemir/memo.git && cd memo
 
 # Terminal 1: backend
 CGO_ENABLED=1 go run -tags "sqlite_fts5" . --port 8090

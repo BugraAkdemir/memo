@@ -154,6 +154,42 @@ jobs:
           fi
           echo "OK — no hardcoded UI literals in changed Dart files."
 
+  # Compiled programs and archives do not belong in git: every version stays in
+  # the history for good. By 5.2.0 they made a clone of this project 500 MB, of
+  # which about 40 MB was the project. Engines are fetched at build time
+  # (scripts/fetch_macos_engines.sh, R2), releases live on the releases page.
+  repo-size-guard:
+    name: No Binaries in Git
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No tracked program, library, archive or unexpected large file
+        run: |
+          set -euo pipefail
+          # Large on purpose: README media, the handoff archive, the voice
+          # detection model the app loads as an asset.
+          ALLOWED='^(docs/assets/(videos/.*|memo-demo\.gif)|handoff-archive\.md|frontend/assets/vad/silero_vad_legacy\.onnx)$'
+          BAD=0
+          while IFS= read -r -d '' f; do
+            [ -f "$f" ] || continue
+            kind="$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')"
+            size="$(stat -c %s "$f")"
+            case "$kind" in
+              7f454c46|cffaedfe|cefaedfe|cafebabe|4d5a*)
+                echo "::error file=$f::compiled program or library in git"; BAD=1 ;;
+            esac
+            case "$f" in
+              *.zip|*.tar|*.gz|*.tgz|*.7z|*.exe|*.dll|*.so|*.dylib|*.deb|*.AppImage|*.apk|*.ipa|*.gguf)
+                echo "::error file=$f::archive, installer or engine file in git"; BAD=1 ;;
+            esac
+            if [ "$size" -gt 1000000 ] && ! printf '%s' "$f" | grep -qE "$ALLOWED"; then
+              echo "::error file=$f::$size bytes; files above 1 MB need a reason (see ALLOWED in ci.yml)"; BAD=1
+            fi
+          done < <(git ls-files -z)
+          [ "$BAD" = 0 ] || exit 1
+          echo "OK: no binaries in git."
+
   # The old domain was sold (2026-10): anything that still points at it hands
   # the new owner a `curl | bash` into our users' machines. Every install URL,
   # guide link and doc now lives on memocpp.com / data.memocpp.com — fail the

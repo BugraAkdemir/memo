@@ -19,7 +19,8 @@ identity:
 memory:
     persist_dir: data/memory
     top_k: 5
-    min_similarity: 0.35
+    min_similarity: 0.25
+    similarity_scale: cosine
     pinned_facts_per_turn: 10
     recency_half_life_days: 30
     query_history_turns: 1

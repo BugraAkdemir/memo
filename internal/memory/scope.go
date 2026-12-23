@@ -27,6 +27,7 @@ import (
 type Scope struct {
 	all       bool
 	projectID string
+	chatID    string // see InChat; never part of what a read may see
 }
 
 // AllProjects reads every project's rows plus the general pool. A write with
@@ -37,6 +38,17 @@ var AllProjects = Scope{all: true}
 // ProjectScope confines reads and writes to one project. ProjectScope("") is
 // the general pool alone.
 func ProjectScope(id string) Scope { return Scope{projectID: id} }
+
+// InChat is the same scope for a write that comes from the chat chatID. The
+// chat is kept with the memory (memories.session_id), so a person who deletes
+// a chat can also have what was learned in it forgotten (chat_memories.go).
+func (sc Scope) InChat(chatID string) Scope {
+	sc.chatID = chatID
+	return sc
+}
+
+// ChatID is the chat a write under this scope comes from ("" = unknown).
+func (sc Scope) ChatID() string { return sc.chatID }
 
 // IsAll reports whether the scope reads every pool.
 func (sc Scope) IsAll() bool { return sc.all }
@@ -74,6 +86,14 @@ func (s *Store) scopeClause(sc Scope, col string) (string, []any) {
 		return "", nil
 	}
 	return " AND " + col + " = ?", []any{sc.projectID}
+}
+
+// projectCol is the project id as a column of a SELECT on memories.
+func (s *Store) projectCol() string {
+	if s.hasProjectID {
+		return "project_id"
+	}
+	return "''"
 }
 
 // generalOnlySQL confines background maintenance (merge, dream) to the general

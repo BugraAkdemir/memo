@@ -45,12 +45,12 @@ graph TB
 - **Format:** SQLite database with `vec0` virtual table (vector ANN) and an `fts5` virtual table (keyword search) — both require `-tags "sqlite_fts5"` at build time or they silently disable, see [CGO_FLAGS.md](CGO_FLAGS.md)
 - **Search:** Hybrid — vector ANN search (O(log N) via vec0) + FTS5 keyword search (bm25), merged via Reciprocal Rank Fusion (RRF)
 - **Compound queries:** Multi-topic questions are split on conjunctions (`splitCompoundQuery`) so each topic gets its own vector search instead of one diluted embedding
-- **Pinned facts:** `source='explicit'`/`importance=5` rows (`GetPinnedFacts`) are injected into every prompt unconditionally, bypassing the hybrid search above entirely — populated via `/remember` or automatic background fact-detection (`extractAndPinFacts`)
+- **Pinned facts:** `source='explicit'`/`importance=5` rows are ranked separately from the hybrid search (`GetPinnedFactsRanked`: all of them, by meaning and shared words) and have their own places in every prompt — populated via `/remember` or automatic background fact-detection (`extractAndPinFacts`)
 - **Embedding:** Local embedding model via OpenAI-compatible API (default port 8082)
 - **Limitations:**
   - Index build time on first query after write
   - ANN recall vs. speed tradeoff configurable via vec0 parameters
-  - Pinned facts capped at 75 (raised from 50); a dedicated consolidation pass now dedups the pinned-facts pool itself, closing a gap where `source='explicit'` rows were excluded from general consolidation with nothing else deduping them (fixed, see `BUG_REPORT.md`/handoff.md TD-2)
+  - A prompt gets at most `pinned_facts_per_turn` pinned facts, ranked out of all of them; a dedicated consolidation pass merges duplicates among them
   - The 4096-token memory-prompt budget (down from an unbounded ~16K) caps worst-case prompt bloat as the pinned-facts set grows (v3.3.4)
 
 ### Session Manager (`internal/sessions/`)

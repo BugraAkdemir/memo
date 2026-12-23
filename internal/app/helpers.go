@@ -482,6 +482,9 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 			volatileCtx += a.subAgentStatusBlock(chatID)
 		}
 	}
+	if note := memoryNoteFromCtx(ctx); note != "" {
+		volatileCtx += "\n\n" + note
+	}
 	effectiveUserMsg := userMsg
 	if volatileCtx != "" {
 		effectiveUserMsg = userMsg + volatileCtx

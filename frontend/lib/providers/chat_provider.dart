@@ -240,9 +240,9 @@ class ChatListNotifier extends AsyncNotifier<List<ChatSession>> {
     return id;
   }
 
-  Future<void> delete(String id) async {
+  Future<void> delete(String id, {bool forgetMemories = false}) async {
     final api = ref.read(apiClientProvider);
-    await api.deleteChat(id);
+    await api.deleteChat(id, forgetMemories: forgetMemories);
     await refresh();
     // If the deleted chat was active, invalidate activeChatId so it reloads
     final activeId = ref.read(activeChatIdProvider).valueOrNull;
@@ -719,7 +719,22 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       final content = trimmed.substring('/remember '.length).trim();
       if (content.isEmpty) return false;
       try {
-        await api.saveExplicitMemory(content);
+        final saved = await api.rememberInChat(content, _chatId);
+        final String answer;
+        if (!saved.saved) {
+          answer = L10n.t(
+            saved.reason == 'memory_off'
+                ? 'memory_remember_off'
+                : 'memory_remember_no_project',
+          );
+        } else if (saved.project.isNotEmpty) {
+          answer = L10n.t('memory_remembered_project', {
+            'text': content,
+            'project': saved.project,
+          });
+        } else {
+          answer = L10n.t('memory_remembered', {'text': content});
+        }
         final ts = DateTime.now().toIso8601String().substring(11, 19);
         final current = state.valueOrNull ?? [];
         state = AsyncData([
@@ -727,12 +742,13 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ChatMessage(role: 'user', content: trimmed, timestamp: ts),
           ChatMessage(
             role: 'assistant',
-            content: '✓ Remembered: "$content"',
+            content: answer,
             timestamp: ts,
           ),
         ]);
       } catch (e) {
-        ref.read(errorMessageProvider.notifier).state = 'Memory save failed: ${FriendlyError.describeGeneric(e)}';
+        ref.read(errorMessageProvider.notifier).state =
+            '${L10n.t('memory_save_failed')}: ${FriendlyError.describeGeneric(e)}';
       }
       return true;
     }
@@ -758,24 +774,9 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     if (trimmed.startsWith('/forget ')) {
       final pattern = trimmed.substring('/forget '.length).trim();
       if (pattern.isEmpty) return false;
-      try {
-        final deleted = await api.deleteExplicitMemory(pattern);
-        final ts = DateTime.now().toIso8601String().substring(11, 19);
-        final current = state.valueOrNull ?? [];
-        state = AsyncData([
-          ...current,
-          ChatMessage(role: 'user', content: trimmed, timestamp: ts),
-          ChatMessage(
-            role: 'assistant',
-            content: deleted > 0
-                ? '✓ Forgot $deleted memory entry(ies) matching "$pattern"'
-                : 'No memories found matching "$pattern"',
-            timestamp: ts,
-          ),
-        ]);
-      } catch (e) {
-        ref.read(errorMessageProvider.notifier).state = 'Memory delete failed: ${FriendlyError.describeGeneric(e)}';
-      }
+      // Nothing is deleted here: the app shell opens ForgetDialog, which
+      // shows what matches and lets the person choose.
+      ref.read(forgetRequestProvider.notifier).state = pattern;
       return true;
     }
     return false;
@@ -1422,6 +1423,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
 /// Holds a one-shot error message to display as a snackbar.
 /// Cleared after being read.
 final errorMessageProvider = StateProvider<String>((ref) => '');
+
+/// The words of a "/forget …" the person just sent. The app shell opens
+/// its dialog for them and clears it back to null.
+final forgetRequestProvider = StateProvider<String?>((ref) => null);
 
 // ─── Composer Draft ─────────────────────────────────────────────
 

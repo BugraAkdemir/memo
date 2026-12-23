@@ -963,9 +963,9 @@ type MemoryConfig struct {
 	EmbeddingAutoStart bool    `yaml:"embedding_auto_start" json:"embedding_auto_start"`
 	// AutoFactExtraction runs a narrow, background LLM call after each saved
 	// interaction to pull out durable personal facts (name, birthday, pets,
-	// etc.) and pin them so they're injected into every system prompt
-	// unconditionally, instead of competing with routine chit-chat under RAG
-	// ranking. See internal/app/memory.go's extractAndPinFacts.
+	// etc.) and pin them, so that they do not compete with routine chit-chat
+	// under RAG ranking. Switched in Settings > Memory. See
+	// internal/app/memory_learn.go.
 	AutoFactExtraction bool `yaml:"auto_fact_extraction" json:"auto_fact_extraction"`
 	// FactExtractionEveryNTurns batches the fact-extraction LLM call: it runs
 	// once per N saved turns over the combined messages, instead of firing
@@ -993,6 +993,15 @@ type MemoryConfig struct {
 	// demiştik?" follow-ups without smearing the query. See
 	// internal/app/helpers.go buildMemoryQuery.
 	QueryHistoryTurns int `yaml:"query_history_turns" json:"query_history_turns"`
+	// SimilarityScale says how MinSimilarity is measured: "cosine" is the
+	// plain cosine. A config without it predates that and holds a value on
+	// the old (1+cosine)/2 scale; Load converts it (migrateSimilarityScale).
+	SimilarityScale string `yaml:"similarity_scale" json:"-"`
+	// EmbeddingModelPath is the model file that last ran for memory; it is
+	// started again next time. Empty or gone: the bundled
+	// default (EmbeddingModelFile). EmbeddingDimension follows the model
+	// that actually runs (App.fitEmbeddingDimension).
+	EmbeddingModelPath string `yaml:"embedding_model_path" json:"embedding_model_path"`
 
 	// Dream periodically rewrites the pinned-facts set as a whole, merging
 	// facts about the same topic into fewer, denser ones (e.g. four separate
@@ -1019,6 +1028,14 @@ var (
 	cfgPath  string
 )
 
+// defaultMinSimilarity is the cosine a memory needs to be considered at all.
+// Deliberately low: it only drops what has nothing to do with the question,
+// the ranking does the rest.
+const (
+	defaultMinSimilarity = 0.25
+	cosineScale          = "cosine"
+)
+
 func Default() *AppConfig {
 	return &AppConfig{
 		API: APIConfig{
@@ -1036,7 +1053,8 @@ func Default() *AppConfig {
 		Memory: MemoryConfig{
 			PersistDir:                "./data/memory",
 			TopK:                      8,
-			MinSimilarity:             0.35,
+			MinSimilarity:             defaultMinSimilarity,
+			SimilarityScale:           cosineScale,
 			MemoryEnabled:             true,
 			EmbeddingDimension:        768,
 			EmbeddingAutoStart:        true,
@@ -1254,9 +1272,11 @@ func Load(path string) (*AppConfig, error) {
 		return nil, fmt.Errorf("config.Load: %w", err)
 	}
 
+	cfg.Memory.SimilarityScale = "" // only a file that says so is on the new scale
 	if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("config.Load: failed to parse YAML: %w", err)
 	}
+	migrateSimilarityScale(cfg)
 
 	if fixes := cfg.validate(); len(fixes) > 0 {
 		logx.Printf("config: applied defaults for: %v", fixes)
@@ -1273,6 +1293,22 @@ func Load(path string) (*AppConfig, error) {
 	}
 	instance = cfg
 	return cfg, nil
+}
+
+// migrateSimilarityScale converts a min_similarity saved on the old scale.
+//
+// Plain chats used to compare (1+cosine)/2 with it, so the old default 0.35
+// meant "cosine -0.3": nothing was ever dropped. Read as a cosine, a value a
+// person had tuned there (0.7, say) would suddenly drop almost everything.
+// The converted value drops what it dropped before, but never less than the
+// default. Not written back here: the file is saved with the new scale on the
+// next settings change, and until then this gives the same answer each start.
+func migrateSimilarityScale(cfg *AppConfig) {
+	if cfg.Memory.SimilarityScale == cosineScale {
+		return
+	}
+	cfg.Memory.MinSimilarity = max(2*cfg.Memory.MinSimilarity-1, defaultMinSimilarity)
+	cfg.Memory.SimilarityScale = cosineScale
 }
 
 // migrateLegacyRemoteToken moves a pre-Faz-2 plaintext RemoteAccess.Token
@@ -1393,11 +1429,9 @@ func (c *AppConfig) validate() []string {
 		fixes = append(fixes, "Memory.TopK")
 	}
 	if c.Memory.MinSimilarity < 0.15 {
-		// Below ~0.15 the vector gate admits almost everything (sim = 1 -
-		// dist/2, so 0.1 lets cosine distance up to 1.8/2.0 through) — that
-		// was the old default and it meant no filtering at all. Anything a
+		// Below ~0.15 the vector gate admits almost everything. Anything a
 		// user deliberately set at or above 0.15 is left alone.
-		c.Memory.MinSimilarity = 0.35
+		c.Memory.MinSimilarity = defaultMinSimilarity
 		fixes = append(fixes, "Memory.MinSimilarity")
 	}
 	if c.Memory.PinnedFactsPerTurn <= 0 {

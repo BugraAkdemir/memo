@@ -88,6 +88,9 @@ func (a *App) wireSyncRestoreHooks(sm *cloudsync.Manager) {
 	sm.AfterRestore = func() {
 		a.clientMu.RLock()
 		client := a.client
+		if a.embeddingClient != nil {
+			client = a.embeddingClient // still running: keep using it
+		}
 		a.clientMu.RUnlock()
 		a.reinitMemoryStore(client, a.cfg.API.EmbeddingModel)
 

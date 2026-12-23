@@ -20,6 +20,7 @@ Rules:
 - Ignore category headers, "Evidence:"/"Basis:" sub-lines, and any trailing "Source: <name>" line — they are provenance, not content.
 - Facts (Demographics, Interests & Preferences, Relationships, Dated Events/Projects/Plans, and anything else describing what the user IS/HAS/DID): turn each entry into one short, self-contained, concrete sentence — one fact per item, no bullet symbols. Preserve concrete specifics (names, dates, project names) rather than vague generalities.
 - Style (Communication Style & Personality, plus any Instructions describing HOW to respond — tone, formatting rules, standing behavioral requests, a trigger-phrase-to-canned-response rule, etc.): fold ALL of these into one "style_summary" paragraph, since it gets injected into every future reply rather than retrieved probabilistically like facts. Preserve specific, actionable instructions rather than vaguely paraphrasing them away.
+- Write every fact and the style_summary in the language the input is written in; do not translate.
 - Skip filler, meta-commentary, or anything that isn't actually about the user.
 - If the input has no usable content at all, return {"facts": [], "style_summary": ""}.`
 
@@ -140,9 +141,7 @@ func (a *App) ImportMemoryFromText(ctx context.Context, rawText string) (factsSa
 		if fact == "" {
 			continue
 		}
-		if len(fact) > maxExtractedFactLength {
-			fact = fact[:maxExtractedFactLength]
-		}
+		fact = cutFact(fact)
 		key := normalizeFactText(fact)
 		if _, dup := pinned[key]; dup {
 			logx.Printf("MEMORY: ImportMemoryFromText: skipping duplicate imported fact: %q", truncate.Text(fact, 60))

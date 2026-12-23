@@ -13,6 +13,7 @@ import (
 	"memo/internal/config"
 	"memo/internal/livemode"
 	"memo/internal/logx"
+	"memo/internal/memory"
 	"memo/internal/models"
 	"memo/internal/orchestra"
 	"memo/internal/provider"
@@ -66,6 +67,10 @@ func (s *Server) handleSendStream(w http.ResponseWriter, r *http.Request) {
 	// (found live). Attachments go through /api/send_file*, not here.
 	if strings.TrimSpace(req.Message) == "" {
 		http.Error(w, "message is empty", http.StatusBadRequest)
+		return
+	}
+	if !s.memoryCommandAllowed(r, req.Message) {
+		http.Error(w, "forbidden: missing permission", http.StatusForbidden)
 		return
 	}
 
@@ -813,7 +818,27 @@ func (s *Server) handleMemoryClear(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	if err := s.fullBridge.ClearAllMemory(); err != nil {
+	// An empty body clears everything, as it always did.
+	var body struct {
+		// Only "history" deletes the kept conversations and leaves the facts;
+		// that can be restored, clearing everything cannot.
+		Only string `json:"only"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	var err error
+	switch body.Only {
+	case "":
+		err = s.fullBridge.ClearAllMemory()
+	case "history":
+		_, err = s.fullBridge.ClearChatHistoryMemory()
+	default:
+		http.Error(w, "only: history", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -917,14 +942,25 @@ func (s *Server) handleMemorySettings(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			TopK          int     `json:"top_k"`
 			MinSimilarity float32 `json:"min_similarity"`
+			// Learn facts from conversations. A request that only has this
+			// leaves the search settings alone.
+			AutoFactExtraction *bool `json:"auto_fact_extraction"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
 			return
 		}
-		if err := s.fullBridge.UpdateMemorySettings(req.TopK, req.MinSimilarity); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+		if req.AutoFactExtraction != nil {
+			if err := s.fullBridge.SetFactLearning(*req.AutoFactExtraction); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		if req.AutoFactExtraction == nil || req.TopK != 0 || req.MinSimilarity != 0 {
+			if err := s.fullBridge.UpdateMemorySettings(req.TopK, req.MinSimilarity); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 		}
 		writeJSON(w, map[string]string{"ok": "true"})
 	default:
@@ -959,14 +995,18 @@ func (s *Server) handleMemoryDreamRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before, after, ran, err := s.fullBridge.RunDreamNow(r.Context())
-	if err != nil {
+	// The model answered, but not in a way Memo may act on: nothing changed,
+	// and that is what the person should read, not a server error.
+	unusable := errors.Is(err, memory.ErrUnusableAnswer)
+	if err != nil && !unusable {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, map[string]any{
-		"ran":    ran,
-		"before": before,
-		"after":  after,
+		"ran":      ran,
+		"before":   before,
+		"after":    after,
+		"unusable": unusable,
 	})
 }
 
@@ -3453,9 +3493,16 @@ func (s *Server) handleMemoryExplicitSave(w http.ResponseWriter, r *http.Request
 	var body struct {
 		Content string `json:"content"`
 		Tags    string `json:"tags"`
+		// ChatID is set for a /remember typed in a chat: the fact goes into
+		// the memory that chat reads. Without it, into the general memory.
+		ChatID string `json:"chat_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Content == "" {
 		http.Error(w, "content required", http.StatusBadRequest)
+		return
+	}
+	if body.ChatID != "" {
+		s.saveMemoryInChat(w, body.ChatID, body.Content, body.Tags)
 		return
 	}
 	if err := s.fullBridge.SaveExplicitMemory(body.Content, body.Tags); err != nil {
@@ -3478,6 +3525,10 @@ func (s *Server) handleMemoryExplicitDelete(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	deleted, err := s.fullBridge.DeleteExplicitMemory(body.Pattern)
+	if errors.Is(err, memory.ErrNoWords) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -3594,12 +3645,16 @@ func (s *Server) handleMemoryImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "read error", http.StatusBadRequest)
 		return
 	}
-	imported, err := s.fullBridge.ImportMemories(data)
+	res, err := s.fullBridge.ImportMemories(data)
+	if errors.Is(err, memory.ErrNotAnExport) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, map[string]any{"ok": true, "imported": imported})
+	writeJSON(w, map[string]any{"ok": true, "imported": res.Added, "skipped": res.Skipped, "failed": res.Failed})
 }
 
 func (s *Server) handleMemoryStats(w http.ResponseWriter, r *http.Request) {

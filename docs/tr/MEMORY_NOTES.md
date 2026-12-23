@@ -81,10 +81,10 @@ Obsidian grafiğinde iki proje arasında bir kenar görünür. Hafıza kapsamı 
 |---|---|
 | bir maddenin metnini değiştirirsin | hafıza yerinde güncellenir (aynı kimlik), yeniden indekslenir |
 | liste maddesi eklersin | yeni hafıza; Memo kimliğini satıra yazar |
-| liste maddesini silersin | hafıza "silinecek" işaretlenir (geri alınabilir, Dream birleştirmeleri gibi) |
+| liste maddesini silersin | hafıza silinir; Ayarlar › Hafıza › Son Silinenler 30 gün boyunca geri getirebilir |
 | maddeyi aynı klasörde başka nota taşırsın | yeniden indeksleme yok; yalnız notu değişir |
 | maddeyi başka projenin klasörüne taşırsın | artık o projenin hafızasıdır |
-| bir notu tamamen silersin | içindeki maddeler "silinecek" işaretlenir |
+| bir notu tamamen silersin | içindeki maddeler silinir, 30 gün geri getirilebilir |
 | bütün klasörü silersin | toplu silme sayılmaz; Memo notları yeniden yazar |
 | Memo bir bilgi kaydeder (sohbette "hatırla", otomatik çıkarım, bir MCP ajanı) | bir saniye içinde türünün notunda görünür |
 | Memo bir bilgiyi siler (Ayarlar, Dream) | nottan çıkar |

@@ -22,8 +22,8 @@ func TestDefaultValues(t *testing.T) {
 	if cfg.Memory.TopK != 8 {
 		t.Errorf("Memory.TopK = %d, want 8", cfg.Memory.TopK)
 	}
-	if cfg.Memory.MinSimilarity != 0.35 {
-		t.Errorf("Memory.MinSimilarity = %f, want 0.35", cfg.Memory.MinSimilarity)
+	if cfg.Memory.MinSimilarity != 0.25 {
+		t.Errorf("Memory.MinSimilarity = %f, want 0.25", cfg.Memory.MinSimilarity)
 	}
 	if cfg.Memory.PinnedFactsPerTurn != 10 {
 		t.Errorf("Memory.PinnedFactsPerTurn = %d, want 10", cfg.Memory.PinnedFactsPerTurn)
@@ -270,22 +270,55 @@ func TestValidateFixesEmptyFields(t *testing.T) {
 	}
 }
 
-// TestValidateRaisesIneffectiveMinSimilarity: 0.1 was the old default and it
-// gates out effectively nothing (sim = 1 - dist/2 admits cosine distance up
-// to 1.8/2.0). validate() must raise anything below 0.15 to 0.35 so an old
-// config, or one that took the old default, starts actually filtering — while
-// leaving a deliberately-chosen value like 0.2 alone.
+// TestValidateRaisesIneffectiveMinSimilarity: 0.1 gates out effectively
+// nothing. validate() must raise anything below 0.15 to the default so it
+// starts actually filtering — while leaving a deliberately-chosen value like
+// 0.2 alone.
 func TestValidateRaisesIneffectiveMinSimilarity(t *testing.T) {
 	low := &AppConfig{Memory: MemoryConfig{MinSimilarity: 0.1}}
 	low.validate()
-	if low.Memory.MinSimilarity != 0.35 {
-		t.Errorf("MinSimilarity 0.1 -> %f, want 0.35", low.Memory.MinSimilarity)
+	if low.Memory.MinSimilarity != 0.25 {
+		t.Errorf("MinSimilarity 0.1 -> %f, want 0.25", low.Memory.MinSimilarity)
 	}
 
 	deliberate := &AppConfig{Memory: MemoryConfig{MinSimilarity: 0.2}}
 	deliberate.validate()
 	if deliberate.Memory.MinSimilarity != 0.2 {
 		t.Errorf("MinSimilarity 0.2 -> %f, want it left at 0.2", deliberate.Memory.MinSimilarity)
+	}
+}
+
+// TestLoad_ConvertsMinSimilarityToTheCosineScale: a value saved by an older
+// version was measured on another scale. Read as a cosine, 0.7 would drop
+// nearly every memory of a person who had tuned it.
+func TestLoad_ConvertsMinSimilarityToTheCosineScale(t *testing.T) {
+	for _, c := range []struct {
+		yaml string
+		want float32
+	}{
+		{"memory:\n    min_similarity: 0.35\n", 0.25}, // the old default filtered nothing
+		{"memory:\n    min_similarity: 0.75\n", 0.5},
+		{"memory:\n    top_k: 5\n", 0.25},
+		{"memory:\n    min_similarity: 0.75\n    similarity_scale: cosine\n", 0.75},
+	} {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(c.yaml), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.Memory.MinSimilarity != c.want {
+			t.Errorf("%q -> %f, want %f", c.yaml, cfg.Memory.MinSimilarity, c.want)
+		}
+		// Saved and loaded again it stays what it is.
+		if err := saveToFile(cfg, path); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err = Load(path); err != nil || cfg.Memory.MinSimilarity != c.want {
+			t.Errorf("%q after saving -> %v, %v", c.yaml, cfg, err)
+		}
 	}
 }
 

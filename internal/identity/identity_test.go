@@ -280,6 +280,9 @@ func TestBuildSystemPrompt_MentionsPassiveReminderFeature(t *testing.T) {
 	if !strings.Contains(prompt, "calendar-worthy plans") {
 		t.Error("prompt should mention the always-on passive calendar/reminder feature")
 	}
+	if !strings.Contains(prompt, "cannot delete a memory yourself") {
+		t.Error("prompt should say what the model cannot do with its memory")
+	}
 }
 
 // TestBuildSystemPrompt_MinimalMode_OmitsPassiveFeaturesBlock confirms this

@@ -14,7 +14,8 @@ import (
 // runs in the compact profile: a short system prompt with nothing personal in
 // it, a reserved share for the reply, smaller memory and skill shares, no
 // per-turn calendar or sub-agent blocks, and no extra LLM calls of Memo's own
-// (title, fact extraction, history summary). Measured on 2026-11-10: the full
+// next to a turn (no title, no history summary; fact extraction waits until
+// the model is idle, memory_learn.go). Measured on 2026-11-10: the full
 // system prompt alone is ~1.1k tokens and the agent tool schema ~10k, so a
 // 4k–8k window had no room left for the conversation or the answer.
 //

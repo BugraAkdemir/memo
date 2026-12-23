@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"memo/internal/logx"
@@ -95,7 +94,8 @@ func (s *Store) embedForRow(ctx context.Context, text string) ([]float32, []byte
 }
 
 // InsertPinned adds a pinned row carrying its mirror bookkeeping and
-// returns its row id and uuid.
+// returns its row id and uuid. It came from the notes, so it counts as the
+// person's own: Memo never merges or replaces it by itself (machineMade).
 func (s *Store) InsertPinned(ctx context.Context, w PinnedWrite) (int64, string, error) {
 	if w.ProjectID != "" && !s.hasProjectID {
 		return 0, "", fmt.Errorf("memory.InsertPinned: project memory is unavailable")
@@ -109,8 +109,8 @@ func (s *Store) InsertPinned(ctx context.Context, w PinnedWrite) (int64, string,
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count,
-			                      md_id, md_hash, md_note)
-			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, ?, 'explicit', 0, ?, ?, ?)`,
+			                      md_id, md_hash, md_note, user_edited)
+			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, ?, 'explicit', 0, ?, ?, ?, 1)`,
 			uuid, w.Content, now.UTC().Format(time.RFC3339), w.Content, blob, uuid, w.Tags,
 			w.MDID, w.MDHash, w.MDNote,
 		)
@@ -132,11 +132,14 @@ func (s *Store) InsertPinned(ctx context.Context, w PinnedWrite) (int64, string,
 // retrieve counts and links to it survive — re-embedding only when the
 // text changed.
 func (s *Store) UpdatePinned(ctx context.Context, rowID int64, w PinnedWrite) error {
-	var old string
-	if err := s.db.QueryRowContext(ctx, "SELECT content FROM memories WHERE id = ?", rowID).Scan(&old); err != nil {
+	var old, oldHash string
+	if err := s.db.QueryRowContext(ctx, "SELECT content, md_hash FROM memories WHERE id = ?", rowID).Scan(&old, &oldHash); err != nil {
 		return fmt.Errorf("memory.UpdatePinned: %w", err)
 	}
 	textChanged := old != w.Content
+	// The notes are where a person edits: a changed entry (its text, its
+	// kind, its AI mark) is theirs from now on.
+	edited := oldHash != w.MDHash
 	var emb []float32
 	var blob []byte
 	if textChanged {
@@ -144,9 +147,12 @@ func (s *Store) UpdatePinned(ctx context.Context, rowID int64, w PinnedWrite) er
 	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		if textChanged {
+			// The new text was said now: when two facts disagree, the later
+			// one counts.
 			if _, err := tx.Exec(`UPDATE memories SET content = ?, user_msg = ?, embedding = ?, tags = ?,
-				md_id = ?, md_hash = ?, md_note = ? WHERE id = ?`,
-				w.Content, w.Content, blob, w.Tags, w.MDID, w.MDHash, w.MDNote, rowID); err != nil {
+				timestamp = ?, md_id = ?, md_hash = ?, md_note = ? WHERE id = ?`,
+				w.Content, w.Content, blob, w.Tags, time.Now().UTC().Format(time.RFC3339),
+				w.MDID, w.MDHash, w.MDNote, rowID); err != nil {
 				return err
 			}
 			if err := s.deleteIndexRows(tx, rowID); err != nil {
@@ -158,6 +164,11 @@ func (s *Store) UpdatePinned(ctx context.Context, rowID int64, w PinnedWrite) er
 		} else if _, err := tx.Exec(`UPDATE memories SET tags = ?, md_id = ?, md_hash = ?, md_note = ? WHERE id = ?`,
 			w.Tags, w.MDID, w.MDHash, w.MDNote, rowID); err != nil {
 			return err
+		}
+		if edited {
+			if _, err := tx.Exec("UPDATE memories SET user_edited = 1 WHERE id = ?", rowID); err != nil {
+				return err
+			}
 		}
 		if s.hasProjectID {
 			if _, err := tx.Exec("UPDATE memories SET project_id = ? WHERE id = ?", w.ProjectID, rowID); err != nil {
@@ -177,34 +188,53 @@ func (s *Store) SetPinnedMirror(ctx context.Context, rowID int64, mdID, mdHash, 
 	})
 }
 
-// RetirePinned marks rows for deletion — recoverable, the same soft delete
-// Dream and consolidation use — when their entries left the notes.
+// RetirePinned soft-deletes rows whose entries left the notes; they can be
+// restored from "Recently deleted" (lifecycle.go).
 func (s *Store) RetirePinned(ctx context.Context, rowIDs []int64) error {
 	if len(rowIDs) == 0 {
 		return nil
 	}
-	ph := strings.TrimSuffix(strings.Repeat("?,", len(rowIDs)), ",")
-	args := make([]any, len(rowIDs))
-	for i, id := range rowIDs {
-		args[i] = id
-	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE memories SET pending_deletion = 1 WHERE id IN ("+ph+")", args...)
+		_, err := s.retireRows(tx, rowIDs, retirement{reason: ReasonNotes})
 		return err
 	})
 }
 
+// writeIndexRows indexes a pinned row: its text is both content and user_msg.
 func (s *Store) writeIndexRows(tx *sql.Tx, rowID int64, content string, emb []float32) error {
-	if s.useVec && emb != nil {
-		vecJSON, _ := json.Marshal(emb)
-		if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
-			return fmt.Errorf("insert vec: %w", err)
+	return s.indexRow(tx, rowID, content, content, "", emb)
+}
+
+// indexRow writes a row's search entries; emb may be nil (keyword search only).
+func (s *Store) indexRow(tx *sql.Tx, rowID int64, content, userMsg, assistMsg string, emb []float32) error {
+	if emb != nil {
+		if err := s.writeVecRow(tx, rowID, emb); err != nil {
+			return err
 		}
 	}
 	if s.useFTS {
-		if _, err := tx.Exec("INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, '')", rowID, content, content); err != nil {
+		if _, err := tx.Exec("INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, ?)", rowID, content, userMsg, assistMsg); err != nil {
 			return fmt.Errorf("insert fts: %w", err)
 		}
+	}
+	return nil
+}
+
+// writeVecRow puts a row's vector into the sqlite-vec index, if there is one.
+func (s *Store) writeVecRow(tx *sql.Tx, rowID int64, emb []float32) error {
+	if !s.useVec {
+		return nil
+	}
+	vecJSON, err := json.Marshal(emb)
+	if err != nil {
+		return err
+	}
+	// vec0 knows no INSERT OR REPLACE.
+	if _, err := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", rowID); err != nil {
+		return fmt.Errorf("delete vec: %w", err)
+	}
+	if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
+		return fmt.Errorf("insert vec: %w", err)
 	}
 	return nil
 }

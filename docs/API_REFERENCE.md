@@ -25,7 +25,7 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 | `GET` | `/api/chats` | List all sessions |
 | `POST` | `/api/chats/new` | Create new session |
 | `POST` | `/api/chats/switch` | Switch active session |
-| `POST` | `/api/chats/delete` | Delete session |
+| `POST` | `/api/chats/delete` | `{id, forget_memories}` — delete a session; `forget_memories: true` also deletes what Memo learned in it (restorable for 30 days) |
 | `GET` | `/api/messages` | Get a chat's history. Pass `chat_id` — without it the call acts on the global active chat, which another client can switch at any moment. `/api/messages/update` and `/api/messages/delete` take `chat_id` too |
 | `GET` | `/api/chats/streaming` | `{"chat_ids": [...]}` — every chat that is generating a reply right now (the sidebar's "still working" spinner; covers background tasks, WhatsApp/Telegram replies and other browser tabs) |
 | `GET` | `/api/status` | System status + memory count |
@@ -53,12 +53,24 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/memory/files` | List memory files |
 | `DELETE` | `/api/memory/files` | Delete a memory file |
-| `POST` | `/api/memory/clear` | Clear all memory |
+| `POST` | `/api/memory/clear` | Clear all memory for good, recently deleted included (the only delete that cannot be undone). `{"only": "history"}` deletes just the kept conversations and can be restored |
+| `GET` | `/api/memory/export` | All memories as one JSON file |
+| `POST` | `/api/memory/import` | Add the memories of such a file: `{imported, skipped, failed}` (`skipped` = already there). Works without an embedding model; vectors follow in the background |
+| `PUT` | `/api/memory/settings` | `{top_k, min_similarity}`, or `{auto_fact_extraction}` alone to switch learning facts from conversations |
 | `GET` | `/api/memory/known-facts` | Every currently pinned fact ("what Memo knows about you") — same shape as the debug-search results, no query needed |
 | `GET` | `/api/memory/conversation?limit=&offset=` | A page of ordinary (non-pinned) conversation memories: `{results, total}` |
-| `POST` | `/api/memory/delete-by-ids` | `{ids: [...]}` — delete exactly those records (never a pattern); returns `{deleted: n}` |
+| `POST` | `/api/memory/delete-by-ids` | `{ids: [...]}` — delete exactly those records (never a pattern); returns `{deleted: n}`. They stay restorable for 30 days |
+| `GET` | `/api/memory/deleted?limit=&offset=` | Recently deleted: `{results: [{id, content, user_msg, deleted_at, reason, replaced_by}], total, keep_days}`; `reason` is `user`, `notes`, `replaced`, `dream`, `merged` or `stale` |
+| `POST` | `/api/memory/deleted/restore`, `/api/memory/deleted/purge` | `{ids: [...]}` — bring deleted records back (`{restored: n}`) or remove them for good now (`{purged: n}`) |
+| `GET` | `/api/memory/dream/runs` | What Dream and the daily duplicate pass merged in the last 30 days: `[{id, at, reason, changes: [{from: [...], into}]}]` |
+| `POST` | `/api/memory/dream/undo` | `{id}` — undo one run as a whole; returns `{restored: n}` |
 | `POST` | `/api/memory/pinned/update` | `{id, content, tags}` — rewrite one pinned fact |
-| `POST` | `/api/memory/explicit/save`, `/api/memory/explicit/delete` | Save / remove an explicit "remember this" memory (works with no embedding model configured) |
+| `GET` | `/api/memory/from-chat?chat_id=` | What Memo keeps of one chat: `{facts, messages}` (facts it learned there, messages it kept; not what a person saved or edited, and nothing from before the chat was recorded) |
+| `GET` | `/api/memory/learned?limit=` | The facts Memo learned by itself, newest first — same shape as the debug-search results |
+| `POST` | `/api/memory/learned/undo` | `{id}` — take back a fact Memo learned by itself; the fact it had replaced comes back. Returns `{undone}` |
+| `GET` | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | What `/forget` would delete: saved facts containing every word of `q` (whole words, no wildcards), or old chat messages with `chats=1`: `{results, total}`. Deletes nothing |
+| `POST` | `/api/memory/explicit/save` | `{content, tags, chat_id}` — save an explicit "remember this" memory (works with no embedding model configured). With `chat_id` it goes into the memory that chat reads: `{ok, project}`, or `{ok: false, reason}` (`memory_off`, `no_project`) |
+| `POST` | `/api/memory/explicit/delete` | `{pattern}` — older one-step forget: saved facts containing the whole word(s), at least 3 letters. Prefer the search above plus `delete-by-ids` |
 
 ### 🏭 Models
 | Method | Endpoint | Description |

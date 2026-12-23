@@ -13,6 +13,7 @@ import '../models/provider_models.dart';
 import '../widgets/chat_model_selection.dart';
 export '../widgets/chat_model_selection.dart' show providerModelPickerEntries;
 import '../widgets/quota_notice_card.dart';
+import '../widgets/memory/learned_facts_line.dart';
 import '../widgets/model_picker.dart';
 import '../models/model_display.dart';
 import '../providers/chat_provider.dart';
@@ -318,6 +319,7 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                     ),
                     // Quota notice (allowance ran out / running low) — only when there is one.
                     const QuotaNoticeCard(),
+                    const LearnedFactsLine(),
                     if (activeId != null) SubagentTray(chatId: activeId),
                     // ─── Input ────────────────────────────────
                     composer,

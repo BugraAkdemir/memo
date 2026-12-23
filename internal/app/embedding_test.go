@@ -18,6 +18,7 @@ import (
 
 	"memo/internal/config"
 	"memo/internal/llama"
+	"memo/internal/memory"
 )
 
 func fakeEmbeddingServerPort(t *testing.T, rawURL string) int {
@@ -199,6 +200,44 @@ func TestEmbeddingLifecycle(t *testing.T) {
 		saved, err = config.Load(filepath.Join(a.cfg.Llama.ModelsDir, "config.yaml"))
 		if err != nil || !saved.Memory.EmbeddingAutoStart {
 			t.Fatalf("manual start did not persist auto-start: %v", err)
+		}
+	})
+	t.Run("vector size follows the model, and the model is remembered", func(t *testing.T) {
+		a := newApp(t, "embedding.gguf")
+		a.cfg.Memory.EmbeddingDimension = 768 // the helper answers with 3 numbers
+		other := filepath.Join(a.cfg.Llama.ModelsDir, "other.gguf")
+		if err := os.WriteFile(other, []byte("fake model"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.StartEmbeddingModel(other, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.store.SaveInteraction(context.Background(), memory.AllProjects, "a turn worth keeping", "noted"); err != nil {
+			t.Fatal(err)
+		}
+		if st := a.store.Stats(); st.Dimension != 3 || st.Count != 1 || st.Unembedded != 0 {
+			t.Fatalf("stats = %+v, want one memory with a vector of 3", st)
+		}
+		saved, err := config.Load(filepath.Join(a.cfg.Llama.ModelsDir, "config.yaml"))
+		if err != nil || saved.Memory.EmbeddingDimension != 3 || saved.Memory.EmbeddingModelPath != other {
+			t.Fatalf("saved = %+v, %v", saved.Memory, err)
+		}
+
+		// A new process starts the same model again, not the bundled one.
+		a.embeddingMu.Lock()
+		err = a.llamaEmbedServer.Stop()
+		a.embeddingPath = ""
+		a.embeddingMu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.startupEmbeddingModel()
+		if starts(a) != 0 {
+			t.Fatal("the bundled model was started")
+		}
+		data, _ := os.ReadFile(other + ".starts")
+		if n := len(strings.Fields(string(data))); n != 2 {
+			t.Fatalf("the chosen model was started %d times, want 2", n)
 		}
 	})
 	t.Run("memory off cancels readiness and suppresses startup", func(t *testing.T) {

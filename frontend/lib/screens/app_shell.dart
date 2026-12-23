@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:io';
 
 import '../core/calendar_reminder_bridge.dart';
+import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
@@ -47,6 +48,7 @@ import '../widgets/spotlight_tour.dart';
 import '../widgets/glass_surface.dart';
 import '../widgets/chat_sidebar.dart';
 import '../widgets/agent/permission_dialog.dart';
+import '../widgets/memory/forget_dialog.dart';
 import 'chat_screen.dart';
 import 'model_store_screen.dart';
 import 'calendar_screen.dart';
@@ -142,6 +144,49 @@ class _AppShellState extends ConsumerState<AppShell> {
     await ref.read(activeChatIdProvider.notifier).switchTo(id);
   }
 
+  /// "/forget …": show what matches, delete only what is chosen, offer undo.
+  Future<void> _openForgetDialog(String words) async {
+    final api = ref.read(apiClientProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final deleted = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => ForgetDialog(
+        words: words,
+        chatId: ref.read(activeChatIdProvider).valueOrNull,
+      ),
+    );
+    if (deleted == null || deleted.isEmpty) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          L10n.t('memory_deleted_success', {'n': '${deleted.length}'}),
+        ),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: L10n.t('memory_restore_btn'),
+          onPressed: () async {
+            try {
+              final n = await api.restoreMemories(deleted);
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(L10n.t('memory_restored_success', {'n': '$n'})),
+                ),
+              );
+            } catch (e) {
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    '${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}',
+                  ),
+                ),
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     StartupTiming.instance.mark('first_shell_build');
@@ -167,6 +212,12 @@ class _AppShellState extends ConsumerState<AppShell> {
         );
         ref.read(errorMessageProvider.notifier).state = '';
       }
+    });
+
+    ref.listen<String?>(forgetRequestProvider, (_, words) {
+      if (words == null || !mounted) return;
+      ref.read(forgetRequestProvider.notifier).state = null;
+      _openForgetDialog(words);
     });
 
     ref.listen<AsyncValue<AgentEvent>>(agentEventStreamProvider, (prev, next) {
@@ -256,7 +307,6 @@ class _AppShellState extends ConsumerState<AppShell> {
         }
         ref.invalidate(llamaSettingsProvider);
         ref.invalidate(systemPromptProvider);
-        ref.invalidate(memoryFilesProvider);
         ref.invalidate(memorySettingsProvider);
         ref.invalidate(usageStatsProvider);
         ref.invalidate(devGatewayConfigProvider);

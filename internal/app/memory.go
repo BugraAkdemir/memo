@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"memo/internal/logx"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +16,7 @@ import (
 	"memo/internal/config"
 	"memo/internal/memory"
 	"memo/internal/memory/mdmirror"
+	"memo/internal/memory/memcmd"
 	"memo/internal/models"
 	"memo/internal/truncate"
 )
@@ -26,6 +31,9 @@ const projectReplyStoreChars = 1500
 func isEmbeddingBackendDown(err error) bool {
 	if err == nil {
 		return false
+	}
+	if errors.Is(err, memory.ErrNoEmbeddingModel) {
+		return true
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "connection refused") ||
@@ -89,6 +97,37 @@ func (a *App) memorySaveWorker() {
 	}
 }
 
+// storeForSave returns the open store. While it is being opened or swapped
+// (the first seconds after a start, or when the embedding model starts or
+// stops) it waits for it: a turn said in that moment must not be lost.
+func (a *App) storeForSave(ctx context.Context) *memory.Store {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		a.storeMu.RLock()
+		store := a.store
+		a.storeMu.RUnlock()
+		if store != nil || !a.storeOpening() || time.Now().After(deadline) || ctx.Err() != nil {
+			return store
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (a *App) storeOpening() bool {
+	if a.storeSwapping.Load() {
+		return true
+	}
+	if a.memoryStoreReady == nil {
+		return false
+	}
+	select {
+	case <-a.memoryStoreReady:
+		return false
+	default:
+		return true
+	}
+}
+
 func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, reply string) {
 	if !a.GetMemoryEnabled() {
 		return
@@ -112,11 +151,9 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 		return
 	}
 
-	// Hold the lock only long enough to grab the store reference so that the
-	// heavy embedding I/O below does not block concurrent memory reads/writes.
-	a.storeMu.RLock()
-	store := a.store
-	a.storeMu.RUnlock()
+	// The reference is taken without holding the lock, so that the heavy
+	// embedding I/O below does not block concurrent memory reads/writes.
+	store := a.storeForSave(ctx)
 	if store == nil {
 		logx.Info("MEMORY SAVE SKIPPED: store not initialized")
 		a.emitEvent("memory:error", "Hafıza kaydedilemedi: depo başlatılmamış")
@@ -131,12 +168,20 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 		// user's side (BuildMemoryBlock strips the reply), so keep a short excerpt.
 		reply = truncate.Text(reply, projectReplyStoreChars)
 	}
-	if err := store.SaveInteraction(mctx, sc, userMsg, reply); err != nil {
+	err := store.SaveInteraction(mctx, sc, userMsg, reply)
+	if err != nil {
+		// The embedding model was started or stopped right now and this store
+		// closed under the save: the turn goes into the one that took over.
+		if next := a.storeForSave(ctx); next != nil && next != store {
+			err = next.SaveInteraction(mctx, sc, userMsg, reply)
+		}
+	}
+	if err != nil {
+		// Not the embedding model being away — then the turn is saved without
+		// a vector. The memory itself could not be written.
 		logx.Printf("LATENCY app.memory_save_sync total_ms=%d status=error", time.Since(start).Milliseconds())
 		logx.Printf("MEMORY SAVE FAILED: %v", err)
-		if !isEmbeddingBackendDown(err) {
-			a.emitEvent("memory:error", fmt.Sprintf("Hafıza kaydedilemedi: %v", err))
-		}
+		a.emitEvent("memory:error", a.t("Hafıza kaydedilemedi: ", "Could not save to memory: ")+err.Error())
 	} else {
 		logx.Printf("LATENCY app.memory_save_sync total_ms=%d status=ok", time.Since(start).Milliseconds())
 		logx.Printf("Memory saved: %q → %d chars reply", truncate.Text(userMsg, 60), len(reply))
@@ -159,7 +204,7 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 		// Durable *personal* facts about the user are a general-chat feature: a
 		// project chat must not learn (or pin) anything about the person.
 		if !sc.InProject() {
-			a.queueFactExtraction(ctx, userMsg)
+			a.queueFactExtraction(ctx, sc.ChatID(), userMsg)
 		}
 	}
 }
@@ -188,11 +233,23 @@ Rules:
 - One fact per line, nothing else. No numbering, no markdown, no explanation.
 - Each fact must be a short, self-contained, third-person statement
   (e.g. "User's dog is named Zeytin", not "my dog is named Zeytin").
-- If nothing is worth remembering long-term, output exactly: NONE`
+- Write each fact in the language the user wrote in. For the Turkish message
+  "köpeğimin adı Zeytin" that is: Kullanıcının köpeğinin adı Zeytin
+- If nothing is worth remembering long-term, output exactly: NONE
+
+You may also get a numbered list of facts that are already known.
+- Never repeat a known fact.
+- If the new messages make a known fact outdated or correct it (a new city,
+  job, amount, date, name), output one line: REPLACE <number>: <the new fact>
+- Use REPLACE only when the old fact is no longer true. A second fact about
+  the same subject (another pet, another hobby) is a plain line.`
 
 const (
 	maxExtractedFactsPerTurn = 5
-	maxExtractedFactLength   = 300
+	maxExtractedFactLength   = 300 // bytes
+	// maxKnownFactsOffered is how many of the closest known facts extraction
+	// sees, so it can say which one a new statement replaces.
+	maxKnownFactsOffered = 15
 )
 
 // extractAndPinFacts is fired off in its own goroutine by its caller (see
@@ -228,59 +285,13 @@ const (
 // future prompt (pinned facts bypass RAG ranking entirely). The user's own
 // words are always genuinely about the user, which the assistant's reply is
 // not guaranteed to be.
-// queueFactExtraction batches user messages for fact extraction. With
-// Memory.FactExtractionEveryNTurns = N > 1 it buffers messages and only runs
-// the extraction LLM call once N have accumulated, over their combined text —
-// cutting extraction from ~1 extra LLM request per turn to 1 per N. N <= 1
-// keeps the old per-turn behaviour. The buffer is in-memory and best-effort
-// (a <N tail left when a session goes quiet is dropped on restart), matching
-// how fact extraction is already treated as an enhancement, not a core save.
-func (a *App) queueFactExtraction(ctx context.Context, userMsg string) {
-	a.cfgMu.RLock()
-	auto := a.cfg.Memory.AutoFactExtraction
-	everyN := a.cfg.Memory.FactExtractionEveryNTurns
-	a.cfgMu.RUnlock()
-	if !auto {
-		return
-	}
-	// A small local model (compact_mode.go) has one inference slot; an
-	// extraction request there holds up the person's next message, minutes on
-	// a CPU. Skipped unless a separate decision model does the extraction.
-	// The turn itself is still saved to memory (embedding only, no LLM call).
-	if a.localCompactActive() && !a.decisionSettings().DecisionEnabled {
-		return
-	}
-	if everyN <= 1 {
-		goRecover("extractAndPinFacts", func() { a.extractAndPinFacts(ctx, userMsg, 1) })
-		return
-	}
-
-	if batch := a.bufferFactExtraction(userMsg, everyN); batch != nil {
-		combined := strings.Join(batch, "\n---\n")
-		turns := len(batch)
-		goRecover("extractAndPinFacts", func() { a.extractAndPinFacts(ctx, combined, turns) })
-	}
-}
-
-// bufferFactExtraction appends userMsg to the pending buffer and, once it
-// holds everyN messages, returns and clears them as a batch (nil otherwise).
-// Split out from queueFactExtraction purely so the batching accounting is
-// unit-testable without spawning the extraction call.
-func (a *App) bufferFactExtraction(userMsg string, everyN int) []string {
-	a.factExtractMu.Lock()
-	defer a.factExtractMu.Unlock()
-	a.factExtractBuf = append(a.factExtractBuf, userMsg)
-	if len(a.factExtractBuf) < everyN {
-		return nil
-	}
-	batch := a.factExtractBuf
-	a.factExtractBuf = nil
-	return batch
-}
-
-func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int) {
-	if !a.cfg.Memory.AutoFactExtraction {
-		return
+//
+// chatID is where userMsg was said, kept with each fact. It reports false when
+// a chat message took the model before it answered, so the text is still to
+// be read; any other failure is not worth a second try.
+func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, turns int) bool {
+	if !a.factLearningOn() {
+		return true
 	}
 
 	// Registered so a subsequent real chat message can preempt this call
@@ -289,14 +300,29 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 	bgCtx, done := a.beginBackgroundLLMCall(ctx)
 	defer done()
 
+	known := a.closestKnownFacts(ctx, userMsg)
+	if window := a.compactTurnWindow(ctx); window > 0 {
+		// The instructions, the known facts and the answer need room too.
+		userMsg = clipToTokens(userMsg, window/4)
+		known = known[:min(len(known), 5)]
+	}
+	input := fmt.Sprintf("User messages:\n%s", userMsg)
+	if len(known) > 0 {
+		var b strings.Builder
+		b.WriteString("Known facts:\n")
+		for i, k := range known {
+			fmt.Fprintf(&b, "%d. %s\n", i+1, strings.Join(strings.Fields(k.Content), " "))
+		}
+		input = b.String() + "\n" + input
+	}
 	msgs := []api.Message{
 		api.NewTextMessage("system", factExtractionSystemPrompt),
-		api.NewTextMessage("user", fmt.Sprintf("User messages:\n%s", userMsg)),
+		api.NewTextMessage("user", input),
 	}
 	var reply2 string
 	if a.decisionSettings().DecisionEnabled {
 		var err error
-		reply2, err = a.callDecisionModel(bgCtx, factExtractionSystemPrompt, fmt.Sprintf("User messages:\n%s", userMsg), 512)
+		reply2, err = a.callDecisionModel(bgCtx, factExtractionSystemPrompt, input, 512)
 		if err != nil {
 			logx.Printf("MEMORY: decision extraction unavailable: %v", err)
 			reply2 = a.callLLM(bgCtx, msgs, categoryFactExtraction)
@@ -310,12 +336,12 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 		// remembered at all", which isn't true here: SaveInteraction already
 		// succeeded before this ever runs).
 		logx.Printf("MEMORY: fact extraction skipped: %s", reply2)
-		return
+		return bgCtx.Err() == nil || ctx.Err() != nil
 	}
 
 	facts := parseExtractedFacts(reply2, turns)
-	if len(facts) == 0 {
-		return
+	if len(facts) == 0 || a.chatDeleted(chatID) {
+		return true // nothing to keep, or the chat was deleted meanwhile
 	}
 
 	// Dedup against what's already pinned (see BUG-M6): the same durable
@@ -325,18 +351,131 @@ func (a *App) extractAndPinFacts(ctx context.Context, userMsg string, turns int)
 	// Refetched once per call (not cached) so it also catches duplicates
 	// created within this same batch of facts.
 	pinned := a.pinnedFactTexts(ctx)
-	for _, fact := range facts {
+	rejected := a.rejectedFacts(ctx)
+	for _, line := range facts {
+		fact, old := resolveReplacement(line, known)
+		if fact == "" {
+			continue
+		}
 		key := normalizeFactText(fact)
 		if _, dup := pinned[key]; dup {
 			logx.Printf("MEMORY: skipping duplicate extracted fact: %q", truncate.Text(fact, 60))
 			continue
 		}
-		if err := a.SaveExplicitMemory(fact, "auto-extracted"); err != nil {
+		if slices.ContainsFunc(rejected, func(r string) bool { return repeatsRejected(fact, r) }) {
+			logx.Printf("MEMORY: not learning again what was deleted: %q", truncate.Text(fact, 60))
+			continue
+		}
+		if err := a.saveLearnedFact(ctx, chatID, fact, old); err != nil {
 			logx.Printf("MEMORY: failed to pin extracted fact: %v", err)
 			continue
 		}
 		pinned[key] = struct{}{}
 	}
+	return true
+}
+
+// repeatsRejected reports whether fact says again what a person deleted. A
+// fact with a new word in it (another city) is a correction and may be learned.
+func repeatsRejected(fact, rejected string) bool {
+	if normalizeFactText(fact) == normalizeFactText(rejected) {
+		return true
+	}
+	if !memory.NearDuplicateContent(rejected, fact) {
+		return false
+	}
+	old := memcmd.Words(rejected)
+	for _, w := range memcmd.ContentWords(fact) {
+		if !slices.ContainsFunc(old, func(o string) bool { return memcmd.SameWord(w, o) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// closestKnownFacts returns the general pool's pinned facts closest to what
+// was just said. Project facts are left out: a personal statement never
+// replaces those.
+func (a *App) closestKnownFacts(ctx context.Context, userMsg string) []memory.MemoryResult {
+	a.storeMu.RLock()
+	store := a.store
+	a.storeMu.RUnlock()
+	if store == nil {
+		return nil
+	}
+	kctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	known, err := store.GetPinnedFactsRanked(kctx, memory.ProjectScope(""), userMsg, maxKnownFactsOffered)
+	if err != nil {
+		logx.Printf("MEMORY: known facts for extraction: %v", err)
+		return nil
+	}
+	return known
+}
+
+var replaceLineRe = regexp.MustCompile(`(?i)^replace\s*[#<\[]?(\d+)[>\]]?\s*[:\-–]\s*(.+)$`)
+
+// resolveReplacement reads one extracted line: a plain fact, or "REPLACE n:
+// fact" naming the known fact it makes outdated. old is that fact's id, ""
+// when the line replaces nothing — also when the number was not offered or
+// the two have no word in common, because then the model has mixed up the
+// numbers and the new fact is simply saved next to the old one.
+func resolveReplacement(line string, known []memory.MemoryResult) (fact, old string) {
+	m := replaceLineRe.FindStringSubmatch(line)
+	if m == nil {
+		if strings.HasPrefix(strings.ToLower(line), "replace ") {
+			return "", "" // a broken instruction, not a fact
+		}
+		return line, ""
+	}
+	fact = strings.TrimSpace(m[2])
+	n, err := strconv.Atoi(m[1])
+	if err != nil || n < 1 || n > len(known) || !sameSubject(known[n-1].Content, fact) {
+		return fact, ""
+	}
+	return fact, known[n-1].ID
+}
+
+// subjectStop are words every extracted fact has, which say nothing about
+// what it is about.
+var subjectStop = map[string]bool{"user": true, "the": true, "has": true, "and": true, "kullanici": true, "kullanicinin": true, "bir": true}
+
+func sameSubject(a, b string) bool {
+	words := map[string]bool{}
+	for _, w := range memcmd.Words(a) {
+		if len([]rune(w)) > 2 && !subjectStop[w] {
+			words[w] = true
+		}
+	}
+	for _, w := range memcmd.Words(b) {
+		if words[w] {
+			return true
+		}
+	}
+	return false
+}
+
+// saveLearnedFact pins a fact Memo picked up itself. With old it takes that
+// fact's place, unless a person wrote or edited the old one: then both stay,
+// and the newer one counts (see the note in FormatMemoriesUserOnly).
+func (a *App) saveLearnedFact(ctx context.Context, chatID, fact, old string) error {
+	a.storeMu.RLock()
+	store := a.store
+	a.storeMu.RUnlock()
+	if store == nil {
+		return fmt.Errorf("memory store not initialized")
+	}
+	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_, replaced, err := store.LearnFact(sctx, memory.AllProjects.InChat(chatID), fact, old)
+	if err != nil {
+		return err
+	}
+	if replaced {
+		logx.Printf("MEMORY: a newer statement replaced fact %s", old)
+	}
+	a.notifyMemoryNotes()
+	return nil
 }
 
 // pinnedFactTexts returns the normalized text of every currently pinned
@@ -399,9 +538,7 @@ func parseExtractedFacts(raw string, turns int) []string {
 		if line == "" || strings.EqualFold(line, "none") {
 			continue
 		}
-		if len(line) > maxExtractedFactLength {
-			line = line[:maxExtractedFactLength]
-		}
+		line = cutFact(line)
 		facts = append(facts, line)
 		if len(facts) >= limit {
 			break
@@ -505,7 +642,7 @@ func (a *App) retrieveMemory(ctx context.Context, sc memory.Scope, query string)
 		}
 	}
 
-	// Pinned facts (explicit saves, importance=5) are merged in unconditionally
+	// Pinned facts (explicit saves, importance=5) have a share of their own
 	// — never subject to RetrieveContext's topK/similarity ranking — so a core
 	// personal fact can't be crowded out by routine conversational noise. Uses
 	// its own timeout rather than reusing rctx: RetrieveContext can itself
@@ -513,11 +650,11 @@ func (a *App) retrieveMemory(ctx context.Context, sc memory.Scope, query string)
 	// decomposition, which would otherwise leave GetPinnedFacts almost no
 	// time and silently break the "unconditional" guarantee under load.
 	pinCtx, pinCancel := context.WithTimeout(ctx, 5*time.Second)
-	pinQuery := query
+	rankPinned := a.store.GetPinnedFactsRanked
 	if err != nil {
-		pinQuery = ""
+		rankPinned = a.store.GetPinnedFactsByWords // don't wait for the same outage twice
 	}
-	pinned, pinErr := a.store.GetPinnedFactsRanked(pinCtx, sc, pinQuery, a.cfg.Memory.PinnedFactsPerTurn)
+	pinned, pinErr := rankPinned(pinCtx, sc, query, a.cfg.Memory.PinnedFactsPerTurn)
 	pinCancel()
 	if pinErr != nil {
 		logx.Printf("MEMORY: GetPinnedFactsRanked: %v", pinErr)
@@ -543,6 +680,8 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	// (retrieveMemory etc.) return early while we build the replacement.
 	// If NewStore fails we restore the old store; on success we close the
 	// old one under lock and swap in the new one — no permanent nil window.
+	a.storeSwapping.Store(true) // saves wait for the new store (storeForSave)
+	defer a.storeSwapping.Store(false)
 	a.storeMu.Lock()
 	oldStore := a.store
 	a.store = nil
@@ -555,11 +694,22 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	memCfg := a.cfg.Memory
 	a.cfgMu.RUnlock()
 
+	// Only the dedicated embedding server's model is known by name; any other
+	// client here is the placeholder used while that server is not running.
+	a.clientMu.RLock()
+	dedicated := client != nil && client == a.embeddingClient
+	modelFile := ""
+	if dedicated {
+		modelFile = a.embeddingModelFile
+	}
+	a.clientMu.RUnlock()
+
 	embeddingFunc := memory.NewEmbeddingFunc(client, model)
 	newStore, err := memory.NewStore(memory.StoreConfig{
 		Dir:                 memCfg.PersistDir,
 		Dimension:           memCfg.EmbeddingDimension,
 		EmbeddingFunc:       embeddingFunc,
+		EmbeddingModel:      modelFile,
 		DreamSettings:       a.dreamSettings,
 		RecencyHalfLifeDays: memCfg.RecencyHalfLifeDays,
 		SnapshotDir:         config.DataPath("backups"),
@@ -584,12 +734,16 @@ func (a *App) reinitMemoryStore(client *api.Client, model string) {
 	}
 	a.store = newStore
 	a.storeMu.Unlock()
+	if dedicated {
+		// Embed what was saved while no model was there, or by another one.
+		newStore.KickBackfill()
+	}
 	logx.Info("Memory store re-initialized")
 }
 
 // DebugMemorySearch searches memory WITHOUT similarity filter — for
-// debugging. Also merges in pinned facts (source='explicit'/importance=5,
-// see GetPinnedFacts) the same way retrieveMemory does for the real chat
+// debugging. Also merges in the pinned facts that fit it best
+// (GetPinnedFactsRanked) the same way retrieveMemory does for the real chat
 // path — otherwise this panel mislabels a pinned fact as a plain "Vektör"/
 // "FTS" match whenever it also happens to score well on the hybrid search
 // below, giving no visibility into which results are actually guaranteed to
@@ -604,9 +758,9 @@ func (a *App) DebugMemorySearch(query string) []memory.MemoryResult {
 	defer cancel()
 	results := a.store.DebugSearch(ctx, query, 10)
 
-	pinned, err := a.store.GetPinnedFacts(ctx, memory.AllProjects)
+	pinned, err := a.store.GetPinnedFactsRanked(ctx, memory.AllProjects, query, 10)
 	if err != nil {
-		logx.Printf("MEMORY: DebugMemorySearch GetPinnedFacts: %v", err)
+		logx.Printf("MEMORY: DebugMemorySearch pinned facts: %v", err)
 		return results
 	}
 	seen := make(map[string]struct{}, len(pinned))
@@ -643,7 +797,26 @@ func (a *App) GetKnownFacts() []memory.MemoryResult {
 		logx.Printf("MEMORY: GetKnownFacts: %v", err)
 		return nil
 	}
-	return facts
+	return a.nameProjects(facts)
+}
+
+// nameProjects fills in the names of the projects memories belong to, for the
+// screens that list them.
+func (a *App) nameProjects(ms []memory.MemoryResult) []memory.MemoryResult {
+	var names map[string]string
+	for i, m := range ms {
+		if m.ProjectID == "" {
+			continue
+		}
+		if names == nil {
+			names = map[string]string{}
+			for _, p := range a.projectManager().Registered() {
+				names[p.ID] = projectDisplayName(p)
+			}
+		}
+		ms[i].ProjectName = names[m.ProjectID]
+	}
+	return ms
 }
 
 // GetMemoryCount returns the number of stored memory entries.
@@ -664,7 +837,19 @@ func (a *App) ClearAllMemory() error {
 		return fmt.Errorf("no memory store")
 	}
 	logx.Info("Clearing all memory...")
+	a.dropLearnItems()
+	defer a.notifyMemoryNotes()
 	return a.store.ClearAll()
+}
+
+// ClearChatHistoryMemory deletes the kept conversations and mails, not the
+// saved facts. Unlike ClearAllMemory it can be restored.
+func (a *App) ClearChatHistoryMemory() (n int, err error) {
+	err = a.withStore(func(ctx context.Context, st *memory.Store) error {
+		n, err = st.ForgetHistory(ctx)
+		return err
+	})
+	return n, err
 }
 
 // ListMemoryFiles lists the on-disk gob files in the memory store.
@@ -775,7 +960,11 @@ func (a *App) RunDreamNow(ctx context.Context) (before, after int, ran bool, err
 	if store == nil {
 		return 0, 0, false, fmt.Errorf("memory store not initialized")
 	}
-	return store.RunDreamNow(ctx)
+	before, after, ran, err = store.RunDreamNow(ctx)
+	if ran {
+		a.notifyMemoryNotes()
+	}
+	return before, after, ran, err
 }
 
 // mergeMemoriesLLM sends two memory contents to the active provider and returns
@@ -796,21 +985,30 @@ func (a *App) mergeMemoriesLLM(ctx context.Context, content1, content2 string) (
 	return strings.TrimSpace(reply), nil
 }
 
-const dreamSystemPrompt = `You compress a list of durable personal facts about a user into a shorter list, for long-term memory storage.
+const dreamSystemPrompt = `You find duplicates in a numbered list of short facts about a user. Memo keeps the list; you only point out lines that say the same thing twice.
+
+For each group of lines that state the SAME fact, write one line in exactly this form:
+<line numbers separated by commas> => <one sentence that keeps every detail of all of them>
 
 Rules:
-- Merge facts that are about the same specific topic (e.g. several facts about the same pet, the same job, the same relationship) into ONE denser fact that preserves every piece of information from all of them.
-- Leave facts about unrelated topics unchanged, each on its own line.
-- Never drop, guess, or invent information. Every detail present in the input must still be present in the output somewhere.
-- Each output line must be a short, self-contained, third-person statement (e.g. "User's dog is named Zeytin", not "my dog is named Zeytin").
-- Output ONLY the resulting facts, one per line. No numbering, no markdown, no explanation, no headers.`
+- Merge only lines that say the same thing; one of them may carry an extra detail. Lines about the same subject that say different things are not duplicates.
+- Lines that disagree (another city, number, date or name) are not duplicates. Never choose between them, leave them out.
+- Keep every name, number and date exactly as it is written. Never add, guess, translate or drop anything.
+- Do not write lines that have no duplicate. They stay as they are.
+- After the last line write END. If there are no duplicates at all, answer only NONE.
 
-// dreamPinnedFactsLLM sends the entire current pinned-facts set to the
-// active model in one batch and asks it to rewrite the set as a whole,
-// compressing facts about the same topic together — see runDream's doc
-// comment (internal/memory/store.go) for why this needs a batch rewrite
-// rather than mergeMemoriesLLM's pairwise shape. Used as the Store's
-// DreamFunc.
+Example list:
+1. User's dog is named Zeytin
+2. User lives in Ankara
+3. User has a golden retriever called Zeytin
+4. User walks Zeytin every morning
+Example answer:
+1,3 => User has a golden retriever named Zeytin
+END`
+
+// dreamPinnedFactsLLM asks the active model which of facts repeat each other
+// (memory.DreamFunc). The store checks every proposal and changes nothing the
+// model does not name — see internal/memory/dream.go.
 //
 // Routes through a.callLLM (Orchestra → external provider → local model),
 // not a.providerRouter directly — a local-only setup with no external
@@ -819,12 +1017,10 @@ Rules:
 // AGENTS.md's Memory / Vector Store notes for the same anti-pattern found
 // and fixed twice before). mergeMemoriesLLM above used to have this exact
 // bug too — fixed the same way.
-func (a *App) dreamPinnedFactsLLM(ctx context.Context, facts []string) ([]string, error) {
+func (a *App) dreamPinnedFactsLLM(ctx context.Context, facts []string) ([]memory.DreamMerge, error) {
 	var sb strings.Builder
-	for _, f := range facts {
-		sb.WriteString("- ")
-		sb.WriteString(f)
-		sb.WriteString("\n")
+	for i, f := range facts {
+		fmt.Fprintf(&sb, "%d. %s\n", i+1, strings.Join(strings.Fields(f), " "))
 	}
 
 	msgs := []api.Message{
@@ -835,16 +1031,7 @@ func (a *App) dreamPinnedFactsLLM(ctx context.Context, facts []string) ([]string
 	if isLLMErrorReply(reply) {
 		return nil, fmt.Errorf("dream LLM call: %s", reply)
 	}
-
-	var out []string
-	for _, line := range strings.Split(reply, "\n") {
-		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-"))
-		line = strings.TrimSpace(line)
-		if line != "" {
-			out = append(out, line)
-		}
-	}
-	return out, nil
+	return memory.ParseDreamReply(reply, len(facts))
 }
 
 // SetMemoryEnabled preserves a manual embedding stop across memory toggles.
@@ -870,41 +1057,48 @@ func (a *App) SetMemoryEnabled(enabled bool) error {
 
 // SaveExplicitMemory saves a user-provided memory entry.
 func (a *App) SaveExplicitMemory(content, tags string) error {
-	a.storeMu.Lock()
-	defer a.storeMu.Unlock()
-	if a.store == nil {
-		return fmt.Errorf("memory store not initialized")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := a.store.SaveExplicit(ctx, memory.AllProjects, content, tags); err != nil {
+	return a.saveExplicitIn(memory.AllProjects, content, tags)
+}
+
+func (a *App) saveExplicitIn(sc memory.Scope, content, tags string) error {
+	if err := a.withStore(func(ctx context.Context, st *memory.Store) error {
+		return st.SaveExplicit(ctx, sc, content, tags)
+	}); err != nil {
 		return err
 	}
 	a.notifyMemoryNotes()
 	return nil
 }
 
-// DeleteExplicitMemory deletes memories matching the given pattern.
-func (a *App) DeleteExplicitMemory(pattern string) (int, error) {
-	a.storeMu.Lock()
-	defer a.storeMu.Unlock()
-	if a.store == nil {
-		return 0, fmt.Errorf("memory store not initialized")
+// SaveExplicitMemoryInChat saves what a person typed behind /remember into the
+// memory the chat reads: a project chat's own, the general one otherwise.
+// project is the project's folder name, "" for general memory. It saves
+// nothing (memory.ErrMemoryOff, memory.ErrNoProject) when the chat could never
+// use the fact.
+func (a *App) SaveExplicitMemoryInChat(chatID, content, tags string) (project string, err error) {
+	if !a.GetMemoryEnabled() {
+		return "", memory.ErrMemoryOff
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	n, err := a.store.DeleteByContent(ctx, pattern)
-	if n > 0 {
-		a.notifyMemoryNotes()
+	sc, usable := a.memoryScopeForChat(chatID)
+	if !usable {
+		return "", memory.ErrNoProject
 	}
-	return n, err
+	return a.memoryProjectName(chatID, sc), a.saveExplicitIn(sc.InChat(chatID), content, tags)
+}
+
+// memoryProjectName is the folder name of the project a chat's memory belongs
+// to, "" for the general memory.
+func (a *App) memoryProjectName(chatID string, sc memory.Scope) string {
+	sm := a.getSessionManager()
+	if !sc.InProject() || sm == nil {
+		return ""
+	}
+	return filepath.Base(sm.GetProjectPath(chatID))
 }
 
 // DeleteMemoriesByIDs is the Settings > Memory tab's checkbox-based bulk
-// delete — exact-uuid, hard delete, works for both pinned facts and
-// conversation-history rows (see Store.DeleteByUUIDs' doc comment for why
-// this is the safe primitive to build a selection UI on, unlike
-// DeleteExplicitMemory's pattern matching above).
+// delete — exact uuids, works for both pinned facts and conversation-history
+// rows, restorable for memory.DeletedKeepDays (see Store.DeleteByUUIDs).
 func (a *App) DeleteMemoriesByIDs(ids []string) (int, error) {
 	a.storeMu.Lock()
 	defer a.storeMu.Unlock()
@@ -930,16 +1124,14 @@ func (a *App) ListConversationMemories(limit, offset int) ([]memory.MemoryResult
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return a.store.ListConversationMemories(ctx, limit, offset)
+	out, total, err := a.store.ListConversationMemories(ctx, limit, offset)
+	return a.nameProjects(out), total, err
 }
 
-// UpdatePinnedFact rewrites a pinned fact's content in place, from the
-// Settings > Memory tab's inline edit — saves the new content FIRST and
-// only removes the old row once that succeeds, never the other order: if
-// the embedding call (SaveExplicit's first step) fails after the old row
-// was already deleted, the edit would silently lose the fact instead of
-// just leaving a harmless stale duplicate for the user to notice and
-// clean up. oldID must be the pinned fact's own uuid (from GetKnownFacts),
+// UpdatePinnedFact rewrites a pinned fact's content, from the Settings >
+// Memory tab's inline edit: the new text takes the old one's place in one
+// step (Store.ReplacePinned), and the old text stays under "Recently
+// deleted". oldID must be the pinned fact's own uuid (from GetKnownFacts),
 // not a pattern.
 //
 // A fact that is in the memory notes is edited there instead — in its
@@ -962,13 +1154,8 @@ func (a *App) UpdatePinnedFact(oldID, content, tags string) error {
 		return fmt.Errorf("memory store not initialized")
 	}
 	defer a.notifyMemoryNotes()
-	if err := a.store.SaveExplicit(ctx, memory.AllProjects, content, tags); err != nil {
-		return err
-	}
-	if _, err := a.store.DeleteByUUIDs(ctx, []string{oldID}); err != nil {
-		logx.Printf("MEMORY: UpdatePinnedFact: new fact saved but old row %s could not be removed: %v", oldID, err)
-	}
-	return nil
+	_, err := a.store.ReplacePinned(ctx, memory.AllProjects, oldID, content, tags, true)
+	return err
 }
 
 // ExportMemories exports all memories as JSON bytes.
@@ -983,20 +1170,20 @@ func (a *App) ExportMemories() ([]byte, error) {
 	return a.store.Export(ctx)
 }
 
-// ImportMemories imports memories from JSON bytes.
-func (a *App) ImportMemories(data []byte) (int, error) {
+// ImportMemories adds the memories of an exported file (Store.Import).
+func (a *App) ImportMemories(data []byte) (res memory.ImportResult, err error) {
 	a.storeMu.RLock()
 	defer a.storeMu.RUnlock()
 	if a.store == nil {
-		return 0, fmt.Errorf("memory store not initialized")
+		return res, fmt.Errorf("memory store not initialized")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
-	n, err := a.store.Import(ctx, data)
-	if n > 0 {
+	res, err = a.store.Import(ctx, data)
+	if res.Added > 0 {
 		a.notifyMemoryNotes()
 	}
-	return n, err
+	return res, err
 }
 
 func (a *App) GetMemoryStats() models.MemoryStats {

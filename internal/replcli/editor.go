@@ -30,6 +30,8 @@ func slashCommands() []commandSpec {
 		{"/gui", t("cmd_gui_hint")},
 		{"/clear", t("cmd_clear_hint")},
 		{"/session", t("cmd_session_hint")},
+		{"/remember", t("cmd_remember_hint")},
+		{"/forget", t("cmd_forget_hint")},
 		{"/tasklist", t("cmd_tasklist_hint")},
 		{"/mail", t("cmd_mail_hint")},
 		{"/twin", t("cmd_twin_hint")},

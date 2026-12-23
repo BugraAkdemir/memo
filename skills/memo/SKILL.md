@@ -217,7 +217,7 @@ A memory commit is stable only when:
 | Save conversation turn | `App.saveMemoryAsync` → `Store.SaveInteraction` |
 | Retrieve context | `App.retrieveMemory` → `Store.RetrieveContext` |
 | Explicit remember | `App.SaveExplicitMemory` → `Store.SaveExplicit` |
-| Explicit forget | `App.DeleteExplicitMemory` → `Store.DeleteByContent` |
+| Explicit forget | `App.memoryCommand` → `Store.FindByWords`, then `Store.DeleteByUUIDs` (soft, `Store.Restore`) |
 | Filtered search | `App.FilteredMemorySearch` → `Store.FilteredSearch` |
 | Analytics | `App.GetMemoryStats` → `Store.Stats` |
 | Export / import | `Store.Export` / `Store.Import` |

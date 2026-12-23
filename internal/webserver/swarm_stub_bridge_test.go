@@ -223,6 +223,7 @@ func (b *swarmStubBridge) GetMinimalModeOverrides() (bool, bool, bool, bool) {
 }
 func (b *swarmStubBridge) SetMinimalModeOverrides(a, b2, c, d bool) error             { return nil }
 func (b *swarmStubBridge) ClearAllMemory() error                                      { return nil }
+func (b *swarmStubBridge) ClearChatHistoryMemory() (int, error)                       { return 0, nil }
 func (b *swarmStubBridge) ListMemoryFiles() []memory.GobFileInfo                      { return nil }
 func (b *swarmStubBridge) DeleteMemoryFile(relPath string) error                      { return nil }
 func (b *swarmStubBridge) GetMemorySettings() config.MemoryConfig                     { return config.MemoryConfig{} }
@@ -285,6 +286,28 @@ func (b *swarmStubBridge) RunDreamNow(ctx context.Context) (before, after int, r
 func (b *swarmStubBridge) DebugMemorySearch(query string) []memory.MemoryResult { return nil }
 func (b *swarmStubBridge) GetKnownFacts() []memory.MemoryResult                 { return nil }
 func (b *swarmStubBridge) DeleteMemoriesByIDs(ids []string) (int, error)        { return 0, nil }
+func (b *swarmStubBridge) SetFactLearning(on bool) error                        { return nil }
+func (b *swarmStubBridge) UndoLearnedFact(id string) (bool, error)              { return false, nil }
+func (b *swarmStubBridge) ForgetChatMemories(chatID string) (int, error)        { return 0, nil }
+func (b *swarmStubBridge) RestoreMemories(ids []string) (int, error)            { return 0, nil }
+func (b *swarmStubBridge) PurgeDeletedMemories(ids []string) (int, error)       { return 0, nil }
+func (b *swarmStubBridge) ListMemoryTidyRuns() ([]memory.TidyRun, error)        { return nil, nil }
+func (b *swarmStubBridge) UndoMemoryTidyRun(id string) (int, error)             { return 0, nil }
+func (b *swarmStubBridge) CountChatMemories(chatID string) (facts, messages int, err error) {
+	return 0, 0, nil
+}
+func (b *swarmStubBridge) ListLearnedFacts(limit int) ([]memory.MemoryResult, error) {
+	return nil, nil
+}
+func (b *swarmStubBridge) SaveExplicitMemoryInChat(chatID, content, tags string) (string, error) {
+	return "", nil
+}
+func (b *swarmStubBridge) SearchMemoriesToForget(chatID, words string, chats bool, limit int) ([]memory.MemoryResult, int, error) {
+	return nil, 0, nil
+}
+func (b *swarmStubBridge) ListDeletedMemories(limit, offset int) ([]memory.DeletedMemory, int, error) {
+	return nil, 0, nil
+}
 func (b *swarmStubBridge) ListConversationMemories(limit, offset int) ([]memory.MemoryResult, int, error) {
 	return nil, 0, nil
 }
@@ -303,12 +326,14 @@ func (b *swarmStubBridge) SynthesizeSpeech(text string) ([]byte, error) {
 	}
 	return nil, nil
 }
-func (b *swarmStubBridge) GetTTSFillerSound() ([]byte, error)      { return nil, nil }
-func (b *swarmStubBridge) GetWhisperEnabled() bool                 { return false }
-func (b *swarmStubBridge) SetWhisperEnabled(enabled bool) error    { return nil }
-func (b *swarmStubBridge) ExportMemories() ([]byte, error)         { return nil, nil }
-func (b *swarmStubBridge) ImportMemories(data []byte) (int, error) { return 0, nil }
-func (b *swarmStubBridge) GetMemoryStats() models.MemoryStats      { return models.MemoryStats{} }
+func (b *swarmStubBridge) GetTTSFillerSound() ([]byte, error)   { return nil, nil }
+func (b *swarmStubBridge) GetWhisperEnabled() bool              { return false }
+func (b *swarmStubBridge) SetWhisperEnabled(enabled bool) error { return nil }
+func (b *swarmStubBridge) ExportMemories() ([]byte, error)      { return nil, nil }
+func (b *swarmStubBridge) ImportMemories(data []byte) (memory.ImportResult, error) {
+	return memory.ImportResult{}, nil
+}
+func (b *swarmStubBridge) GetMemoryStats() models.MemoryStats { return models.MemoryStats{} }
 func (b *swarmStubBridge) FilteredMemorySearch(query string, topK int, since string, tag string) []memory.MemoryResult {
 	return nil
 }

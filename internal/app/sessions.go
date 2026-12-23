@@ -222,7 +222,7 @@ func (a *App) AppendMessage(role, content string) error {
 	if role == "assistant" && content != "" && !a.GetIncognito() {
 		if userMsg := lastUserMessage(sm.GetActiveMessages()); userMsg != "" {
 			if sc, ok := a.memoryScopeForChat(sm.GetActiveID()); ok {
-				a.saveMemoryAsync(sc, userMsg, content)
+				a.saveMemoryAsync(sc.InChat(sm.GetActiveID()), userMsg, content)
 			}
 		}
 	}

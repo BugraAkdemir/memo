@@ -340,6 +340,13 @@ func (a *App) handleTelegramCommand(text string) (reply string, handled bool) {
 	}
 	lang := tgLang(a.GetUILanguage())
 
+	a.tgMu.Lock()
+	chatID := a.tgSelfChatSessionID
+	a.tgMu.Unlock()
+	if reply, ok := a.memoryCommand(chatID, text); ok {
+		return reply, true
+	}
+
 	switch cmd {
 	case "/new":
 		sm := a.getSessionManager()
@@ -571,6 +578,8 @@ func (a *App) telegramCommandMenu() []telegram.BotCommand {
 	return []telegram.BotCommand{
 		{Command: "model", Description: scT(lang, "sc_menu_model")},
 		{Command: "image", Description: scT(lang, "sc_menu_image")},
+		{Command: "remember", Description: scT(lang, "sc_menu_remember")},
+		{Command: "forget", Description: scT(lang, "sc_menu_forget")},
 		{Command: "new", Description: scT(lang, "sc_menu_new")},
 		{Command: "status", Description: scT(lang, "sc_menu_status")},
 		{Command: "help", Description: scT(lang, "sc_menu_help")},

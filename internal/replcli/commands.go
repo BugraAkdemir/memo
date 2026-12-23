@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"memo/internal/memory/memcmd"
 	"memo/internal/twin"
 	"net/url"
 	"os"
@@ -65,6 +66,12 @@ func (s *session) handleCommand(line string) bool {
 	case "/theme":
 		s.cmdTheme(args)
 	default:
+		// /remember, /forget, /unforget and their Turkish names are answered
+		// by the backend, in this chat's memory.
+		if _, ok := memcmd.Parse(line); ok {
+			s.sendMessage(line)
+			return false
+		}
 		fmt.Fprintln(s.out, yellow(fmt.Sprintf(t("unknown_command"), cmd)))
 	}
 	return false
@@ -134,6 +141,8 @@ func (s *session) showCommandMenu() bool {
 		s.cmdUpdate()
 	case "/theme":
 		s.pickTheme()
+	case "/remember", "/forget":
+		s.sendMessage(items[idx].Label) // without words it explains itself
 	case "/exit":
 		return true
 	}

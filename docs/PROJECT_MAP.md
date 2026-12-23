@@ -890,7 +890,7 @@ frontend/lib/widgets/agent/
 
 frontend/lib/widgets/settings/tabs/
   general_tab.dart           — genel tercihler + CLI yeniden yükleme/kaldırma yönetimi sekmesi
-  memory_tab.dart            — RAG hafıza yapılandırması sekmesi: istatistikler, benzerlik/top-k ayarları, hafıza dosyaları
+  memory_tab.dart            — RAG hafıza yapılandırması sekmesi: istatistikler, benzerlik/top-k ayarları, bilinen bilgiler, öğrenilenler, dışa/içe aktarma
   providers_tab.dart         — yapılandırılmış harici LLM sağlayıcılarını kart olarak listeleyen sekme
   orchestra_tab.dart         — orchestra (çoklu-rol agent) modunu yapılandırma sekmesi giriş noktası
   agent_permissions_tab.dart — agent tool izin kurallarını inceleme/yönetme sekmesi

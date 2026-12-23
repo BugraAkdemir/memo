@@ -81,10 +81,10 @@ Obsidian's graph then shows the edge. MCP clients with memory scope `all` label 
 |---|---|
 | edit an entry's text | the memory is updated in place (same id), re-indexed |
 | add a list item | a new memory; Memo writes its id into the line |
-| delete a list item | the memory is marked for deletion (recoverable, like Dream's merges) |
+| delete a list item | the memory is deleted; Settings › Memory › Recently Deleted can bring it back for 30 days |
 | move an entry to another note in the same folder | nothing to re-index; only its note changes |
 | move an entry into another project's folder | it now belongs to that project |
-| delete a whole note | its entries are marked for deletion |
+| delete a whole note | its entries are deleted, restorable for 30 days |
 | delete the whole folder | not a mass delete: Memo writes the notes back out |
 | Memo saves a fact (chat "remember this", auto-extraction, an MCP agent) | it appears in its kind's note within a second |
 | Memo deletes a fact (Settings, Dream) | it leaves the note |

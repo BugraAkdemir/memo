@@ -66,6 +66,7 @@ type FullBridge interface {
 
 	// Memory
 	ClearAllMemory() error
+	ClearChatHistoryMemory() (int, error)
 	ListMemoryFiles() []memory.GobFileInfo
 	DeleteMemoryFile(relPath string) error
 	GetMemorySettings() config.MemoryConfig
@@ -101,8 +102,26 @@ type FullBridge interface {
 	DebugMemorySearch(query string) []memory.MemoryResult
 	GetKnownFacts() []memory.MemoryResult
 	SaveExplicitMemory(content, tags string) error
+	// "/remember" of one chat, in the memory that chat reads (memory.ErrMemoryOff,
+	// memory.ErrNoProject when nothing was saved).
+	SaveExplicitMemoryInChat(chatID, content, tags string) (project string, err error)
+	// What Memo learned by itself (internal/app/memory_learn.go).
+	SetFactLearning(on bool) error
+	ListLearnedFacts(limit int) ([]memory.MemoryResult, error)
+	UndoLearnedFact(id string) (bool, error)
+	CountChatMemories(chatID string) (facts, messages int, err error)
+	ForgetChatMemories(chatID string) (int, error)
 	DeleteExplicitMemory(pattern string) (int, error)
 	DeleteMemoriesByIDs(ids []string) (int, error)
+	// The search behind the /forget dialog (internal/app/memory_command.go).
+	SearchMemoriesToForget(chatID, words string, chats bool, limit int) ([]memory.MemoryResult, int, error)
+	// Recently deleted memories (internal/memory/lifecycle.go).
+	ListDeletedMemories(limit, offset int) ([]memory.DeletedMemory, int, error)
+	RestoreMemories(ids []string) (int, error)
+	PurgeDeletedMemories(ids []string) (int, error)
+	// What Dream and the duplicate pass merged, and undoing one run.
+	ListMemoryTidyRuns() ([]memory.TidyRun, error)
+	UndoMemoryTidyRun(id string) (int, error)
 	ListConversationMemories(limit, offset int) ([]memory.MemoryResult, int, error)
 	UpdatePinnedFact(oldID, content, tags string) error
 	ImportMemoryFromText(ctx context.Context, rawText string) (factsSaved int, styleUpdated bool, err error)
@@ -112,7 +131,7 @@ type FullBridge interface {
 	SetWhisperEnabled(enabled bool) error
 	GenerateSelfInsight(ctx context.Context, windowDays int, lang string) (string, error)
 	ExportMemories() ([]byte, error)
-	ImportMemories(data []byte) (int, error)
+	ImportMemories(data []byte) (memory.ImportResult, error)
 	GetMemoryStats() models.MemoryStats
 	FilteredMemorySearch(query string, topK int, since string, tag string) []memory.MemoryResult
 	GetUsageStats(days int) stats.Summary

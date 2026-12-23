@@ -174,11 +174,20 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/memory/enabled", s.handleMemoryEnabled)
 	route("/api/memory/dream/settings", s.requirePermission(s.handleMemoryDreamSettings, hasMemoryPerm))
 	route("/api/memory/dream/run", s.requirePermissionStrict(s.handleMemoryDreamRun, hasMemoryPerm))
+	route("/api/memory/dream/runs", s.requirePermissionStrict(s.handleMemoryDreamRuns, hasMemoryPerm))
+	route("/api/memory/dream/undo", s.requirePermissionStrict(s.handleMemoryDreamUndo, hasMemoryPerm))
 	route("/api/memory/debug-search", s.requirePermissionStrict(s.handleMemoryDebugSearch, hasMemoryPerm))
 	route("/api/memory/known-facts", s.requirePermissionStrict(s.handleMemoryKnownFacts, hasMemoryPerm))
 	route("/api/memory/conversation", s.requirePermissionStrict(s.handleMemoryConversation, hasMemoryPerm))
 	route("/api/memory/delete-by-ids", s.requirePermissionStrict(s.handleMemoryDeleteByIDs, hasMemoryPerm))
+	route("/api/memory/forget/search", s.requirePermissionStrict(s.handleMemoryForgetSearch, hasMemoryPerm))
+	route("/api/memory/deleted", s.requirePermissionStrict(s.handleMemoryDeleted, hasMemoryPerm))
+	route("/api/memory/deleted/restore", s.requirePermissionStrict(s.handleMemoryRestore, hasMemoryPerm))
+	route("/api/memory/deleted/purge", s.requirePermissionStrict(s.handleMemoryPurge, hasMemoryPerm))
 	route("/api/memory/pinned/update", s.requirePermissionStrict(s.handleMemoryPinnedUpdate, hasMemoryPerm))
+	route("/api/memory/from-chat", s.requirePermissionStrict(s.handleMemoryFromChat, hasMemoryPerm))
+	route("/api/memory/learned", s.requirePermissionStrict(s.handleMemoryLearned, hasMemoryPerm))
+	route("/api/memory/learned/undo", s.requirePermissionStrict(s.handleMemoryLearnedUndo, hasMemoryPerm))
 	route("/api/memory/explicit/save", s.requirePermissionStrict(s.handleMemoryExplicitSave, hasMemoryPerm))
 	route("/api/memory/explicit/delete", s.requirePermissionStrict(s.handleMemoryExplicitDelete, hasMemoryPerm))
 	route("/api/memory/import-text", s.requirePermissionStrict(s.handleMemoryImportText, hasMemoryPerm))
@@ -733,6 +742,10 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "message is empty", http.StatusBadRequest) // see handleSendStream
 		return
 	}
+	if !s.memoryCommandAllowed(r, req.Message) {
+		http.Error(w, "forbidden: missing permission", http.StatusForbidden)
+		return
+	}
 	var reply string
 	if s.fullBridge != nil {
 		reply = collectChatReply(s.fullBridge.SendMessageStream(r.Context(), req.Message))
@@ -873,9 +886,15 @@ func (s *Server) handleDeleteChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		ID string `json:"id"`
+		// ForgetMemories also deletes what Memo learned in this chat.
+		ForgetMemories bool `json:"forget_memories"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	// First, so that a failure leaves the chat there to try again.
+	if req.ForgetMemories && !s.forgetChatMemories(w, r, req.ID) {
 		return
 	}
 	if err := s.bridge.DeleteChat(req.ID); err != nil {
@@ -1349,7 +1368,8 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized: missing or invalid credential", http.StatusUnauthorized)
 			return
 		}
-		r = r.WithContext(tools.WithCommunicationAccess(r.Context(), s.callerIsAdmin(r)))
+		r = r.WithContext(tools.WithMemoryAccess(
+			tools.WithCommunicationAccess(r.Context(), s.callerIsAdmin(r)), s.callerHasPermission(r, hasMemoryPerm)))
 		next.ServeHTTP(w, r)
 	})
 }

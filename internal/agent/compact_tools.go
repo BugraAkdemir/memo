@@ -36,6 +36,7 @@ var ToolGroups = []ToolGroup{
 	{"shell", "run commands, git status", []string{"run_command", "git_project_status", "read_env", "dev_status"}},
 	{"plan", "save a Code Mode plan", []string{"save_code_plan"}},
 	{"web", "web search, read pages", []string{"web_search", "fetch_page"}},
+	{"memory", "remember or forget facts", []string{"remember_fact", "forget_memory"}},
 	{"calendar", "calendar, free time, routines", []string{"get_calendar_events", "check_availability", "create_routine", "list_routines", "cancel_routine"}},
 	{"mail", "email: read, search, draft, send", []string{"mail_accounts", "mail_inbox", "mail_search", "mail_read", "mail_save_draft", "mail_send", "mail_download_attachment"}},
 	{"messaging", "WhatsApp, Telegram, send a file", []string{"whatsapp_send", "whatsapp_messages", "whatsapp_search", "whatsapp_latest", "telegram_send", "share_file"}},

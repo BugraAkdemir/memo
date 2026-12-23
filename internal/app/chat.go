@@ -230,6 +230,9 @@ func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.
 	if ch := a.handleSkillCommand(ctx, skillChatID, userMsg); ch != nil {
 		return ch
 	}
+	if ch := a.handleMemoryCommand(skillChatID, userMsg); ch != nil {
+		return ch
+	}
 
 	a.incognitoMu.RLock()
 	incog := a.isIncognito
@@ -279,6 +282,7 @@ func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.
 // (see SendMessageStreamTo's doc comment).
 func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, userMsg, imagePath, filePath, sessionID string, forceAgent bool) <-chan api.StreamChunk {
 	ctx = tools.WithCommunicationService(ctx, a)
+	a.noteChatTurn()
 
 	// Active-skill instructions are baked into systemPrompt by
 	// buildMessagesForSession (helpers.go) itself now, before messages was
@@ -511,6 +515,9 @@ func (a *App) SendMessageStreamTo(ctx context.Context, chatID, userMsg string) <
 	if ch := a.handleSkillCommand(ctx, chatID, userMsg); ch != nil {
 		return ch
 	}
+	if ch := a.handleMemoryCommand(chatID, userMsg); ch != nil {
+		return ch
+	}
 	return a.sendMessageStreamInnerTo(ctx, chatID, userMsg, sm.IsAgentChat(chatID))
 }
 
@@ -545,6 +552,9 @@ func (a *App) SendMessageStreamToAsAgent(ctx context.Context, chatID, userMsg st
 		return errCh
 	}
 	if ch := a.handleSkillCommand(ctx, chatID, userMsg); ch != nil {
+		return ch
+	}
+	if ch := a.handleMemoryCommand(chatID, userMsg); ch != nil {
 		return ch
 	}
 	return a.sendMessageStreamInnerTo(ctx, chatID, userMsg, true)
@@ -613,6 +623,12 @@ func (a *App) sendMessageStreamInnerTo(ctx context.Context, chatID, userMsg stri
 // auto-permission scoping can't leak into a concurrent interactive stream —
 // see runAgentRoutine's doc comment.
 func (a *App) sendMessageStreamCore(ctx context.Context, chatID, userMsg string, forceAgent bool) <-chan api.StreamChunk {
+	// "Remember that …" / "forget …" in plain words, and the answer to "which
+	// of these?" (memory_plain.go).
+	var answered <-chan api.StreamChunk
+	if ctx, answered = a.memoryRequestForTurn(ctx, chatID, userMsg); answered != nil {
+		return answered
+	}
 	a.observerRecorder.RecordMessage(userMsg)
 
 	// Code Mode: a coding-tuned preset resolved per chat. Attached to ctx here
@@ -1090,8 +1106,10 @@ kodlama ajanı olarak çalışıyorsun. Aşağıdaki kurallara uy:
 - Aynı şekilde, hatırlaman gerektiğinde HİÇBİR ZAMAN kendi başına bir dosyaya (ör. "memory.json"
   gibi uydurma bir dosya) yazarak "hatırlamaya" çalışma. Hafıza kaydı tamamen otomatik ve arka
   planda hallediliyor — konuşmadan sonra sistem, kalıcı bilgileri kendisi tespit edip kaydediyor.
-  Senin bu konuda hiçbir şey yapmana gerek yok, dosya okuma/yazma araçlarını hafıza amacıyla
-  asla kullanma.
+  Dosya okuma/yazma araçlarını hafıza amacıyla asla kullanma.
+- Kullanıcı senden açıkça bir şeyi hatırlamanı isterse remember_fact aracını kullan. Bir şeyi unutmanı
+  isterse forget_memory aracını çağır, verdiği listeyi aynen göster ve hangisinin silineceğini sor;
+  silmeyi kullanıcının cevabı yapar. Kendin silemezsin, "sildim" ya da "unuttum" deme.
 
 ### Takvim Hakkında
 - Kullanıcı "takvimimde ne var", "bu hafta ne yapacağım" gibi bir şey sorduğunda hafızandan/RAG'dan

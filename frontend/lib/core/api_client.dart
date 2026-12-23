@@ -28,6 +28,7 @@ import '../models/subscriptions.dart';
 import '../models/server_browse_entry.dart';
 import '../models/dev_gateway.dart';
 import '../models/mcp.dart';
+import '../models/memory_lifecycle.dart';
 import '../models/dream.dart';
 import '../models/swarm.dart';
 import '../models/task_list.dart';
@@ -702,9 +703,22 @@ class MemoApiClient {
     await _dio.post('/api/chats/switch', data: {'id': id});
   }
 
-  /// Delete a chat by ID.
-  Future<void> deleteChat(String id) async {
-    await _dio.post('/api/chats/delete', data: {'id': id});
+  /// Delete a chat by ID. [forgetMemories] also deletes what Memo learned in
+  /// it ([memoriesFromChat]).
+  Future<void> deleteChat(String id, {bool forgetMemories = false}) async {
+    await _dio.post(
+      '/api/chats/delete',
+      data: {'id': id, if (forgetMemories) 'forget_memories': true},
+    );
+  }
+
+  /// What Memo keeps of a chat: facts it learned there and messages.
+  Future<ChatMemories> memoriesFromChat(String chatId) async {
+    final res = await _dio.get(
+      '/api/memory/from-chat',
+      queryParameters: {'chat_id': chatId},
+    );
+    return ChatMemories.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
   /// Rename a chat by ID.
@@ -975,20 +989,6 @@ class MemoApiClient {
 
   // ─── Memory ─────────────────────────────────────────────────────
 
-  Future<List<MemoryFileInfo>> listMemoryFiles() async {
-    final res = await _dio.get('/api/memory/files');
-    if (res.data is List) {
-      return (_guard<List>(res.data))
-          .map((e) => MemoryFileInfo.fromJson(e as Map<String, dynamic>))
-          .toList();
-    }
-    return [];
-  }
-
-  Future<void> deleteMemoryFile(String path) async {
-    await _dio.delete('/api/memory/files', data: {'path': path});
-  }
-
   Future<void> clearAllMemory() async {
     await _dio.post('/api/memory/clear');
   }
@@ -1050,6 +1050,23 @@ class MemoApiClient {
     return DreamRunResult.fromJson(data);
   }
 
+  /// What Dream merged in the last 30 days, newest run first.
+  Future<List<TidyRun>> listDreamRuns() async {
+    final res = await _dio.get('/api/memory/dream/runs');
+    if (res.data is! List) return const [];
+    return _guard<List>(res.data)
+        .whereType<Map<String, dynamic>>()
+        .map(TidyRun.fromJson)
+        .toList();
+  }
+
+  /// Undoes one run as a whole. Returns how many memories came back.
+  Future<int> undoDreamRun(String id) async {
+    final res = await _dio.post('/api/memory/dream/undo', data: {'id': id});
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return (data['restored'] as num?)?.toInt() ?? 0;
+  }
+
   Future<List<MemorySearchResult>> debugMemorySearch(String query) async {
     final res = await _dio.get(
       '/api/memory/debug-search',
@@ -1091,6 +1108,40 @@ class MemoApiClient {
     return (data['deleted'] as num?)?.toInt() ?? 0;
   }
 
+  /// The memories deleted, replaced or tidied up in the last 30 days.
+  Future<DeletedMemoriesPage> listDeletedMemories({
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    final res = await _dio.get(
+      '/api/memory/deleted',
+      queryParameters: {'limit': limit, 'offset': offset},
+    );
+    return DeletedMemoriesPage.fromJson(
+      _guard<Map<String, dynamic>>(res.data),
+    );
+  }
+
+  /// Brings deleted memories back. Returns how many came back.
+  Future<int> restoreMemories(List<String> ids) async {
+    final res = await _dio.post(
+      '/api/memory/deleted/restore',
+      data: {'ids': ids},
+    );
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return (data['restored'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Removes already deleted memories for good.
+  Future<int> purgeDeletedMemories(List<String> ids) async {
+    final res = await _dio.post(
+      '/api/memory/deleted/purge',
+      data: {'ids': ids},
+    );
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return (data['purged'] as num?)?.toInt() ?? 0;
+  }
+
   /// A page of conversation-history (non-pinned) memories, for the
   /// Settings > Memory tab's browsable list.
   Future<ConversationMemoriesPage> listConversationMemories({
@@ -1127,27 +1178,89 @@ class MemoApiClient {
     );
   }
 
-  Future<int> deleteExplicitMemory(String pattern) async {
+  /// "/remember" typed in [chatId]: saved into the memory that chat reads.
+  Future<RememberResult> rememberInChat(String content, String chatId) async {
     final res = await _dio.post(
-      '/api/memory/explicit/delete',
-      data: {'pattern': pattern},
+      '/api/memory/explicit/save',
+      data: {'content': content, 'chat_id': chatId},
     );
-    return (res.data['deleted'] as int?) ?? 0;
+    return RememberResult.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
-  Future<String> exportMemories() async {
-    final res = await _dio.get('/api/memory/export');
-    if (res.data is String) return res.data as String;
-    return '';
+  /// The facts Memo learned by itself, newest first.
+  Future<List<MemorySearchResult>> listLearnedFacts({int limit = 20}) async {
+    final res = await _dio.get(
+      '/api/memory/learned',
+      queryParameters: {'limit': limit},
+    );
+    if (res.data is! List) return const [];
+    return _guard<List>(res.data)
+        .whereType<Map<String, dynamic>>()
+        .map(MemorySearchResult.fromJson)
+        .toList();
   }
 
-  Future<int> importMemories(String jsonData) async {
+  /// Takes back a fact Memo learned by itself; the fact it had replaced comes
+  /// back. False when it is gone already.
+  Future<bool> undoLearnedFact(String id) async {
+    final res = await _dio.post('/api/memory/learned/undo', data: {'id': id});
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return data['undone'] == true;
+  }
+
+  /// Switches learning facts from conversations on or off.
+  Future<void> setFactLearning(bool on) async {
+    await _dio.put(
+      '/api/memory/settings',
+      data: {'auto_fact_extraction': on},
+    );
+  }
+
+  /// Deletes the kept conversations; the saved facts stay. Can be restored,
+  /// unlike [clearAllMemory].
+  Future<void> clearMemoryHistory() async {
+    await _dio.post('/api/memory/clear', data: {'only': 'history'});
+  }
+
+  /// What "/forget [words]" would delete: the saved facts that contain every
+  /// word, or old chat messages with [chats]. Deletes nothing.
+  Future<ConversationMemoriesPage> searchMemoriesToForget(
+    String words, {
+    String? chatId,
+    bool chats = false,
+    int limit = 100,
+  }) async {
+    final res = await _dio.get(
+      '/api/memory/forget/search',
+      queryParameters: {
+        'q': words,
+        if (chatId != null && chatId.isNotEmpty) 'chat_id': chatId,
+        if (chats) 'chats': '1',
+        'limit': limit,
+      },
+    );
+    return ConversationMemoriesPage.fromJson(
+      _guard<Map<String, dynamic>>(res.data),
+    );
+  }
+
+  /// Every memory as one JSON file.
+  Future<List<int>> exportMemories() async {
+    final res = await _dio.get(
+      '/api/memory/export',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return _guard<List<int>>(res.data);
+  }
+
+  /// Adds the memories of a file [exportMemories] wrote.
+  Future<MemoryImportResult> importMemories(String jsonData) async {
     final res = await _dio.post(
       '/api/memory/import',
       data: jsonData,
       options: Options(headers: {'Content-Type': 'application/json'}),
     );
-    return (res.data['imported'] as int?) ?? 0;
+    return MemoryImportResult.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
   Future<MemoryStats> getMemoryStats() async {

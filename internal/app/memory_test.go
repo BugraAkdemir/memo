@@ -209,7 +209,7 @@ func TestExtractAndPinFacts_DoesNotSendAssistantReply(t *testing.T) {
 		cfg:                &config.AppConfig{Memory: config.MemoryConfig{AutoFactExtraction: true}},
 	}
 
-	a.extractAndPinFacts(context.Background(), userMsg, 1)
+	a.extractAndPinFacts(context.Background(), "", userMsg, 1)
 
 	if !strings.Contains(capturedBody, userMsg) {
 		t.Fatalf("extraction request should contain the user's own message; body=%s", capturedBody)
@@ -244,7 +244,7 @@ func TestExtractAndPinFacts_SkipsAlreadyPinnedDuplicate(t *testing.T) {
 		cfg:                &config.AppConfig{Memory: config.MemoryConfig{AutoFactExtraction: true}},
 	}
 
-	a.extractAndPinFacts(context.Background(), "adım Ece, en sevdiğim renk turuncu", 1)
+	a.extractAndPinFacts(context.Background(), "", "adım Ece, en sevdiğim renk turuncu", 1)
 
 	pinned, err := store.GetPinnedFacts(context.Background(), memory.AllProjects)
 	if err != nil {
@@ -313,7 +313,7 @@ func TestExtractAndPinFacts_SavesEachExtractedFact(t *testing.T) {
 		cfg:                &config.AppConfig{Memory: config.MemoryConfig{AutoFactExtraction: true}},
 	}
 
-	a.extractAndPinFacts(context.Background(), "kopeğimin adı Zeytin, en sevdiğim renk kırmızı", 1)
+	a.extractAndPinFacts(context.Background(), "", "kopeğimin adı Zeytin, en sevdiğim renk kırmızı", 1)
 
 	pinned, err := store.GetPinnedFacts(context.Background(), memory.AllProjects)
 	if err != nil {
@@ -340,7 +340,7 @@ func TestExtractAndPinFacts_NoneResponsePinsNothing(t *testing.T) {
 		cfg:                &config.AppConfig{Memory: config.MemoryConfig{AutoFactExtraction: true}},
 	}
 
-	a.extractAndPinFacts(context.Background(), "selam", 1)
+	a.extractAndPinFacts(context.Background(), "", "selam", 1)
 
 	pinned, err := store.GetPinnedFacts(context.Background(), memory.AllProjects)
 	if err != nil {
@@ -375,7 +375,7 @@ func TestExtractAndPinFacts_DisabledConfigNeverCallsProvider(t *testing.T) {
 		cfg:                &config.AppConfig{Memory: config.MemoryConfig{AutoFactExtraction: false}},
 	}
 
-	a.extractAndPinFacts(context.Background(), "adım Ahmet", 1)
+	a.extractAndPinFacts(context.Background(), "", "adım Ahmet", 1)
 
 	if hit {
 		t.Fatal("provider must not be called when AutoFactExtraction is disabled")
@@ -400,7 +400,7 @@ func TestExtractAndPinFacts_NoModelConfigured_SkipsGracefully(t *testing.T) {
 		cfg:   &config.AppConfig{Memory: config.MemoryConfig{AutoFactExtraction: true}},
 	}
 
-	a.extractAndPinFacts(context.Background(), "adım Ahmet", 1)
+	a.extractAndPinFacts(context.Background(), "", "adım Ahmet", 1)
 
 	pinned, _ := store.GetPinnedFacts(context.Background(), memory.AllProjects)
 	if len(pinned) != 0 {
@@ -430,7 +430,7 @@ func TestExtractAndPinFacts_LocalOnlySetup_ActuallyRuns(t *testing.T) {
 		cfg:    &config.AppConfig{Memory: config.MemoryConfig{AutoFactExtraction: true}},
 	}
 
-	a.extractAndPinFacts(context.Background(), "adım Ahmet", 1)
+	a.extractAndPinFacts(context.Background(), "", "adım Ahmet", 1)
 
 	pinned, err := store.GetPinnedFacts(context.Background(), memory.AllProjects)
 	if err != nil {
@@ -505,21 +505,22 @@ func TestBufferFactExtraction_BatchesEveryN(t *testing.T) {
 	a := &App{}
 	const n = 3
 
-	if b := a.bufferFactExtraction("m1", n); b != nil {
+	say := func(text string) learnItem { return learnItem{chatID: "c1", text: text} }
+	if b := a.bufferFactExtraction(say("m1"), n); b != nil {
 		t.Fatalf("after 1 msg: got batch %v, want nil", b)
 	}
-	if b := a.bufferFactExtraction("m2", n); b != nil {
+	if b := a.bufferFactExtraction(say("m2"), n); b != nil {
 		t.Fatalf("after 2 msgs: got batch %v, want nil", b)
 	}
-	b := a.bufferFactExtraction("m3", n)
-	if len(b) != 3 || b[0] != "m1" || b[2] != "m3" {
+	b := a.bufferFactExtraction(say("m3"), n)
+	if len(b) != 3 || b[0].text != "m1" || b[2].text != "m3" {
 		t.Fatalf("after 3 msgs: got batch %v, want [m1 m2 m3]", b)
 	}
 	if len(a.factExtractBuf) != 0 {
 		t.Fatalf("buffer not cleared after flush: %v", a.factExtractBuf)
 	}
 	// next cycle starts fresh
-	if b := a.bufferFactExtraction("m4", n); b != nil {
+	if b := a.bufferFactExtraction(say("m4"), n); b != nil {
 		t.Fatalf("after flush + 1 msg: got batch %v, want nil", b)
 	}
 }

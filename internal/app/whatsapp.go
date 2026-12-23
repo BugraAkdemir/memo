@@ -375,6 +375,13 @@ func (a *App) handleWhatsAppSelfChatCommand(text string) (reply string, handled 
 	}
 	lang := waLang(a.GetUILanguage())
 
+	a.waMu.Lock()
+	chatID := a.waSelfChatSessionID
+	a.waMu.Unlock()
+	if reply, ok := a.memoryCommand(chatID, text); ok {
+		return reply, true
+	}
+
 	switch cmd {
 	case "/new":
 		sm := a.getSessionManager()

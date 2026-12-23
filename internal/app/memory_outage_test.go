@@ -7,6 +7,7 @@ import (
 	"memo/internal/memory"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestMemoryOutageRetainsPinnedAndLexicalRecall(t *testing.T) {
@@ -65,5 +66,50 @@ func TestMemoryOutageRespectsCancelledCaller(t *testing.T) {
 	cancel()
 	if got := a.retrieveMemory(ctx, memory.AllProjects, "anything"); len(got) != 0 {
 		t.Fatal("cancelled caller recalled memory")
+	}
+}
+
+// TestSaveMemorySync_KeepsTheTurnWithoutAnEmbeddingModel: a cloud-only setup,
+// a stopped memory model or the first download used to cost every
+// conversation of that time.
+func TestSaveMemorySync_KeepsTheTurnWithoutAnEmbeddingModel(t *testing.T) {
+	store, err := memory.NewStore(memory.StoreConfig{Dir: t.TempDir(), Dimension: 4, EmbeddingFunc: func(context.Context, string) ([]float32, error) {
+		return nil, errors.New("connection refused")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	a := &App{store: store, cfg: &config.AppConfig{Memory: config.MemoryConfig{MemoryEnabled: true, TopK: 5}}}
+	a.saveMemorySync(context.Background(), memory.AllProjects, "The telescope project uses a silver mirror", "That telescope specification is recorded")
+	if store.Count() != 1 {
+		t.Fatalf("Count = %d, want the turn saved without a vector", store.Count())
+	}
+	found := false
+	for _, r := range a.retrieveMemory(context.Background(), memory.AllProjects, "telescope") {
+		found = found || r.MatchType == "fts"
+	}
+	if !found {
+		t.Fatal("the saved turn is not found by keyword")
+	}
+}
+
+// TestSaveMemorySync_WaitsWhileTheStoreIsSwapped: starting the embedding
+// model replaces the store; a turn that ends in that moment must reach the
+// new one.
+func TestSaveMemorySync_WaitsWhileTheStoreIsSwapped(t *testing.T) {
+	store := newExtractionTestStore(t)
+	a := &App{cfg: &config.AppConfig{Memory: config.MemoryConfig{MemoryEnabled: true}}}
+	a.storeSwapping.Store(true)
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		a.storeMu.Lock()
+		a.store = store
+		a.storeMu.Unlock()
+		a.storeSwapping.Store(false)
+	}()
+	a.saveMemorySync(context.Background(), memory.AllProjects, "The telescope project uses a silver mirror", "That telescope specification is recorded")
+	if store.Count() != 1 {
+		t.Fatalf("Count = %d, want 1", store.Count())
 	}
 }

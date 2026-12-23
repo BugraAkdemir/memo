@@ -203,7 +203,9 @@ func TestGetPinnedFacts_EmptyStoreReturnsEmpty(t *testing.T) {
 	}
 }
 
-func TestGetPinnedFacts_RespectsCap(t *testing.T) {
+// TestGetPinnedFacts_ReturnsAll: the list behind "What Memo knows about you"
+// used to stop at 75, so older facts looked deleted. Only a prompt is capped.
+func TestGetPinnedFacts_ReturnsAll(t *testing.T) {
 	ctx := context.Background()
 	store := newRecallStore(t, bagOfWordsEmbedding(16), 16)
 
@@ -217,8 +219,15 @@ func TestGetPinnedFacts_RespectsCap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPinnedFacts() error = %v", err)
 	}
-	if len(pinned) != pinnedFactsLimit {
-		t.Fatalf("len(pinned) = %d, want %d (cap must hold even with more explicit facts saved)", len(pinned), pinnedFactsLimit)
+	if len(pinned) != pinnedFactsLimit+10 {
+		t.Fatalf("len(pinned) = %d, want all %d", len(pinned), pinnedFactsLimit+10)
+	}
+	ranked, err := store.GetPinnedFactsRanked(ctx, AllProjects, "gercek numara", 0)
+	if err != nil {
+		t.Fatalf("GetPinnedFactsRanked() error = %v", err)
+	}
+	if len(ranked) != pinnedFactsLimit {
+		t.Fatalf("len(ranked) = %d, want the prompt cap of %d", len(ranked), pinnedFactsLimit)
 	}
 }
 
@@ -280,10 +289,10 @@ func TestFindPinnedMergeCandidates_MatchesNearDuplicatePinnedFacts(t *testing.T)
 	}
 	defer store.Close()
 
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(1) error = %v", err)
 	}
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(2) error = %v", err)
 	}
 
@@ -350,10 +359,10 @@ func TestSavePinnedMerged_StaysPinned(t *testing.T) {
 	}
 	defer store.Close()
 
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(1) error = %v", err)
 	}
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(2) error = %v", err)
 	}
 
@@ -405,10 +414,10 @@ func TestRunPinnedConsolidation_MergesAndKeepsPinned(t *testing.T) {
 	}
 	defer store.Close()
 
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin adi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(1) error = %v", err)
 	}
-	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "profile"); err != nil {
+	if err := store.SaveExplicit(ctx, AllProjects, "kullanicinin ismi Ahmet", "auto-extracted"); err != nil {
 		t.Fatalf("SaveExplicit(2) error = %v", err)
 	}
 
@@ -959,8 +968,11 @@ func TestEscapeFTSQuery(t *testing.T) {
 		query string
 		want  string
 	}{
-		{"single word", "kirmizi", `"kirmizi"`},
-		{"multiple words joined with OR", "favori renk kirmizi", `"favori" OR "renk" OR "kirmizi"`},
+		{"short word", "renk", `"renk"`},
+		{"longer words also match by their beginning", "favori renk kirmizi", `"favori" OR "favo"* OR "renk" OR "kirmizi" OR "kirmi"*`},
+		{"a softened k is left out of the beginning", "köpeğimin", `"köpeğimin" OR "köpe"*`},
+		{"punctuation is not part of the beginning", "kedimin?", `"kedimin?" OR "kedim"*`},
+		{"not a word", "2026-12-23", `"2026-12-23"`},
 		{"embedded quote escaped", `renk"test`, `"renk""test"`},
 		{"empty query returned as-is", "", ""},
 	}
@@ -1218,8 +1230,8 @@ func TestGetPinnedFactsRanked_FewerFactsThanCore(t *testing.T) {
 	}
 }
 
-// TestGetPinnedFactsRanked_LimitZeroFallsBackToFullSet keeps the old
-// contract reachable for callers that still want every pinned fact.
+// TestGetPinnedFactsRanked_LimitZeroFallsBackToFullSet: without a limit of
+// its own a caller gets every fact up to pinnedFactsLimit.
 func TestGetPinnedFactsRanked_LimitZeroFallsBackToFullSet(t *testing.T) {
 	ctx := context.Background()
 	store := newRecallStore(t, bagOfWordsEmbedding(32), 32)

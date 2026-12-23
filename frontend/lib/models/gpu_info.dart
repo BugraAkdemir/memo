@@ -74,28 +74,6 @@ class ServerStatus {
       );
 }
 
-/// Memory file info — mirrors Go `memory.GobFileInfo`
-class MemoryFileInfo {
-  final String path;
-  final String name;
-  final int sizeKb;
-  final String modified;
-
-  const MemoryFileInfo({
-    required this.path,
-    required this.name,
-    required this.sizeKb,
-    required this.modified,
-  });
-
-  factory MemoryFileInfo.fromJson(Map<String, dynamic> json) => MemoryFileInfo(
-        path: json['path'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        sizeKb: json['size_kb'] as int? ?? 0,
-        modified: json['modified'] as String? ?? '',
-      );
-}
-
 /// Memory search result — mirrors Go `memory.DebugSearchResult`
 class MemorySearchResult {
   final String id;
@@ -110,6 +88,13 @@ class MemorySearchResult {
   final String tags;
   final int retrieveCount;
 
+  /// The chat it came from, empty when unknown.
+  final String sessionId;
+
+  /// The project it belongs to, empty for the general memory.
+  final String projectId;
+  final String projectName;
+
   const MemorySearchResult({
     required this.id,
     required this.content,
@@ -122,7 +107,21 @@ class MemorySearchResult {
     this.source = 'conversation',
     this.tags = '',
     this.retrieveCount = 0,
+    this.sessionId = '',
+    this.projectId = '',
+    this.projectName = '',
   });
+
+  /// What to show: the person's words, not the stored transcript of a turn
+  /// ("[time] User: …", then "Assistant: …").
+  String get text {
+    if (userMsg.isNotEmpty) return userMsg;
+    final head = RegExp(r'^\[[^\]]*\] User: ').firstMatch(content);
+    if (head == null) return content;
+    final said = content.substring(head.end);
+    final reply = said.lastIndexOf('\nAssistant: ');
+    return reply < 0 ? said : said.substring(0, reply);
+  }
 
   factory MemorySearchResult.fromJson(Map<String, dynamic> json) =>
       MemorySearchResult(
@@ -137,6 +136,9 @@ class MemorySearchResult {
         source: json['source'] as String? ?? 'conversation',
         tags: json['tags'] as String? ?? '',
         retrieveCount: json['retrieve_count'] as int? ?? 0,
+        sessionId: json['session_id'] as String? ?? '',
+        projectId: json['project_id'] as String? ?? '',
+        projectName: json['project_name'] as String? ?? '',
       );
 }
 
@@ -171,6 +173,9 @@ class MemoryStats {
   // system prompt. Same len/3 heuristic Memo's own backend uses elsewhere
   // for context budgeting (internal/truncate.EstimateTokens).
   final int pinnedTokens;
+  // Memories saved while no embedding model was running: keyword search finds
+  // them, and Memo embeds them in the background once a model is there.
+  final int unembedded;
   final List<MemorySearchResult> topRetrieved;
 
   const MemoryStats({
@@ -179,6 +184,7 @@ class MemoryStats {
     required this.addedThisWeek,
     required this.pendingDeletion,
     required this.pinnedTokens,
+    this.unembedded = 0,
     required this.topRetrieved,
   });
 
@@ -188,6 +194,7 @@ class MemoryStats {
         addedThisWeek: json['added_this_week'] as int? ?? 0,
         pendingDeletion: json['pending_deletion'] as int? ?? 0,
         pinnedTokens: json['pinned_tokens'] as int? ?? 0,
+        unembedded: json['unembedded'] as int? ?? 0,
         topRetrieved: json['top_retrieved'] is List
             ? (json['top_retrieved'] as List)
                 .map((e) => MemorySearchResult.fromJson(e as Map<String, dynamic>))

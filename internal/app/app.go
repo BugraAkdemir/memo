@@ -217,6 +217,7 @@ type App struct {
 	llamaServer      *llama.Server
 	llamaEmbedServer *llama.Server      // dedicated embedding model server
 	memoryStoreReady <-chan struct{}    // initial placeholder store has finished
+	storeSwapping    atomic.Bool        // reinitMemoryStore is replacing the store
 	embeddingMu      sync.Mutex         // serializes embedding start/stop/store rewiring
 	embeddingCancel  context.CancelFunc // cfgMu; cancels download/readiness on intentional stop
 	embeddingPaused  bool               // cfgMu; engine update temporarily owns the embedding process
@@ -235,11 +236,25 @@ type App struct {
 	memorySaveWg    sync.WaitGroup
 	events          *eventRing
 
+	// embeddingModelFile is the file name of the model behind embeddingClient
+	// (clientMu).
+	embeddingModelFile string
+
 	// factExtractBuf batches user messages for auto fact-extraction so the
 	// narrow extraction LLM call fires once per Memory.FactExtractionEveryNTurns
 	// turns instead of after every single saved turn. See queueFactExtraction.
 	factExtractMu  sync.Mutex
-	factExtractBuf []string
+	factExtractBuf []learnItem
+	// Texts that wait until a small local model is idle (learnWhenQuiet).
+	learnWaiting []learnItem // factExtractMu
+	learnTimer   *time.Timer // factExtractMu
+	learnRunMu   sync.Mutex  // held by the one run at a time
+	lastChatTurn atomic.Int64
+
+	// The list of facts a chat was asked about before forgetting
+	// (memory_plain.go), by chat id.
+	pendingForgetMu sync.Mutex
+	pendingForgets  map[string]pendingForget
 
 	// workingSets is a per-chat digest of files/commands an agent turn has
 	// already touched this session, injected into later turns so the model
@@ -812,6 +827,7 @@ func (a *App) Startup(ctx context.Context) {
 	tools.PlanSaver = planSaverAdapter{a}
 	tools.ProjectSkills = projectSkillToolAdapter{a}
 	tools.Skills = skillToolAdapter{a}
+	tools.Memories = memoryToolAdapter{a}
 
 	basePath := a.defaultWorkspaceDir()
 	a.providerMu.RLock()

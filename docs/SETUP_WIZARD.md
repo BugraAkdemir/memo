@@ -13,7 +13,7 @@ be opened directly; compact windows use a single column. Plan and unit history:
 |---|---|
 | Language & appearance | Defaults are preselected. |
 | **Model connection \*** | **Local**: opens the Model Store as a window (the same store as the app, with sizes and hardware fit); closing it re-reads what is installed. **API key**: the existing provider dialog. **Subscription**: the existing sign-in flow inline. Done when a provider is active **or** a local chat model is downloaded. An embedding model alone is not a chat model. |
-| Embedding model | Recommended, skippable. Download the recommended one, pick another in the store, or skip; skipping says plainly that memory will not work. Independent of how the chat model is connected. |
+| Embedding model | Recommended, skippable. Download the recommended one, pick another in the store, or skip; skipping says plainly that memory then searches by keyword only. Independent of how the chat model is connected. |
 | Persona | Name and persona prompt. |
 | Mail (optional) | Gmail, Outlook or custom IMAP/SMTP, using the same dialogs as the Mail screen. |
 | **Mail reply model \*** | Appears only once a mail account exists. The model that writes reply drafts (same setting as Settings). Also: a safe switch "prepare reply drafts" (always draft-only mode, nothing is sent on its own) and the time zone, suggested from the device's UTC offset. |

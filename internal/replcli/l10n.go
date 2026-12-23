@@ -102,6 +102,8 @@ var tr = map[string]string{
 	"cmd_gui_hint":              "masaüstü uygulamasını aç",
 	"cmd_clear_hint":            "sohbeti temizle, yeni bir sohbet başlat",
 	"cmd_session_hint":          "bu projedeki sohbetler arasında geç",
+	"cmd_remember_hint":         "bir bilgiyi hafızaya kaydet",
+	"cmd_forget_hint":           "hafızadan sil (önce bulduklarını gösterir)",
 	"cmd_tasklist_hint":         "görev listelerini yönet (list/create/start/retry/stop/delete/show)",
 	"cmd_mail_hint":             "e-posta gelen kutusu, okuma, arama ve senkronizasyon",
 	"cmd_twin_hint":             "dijital ikiz durumu, bekleyen onaylar, kişiler, sözler ve günlük",
@@ -308,6 +310,8 @@ var tr = map[string]string{
   /gui                                    masaüstü uygulamasını açar
   /clear                                  sohbet geçmişini temizler, yeni bir sohbet başlatır
   /session [isim|numara|new|list]         bu projedeki sohbetler arasında geçiş yapar
+  /remember <bilgi>                       bir bilgiyi bu projenin hafızasına kaydeder
+  /forget <kelime>                        hafızada arar; silmek için /forget! <kelime>, geri almak için /unforget
   /tasklist list                          tüm görev listelerini listeler
   /tasklist create <başlık> <maddeler>    yeni görev listesi oluşturur
   /tasklist show <id>                     liste detaylarını gösterir
@@ -379,6 +383,8 @@ var en = map[string]string{
 	"cmd_gui_hint":              "open the desktop app",
 	"cmd_clear_hint":            "clear the chat, start a new one",
 	"cmd_session_hint":          "switch between this project's chats",
+	"cmd_remember_hint":         "save a fact to memory",
+	"cmd_forget_hint":           "delete from memory (shows what it found first)",
 	"cmd_tasklist_hint":         "manage task lists (list/create/start/retry/stop/delete/show)",
 	"cmd_mail_hint":             "email inbox, reading, search, and sync",
 	"cmd_twin_hint":             "digital twin status, pending approvals, contacts, commitments, and log",
@@ -582,6 +588,8 @@ var en = map[string]string{
   /gui                                    opens the desktop app
   /clear                                  clears the chat history, starts a new chat
   /session [name|number|new|list]         switches between this project's chats
+  /remember <fact>                        saves a fact to this project's memory
+  /forget <word>                          searches memory; /forget! <word> deletes, /unforget undoes it
   /tasklist list                          lists every task list
   /tasklist create <title> <items>        creates a new task list
   /tasklist show <id>                     shows a list's details

@@ -23,8 +23,10 @@ type MemoryResult struct {
 	Importance    int     `json:"importance,omitempty"` // 1–5; default 3
 	Source        string  `json:"source,omitempty"`     // "conversation" | "explicit"
 	Tags          string  `json:"tags,omitempty"`       // comma-separated
-	SessionID     string  `json:"session_id,omitempty"`
+	SessionID     string  `json:"session_id,omitempty"` // the chat it came from, "" when unknown
 	RetrieveCount int     `json:"retrieve_count,omitempty"`
+	ProjectID     string  `json:"project_id,omitempty"`   // "" = general memory
+	ProjectName   string  `json:"project_name,omitempty"` // only in lists for people
 }
 
 type MemoryFileInfo struct {
@@ -48,9 +50,12 @@ type MemoryStats struct {
 	ExplicitCount   int   `json:"explicit_count"`
 	AddedThisWeek   int   `json:"added_this_week"`
 	PendingDeletion int   `json:"pending_deletion"`
+	// Unembedded counts memories that have no vector yet: keyword search
+	// finds them, search by meaning will once they are embedded.
+	Unembedded int `json:"unembedded"`
 	// PinnedTokens is the estimated token footprint of every pinned fact
-	// (ExplicitCount rows) combined — i.e. what GetPinnedFacts unconditionally
-	// adds to every future system prompt. Same len/3 heuristic as
+	// (ExplicitCount rows) combined; a prompt gets the few that fit the
+	// message (GetPinnedFactsRanked). Same len/3 heuristic as
 	// truncate.EstimateTokens, used everywhere else in this codebase for
 	// context budgeting.
 	PinnedTokens int            `json:"pinned_tokens"`

@@ -419,6 +419,11 @@ func TestSaveMerged_EmbedFailure_StillSaves(t *testing.T) {
 	}
 	defer store.Close()
 
+	for _, m := range []string{"the telescope is broken", "bread needs yeast"} { // rows 1 and 2
+		if err := store.SaveInteraction(ctx, AllProjects, m, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := store.saveMerged(ctx, "merged content", 1, 2); err != nil {
 		t.Fatalf("saveMerged() error = %v, want nil (must save without a vector, not fail)", err)
 	}

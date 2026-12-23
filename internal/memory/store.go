@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"memo/internal/logx"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 
 	"memo/internal/autonomy"
 	"memo/internal/database"
+	"memo/internal/memory/memcmd"
 	"memo/internal/models"
 	"memo/internal/truncate"
 )
@@ -27,14 +30,6 @@ type EmbeddingFunc func(ctx context.Context, text string) ([]float32, error)
 // ConsolidationFunc merges two similar memory entries into one.
 // Implementations call an LLM and return the merged text.
 type ConsolidationFunc func(ctx context.Context, content1, content2 string) (string, error)
-
-// DreamFunc is ConsolidationFunc's N-to-M counterpart: given the
-// full current pinned-facts set, it returns a compressed replacement set
-// that preserves all information but merges facts about the same topic into
-// fewer, denser lines (e.g. four separate facts about one pet into a single
-// sentence) — see runDream's doc comment for why this needs a
-// different shape than ConsolidationFunc's pairwise near-duplicate merge.
-type DreamFunc func(ctx context.Context, facts []string) ([]string, error)
 
 // DreamSettingsFunc reports the current Dream schedule — read fresh on
 // every scheduler tick (see runDreamScheduler) so a settings change takes
@@ -53,6 +48,7 @@ type Store struct {
 	dreamFn       DreamFunc
 	dreamSettings DreamSettingsFunc
 	dim           int
+	model         string // see StoreConfig.EmbeddingModel
 	dir           string
 	dbPath        string
 	mu            sync.RWMutex
@@ -60,6 +56,7 @@ type Store struct {
 	useVec        bool
 	useFTS        bool
 	stopCh        chan struct{}
+	backfillKick  chan struct{} // see KickBackfill
 
 	// hasProjectID is true once memories.project_id exists (see
 	// migrateProjectColumn). Written once in initSchema before NewStore returns.
@@ -93,8 +90,8 @@ func (s *Store) SetConsolidationFunc(fn ConsolidationFunc) {
 	s.mu.Unlock()
 }
 
-// SetDreamFunc registers the LLM-backed batch summarizer used by
-// runDream. Pass nil to disable.
+// SetDreamFunc registers the LLM-backed duplicate finder used by Dream
+// (dream.go). Pass nil to disable.
 func (s *Store) SetDreamFunc(fn DreamFunc) {
 	s.mu.Lock()
 	s.dreamFn = fn
@@ -105,6 +102,12 @@ type StoreConfig struct {
 	Dir           string
 	Dimension     int
 	EmbeddingFunc EmbeddingFunc
+
+	// EmbeddingModel names the model behind EmbeddingFunc (its file name). The
+	// database remembers which model its vectors came from; when that is
+	// another one they are dropped and rebuilt (adoptEmbeddingModel). Empty
+	// means unknown.
+	EmbeddingModel string
 
 	// DreamSettings, if set, starts runDreamScheduler — nil leaves Dream
 	// entirely unscheduled (still callable directly via RunDreamNow, e.g.
@@ -159,12 +162,14 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 		db:                  db,
 		embed:               cfg.EmbeddingFunc,
 		dim:                 cfg.Dimension,
+		model:               cfg.EmbeddingModel,
 		dir:                 cfg.Dir,
 		dbPath:              dbPath,
 		forceGoFallback:     cfg.ForceGoFallback,
 		dreamSettings:       cfg.DreamSettings,
 		recencyHalfLifeDays: cfg.RecencyHalfLifeDays,
 		snapshotDir:         cfg.SnapshotDir,
+		backfillKick:        make(chan struct{}, 1),
 	}
 
 	if err := s.initSchema(); err != nil {
@@ -173,6 +178,7 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 	}
 
 	s.stopCh = make(chan struct{})
+	logx.GoRecover("memory.Store.runBackfill", s.runBackfill)
 	logx.GoRecover("memory.Store.runImportanceDecay", s.runImportanceDecay)
 	if cfg.DreamSettings != nil {
 		logx.GoRecover("memory.Store.runDreamScheduler", s.runDreamScheduler)
@@ -221,6 +227,16 @@ func (s *Store) initSchema() error {
 		{"md_id", "TEXT NOT NULL DEFAULT ''"},
 		{"md_hash", "TEXT NOT NULL DEFAULT ''"},
 		{"md_note", "TEXT NOT NULL DEFAULT ''"},
+		// Soft delete (lifecycle.go): when a pending_deletion row was deleted,
+		// why, the uuid of the row that took its place, and the run or
+		// command it belongs to.
+		{"deleted_at", "TEXT NOT NULL DEFAULT ''"},
+		{"deleted_reason", "TEXT NOT NULL DEFAULT ''"},
+		{"replaced_by", "TEXT NOT NULL DEFAULT ''"},
+		{"change_id", "TEXT NOT NULL DEFAULT ''"},
+		// A person changed this pinned fact (notes, Settings): Memo never
+		// merges or replaces it on its own (machineMade).
+		{"user_edited", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var count int
 		_ = s.db.QueryRowContext(ctx,
@@ -237,6 +253,7 @@ func (s *Store) initSchema() error {
 	}
 
 	s.migrateProjectColumn(s.snapshotDir)
+	s.stampDeleted(ctx)
 
 	if _, err := s.db.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS _metadata (
@@ -306,6 +323,8 @@ func (s *Store) initSchema() error {
 		if err := s.ensureVecMetadata(ctx); err != nil {
 			logx.Printf("MEMORY: metadata init: %v", err)
 		}
+		// Before the migration below, so it cannot index old vectors.
+		s.adoptEmbeddingModel(ctx)
 
 		var migrated string
 		if err := s.db.QueryRowContext(ctx,
@@ -346,6 +365,7 @@ func (s *Store) initSchema() error {
 	} else {
 		s.useVec = false
 		logx.Printf("MEMORY: vec0 not available (%v), using Go fallback", vecErr)
+		s.adoptEmbeddingModel(ctx)
 	}
 
 	var existingDim int
@@ -442,7 +462,8 @@ func (s *Store) migrateFTS(ctx context.Context) error {
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, content, user_msg, assist_msg FROM memories
-		 WHERE id NOT IN (SELECT rowid FROM memories_fts)`)
+		 WHERE pending_deletion = 0
+		   AND id NOT IN (SELECT rowid FROM memories_fts)`)
 	if err != nil {
 		return err
 	}
@@ -500,6 +521,7 @@ func (s *Store) migrateEmbeddingsToVec(ctx context.Context) error {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, embedding FROM memories
 		 WHERE embedding IS NOT NULL
+		   AND pending_deletion = 0
 		   AND id NOT IN (SELECT rowid FROM vec_memories)`)
 	if err != nil {
 		return err
@@ -576,25 +598,54 @@ func (s *Store) migrateEmbeddingsToVec(ctx context.Context) error {
 const chunkMaxTokens = 300
 const chunkOverlapTokens = 50
 
-// duplicateInteractionSimilarity is the cosine-similarity floor above which
-// a new conversation turn is treated as a near-repeat of an existing one
-// (e.g. another "selam" exchange) and skipped instead of inserted, so
-// trivial repeated turns don't pile up and crowd out genuinely distinct
-// memories during retrieval. Chosen empirically; revisit if real usage shows
-// it merging turns that are actually distinct, or failing to catch repeats.
-const duplicateInteractionSimilarity = 0.92
+// duplicateInteractionSimilarity is the cosine an existing turn needs before
+// a new one can be a repeat of it (e.g. another "selam" exchange), so
+// repeated turns don't pile up and crowd out genuinely distinct memories
+// during retrieval. It is only the first gate: "my rent is 8000" is as close
+// to "my rent is 5000" as a repeat is, so the words must be the same too
+// (sameWords). Below 1 because the vector covers the reply as well, which
+// is worded differently each time.
+const duplicateInteractionSimilarity = 0.84
 
-// capForEmbedding returns text truncated to a single safe-sized piece for
-// one s.embed call, reusing splitLongWord's conservative byte-per-token
-// margin (see BUG-H3). For callers that need one bounded string rather than
-// chunkText's full multi-chunk split: saveChunk's embedText still has the
-// full assistant reply appended unconditionally with no size bound of its
-// own (chunkText only ever chunks the user's side), and RetrieveContext
-// embeds the raw query/expanded-query/compound-segment text directly with
-// no chunking at all — both were left able to overflow the embedding
-// server's batch-size limit even after chunkText itself was fixed.
+// capForEmbedding returns the beginning of text that is safe for one s.embed
+// call: the embedding server refuses more than 512 tokens (BUG-H3). Text
+// within maxTokens by the usual estimate goes whole. From longer text it takes
+// words while they fit into one and a half times that, counting two bytes a
+// token, which is on the safe side for Turkish too. A word nobody would write
+// (base64, a hash, a language without spaces) can cost a token per byte and is
+// counted, and cut, that way.
 func capForEmbedding(text string, maxTokens int) string {
-	return splitLongWord(text, maxTokens)[0]
+	if truncate.EstimateTokens(text) <= maxTokens {
+		return text
+	}
+	budget := maxTokens * 3 / 2
+	end := 0
+	for {
+		i := strings.IndexFunc(text[end:], func(r rune) bool { return !unicode.IsSpace(r) })
+		if i < 0 {
+			return text[:end]
+		}
+		from, to := end+i, len(text)
+		if j := strings.IndexFunc(text[from:], unicode.IsSpace); j >= 0 {
+			to = from + j
+		}
+		cost := (to-from)/2 + 1
+		if to-from > 30 {
+			cost = to - from
+		}
+		if cost > budget {
+			if to-from <= 30 {
+				return text[:end]
+			}
+			cut := from + budget
+			for cut > from && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+			return text[:cut]
+		}
+		budget -= cost
+		end = to
+	}
 }
 
 func (s *Store) SaveInteraction(ctx context.Context, sc Scope, userMsg, assistantMsg string) error {
@@ -612,33 +663,41 @@ func (s *Store) saveInteraction(ctx context.Context, sc Scope, userMsg, assistan
 	if s.scopeUnavailable(sc) {
 		return nil
 	}
-	projectID := sc.WriteProjectID()
 	chunks := chunkText(userMsg, chunkMaxTokens, chunkOverlapTokens)
 	parentUUID := fmt.Sprintf("mem_%d", time.Now().UnixNano())
 	totalChunks := len(chunks)
 
+	embedding := true // until the first chunk that gets no vector
 	for i, chunk := range chunks {
-		if err := s.saveChunk(ctx, projectID, chunk, assistantMsg, parentUUID, i, totalChunks, source); err != nil {
+		var err error
+		if embedding, err = s.saveChunk(ctx, sc, chunk, assistantMsg, parentUUID, i, totalChunks, source, embedding); err != nil {
 			return fmt.Errorf("memory.SaveInteraction chunk[%d]: %w", i, err)
 		}
 	}
 	return nil
 }
 
-func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMsg, parentUUID string, chunkIndex, totalChunks int, source string) error {
+// saveChunk stores one chunk of a turn. Without a vector — tryEmbed is false,
+// or the embedding model does not answer — the text is saved all the same,
+// keyword search finds it, and BackfillEmbeddings adds the vector later. It
+// reports whether the embedding model answered.
+func (s *Store) saveChunk(ctx context.Context, sc Scope, userChunk, assistantMsg, parentUUID string, chunkIndex, totalChunks int, source string, tryEmbed bool) (embedded bool, err error) {
+	projectID := sc.WriteProjectID()
 	embedStart := time.Now()
-	embedText := userChunk
-	if assistantMsg != "" {
-		embedText = userChunk + "\n" + assistantMsg
+	var embedding []float32
+	var embedBlob []byte
+	if tryEmbed {
+		if embedding, err = s.embedChecked(ctx, turnEmbedText(userChunk, assistantMsg)); err != nil {
+			logx.Printf("MEMORY: %v — saved without a vector, embedded later", err)
+			embedding = nil
+		} else {
+			embedBlob = floatsToBlob(embedding)
+		}
 	}
-	embedding, err := s.embed(ctx, capForEmbedding(embedText, chunkMaxTokens))
-	if err != nil {
-		return fmt.Errorf("embed: %w", err)
-	}
-	if len(embedding) != s.dim {
-		return fmt.Errorf("embedding dimension %d != expected %d", len(embedding), s.dim)
-	}
+	embedded = embedding != nil
 	embedDur := time.Since(embedStart)
+	ctx, cancel := writeCtx(ctx)
+	defer cancel()
 
 	// Only single-chunk saves are eligible for dedup. A long message split
 	// into multiple chunks (see chunkText) deliberately produces several
@@ -647,11 +706,21 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 	// duplicates of each other would silently drop pieces of a single long
 	// message instead of catching a genuinely repeated short turn.
 	if totalChunks == 1 && source == "conversation" {
-		if dupUUID, err := s.findDuplicateInteraction(ctx, embedding, ProjectScope(projectID)); err != nil {
+		find := func() (string, error) {
+			if embedded {
+				return s.findDuplicateInteraction(ctx, embedding, userChunk, ProjectScope(projectID))
+			}
+			return s.findRepeatByText(ctx, userChunk, assistantMsg, ProjectScope(projectID))
+		}
+		if dupUUID, err := find(); err != nil {
 			logx.Printf("memory: duplicate check failed, saving anyway: %v", err)
 		} else if dupUUID != "" {
-			logx.Printf("MEMORY SAVE SKIPPED: near-duplicate of %s (similarity >= %.2f)", dupUUID, duplicateInteractionSimilarity)
-			return nil
+			// Said again: the memory is as recent as the last time it was said.
+			if err := s.touch(ctx, dupUUID); err != nil {
+				logx.Printf("memory: refreshing %s: %v", dupUUID, err)
+			}
+			logx.Printf("MEMORY SAVE SKIPPED: a repeat of %s", dupUUID)
+			return embedded, nil
 		}
 	}
 
@@ -669,14 +738,12 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 
 	writeStart := time.Now()
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
-		embedBlob := floatsToBlob(embedding)
-
 		res, err := tx.Exec(
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count)
-             VALUES (?, 'user', ?, ?, ?, ?, ?, ?, ?, ?, '', 3, '', ?, 0)`,
-			uuid, content, timestamp, userChunk, storedAssist, embedBlob, chunkIndex, parentUUID, totalChunks, source,
+             VALUES (?, 'user', ?, ?, ?, ?, ?, ?, ?, ?, ?, 3, '', ?, 0)`,
+			uuid, content, timestamp, userChunk, storedAssist, embedBlob, chunkIndex, parentUUID, totalChunks, sc.chatID, source,
 		)
 		if err != nil {
 			return fmt.Errorf("insert memory: %w", err)
@@ -690,26 +757,7 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 			return fmt.Errorf("attach project: %w", err)
 		}
 
-		if s.useVec {
-			vecJSON, _ := json.Marshal(embedding)
-			if _, err := tx.Exec(
-				"INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)",
-				rowID, string(vecJSON),
-			); err != nil {
-				return fmt.Errorf("insert vector: %w", err)
-			}
-		}
-
-		if s.useFTS {
-			if _, err := tx.Exec(
-				"INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, ?)",
-				rowID, content, userChunk, storedAssist,
-			); err != nil {
-				return fmt.Errorf("insert fts: %w", err)
-			}
-		}
-
-		return nil
+		return s.indexRow(tx, rowID, content, userChunk, storedAssist, embedding)
 	})
 	writeDur := time.Since(writeStart)
 
@@ -724,17 +772,33 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 		totalChunks,
 	)
 
-	return err
+	return embedded, err
+}
+
+// touch gives a row the current time.
+func (s *Store) touch(ctx context.Context, uuid string) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE memories SET timestamp = ? WHERE uuid = ?", time.Now().UTC().Format(time.RFC3339), uuid)
+		return err
+	})
+}
+
+// sameWords reports whether two texts say the same thing word for word;
+// only case, spacing and punctuation may differ.
+func sameWords(a, b string) bool {
+	return slices.Equal(memcmd.Words(a), memcmd.Words(b))
 }
 
 // findDuplicateInteraction looks for an existing conversation-sourced memory
-// whose embedding is a near-duplicate of embedding (see
-// duplicateInteractionSimilarity), returning its UUID if found. Pinned/
+// that is a repeat of this turn — a near-identical embedding (see
+// duplicateInteractionSimilarity) and the same words from the user —
+// returning its UUID if found. A turn that differs in one word is a new
+// statement, possibly the correction of the old one, and must be kept. Pinned/
 // explicit facts (source == "explicit", written by SaveExplicit) are never
 // treated as a duplicate target here — SaveExplicit has its own insert path
 // entirely and is never skipped or merged by this check, only ordinary chat
 // turns saved via SaveInteraction are.
-func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float32, sc Scope) (string, error) {
+func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float32, userMsg string, sc Scope) (string, error) {
 	// A repeated question is only a duplicate inside its own pool: the same
 	// words asked in another project (or in a general chat) must still be kept.
 	searchFn := s.goSearch
@@ -746,7 +810,7 @@ func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float3
 		return "", err
 	}
 	for _, c := range candidates {
-		if c.Source == "conversation" {
+		if c.Source == "conversation" && sameWords(c.UserMsg, userMsg) {
 			return c.ID, nil
 		}
 	}
@@ -765,17 +829,44 @@ func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float3
 // supplement silently contributes zero candidates to the hybrid RRF merge.
 // OR makes each word an independent candidate match instead, which is what a
 // keyword-recall pass over a multi-topic question needs.
+//
+// Longer words also match by their beginning (ftsStem), because Turkish writes
+// "my cat's" as one word: "kedimin" must find what was said about "kedim".
 func escapeFTSQuery(q string) string {
 	words := strings.Fields(q)
 	if len(words) == 0 {
 		return q
 	}
-	parts := make([]string, len(words))
-	for i, w := range words {
-		w = strings.ReplaceAll(w, `"`, `""`)
-		parts[i] = `"` + w + `"`
+	parts := make([]string, 0, len(words))
+	for _, w := range words {
+		parts = append(parts, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+		if stem := ftsStem(w); stem != "" {
+			parts = append(parts, `"`+stem+`"*`)
+		}
 	}
 	return strings.Join(parts, " OR ")
+}
+
+// ftsStem is the part of a word that stays when its ending changes: all but
+// the last two letters, at least four and at most six. "" for words of fewer
+// than five letters and for anything that is not a plain word.
+func ftsStem(w string) string {
+	letters := []rune(strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+	if len(letters) < 5 {
+		return ""
+	}
+	for _, r := range letters {
+		if !unicode.IsLetter(r) {
+			return ""
+		}
+	}
+	n := min(max(len(letters)-2, 4), 6)
+	for i := 4; i < n; i++ {
+		if letters[i] == 'ğ' || letters[i] == 'Ğ' {
+			n = i // "köpeğimin" and "köpek" only share "köpe"
+		}
+	}
+	return string(letters[:n])
 }
 
 func (s *Store) ftsSearch(ctx context.Context, query string, topK int, sc Scope) ([]MemoryResult, error) {
@@ -1269,8 +1360,11 @@ func (s *Store) vecSearch(ctx context.Context, queryEmbedding []float32, topK in
 			continue
 		}
 
-		sim := float32(1.0 - math.Max(0, math.Min(distance, 2))/2)
-		if sim < minSimilarity {
+		// vec0's cosine distance is 1 - cosine. Return the plain cosine, the
+		// scale goSearch uses: a threshold must mean the same whichever of
+		// the two ran.
+		sim := float32(1.0 - math.Max(0, math.Min(distance, 2)))
+		if minSimilarity > 0 && sim < minSimilarity {
 			continue
 		}
 
@@ -1363,7 +1457,7 @@ func (s *Store) goSearch(ctx context.Context, queryEmbedding []float32, topK int
 		}
 
 		sim := cosineSimilarityFast(queryEmbedding, queryNorm, vec, vectorNorm(vec))
-		if sim < minSimilarity {
+		if minSimilarity > 0 && sim < minSimilarity {
 			continue
 		}
 
@@ -1421,212 +1515,206 @@ func (s *Store) goSearch(ctx context.Context, queryEmbedding []float32, topK int
 	return results, nil
 }
 
-// pinnedFactsLimit bounds how many explicit facts GetPinnedFacts returns.
-// Pinned facts are injected into every system prompt in full, unconditionally
-// — unlike RAG results they are never trimmed by relevance — so this cap is
-// what keeps prompt size bounded as the set grows over weeks of use.
-//
-// Raised from 50 to 75 (2026-07-21): the general consolidation pass
-// (FindMergeCandidates) deliberately excludes source='explicit' rows (see its
-// doc comment — merging two pinned facts together used to silently un-pin the
-// result), so contrary to what this comment previously claimed, nothing was
-// actually shrinking the pinned set over time; the cap was a bare
-// most-recent-75-win truncation with no size-limiting mechanism behind it at
-// all. FindPinnedMergeCandidates/runPinnedConsolidation (below) now cover
-// that gap directly, so the higher cap has some real backing — but the two
-// changes both help independently: the higher number buys more headroom even
-// with duplicates, and dedup slows how fast that headroom fills.
-//
-// BuildSystemPrompt (internal/identity) separately caps the *entire* memory
-// block (pinned + RAG results combined) at ~16K tokens regardless of this
-// constant, so raising it cannot blow past the model's actual context window
-// on its own — worst case, more of that existing budget goes to pinned facts
-// and less to RAG results, since pinned facts are prepended first.
+// pinnedFactsLimit bounds the pinned facts of one prompt when the caller sets
+// no limit of its own (config.Memory.PinnedFactsPerTurn does), and how many
+// facts the duplicate passes look at. It is never a limit on which facts can
+// be found: ranking always sees all of them.
 const pinnedFactsLimit = 75
 
-// GetPinnedFacts returns explicit (importance=5, source="explicit") memories,
-// most recent first. Callers are expected to inject the full result into
-// every system prompt unconditionally, bypassing RetrieveContext's RAG
-// ranking entirely — a core personal fact must not depend on winning a
-// similarity contest against routine conversational noise (see AGENTS.md's
-// Known Pitfalls, Memory / Vector Store section, 2026-07-15 entries, for the
-// bug class this exists to sidestep).
+// pinnedCoreShare: at most one in this many facts of a prompt is there only
+// because it is recent, the rest because it fits what was asked.
+const pinnedCoreShare = 3
+
+// GetPinnedFacts returns every explicit (importance=5, source="explicit")
+// memory, most recent first: the whole of what Memo knows, for screens and
+// duplicate checks. A prompt gets GetPinnedFactsRanked's selection.
 func (s *Store) GetPinnedFacts(ctx context.Context, sc Scope) ([]MemoryResult, error) {
+	facts, err := s.pinnedRows(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
+	var out []MemoryResult
+	for _, f := range facts {
+		f.r.Similarity = 1.0
+		out = append(out, f.r)
+	}
+	return out, nil
+}
+
+type pinnedRow struct {
+	r   MemoryResult
+	vec []float32
+}
+
+func (s *Store) pinnedRows(ctx context.Context, sc Scope) ([]pinnedRow, error) {
 	if s.scopeUnavailable(sc) {
 		return nil, nil
 	}
 	scopeSQL, scopeArgs := s.scopeClause(sc, "project_id")
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT uuid, content, timestamp, user_msg, assist_msg,
-		       importance, source, tags, session_id, retrieve_count
+		       importance, source, tags, session_id, retrieve_count, `+s.projectCol()+`, embedding
 		FROM memories
 		WHERE source = 'explicit' AND importance = 5 AND pending_deletion = 0`+scopeSQL+`
-		ORDER BY timestamp DESC
-		LIMIT ?
-	`, append(scopeArgs, pinnedFactsLimit)...)
+		ORDER BY timestamp DESC, id DESC`, scopeArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("memory.GetPinnedFacts: %w", err)
+		return nil, fmt.Errorf("memory.pinnedRows: %w", err)
 	}
 	defer rows.Close()
-
-	var out []MemoryResult
+	var out []pinnedRow
 	for rows.Next() {
-		var r MemoryResult
-		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.UserMsg, &r.AssistMsg,
-			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount); err != nil {
+		var f pinnedRow
+		var blob []byte
+		if err := rows.Scan(&f.r.ID, &f.r.Content, &f.r.Timestamp, &f.r.UserMsg, &f.r.AssistMsg,
+			&f.r.Importance, &f.r.Source, &f.r.Tags, &f.r.SessionID, &f.r.RetrieveCount, &f.r.ProjectID, &blob); err != nil {
 			continue
 		}
-		r.MatchType = "pinned"
-		r.Similarity = 1.0
-		out = append(out, r)
+		f.r.MatchType = "pinned"
+		f.vec = blobToFloats(blob)
+		out = append(out, f)
 	}
 	return out, rows.Err()
 }
 
-// GetPinnedFactsRanked returns at most `limit` pinned facts, chosen by
-// relevance to `query` rather than dumping the whole set. Pinned facts were
-// injected into every prompt unconditionally (up to pinnedFactsLimit=75,
-// most-recent-first, no query involved) — the single biggest reason
-// retrieval returned a near-identical large set every turn regardless of
-// what was asked. This scores each candidate by cosine similarity to the
-// query embedding, always keeps a small most-recent core (so a fact the
-// user just pinned still surfaces on an unrelated next turn), and returns
-// the union, score-sorted, capped at `limit`, with near-duplicate facts
-// collapsed. Similarity on each result is the real cosine, not a hardcoded
-// 1.0, so the formatted prompt shows an honest relevance figure.
+// GetPinnedFactsRanked returns at most `limit` pinned facts, the ones that fit
+// `query` best out of all of them: by meaning (cosine to the query), helped by
+// the words they share with it, because an exact name must win even when the
+// embedding model is weak in the person's language. A few of the most recent
+// ones are always there, so that a fact just pinned still counts on an
+// unrelated next turn. Near-duplicates are collapsed. Similarity is the plain
+// cosine, or the share of matching words where there is no vector.
 //
-// limit <= 0 falls back to GetPinnedFacts (whole set). An embedding failure
-// falls back to most-recent-`limit` — pinned facts are important enough
-// that "recent ones" beats "none".
+// limit <= 0 means pinnedFactsLimit. When the query cannot be embedded, words
+// alone decide.
 func (s *Store) GetPinnedFactsRanked(ctx context.Context, sc Scope, query string, limit int) ([]MemoryResult, error) {
+	return s.rankPinned(ctx, sc, query, limit, true)
+}
+
+// GetPinnedFactsByWords is GetPinnedFactsRanked without the embedding model,
+// for a caller that already knows it does not answer.
+func (s *Store) GetPinnedFactsByWords(ctx context.Context, sc Scope, query string, limit int) ([]MemoryResult, error) {
+	return s.rankPinned(ctx, sc, query, limit, false)
+}
+
+func (s *Store) rankPinned(ctx context.Context, sc Scope, query string, limit int, useEmbedding bool) ([]MemoryResult, error) {
 	if limit <= 0 {
-		return s.GetPinnedFacts(ctx, sc)
+		limit = pinnedFactsLimit
 	}
-	if s.scopeUnavailable(sc) {
-		return nil, nil
-	}
-
-	scopeSQL, scopeArgs := s.scopeClause(sc, "project_id")
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT uuid, content, timestamp, user_msg, assist_msg,
-		       importance, source, tags, session_id, retrieve_count, embedding
-		FROM memories
-		WHERE source = 'explicit' AND importance = 5 AND pending_deletion = 0`+scopeSQL+`
-		ORDER BY timestamp DESC
-		LIMIT ?
-	`, append(scopeArgs, pinnedFactsLimit)...)
-	if err != nil {
-		return nil, fmt.Errorf("memory.GetPinnedFactsRanked: %w", err)
-	}
-	defer rows.Close()
-
-	type cand struct {
-		r   MemoryResult
-		vec []float32
-	}
-	var cands []cand
-	for rows.Next() {
-		var r MemoryResult
-		var blob []byte
-		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.UserMsg, &r.AssistMsg,
-			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount, &blob); err != nil {
-			continue
-		}
-		r.MatchType = "pinned"
-		cands = append(cands, cand{r: r, vec: blobToFloats(blob)})
-	}
-	if err := rows.Err(); err != nil {
+	facts, err := s.pinnedRows(ctx, sc)
+	if err != nil || len(facts) == 0 {
 		return nil, err
-	}
-	if len(cands) == 0 {
-		return nil, nil
-	}
-
-	// cands is already most-recent-first from the ORDER BY.
-	coreN := 3
-	if coreN > limit {
-		coreN = limit
-	}
-	// Clamp to what we actually have — otherwise a user with only 1-2 pinned
-	// facts indexes past cands below (the `len(cands) == 0` guard above only
-	// covers the empty case). The embErr fallback path is already bounded
-	// this way.
-	if coreN > len(cands) {
-		coreN = len(cands)
 	}
 
 	var queryEmb []float32
-	var embErr error
-	// An empty query requests the recent-facts fallback directly. The caller
-	// already knows embeddings are down; don't wait for the same outage twice.
-	if strings.TrimSpace(query) != "" {
-		queryEmb, embErr = s.embed(ctx, capForEmbedding(query, chunkMaxTokens))
-	}
-	if embErr != nil || len(queryEmb) != s.dim {
-		logx.Printf("MEMORY: GetPinnedFactsRanked embed failed (%v), falling back to most-recent-%d", embErr, limit)
-		out := make([]MemoryResult, 0, limit)
-		for i := 0; i < len(cands) && i < limit; i++ {
-			c := cands[i].r
-			c.Similarity = 1.0
-			out = append(out, c)
+	if useEmbedding && strings.TrimSpace(query) != "" {
+		if queryEmb, err = s.embedChecked(ctx, query); err != nil {
+			logx.Printf("MEMORY: ranking pinned facts by words: %v", err)
+			queryEmb = nil
 		}
-		return out, nil
 	}
 	qNorm := vectorNorm(queryEmb)
-	for i := range cands {
-		if len(cands[i].vec) == s.dim {
-			cands[i].r.Similarity = cosineSimilarityFast(queryEmb, qNorm, cands[i].vec, vectorNorm(cands[i].vec))
-		} else {
-			cands[i].r.Similarity = 0
+	texts := make([]string, len(facts))
+	for i := range facts {
+		texts[i] = facts[i].r.Content
+	}
+	words := wordMatch(query, texts)
+
+	type scored struct {
+		r     MemoryResult
+		score float32
+	}
+	ranked := make([]scored, len(facts))
+	for i, f := range facts {
+		f.r.Similarity = words[i]
+		score := words[i]
+		if len(queryEmb) > 0 && len(f.vec) == len(queryEmb) {
+			f.r.Similarity = cosineSimilarityFast(queryEmb, qNorm, f.vec, vectorNorm(f.vec))
+			score = f.r.Similarity + words[i]/2
 		}
+		ranked[i] = scored{f.r, score}
 	}
 
-	picked := make([]MemoryResult, 0, limit)
+	picked := make([]scored, 0, min(limit, len(ranked)))
 	inPicked := make(map[string]struct{}, limit)
-	add := func(m MemoryResult) bool {
-		if len(picked) >= limit {
-			return false
-		}
-		if _, dup := inPicked[m.ID]; dup {
-			return true
+	add := func(m scored) {
+		if _, dup := inPicked[m.r.ID]; dup {
+			return
 		}
 		for _, p := range picked {
-			if NearDuplicateContent(p.Content, m.Content) {
-				return true // collapse near-identical pinned facts
+			if NearDuplicateContent(p.r.Content, m.r.Content) {
+				return // collapse near-identical pinned facts
 			}
 		}
 		picked = append(picked, m)
-		inPicked[m.ID] = struct{}{}
-		return true
+		inPicked[m.r.ID] = struct{}{}
 	}
 
-	// Always-on recent core first, then fill by score.
-	for i := 0; i < coreN; i++ {
-		add(cands[i].r)
-	}
-	byScore := make([]MemoryResult, len(cands))
-	for i := range cands {
-		byScore[i] = cands[i].r
-	}
-	sort.Slice(byScore, func(i, j int) bool {
-		if byScore[i].Similarity != byScore[j].Similarity {
-			return byScore[i].Similarity > byScore[j].Similarity
-		}
-		return byScore[i].ID < byScore[j].ID
-	})
-	for _, m := range byScore {
-		if !add(m) {
+	// ranked is still most recent first. In a plain chat the recent ones come
+	// from the general pool: a project's newest notes are not news there.
+	core := min(3, limit/pinnedCoreShare)
+	for _, m := range ranked {
+		if core == 0 {
 			break
 		}
+		if sc.all && m.r.ProjectID != "" {
+			continue
+		}
+		add(m)
+		core--
+	}
+	// Equal scores (nothing matched at all) stay in order of recency.
+	byScore := slices.Clone(ranked)
+	sort.SliceStable(byScore, func(i, j int) bool { return byScore[i].score > byScore[j].score })
+	for _, m := range byScore {
+		if len(picked) >= limit {
+			break
+		}
+		add(m)
 	}
 
-	sort.Slice(picked, func(i, j int) bool {
-		if picked[i].Similarity != picked[j].Similarity {
-			return picked[i].Similarity > picked[j].Similarity
+	sort.SliceStable(picked, func(i, j int) bool { return picked[i].score > picked[j].score })
+	out := make([]MemoryResult, len(picked))
+	for i, p := range picked {
+		out[i] = p.r
+	}
+	return out, nil
+}
+
+// wordMatch says how well each text fits query by the words they share, 0 to
+// 1. Endings do not matter (memcmd.SameWord), and a word that many of the
+// texts have ("user", "the") counts for little.
+func wordMatch(query string, texts []string) []float32 {
+	out := make([]float32, len(texts))
+	need := memcmd.Words(query)
+	slices.Sort(need)
+	need = slices.Compact(need)
+	if len(need) > 64 {
+		need = need[:64] // a pasted page; its meaning is what the vector is for
+	}
+	have := make([][]string, len(texts))
+	for i, t := range texts {
+		have[i] = memcmd.Words(t)
+	}
+	total := 0.0
+	for _, w := range need {
+		var hits []int
+		for i := range have {
+			if slices.ContainsFunc(have[i], func(x string) bool { return memcmd.SameWord(w, x) }) {
+				hits = append(hits, i)
+			}
 		}
-		return picked[i].ID < picked[j].ID
-	})
-	return picked, nil
+		weight := math.Log(1 + float64(len(texts))/float64(max(len(hits), 1)))
+		total += weight
+		for _, i := range hits {
+			out[i] += float32(weight)
+		}
+	}
+	if total > 0 {
+		for i := range out {
+			out[i] /= float32(total)
+		}
+	}
+	return out
 }
 
 // NearDuplicateContent reports whether two memory contents are near-identical
@@ -1759,8 +1847,12 @@ func (s *Store) incrementRetrieveCounts(ids []string) {
 func (s *Store) DebugSearch(ctx context.Context, query string, topK int) []MemoryResult {
 	results, err := s.RetrieveContext(ctx, AllProjects, query, topK, 0)
 	if err != nil {
-		logx.Printf("DEBUG SEARCH ERROR: %v", err)
-		return nil
+		logx.Printf("DEBUG SEARCH: %v — searching by words", err)
+		results, err = s.RetrieveLexicalContext(ctx, AllProjects, query, topK)
+		if err != nil {
+			logx.Printf("DEBUG SEARCH ERROR: %v", err)
+			return nil
+		}
 	}
 	return results
 }
@@ -1770,13 +1862,15 @@ func (s *Store) Count() int {
 	defer cancel()
 
 	var count int
-	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM memories").Scan(&count)
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM memories WHERE pending_deletion = 0").Scan(&count)
 	if err != nil {
 		return 0
 	}
 	return count
 }
 
+// ClearAll removes every memory for good, recently deleted ones included —
+// the only delete that cannot be undone.
 func (s *Store) ClearAll() error {
 	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		if s.useVec {
@@ -1801,7 +1895,7 @@ func (s *Store) ListGobFiles() []MemoryFileInfo {
 	defer cancel()
 
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT uuid, timestamp, LENGTH(user_msg) + LENGTH(assist_msg) FROM memories ORDER BY id DESC LIMIT 100",
+		"SELECT uuid, timestamp, LENGTH(user_msg) + LENGTH(assist_msg) FROM memories WHERE pending_deletion = 0 ORDER BY id DESC LIMIT 100",
 	)
 	if err != nil {
 		return nil
@@ -1825,29 +1919,16 @@ func (s *Store) ListGobFiles() []MemoryFileInfo {
 	return files
 }
 
+// DeleteGobFile soft-deletes one row by uuid.
 func (s *Store) DeleteGobFile(relPath string) error {
-	return s.db.Write(context.Background(), func(tx *sql.Tx) error {
-		var id int64
-		err := tx.QueryRow("SELECT id FROM memories WHERE uuid = ?", relPath).Scan(&id)
-		if err != nil {
-			return fmt.Errorf("memory not found: %s", relPath)
-		}
-
-		if s.useVec {
-			if _, err := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", id); err != nil {
-				return err
-			}
-		}
-		if s.useFTS {
-			if _, err := tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", id); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", id); err != nil {
-			return err
-		}
-		return nil
-	})
+	n, err := s.retireByUUIDs(context.Background(), []string{relPath}, retirement{reason: ReasonUser, changeID: deleteChangeID()})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("memory not found: %s", relPath)
+	}
+	return nil
 }
 
 func (s *Store) Stats() models.MemoryStats {
@@ -1866,16 +1947,17 @@ func (s *Store) Stats() models.MemoryStats {
 	// produce per-row (there are simply no rows to sum), which used to
 	// fail this Scan outright ("converting NULL to int is unsupported")
 	// on a fresh install before any memory is ever saved.
-	var total, explicit, thisWeek, pending, pinnedChars int
+	var total, explicit, thisWeek, pending, pinnedChars, unembedded int
 	scanErr := s.db.QueryRowContext(ctx, `
 		SELECT
 			COALESCE(SUM(CASE WHEN pending_deletion = 0 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND source = 'explicit' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND julianday('now') - julianday(timestamp) <= 7 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN pending_deletion = 1 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND source = 'explicit' THEN LENGTH(content) ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND source = 'explicit' THEN LENGTH(content) ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN pending_deletion = 0 AND (embedding IS NULL OR LENGTH(embedding) = 0) THEN 1 ELSE 0 END), 0)
 		FROM memories
-	`).Scan(&total, &explicit, &thisWeek, &pending, &pinnedChars)
+	`).Scan(&total, &explicit, &thisWeek, &pending, &pinnedChars, &unembedded)
 	if scanErr != nil {
 		logx.Printf("MEMORY: stats count query: %v", scanErr)
 	}
@@ -1883,7 +1965,8 @@ func (s *Store) Stats() models.MemoryStats {
 	stats.ExplicitCount = explicit
 	stats.AddedThisWeek = thisWeek
 	stats.PendingDeletion = pending
-	stats.VecCount = stats.Count
+	stats.VecCount = total - unembedded
+	stats.Unembedded = unembedded
 	// Same len/3 heuristic as truncate.EstimateTokens (applied here to a
 	// SQL-computed character sum rather than a Go string, to avoid pulling
 	// every pinned row's content into memory just to measure it).
@@ -2096,7 +2179,7 @@ func FormatMemoriesForPrompt(memories []MemoryResult) string {
 	}
 	var sb strings.Builder
 	sb.WriteString("\n--- RELEVANT MEMORIES ---\n")
-	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess.\n")
+	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess. If two memories contradict each other, the one with the later recorded_at is current.\n")
 	for i, m := range memories {
 		age := formatMemoryAge(m.Timestamp)
 		imp := importanceLabel(m.Importance)
@@ -2129,7 +2212,7 @@ func FormatMemoriesUserOnly(memories []MemoryResult) string {
 	}
 	var sb strings.Builder
 	sb.WriteString("\n--- RELEVANT MEMORIES ---\n")
-	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess.\n")
+	sb.WriteString("Relative days (tomorrow/yesterday/yarın/dün) refer to the source date, not today's clock. For mail use its Date/sent_at, not recorded_at (ingestion). Prefer current calendar event dates; if the source date is unknown, do not guess. If two memories contradict each other, the one with the later recorded_at is current.\n")
 	for i, m := range memories {
 		age := formatMemoryAge(m.Timestamp)
 		imp := importanceLabel(m.Importance)
@@ -2164,39 +2247,81 @@ func FormatMemoriesUserOnly(memories []MemoryResult) string {
 	return sb.String()
 }
 
+// SaveExplicit saves content as a pinned fact.
 func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string) error {
+	_, _, err := s.saveExplicit(ctx, sc, content, tags, "", false)
+	return err
+}
+
+// ReplacePinned saves content as a pinned fact that takes the place of the
+// one with oldUUID: the new one is saved in the same pool and the old one is
+// marked replaced in the same step, still visible and restorable under
+// "Recently deleted". byPerson says a person asked for exactly this; without
+// it a fact the person wrote or edited is never replaced — the new one is
+// then saved next to it. replaced reports which of the two happened. Empty
+// tags keep the old fact's.
+func (s *Store) ReplacePinned(ctx context.Context, sc Scope, oldUUID, content, tags string, byPerson bool) (replaced bool, err error) {
+	_, replaced, err = s.saveExplicit(ctx, sc, content, tags, oldUUID, byPerson)
+	return replaced, err
+}
+
+// LearnFact pins a fact Memo picked up itself, in the place of oldUUID when
+// that is a fact Memo wrote too (see ReplacePinned; "" replaces nothing). It
+// returns the new fact's uuid, with which UndoLearned takes it back.
+func (s *Store) LearnFact(ctx context.Context, sc Scope, content, oldUUID string) (uuid string, replaced bool, err error) {
+	return s.saveExplicit(ctx, sc, content, TagLearned, oldUUID, false)
+}
+
+func (s *Store) saveExplicit(ctx context.Context, sc Scope, content, tags, oldUUID string, byPerson bool) (uuid string, replaced bool, err error) {
 	if s.scopeUnavailable(sc) {
-		return fmt.Errorf("memory.SaveExplicit: project memory is unavailable")
+		return "", false, fmt.Errorf("memory.SaveExplicit: project memory is unavailable")
 	}
 	projectID := sc.WriteProjectID()
 	timestamp := time.Now().UTC().Format(time.RFC3339)
-	uuid := fmt.Sprintf("explicit_%d", time.Now().UnixNano())
+	uuid = fmt.Sprintf("explicit_%d", time.Now().UnixNano())
 
 	// Without an embedding the fact is still saved — the same choice
 	// saveMergedAs makes. An explicit memory is a pinned fact, and pinned
-	// facts reach every turn through GetPinnedFactsRanked, which already
-	// falls back to recency when it can't embed; keyword (FTS) search finds
+	// facts reach a turn through GetPinnedFactsRanked, which goes by the
+	// words when it can't embed; keyword (FTS) search finds
 	// it too. Refusing the save instead (what this did) meant a user with
 	// only cloud providers and no local embedding model could not save a
 	// single "remember this" — the request failed with a raw
 	// "connection refused" to a local server they never set up (found live).
 	var embedding []float32
 	var embedBlob []byte
-	if emb, err := s.embed(ctx, content); err != nil {
-		logx.Printf("MEMORY: SaveExplicit embed failed (uuid=%s): %v — saved without a vector (pinned-fact recency and keyword search still find it)", uuid, err)
-	} else if len(emb) != s.dim {
-		logx.Printf("MEMORY: SaveExplicit embed dimension mismatch (uuid=%s): got %d, want %d — saved without a vector", uuid, len(emb), s.dim)
+	if emb, err := s.embedChecked(ctx, content); err != nil {
+		logx.Printf("MEMORY: SaveExplicit (uuid=%s): %v — saved without a vector (word and keyword search still find it)", uuid, err)
 	} else {
 		embedding = emb
 		embedBlob = floatsToBlob(emb)
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
+	ctx, cancel := writeCtx(ctx)
+	defer cancel()
+	took := false // the old fact's place
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		took = false
+		var oldID int64
+		tags := tags
+		if oldUUID != "" {
+			var oldTags string
+			var edited bool
+			err := tx.QueryRow(`SELECT id, tags, user_edited FROM memories
+				WHERE uuid = ? AND source = 'explicit' AND pending_deletion = 0`, oldUUID).Scan(&oldID, &oldTags, &edited)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("read the replaced fact: %w", err)
+			}
+			took = err == nil && (byPerson || machineMade(oldTags, edited))
+			if took && tags == "" {
+				tags = oldTags
+			}
+		}
 		res, err := tx.Exec(
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count)
-			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, ?, 'explicit', 0)`,
-			uuid, content, timestamp, content, embedBlob, uuid, tags,
+			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, ?, 5, ?, 'explicit', 0)`,
+			uuid, content, timestamp, content, embedBlob, uuid, sc.chatID, tags,
 		)
 		if err != nil {
 			return fmt.Errorf("insert explicit memory: %w", err)
@@ -2219,120 +2344,49 @@ func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string
 				return fmt.Errorf("insert fts: %w", err)
 			}
 		}
-		return nil
-	})
-}
-
-func (s *Store) DeleteByContent(ctx context.Context, pattern string) (int, error) {
-	type entry struct{ id int64 }
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT id FROM memories WHERE content LIKE ? OR user_msg LIKE ?",
-		"%"+pattern+"%", "%"+pattern+"%",
-	)
-	if err != nil {
-		return 0, fmt.Errorf("memory.DeleteByContent: %w", err)
-	}
-	var entries []entry
-	for rows.Next() {
-		var e entry
-		if scanErr := rows.Scan(&e.id); scanErr == nil {
-			entries = append(entries, e)
+		if !took {
+			return nil
 		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if len(entries) == 0 {
-		return 0, nil
-	}
-	deleted := 0
-	writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, e := range entries {
-			if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", e.id); err != nil {
+		if s.hasProjectID {
+			if _, err := tx.Exec("UPDATE memories SET project_id = (SELECT project_id FROM memories WHERE id = ?) WHERE id = ?", oldID, rowID); err != nil {
 				return err
 			}
-			if s.useVec {
-				if _, vecErr := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", e.id); vecErr != nil {
-					logx.Printf("MEMORY: DeleteByContent vec cascade id=%d: %v", e.id, vecErr)
-				}
-			}
-			if s.useFTS {
-				if _, ftsErr := tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", e.id); ftsErr != nil {
-					logx.Printf("MEMORY: DeleteByContent fts cascade id=%d: %v", e.id, ftsErr)
-				}
-			}
-			deleted++
 		}
-		return nil
+		if sc.chatID == "" {
+			if err := inheritChat(tx, rowID, []int64{oldID}); err != nil {
+				return err
+			}
+		}
+		if byPerson {
+			if _, err := tx.Exec("UPDATE memories SET user_edited = 1 WHERE id = ?", rowID); err != nil {
+				return err
+			}
+		}
+		_, err = s.retireRows(tx, []int64{oldID}, retirement{reason: ReasonReplaced, replacedBy: uuid, changeID: "replace_" + uuid})
+		return err
 	})
-	return deleted, writeErr
+	if err != nil {
+		return "", false, err
+	}
+	return uuid, took, nil
 }
 
-// DeleteByUUIDs hard-deletes exactly the rows named by uuids — the
+// DeleteByUUIDs deletes exactly the rows named by uuids — the
 // Settings > Memory tab's checkbox-based deletion, for both pinned facts
 // and plain conversation history. Deliberately exact-match on the unique
-// `uuid` column (see initSchema) rather than DeleteByContent's LIKE
-// %pattern% matching: a substring pattern can match rows the caller never
-// selected (a fact whose wording happens to contain another fact's text),
-// silently deleting more than intended. The Settings UI always has the
-// exact uuid of every row it displays, so there is no reason to accept
-// anything looser here — this is the safe primitive that UI is built on.
+// `uuid` column (see initSchema): a text pattern can match rows the caller
+// never selected (a fact whose wording happens to contain another fact's
+// text). The Settings UI always has the exact uuid of every row it displays,
+// so there is no reason to accept anything looser here.
 // Unknown/already-gone uuids are silently skipped (not an error), so a
 // stale selection from a since-refreshed list can't fail the whole batch.
+// The rows can be restored for DeletedKeepDays (lifecycle.go).
 func (s *Store) DeleteByUUIDs(ctx context.Context, uuids []string) (int, error) {
-	if len(uuids) == 0 {
-		return 0, nil
-	}
-	placeholders := make([]string, len(uuids))
-	args := make([]any, len(uuids))
-	for i, u := range uuids {
-		placeholders[i] = "?"
-		args[i] = u
-	}
-	type entry struct{ id int64 }
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT id FROM memories WHERE uuid IN ("+strings.Join(placeholders, ",")+")",
-		args...,
-	)
+	n, err := s.retireByUUIDs(ctx, uuids, retirement{reason: ReasonUser, changeID: deleteChangeID()})
 	if err != nil {
 		return 0, fmt.Errorf("memory.DeleteByUUIDs: %w", err)
 	}
-	var entries []entry
-	for rows.Next() {
-		var e entry
-		if scanErr := rows.Scan(&e.id); scanErr == nil {
-			entries = append(entries, e)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if len(entries) == 0 {
-		return 0, nil
-	}
-	deleted := 0
-	writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, e := range entries {
-			if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", e.id); err != nil {
-				return err
-			}
-			if s.useVec {
-				if _, vecErr := tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", e.id); vecErr != nil {
-					logx.Printf("MEMORY: DeleteByUUIDs vec cascade id=%d: %v", e.id, vecErr)
-				}
-			}
-			if s.useFTS {
-				if _, ftsErr := tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", e.id); ftsErr != nil {
-					logx.Printf("MEMORY: DeleteByUUIDs fts cascade id=%d: %v", e.id, ftsErr)
-				}
-			}
-			deleted++
-		}
-		return nil
-	})
-	return deleted, writeErr
+	return n, nil
 }
 
 // ListConversationMemories returns a timestamp-descending page of
@@ -2348,7 +2402,7 @@ func (s *Store) ListConversationMemories(ctx context.Context, limit, offset int)
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT uuid, content, timestamp, user_msg, assist_msg,
-		       importance, source, tags, session_id, retrieve_count,
+		       importance, source, tags, session_id, retrieve_count, `+s.projectCol()+`,
 		       COUNT(*) OVER() AS total
 		FROM memories
 		WHERE source != 'explicit' AND pending_deletion = 0
@@ -2365,7 +2419,7 @@ func (s *Store) ListConversationMemories(ctx context.Context, limit, offset int)
 	for rows.Next() {
 		var r MemoryResult
 		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.UserMsg, &r.AssistMsg,
-			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount, &total); err != nil {
+			&r.Importance, &r.Source, &r.Tags, &r.SessionID, &r.RetrieveCount, &r.ProjectID, &total); err != nil {
 			continue
 		}
 		r.MatchType = "conversation"
@@ -2375,11 +2429,10 @@ func (s *Store) ListConversationMemories(ctx context.Context, limit, offset int)
 }
 
 func (s *Store) MarkStaleForDeletion(ctx context.Context) (int, error) {
-	var marked int
+	marked := 0
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.Exec(`
-			UPDATE memories
-			SET pending_deletion = 1
+		rows, err := tx.Query(`
+			SELECT id FROM memories
 			WHERE pending_deletion = 0
 			  AND source != 'explicit'
 			  AND importance <= 2
@@ -2389,50 +2442,23 @@ func (s *Store) MarkStaleForDeletion(ctx context.Context) (int, error) {
 		if err != nil {
 			return err
 		}
-		n, _ := res.RowsAffected()
-		marked = int(n)
-		return nil
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		marked, err = s.retireRows(tx, ids, retirement{reason: ReasonStale})
+		return err
 	})
-	return marked, err
-}
-
-func (s *Store) PurgePendingDeletions(ctx context.Context) (int, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id FROM memories
-		WHERE pending_deletion = 1
-		  AND julianday('now') - julianday(timestamp) > 187
-	`)
 	if err != nil {
 		return 0, err
 	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if scanErr := rows.Scan(&id); scanErr == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	deleted := 0
-	writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, id := range ids {
-			if _, err := tx.Exec("DELETE FROM memories WHERE id = ?", id); err != nil {
-				return err
-			}
-			if s.useVec {
-				_, _ = tx.Exec("DELETE FROM vec_memories WHERE rowid = ?", id)
-			}
-			if s.useFTS {
-				_, _ = tx.Exec("DELETE FROM memories_fts WHERE rowid = ?", id)
-			}
-			deleted++
-		}
-		return nil
-	})
-	return deleted, writeErr
+	return marked, nil
 }
 
 func (s *Store) applyImportanceRules() {
@@ -2489,10 +2515,9 @@ const (
 	// much extra background load runPinnedConsolidation can add per day.
 	pinnedConsolidateMaxPairs = 3
 
-	// dreamThreshold gates runDream: below this many
-	// pinned facts, there's nothing worth compressing yet. Deliberately well
-	// under pinnedFactsLimit (75) so summarization kicks in with headroom to
-	// spare, rather than only once the set is already at its cap.
+	// dreamThreshold gates runDream: below this many facts written by Memo
+	// itself, there is nothing worth tidying yet. Deliberately well under
+	// pinnedFactsLimit (75), the most Dream looks at in one pass.
 	dreamThreshold = 40
 )
 
@@ -2512,27 +2537,28 @@ const (
 // own, separate dedup path that keeps the merge result pinned.
 func (s *Store) FindMergeCandidates(ctx context.Context, limit int) ([]MergeCandidate, error) {
 	return s.findMergeCandidates(ctx, `
-		SELECT id, content, embedding
+		SELECT id, content, embedding, tags, user_edited
 		FROM memories
 		WHERE embedding IS NOT NULL
 		  AND pending_deletion = 0
 		  AND source NOT IN ('merged', 'explicit', 'mail')`+s.generalOnlySQL()+`
 		ORDER BY timestamp DESC
 		LIMIT ?
-	`, consolidateSampleSize, limit)
+	`, consolidateSampleSize, limit, nil)
 }
 
 // FindPinnedMergeCandidates is FindMergeCandidates' counterpart for the
 // pinned-facts pool (source='explicit', importance=5) — the set
 // FindMergeCandidates itself deliberately excludes. Its sample size is
-// pinnedFactsLimit itself rather than consolidateSampleSize: the pinned pool
-// is already capped that small, so scanning all of it is cheap, and there is
-// no reason to look at only a fraction of a set this size. Results must be
+// pinnedFactsLimit rather than consolidateSampleSize: new duplicates are among
+// the most recent facts, and this pass runs every day. Results must be
 // saved via savePinnedMerged, not saveMerged, or the merge would silently
 // un-pin the fact (the exact bug this split was built to keep impossible).
+// Only facts Memo wrote itself are eligible (machineMade): what a person
+// saved, edited or marked as a rule is never merged.
 func (s *Store) FindPinnedMergeCandidates(ctx context.Context, limit int) ([]MergeCandidate, error) {
 	return s.findMergeCandidates(ctx, `
-		SELECT id, content, embedding
+		SELECT id, content, embedding, tags, user_edited
 		FROM memories
 		WHERE embedding IS NOT NULL
 		  AND pending_deletion = 0
@@ -2540,16 +2566,17 @@ func (s *Store) FindPinnedMergeCandidates(ctx context.Context, limit int) ([]Mer
 		  AND importance = 5`+s.generalOnlySQL()+`
 		ORDER BY timestamp DESC
 		LIMIT ?
-	`, pinnedFactsLimit, limit)
+	`, pinnedFactsLimit, limit, machineMade)
 }
 
-// findMergeCandidates runs query (expected to select id, content, embedding
-// and take a single sample-size LIMIT parameter), then pairs up results
+// findMergeCandidates runs query (expected to select id, content, embedding,
+// tags, user_edited and take a single sample-size LIMIT parameter), keeps the
+// rows eligible accepts (nil = all), then pairs up mergeable results
 // whose embeddings have cosine similarity ≥ consolidateSimilarityThreshold,
 // returning up to limit pairs ranked by similarity descending. Shared by
 // FindMergeCandidates and FindPinnedMergeCandidates — the two differ only in
 // which rows are eligible, never in how pairing/ranking works.
-func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSize, limit int) ([]MergeCandidate, error) {
+func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSize, limit int, eligible func(tags string, userEdited bool) bool) ([]MergeCandidate, error) {
 	rows, err := s.db.QueryContext(ctx, query, sampleSize)
 	if err != nil {
 		return nil, err
@@ -2567,7 +2594,12 @@ func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSiz
 	for rows.Next() {
 		var it item
 		var blob []byte
-		if err := rows.Scan(&it.id, &it.content, &blob); err != nil {
+		var tags string
+		var edited bool
+		if err := rows.Scan(&it.id, &it.content, &blob, &tags, &edited); err != nil {
+			continue
+		}
+		if eligible != nil && !eligible(tags, edited) {
 			continue
 		}
 		it.vec = blobToFloats(blob)
@@ -2593,7 +2625,7 @@ func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSiz
 	for i := 0; i < len(items); i++ {
 		for j := i + 1; j < len(items); j++ {
 			sim := cosineSimilarityFast(items[i].vec, items[i].norm, items[j].vec, items[j].norm)
-			if sim >= consolidateSimilarityThreshold {
+			if sim >= consolidateSimilarityThreshold && mergeable(items[i].content, items[j].content) {
 				pairs = append(pairs, pair{i, j, sim})
 			}
 		}
@@ -2625,7 +2657,7 @@ func (s *Store) findMergeCandidates(ctx context.Context, query string, sampleSiz
 // saveMerged inserts the merged content as a new memory (source='merged') and
 // marks the two originals as pending_deletion in a single transaction.
 func (s *Store) saveMerged(ctx context.Context, content string, id1, id2 int64) error {
-	return s.saveMergedAs(ctx, content, id1, id2, "merged", "merged", 4)
+	return s.saveMergedAs(ctx, content, id1, id2, "merged", "merged", "merged", 4)
 }
 
 // savePinnedMerged is saveMerged's counterpart for FindPinnedMergeCandidates'
@@ -2633,15 +2665,14 @@ func (s *Store) saveMerged(ctx context.Context, content string, id1, id2 int64) 
 // still matches GetPinnedFacts' WHERE clause — a merge here must never
 // silently un-pin a fact the way running it through plain saveMerged would.
 func (s *Store) savePinnedMerged(ctx context.Context, content string, id1, id2 int64) error {
-	return s.saveMergedAs(ctx, content, id1, id2, "pinned_merged", "explicit", 5)
+	return s.saveMergedAs(ctx, content, id1, id2, "pinned_merged", "dream", "explicit", 5)
 }
 
 // saveMergedAs is saveMerged/savePinnedMerged's shared implementation —
 // identical insert/embed/link-cleanup logic, differing only in the new row's
-// uuid prefix, source, and importance.
-func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64, uuidPrefix, source string, importance int) error {
+// uuid prefix, tag, source, and importance.
+func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64, uuidPrefix, tag, source string, importance int) error {
 	uuid := fmt.Sprintf("%s_%d", uuidPrefix, time.Now().UnixNano())
-	timestamp := time.Now().UTC().Format(time.RFC3339)
 
 	var embedBlob []byte
 	var embedding []float32
@@ -2655,17 +2686,31 @@ func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64
 	}
 
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		// As recent as the newer of the two: merging is not news. And if one
+		// of them was deleted while the model was thinking, the merged text
+		// must not bring it back.
+		var live int
+		var timestamp string
+		if err := tx.QueryRow("SELECT COUNT(*), COALESCE(MAX(timestamp), '') FROM memories WHERE id IN (?, ?) AND pending_deletion = 0", id1, id2).Scan(&live, &timestamp); err != nil {
+			return err
+		}
+		if live != 2 {
+			return fmt.Errorf("a memory of the pair is gone")
+		}
 		res, err := tx.Exec(
 			`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
 			                      chunk_index, parent_uuid, total_chunks,
 			                      session_id, importance, tags, source, retrieve_count)
 			 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', ?, ?, ?, 0)`,
-			uuid, content, timestamp, content, embedBlob, uuid, importance, source, source,
+			uuid, content, timestamp, content, embedBlob, uuid, importance, tag, source,
 		)
 		if err != nil {
 			return err
 		}
 		rowID, _ := res.LastInsertId()
+		if err := inheritChat(tx, rowID, []int64{id1, id2}); err != nil {
+			return err
+		}
 		if embedding != nil && s.useVec {
 			vecJSON, _ := json.Marshal(embedding)
 			if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
@@ -2680,7 +2725,7 @@ func (s *Store) saveMergedAs(ctx context.Context, content string, id1, id2 int64
 				logx.Printf("MEMORY: saveMergedAs fts insert: %v", err)
 			}
 		}
-		_, err = tx.Exec("UPDATE memories SET pending_deletion = 1 WHERE id IN (?, ?)", id1, id2)
+		_, err = s.retireRows(tx, []int64{id1, id2}, retirement{reason: ReasonMerged, replacedBy: uuid, changeID: "merge_" + uuid})
 		return err
 	})
 }
@@ -2692,210 +2737,10 @@ func (s *Store) runConsolidation(ctx context.Context, fn ConsolidationFunc) {
 // runPinnedConsolidation is runConsolidation's counterpart for the pinned
 // facts pool — dedups near-duplicate pinned facts (e.g. auto-extraction
 // pinning the same durable fact twice, worded differently, on separate
-// occasions) while keeping the merge result pinned, so pinnedFactsLimit's
-// recency cap has fewer near-duplicates competing for its slots over weeks
-// of use. See pinnedFactsLimit's doc comment for the gap this closes.
+// occasions) while keeping the merge result pinned, so near-duplicates do not
+// compete for the few places a prompt has.
 func (s *Store) runPinnedConsolidation(ctx context.Context, fn ConsolidationFunc) {
 	s.runConsolidationWith(ctx, fn, s.FindPinnedMergeCandidates, s.savePinnedMerged, pinnedConsolidateMaxPairs, "pinned consolidation")
-}
-
-// runDream is runPinnedConsolidation's complement, not its
-// replacement: consolidation only ever catches near-duplicate pairs
-// (cosine similarity ≥ 0.92 — the same fact stated twice). It never touches
-// facts that are topically related but not near-duplicates — e.g. "User's
-// dog is named Zeytin", "User has a golden retriever", "User walks Zeytin
-// every morning at 7am", and "User's dog is 3 years old" are four genuinely
-// different facts, so consolidation's pairwise pass leaves all four as
-// separate pinned rows forever, each costing its own slice of every future
-// prompt. This pass instead sends the *entire* current pinned set to fn in
-// one batch and asks it to rewrite the set as a whole, compressing related
-// facts together (four lines above → one: "User has a 3-year-old golden
-// retriever named Zeytin, walks him every morning at 7am") while leaving
-// unrelated facts untouched — the same "periodic full resynthesis" approach
-// ChatGPT's and MemGPT/Letta's memory systems use to keep a bounded
-// footprint instead of a monotonically growing one (see AGENTS.md's Memory
-// / Vector Store notes on GetPinnedFacts for the mem0/Letta research this
-// package's pinned-facts design already drew on once).
-//
-// Fails closed at every step: any error, an empty result, or a result that
-// isn't actually smaller than the input leaves the existing pinned set
-// completely untouched. Compression is a nice-to-have; losing facts is not
-// an acceptable trade for it.
-//
-// runDream (the automatic, scheduled path — see runDreamScheduler) and
-// RunDreamNow (the manual, user-triggered path) share this exact logic via
-// dreamPass, differing only in minCount: the scheduler uses dreamThreshold
-// (40) so the automatic daily check doesn't waste an LLM call on a pinned
-// set that's barely grown; an explicit user request has no such reason to
-// wait, so it only needs enough facts (2) for "compress" to mean anything.
-func (s *Store) runDream(ctx context.Context, fn DreamFunc) {
-	before, after, ran, err := s.dreamPass(ctx, fn, dreamThreshold)
-	if err != nil {
-		logx.Printf("MEMORY: dream: %v", err)
-		return
-	}
-	if ran {
-		logx.Printf("MEMORY: dream: %d facts -> %d facts", before, after)
-	}
-}
-
-// RunDreamNow runs a Dream pass immediately, bypassing the scheduler's
-// dreamThreshold — see runDream's doc comment. Returns the pinned-fact count
-// before/after and whether a pass actually ran (false if Dream is disabled,
-// i.e. SetDreamFunc(nil), or there weren't enough pinned facts to compress).
-func (s *Store) RunDreamNow(ctx context.Context) (before, after int, ran bool, err error) {
-	s.mu.RLock()
-	fn := s.dreamFn
-	s.mu.RUnlock()
-	if fn == nil {
-		return 0, 0, false, fmt.Errorf("dream is disabled")
-	}
-	return s.dreamPass(ctx, fn, 2)
-}
-
-// dreamPass is runDream/RunDreamNow's shared implementation.
-func (s *Store) dreamPass(ctx context.Context, fn DreamFunc, minCount int) (before, after int, ran bool, err error) {
-	ids, contents, err := s.fetchFactsForDream(ctx)
-	if err != nil {
-		return 0, 0, false, fmt.Errorf("scan: %w", err)
-	}
-	before = len(contents)
-	if before < minCount {
-		return before, before, false, nil
-	}
-
-	dreamCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	newFacts, err := fn(dreamCtx, contents)
-	cancel()
-	if err != nil {
-		return before, before, false, fmt.Errorf("LLM: %w", err)
-	}
-
-	var cleaned []string
-	for _, f := range newFacts {
-		f = strings.TrimSpace(f)
-		if f != "" {
-			cleaned = append(cleaned, f)
-		}
-	}
-	if len(cleaned) == 0 {
-		return before, before, false, fmt.Errorf("returned nothing usable, keeping existing %d pinned facts untouched", before)
-	}
-	if len(cleaned) >= len(contents) {
-		return before, before, false, nil
-	}
-
-	if err := s.replaceFactsWithDream(ctx, ids, cleaned); err != nil {
-		return before, before, false, fmt.Errorf("save: %w", err)
-	}
-	return before, len(cleaned), true, nil
-}
-
-// fetchFactsForDream returns every current pinned fact's
-// integer row id (needed to mark it pending_deletion — GetPinnedFacts only
-// exposes the uuid, not the id, since callers that build prompts from it
-// never needed the id) alongside its content, in the same order.
-func (s *Store) fetchFactsForDream(ctx context.Context) ([]int64, []string, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, content FROM memories
-		WHERE source = 'explicit' AND importance = 5 AND pending_deletion = 0`+s.generalOnlySQL()+`
-		ORDER BY timestamp DESC
-		LIMIT ?
-	`, pinnedFactsLimit)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-
-	var ids []int64
-	var contents []string
-	for rows.Next() {
-		var id int64
-		var content string
-		if err := rows.Scan(&id, &content); err != nil {
-			continue
-		}
-		ids = append(ids, id)
-		contents = append(contents, content)
-	}
-	return ids, contents, rows.Err()
-}
-
-// replaceFactsWithDream atomically retires oldIDs (pending_deletion,
-// same as saveMergedAs — never a hard delete, consistent with how every
-// other merge/consolidation path in this file leaves originals recoverable)
-// and inserts newFacts as fresh pinned rows (source='explicit', importance=5,
-// so they still match GetPinnedFacts' WHERE clause exactly like
-// savePinnedMerged's results do). Embeddings are computed before the
-// transaction opens, same reasoning as saveMergedAs: embedding calls out to
-// an external process/HTTP client and must never happen while holding the
-// db write lock.
-func (s *Store) replaceFactsWithDream(ctx context.Context, oldIDs []int64, newFacts []string) error {
-	type newRow struct {
-		uuid    string
-		content string
-		blob    []byte
-		vec     []float32
-	}
-	rows := make([]newRow, len(newFacts))
-	now := time.Now()
-	for i, content := range newFacts {
-		r := newRow{
-			uuid:    fmt.Sprintf("dream_%d_%d", now.UnixNano(), i),
-			content: content,
-		}
-		if emb, err := s.embed(ctx, content); err != nil {
-			logx.Printf("MEMORY: replaceFactsWithDream embed failed (uuid=%s): %v — will be saved without a vector", r.uuid, err)
-		} else if len(emb) != s.dim {
-			logx.Printf("MEMORY: replaceFactsWithDream embed dimension mismatch (uuid=%s): got %d, want %d — will be saved without a vector", r.uuid, len(emb), s.dim)
-		} else {
-			r.vec = emb
-			r.blob = floatsToBlob(emb)
-		}
-		rows[i] = r
-	}
-
-	timestamp := now.UTC().Format(time.RFC3339)
-	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, r := range rows {
-			res, err := tx.Exec(
-				`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
-				                      chunk_index, parent_uuid, total_chunks,
-				                      session_id, importance, tags, source, retrieve_count)
-				 VALUES (?, 'user', ?, ?, ?, '', ?, 0, ?, 1, '', 5, 'explicit', 'explicit', 0)`,
-				r.uuid, r.content, timestamp, r.content, r.blob, r.uuid,
-			)
-			if err != nil {
-				return err
-			}
-			rowID, _ := res.LastInsertId()
-			if r.vec != nil && s.useVec {
-				vecJSON, _ := json.Marshal(r.vec)
-				if _, err := tx.Exec("INSERT INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON)); err != nil {
-					logx.Printf("MEMORY: replaceFactsWithDream vec insert: %v", err)
-				}
-			}
-			if s.useFTS {
-				if _, err := tx.Exec(
-					"INSERT INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, '')",
-					rowID, r.content, r.content,
-				); err != nil {
-					logx.Printf("MEMORY: replaceFactsWithDream fts insert: %v", err)
-				}
-			}
-		}
-		if len(oldIDs) > 0 {
-			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(oldIDs)), ",")
-			args := make([]any, len(oldIDs))
-			for i, id := range oldIDs {
-				args[i] = id
-			}
-			if _, err := tx.Exec("UPDATE memories SET pending_deletion = 1 WHERE id IN ("+placeholders+")", args...); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }
 
 // runConsolidationWith is runConsolidation/runPinnedConsolidation's shared
@@ -2928,7 +2773,8 @@ func (s *Store) runConsolidationWith(
 			continue
 		}
 		merged = strings.TrimSpace(merged)
-		if merged == "" {
+		if !keepsDetail([]string{mergeText(c.Content1), mergeText(c.Content2)}, merged) {
+			logx.Printf("MEMORY: %s: the merged text would lose something, skipped", label)
 			continue
 		}
 		saveCtx, saveCancel := context.WithTimeout(ctx, 15*time.Second)
@@ -3035,6 +2881,9 @@ type ExportMemory struct {
 	Source     string `json:"source"`
 	// ProjectID files the memory under a project; empty = general pool.
 	ProjectID string `json:"project_id,omitempty"`
+	// UserEdited keeps a fact the person changed safe from Memo's own
+	// tidying after an import, too.
+	UserEdited bool `json:"user_edited,omitempty"`
 }
 
 // ExportPayload is the top-level envelope for memory export/import.
@@ -3045,12 +2894,8 @@ type ExportPayload struct {
 }
 
 func (s *Store) Export(ctx context.Context) ([]byte, error) {
-	projCol := "''"
-	if s.hasProjectID {
-		projCol = "project_id"
-	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT uuid, content, timestamp, user_msg, assist_msg, importance, tags, source, `+projCol+`
+		SELECT uuid, content, timestamp, user_msg, assist_msg, importance, tags, source, `+s.projectCol()+`, user_edited
 		FROM memories
 		WHERE pending_deletion = 0
 		ORDER BY timestamp
@@ -3062,7 +2907,7 @@ func (s *Store) Export(ctx context.Context) ([]byte, error) {
 	var memories []ExportMemory
 	for rows.Next() {
 		var m ExportMemory
-		if err := rows.Scan(&m.UUID, &m.Content, &m.Timestamp, &m.UserMsg, &m.AssistMsg, &m.Importance, &m.Tags, &m.Source, &m.ProjectID); err != nil {
+		if err := rows.Scan(&m.UUID, &m.Content, &m.Timestamp, &m.UserMsg, &m.AssistMsg, &m.Importance, &m.Tags, &m.Source, &m.ProjectID, &m.UserEdited); err != nil {
 			continue
 		}
 		memories = append(memories, m)
@@ -3078,75 +2923,112 @@ func (s *Store) Export(ctx context.Context) ([]byte, error) {
 	return json.Marshal(payload)
 }
 
-func (s *Store) Import(ctx context.Context, data []byte) (int, error) {
+// ImportResult says what became of the memories of an imported file.
+type ImportResult struct {
+	Added   int `json:"added"`
+	Skipped int `json:"skipped"` // already here
+	Failed  int `json:"failed"`  // not a usable entry
+}
+
+// ErrNotAnExport: the file to import is not a memory export.
+var ErrNotAnExport = errors.New("this file is not a memory export of Memo")
+
+const importBatch = 200
+
+// Import adds the memories of an Export file. One that is here already is
+// left as it is; one that was deleted lately comes back. The rows go in with
+// their text and keyword index only, so a large file takes seconds and needs
+// no embedding model; the vectors follow in the background.
+func (s *Store) Import(ctx context.Context, data []byte) (ImportResult, error) {
 	var payload ExportPayload
-	if err := json.Unmarshal(data, &payload); err != nil {
-		return 0, fmt.Errorf("memory.Import: parse: %w", err)
+	if err := json.Unmarshal(data, &payload); err != nil || payload.Version == 0 {
+		return ImportResult{}, ErrNotAnExport
 	}
-	imported := 0
-	for _, m := range payload.Memories {
-		embedding, err := s.embed(ctx, m.Content)
-		if err != nil || len(embedding) != s.dim {
-			logx.Printf("MEMORY: import embed failed for %s, inserting without vector: %v", m.UUID, err)
-			embedding = nil
-		}
-		imp := m.Importance
-		if imp < 1 || imp > 5 {
-			imp = 3
-		}
-		src := m.Source
-		if src == "" {
-			src = "conversation"
-		}
-		var embedBlob []byte
-		if embedding != nil {
-			embedBlob = floatsToBlob(embedding)
-		}
-		writeErr := s.db.Write(ctx, func(tx *sql.Tx) error {
-			// INSERT OR IGNORE handles the UUID-already-exists case atomically,
-			// eliminating the race between a prior SELECT and this INSERT.
-			res, err := tx.Exec(
-				`INSERT OR IGNORE INTO memories(uuid, role, content, timestamp, user_msg, assist_msg, embedding,
-				                      chunk_index, parent_uuid, total_chunks,
-				                      session_id, importance, tags, source, retrieve_count, pending_deletion)
-				 VALUES (?, 'user', ?, ?, ?, ?, ?, 0, ?, 1, '', ?, ?, ?, 0, 0)`,
-				m.UUID, m.Content, m.Timestamp, m.UserMsg, m.AssistMsg, embedBlob, m.UUID, imp, m.Tags, src,
-			)
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				return nil // UUID already existed — skip vec/FTS insert
-			}
-			if s.hasProjectID && m.ProjectID != "" {
-				if id, idErr := res.LastInsertId(); idErr == nil {
-					if err := s.attachProject(tx, id, m.ProjectID); err != nil {
-						return err
-					}
+	var res ImportResult
+	stamp := time.Now().UnixNano()
+	for start := 0; start < len(payload.Memories); start += importBatch {
+		batch := payload.Memories[start:min(start+importBatch, len(payload.Memories))]
+		var part ImportResult
+		err := s.db.Write(ctx, func(tx *sql.Tx) error {
+			part = ImportResult{}
+			for i, m := range batch {
+				if m.UUID == "" {
+					m.UUID = fmt.Sprintf("import_%d_%d", stamp, start+i)
 				}
-			}
-			if embedding == nil {
-				return nil
-			}
-			rowID, err := res.LastInsertId()
-			if err != nil {
-				return err
-			}
-			if s.useVec {
-				vecJSON, _ := json.Marshal(embedding)
-				_, _ = tx.Exec("INSERT OR IGNORE INTO vec_memories(rowid, embedding) VALUES (?, ?)", rowID, string(vecJSON))
-			}
-			if s.useFTS {
-				_, _ = tx.Exec("INSERT OR IGNORE INTO memories_fts(rowid, content, user_msg, assist_msg) VALUES (?, ?, ?, ?)",
-					rowID, m.Content, m.UserMsg, m.AssistMsg)
+				added, ok, err := s.importRow(tx, m)
+				switch {
+				case err != nil:
+					return err
+				case !ok:
+					part.Failed++
+				case added:
+					part.Added++
+				default:
+					part.Skipped++
+				}
 			}
 			return nil
 		})
-		if writeErr == nil {
-			imported++
+		if err != nil {
+			return res, fmt.Errorf("memory.Import: %w", err)
 		}
+		res.Added += part.Added
+		res.Skipped += part.Skipped
+		res.Failed += part.Failed
 	}
-	return imported, nil
+	if res.Added > 0 {
+		s.KickBackfill()
+	}
+	return res, nil
+}
+
+// importRow writes one entry; ok is false when it cannot be used.
+func (s *Store) importRow(tx *sql.Tx, m ExportMemory) (added, ok bool, err error) {
+	if strings.TrimSpace(m.Content) == "" {
+		return false, false, nil
+	}
+	if m.ProjectID != "" && !s.hasProjectID {
+		return false, false, nil // never into the general memory instead
+	}
+	var id int64
+	var deleted int
+	err = tx.QueryRow("SELECT id, pending_deletion FROM memories WHERE uuid = ?", m.UUID).Scan(&id, &deleted)
+	if err == nil {
+		if deleted == 0 {
+			return false, true, nil
+		}
+		_, err := s.restoreRows(tx, []int64{id})
+		return true, true, err
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, false, err
+	}
+	if m.Importance < 1 || m.Importance > 5 {
+		m.Importance = 3
+	}
+	if m.Source == "" {
+		m.Source = "conversation"
+	}
+	if _, err := time.Parse(time.RFC3339, m.Timestamp); err != nil {
+		m.Timestamp = time.Now().UTC().Format(time.RFC3339)
+	}
+	res, err := tx.Exec(
+		`INSERT INTO memories(uuid, role, content, timestamp, user_msg, assist_msg,
+		                      chunk_index, parent_uuid, total_chunks,
+		                      session_id, importance, tags, source, retrieve_count, user_edited)
+		 VALUES (?, 'user', ?, ?, ?, ?, 0, ?, 1, '', ?, ?, ?, 0, ?)`,
+		m.UUID, m.Content, m.Timestamp, m.UserMsg, m.AssistMsg, m.UUID, m.Importance, m.Tags, m.Source, m.UserEdited,
+	)
+	if err != nil {
+		return false, false, err
+	}
+	if id, err = res.LastInsertId(); err != nil {
+		return false, false, err
+	}
+	if err := s.attachProject(tx, id, m.ProjectID); err != nil {
+		return false, false, err
+	}
+	return true, true, s.indexRow(tx, id, m.Content, m.UserMsg, m.AssistMsg, nil)
 }
 
 // stripAssistantReply removes the trailing "\nAssistant: …" block from a

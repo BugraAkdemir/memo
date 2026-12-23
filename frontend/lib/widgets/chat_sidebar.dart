@@ -5,6 +5,7 @@ import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../models/chat.dart';
 import '../providers/chat_provider.dart';
+import 'memory/delete_chat_dialog.dart';
 
 /// Chat sidebar — chat list, new chat, incognito toggle.
 class ChatSidebar extends ConsumerWidget {
@@ -158,10 +159,10 @@ class ChatSidebar extends ConsumerWidget {
                         ref.read(streamingJustFinishedChatsProvider.notifier).markSeen(id);
                         onChatSelected?.call();
                       },
-                      onDelete: (id) async {
+                      onDelete: (id, forgetMemories) async {
                         ref
                             .read(chatListProvider.notifier)
-                            .delete(id);
+                            .delete(id, forgetMemories: forgetMemories);
                       },
                       onRename: (title) async {
                         ref
@@ -189,7 +190,7 @@ class _ChatListItem extends StatefulWidget {
   final bool isCLIRunning;
   final bool isCLIFinished;
   final ValueChanged<String> onTap;
-  final ValueChanged<String> onDelete;
+  final void Function(String id, bool forgetMemories) onDelete;
   final ValueChanged<String> onRename;
 
    const _ChatListItem({
@@ -418,7 +419,7 @@ class _ChatListItemState extends State<_ChatListItem> {
                   icon: Icons.close,
                   color: inverted ? c.textInverse : c.textDim,
                   tooltip: L10n.t('delete'),
-                  onTap: () => widget.onDelete(widget.chat.id),
+                  onTap: () => _confirmDelete(context),
                 ),
               if (_isEditing)
                 Row(
@@ -483,27 +484,13 @@ class _ChatListItemState extends State<_ChatListItem> {
   }
 
   Future<void> _confirmDelete(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
+    final forgetMemories = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: MemoTheme.of(context).bgPanel,
-        title:  Text(L10n.t('delete_chat_title')),
-        content: Text(L10n.t('delete_chat_confirm_name', {'title': widget.chat.title})),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(L10n.t('cancel')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: MemoTheme.red),
-            child:  Text(L10n.t('delete')),
-          ),
-        ],
-      ),
+      builder: (_) =>
+          DeleteChatDialog(chatId: widget.chat.id, title: widget.chat.title),
     );
-    if (confirmed == true) {
-      widget.onDelete(widget.chat.id);
+    if (forgetMemories != null) {
+      widget.onDelete(widget.chat.id, forgetMemories);
     }
   }
 }

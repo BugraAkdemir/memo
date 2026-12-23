@@ -103,6 +103,8 @@ var toolVerbs = map[string][2]string{
 	"list_routines":       {"Rutinleri listeledi", "Listed routines"},
 	"cancel_routine":      {"Rutini iptal etti", "Cancelled a routine"},
 	"get_calendar_events": {"Takvime baktı", "Checked the calendar"},
+	"remember_fact":       {"Hafızaya kaydetti", "Saved to memory"},
+	"forget_memory":       {"Hafızada aradı", "Searched memory"},
 	"whatsapp_send":       {"WhatsApp mesajı gönderdi", "Sent a WhatsApp message"},
 	"whatsapp_messages":   {"WhatsApp mesajlarını okudu", "Read WhatsApp messages"},
 	"whatsapp_latest":     {"Son WhatsApp mesajları", "Latest WhatsApp messages"},

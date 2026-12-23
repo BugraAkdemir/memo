@@ -16,10 +16,12 @@ Memo sadece bir sohbet değil, bir "İkinci Beyin"dir.
 - **Sonsuz Bağlam**: Uzun süreli hafıza, yapay zekanın haftalar veya aylar önceki detayları, mevcut modelin pencere sınırından bağımsız olarak hatırlamasını sağlar.
 
 ### Hafıza Ayarları — Memo'nun neyi hatırladığını gör, düzenle, sil (v4.6.0)
-Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdür (her pill canlı bir sayı taşır): **Ayarlar** (getirme seçenekleri ve hafıza dosyaları), **Bilinen Bilgiler**, **Sohbet Geçmişi**, **Analiz** ve **Hata Ayıklama**.
+Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen altı odaklı bölümdür (her pill canlı bir sayı taşır): **Ayarlar** (getirme seçenekleri ve hafıza dosyaları), **Bilinen Bilgiler**, **Sohbet Geçmişi**, **Son Silinenler**, **Analiz** ve **Hata Ayıklama**.
 - **Bilinen Bilgiler** — Memo'nun senin hakkında tuttuğu her sabitlenmiş bilgi, her zaman görünür. Birini yerinde düzenle ya da bir ya da birkaçını onay kutularıyla ve tümünü seç / seçimi kaldır çubuğuyla sil.
 - **Sohbet Geçmişi** — sıradan (sabitlenmemiş) sohbet hafızaları, sayfalı, aynı seçim araçlarıyla. Sabitlenmiş bilgiler ve sohbet geçmişi tamamen birbirinden bağımsız yönetilir: birini temizle, ötekini koru.
 - Her silme — tek satır ya da bir seçim — önce onay ister ve kaç kaydı sildiğini bildirir. Silme kesin kayıt kimliğiyledir, asla bir desenle değil.
+- **Son Silinenler** — silinen, değişen ya da birleştirilen her şey, neden gittiğiyle birlikte 30 gün geri getirilebilir. Yalnız "Tüm belleği temizle" kesindir.
+- **`/forget <kelime>`** önce o tam kelimenin geçtiği kayıtları gösterir, yalnız onayladığını siler: uygulamada onay kutulu liste; terminalde, Telegram ve WhatsApp'ta bir liste, ardından silmek için `/forget! <kelime>`, geri almak için `/unforget`. Eski sohbet mesajlarına yalnız `+sohbet` eklersen bakar. Türkçe adlar da çalışır: `/hatırla`, `/unut`.
 - **Dream** (eski, ilişkili sabitlenmiş bilgileri daha temiz özetlere sıkıştıran arka plan geçişi) artık Memo'yla birlikte başlıyor; öncesinde taze bir açılışta, alakasız bir eylem onu uyandırana kadar uyuyordu.
 - "Bunu hatırla", gömme modeli olmayan yalnızca-bulut kurulum dahil her kurulumda çalışır.
 

@@ -1436,6 +1436,13 @@ class L10n {
     'memory_delete_confirm_body_one':
         'Bu kayıt silinecek ve Memo bunu artık kullanmayacak. 30 gün içinde "Son Silinenler"den geri getirebilirsin.',
     'memory_deleted_success': '\${n} kayıt silindi.',
+    'memory_remembered': '✓ Hatırlayacağım: "\${text}"',
+    'memory_save_failed': 'Hafızaya kaydedilemedi',
+    'forget_title': '"\${words}" unutulsun mu?',
+    'forget_hint':
+        'Memo\'nun kaydettiği şu bilgilerde geçiyor. İşaretli olanlar silinir; 30 gün içinde geri getirebilirsin.',
+    'forget_no_facts': 'Bu kelimelerin geçtiği kayıtlı bir bilgi yok.',
+    'forget_show_chats': 'Eski sohbet mesajlarında da ara (\${n})',
     'memory_tab_deleted': 'Son Silinenler',
     'memory_deleted_title': 'Son silinenler',
     'memory_deleted_hint':
@@ -2340,7 +2347,7 @@ class L10n {
     'slash_remember': 'Hatırla',
     'slash_remember_sub': 'Bir bilgiyi hafızaya kaydet',
     'slash_forget': 'Unut',
-    'slash_forget_sub': 'Eşleşen hafıza kayıtlarını sil',
+    'slash_forget_sub': 'Hafızada ara, seçtiklerini sil',
     'slash_loading': 'Skill\'ler yükleniyor…',
     'slash_load_failed': 'Skill listesi yüklenemedi — "/" yazarak tekrar dene',
     'stopped_answer_unsaved': 'Durdurulan cevap henüz sunucuya kaydedilemedi; yeniden yüklersen görünmeyebilir',
@@ -4723,6 +4730,13 @@ class L10n {
     'memory_delete_confirm_body_one':
         'This entry will be deleted and Memo stops using it. You can bring it back from "Recently deleted" for 30 days.',
     'memory_deleted_success': '\${n} entries deleted.',
+    'memory_remembered': '✓ I will remember: "\${text}"',
+    'memory_save_failed': 'Could not save to memory',
+    'forget_title': 'Forget "\${words}"?',
+    'forget_hint':
+        'These saved facts mention it. The ticked ones are deleted; you can bring them back for 30 days.',
+    'forget_no_facts': 'No saved fact contains these words.',
+    'forget_show_chats': 'Look in old chat messages too (\${n})',
     'memory_tab_deleted': 'Recently Deleted',
     'memory_deleted_title': 'Recently deleted',
     'memory_deleted_hint':
@@ -5602,7 +5616,7 @@ class L10n {
     'slash_remember': 'Remember',
     'slash_remember_sub': 'Save a fact to memory',
     'slash_forget': 'Forget',
-    'slash_forget_sub': 'Delete matching memory entries',
+    'slash_forget_sub': 'Search memory and pick what to delete',
     'slash_loading': 'Loading skills…',
     'slash_load_failed': 'Could not load the skill list — type "/" again to retry',
     'stopped_answer_unsaved': 'The stopped answer is not saved on the server yet; it may be missing if you reload',

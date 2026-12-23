@@ -286,6 +286,9 @@ func (b *swarmStubBridge) GetKnownFacts() []memory.MemoryResult                 
 func (b *swarmStubBridge) DeleteMemoriesByIDs(ids []string) (int, error)        { return 0, nil }
 func (b *swarmStubBridge) RestoreMemories(ids []string) (int, error)            { return 0, nil }
 func (b *swarmStubBridge) PurgeDeletedMemories(ids []string) (int, error)       { return 0, nil }
+func (b *swarmStubBridge) SearchMemoriesToForget(chatID, words string, chats bool, limit int) ([]memory.MemoryResult, int, error) {
+	return nil, 0, nil
+}
 func (b *swarmStubBridge) ListDeletedMemories(limit, offset int) ([]memory.DeletedMemory, int, error) {
 	return nil, 0, nil
 }

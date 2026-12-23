@@ -57,7 +57,9 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | `/api/memory/deleted?limit=&offset=` | `GET` | Son silinenler: `{results: [{id, content, user_msg, deleted_at, reason, replaced_by}], total, keep_days}`; `reason`: `user`, `notes`, `replaced`, `dream`, `merged` ya da `stale`. |
 | `/api/memory/deleted/restore`, `/api/memory/deleted/purge` | `POST` | `{ids: [...]}` — silinenleri geri getir (`{restored: n}`) ya da hemen tamamen sil (`{purged: n}`). |
 | `/api/memory/pinned/update` | `POST` | `{id, content, tags}` — tek bir sabitlenmiş bilgiyi yeniden yaz. |
-| `/api/memory/explicit/save`, `/api/memory/explicit/delete` | `POST` | Açık bir "bunu hatırla" hafızasını kaydet / kaldır (gömme modeli yapılandırılmamış olsa da çalışır). |
+| `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | `GET` | `/forget` neyi silerdi: `q` içindeki her kelimenin (tam kelime, joker yok) geçtiği kayıtlı bilgiler ya da `chats=1` ile eski sohbet mesajları: `{results, total}`. Hiçbir şey silmez. |
+| `/api/memory/explicit/save` | `POST` | Açık bir "bunu hatırla" hafızasını kaydet (gömme modeli yapılandırılmamış olsa da çalışır). |
+| `/api/memory/explicit/delete` | `POST` | `{pattern}` — eski tek adımlı unutma: tam kelimenin geçtiği kayıtlı bilgiler, en az 3 harf. Yerine yukarıdaki arama ve `delete-by-ids` önerilir. |
 | `/api/system-prompt` | `PUT` | Yapay zeka kişiliğini güncelle. |
 
 ### 🏭 Modeller

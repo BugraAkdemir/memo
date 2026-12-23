@@ -178,6 +178,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/memory/known-facts", s.requirePermissionStrict(s.handleMemoryKnownFacts, hasMemoryPerm))
 	route("/api/memory/conversation", s.requirePermissionStrict(s.handleMemoryConversation, hasMemoryPerm))
 	route("/api/memory/delete-by-ids", s.requirePermissionStrict(s.handleMemoryDeleteByIDs, hasMemoryPerm))
+	route("/api/memory/forget/search", s.requirePermissionStrict(s.handleMemoryForgetSearch, hasMemoryPerm))
 	route("/api/memory/deleted", s.requirePermissionStrict(s.handleMemoryDeleted, hasMemoryPerm))
 	route("/api/memory/deleted/restore", s.requirePermissionStrict(s.handleMemoryRestore, hasMemoryPerm))
 	route("/api/memory/deleted/purge", s.requirePermissionStrict(s.handleMemoryPurge, hasMemoryPerm))
@@ -724,6 +725,10 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.Message) == "" {
 		http.Error(w, "message is empty", http.StatusBadRequest) // see handleSendStream
+		return
+	}
+	if !s.memoryCommandAllowed(r, req.Message) {
+		http.Error(w, "forbidden: missing permission", http.StatusForbidden)
 		return
 	}
 	var reply string

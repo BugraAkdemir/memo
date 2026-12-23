@@ -60,7 +60,9 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET` | `/api/memory/deleted?limit=&offset=` | Recently deleted: `{results: [{id, content, user_msg, deleted_at, reason, replaced_by}], total, keep_days}`; `reason` is `user`, `notes`, `replaced`, `dream`, `merged` or `stale` |
 | `POST` | `/api/memory/deleted/restore`, `/api/memory/deleted/purge` | `{ids: [...]}` — bring deleted records back (`{restored: n}`) or remove them for good now (`{purged: n}`) |
 | `POST` | `/api/memory/pinned/update` | `{id, content, tags}` — rewrite one pinned fact |
-| `POST` | `/api/memory/explicit/save`, `/api/memory/explicit/delete` | Save / remove an explicit "remember this" memory (works with no embedding model configured) |
+| `GET` | `/api/memory/forget/search?q=&chat_id=&chats=&limit=` | What `/forget` would delete: saved facts containing every word of `q` (whole words, no wildcards), or old chat messages with `chats=1`: `{results, total}`. Deletes nothing |
+| `POST` | `/api/memory/explicit/save` | Save an explicit "remember this" memory (works with no embedding model configured) |
+| `POST` | `/api/memory/explicit/delete` | `{pattern}` — older one-step forget: saved facts containing the whole word(s), at least 3 letters. Prefer the search above plus `delete-by-ids` |
 
 ### 🏭 Models
 | Method | Endpoint | Description |

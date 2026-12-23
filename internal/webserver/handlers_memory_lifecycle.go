@@ -4,11 +4,49 @@ package webserver
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"memo/internal/memory"
+	"memo/internal/memory/memcmd"
 )
+
+// memoryCommandAllowed reports whether r's caller may send message: /remember,
+// /forget and /unforget read and change memory through the chat endpoints, so
+// they need the same permission as the memory endpoints.
+func (s *Server) memoryCommandAllowed(r *http.Request, message string) bool {
+	_, isCommand := memcmd.Parse(message)
+	return !isCommand || s.callerHasPermission(r, hasMemoryPerm)
+}
+
+// handleMemoryForgetSearch lists what /forget would delete: GET ?q&chat_id
+// (&chats=1 for old chat messages instead of saved facts)&limit → {results,
+// total}. Whole words only, no wildcards; it deletes nothing.
+func (s *Server) handleMemoryForgetSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || s.fullBridge == nil {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	results, total, err := s.fullBridge.SearchMemoriesToForget(q.Get("chat_id"), q.Get("q"), q.Get("chats") == "1", limit)
+	if errors.Is(err, memory.ErrNoWords) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if results == nil {
+		results = []memory.MemoryResult{}
+	}
+	writeJSON(w, map[string]any{"results": results, "total": total})
+}
 
 // handleMemoryDeleted lists "Recently deleted": GET ?limit&offset →
 // {results, total, keep_days}.

@@ -16,10 +16,12 @@ Memo isn't just a chat; it's a "Second Brain."
 - **Infinite Context**: Long-term memory allows the AI to remember details from weeks or months ago, regardless of the current model's window.
 
 ### Memory Settings — see, edit and delete what Memo remembers (v4.6.0)
-Settings › Memory is five focused sections switched with a pill bar (each pill carries a live count): **Settings** (retrieval options and memory files), **Known Facts**, **Conversation History**, **Analytics** and **Debug**.
+Settings › Memory is six focused sections switched with a pill bar (each pill carries a live count): **Settings** (retrieval options and memory files), **Known Facts**, **Conversation History**, **Recently Deleted**, **Analytics** and **Debug**.
 - **Known Facts** — every pinned fact Memo holds about you, always visible. Edit one in place, or delete one or several with checkboxes and a select-all / deselect-all bar.
 - **Conversation History** — the ordinary (non-pinned) conversation memories, paginated, with the same selection tools. Pinned facts and chat history are managed completely independently: clear one and keep the other.
 - Every delete — one row or a selection — asks for confirmation first and reports how many records it removed. Deletion is by exact record id, never by pattern.
+- **Recently Deleted** — everything deleted, replaced or merged stays restorable for 30 days, with the reason it left. Only "Clear all memory" is final.
+- **`/forget <word>`** first shows what contains that whole word and deletes only what you confirm: a checklist in the app; in the terminal, Telegram and WhatsApp a list, then `/forget! <word>` to delete and `/unforget` to undo. Old chat messages are searched only when you add `+chats`.
 - **Dream** (the background pass that compresses old, related pinned facts into cleaner summaries) now starts with Memo; before this it stayed dormant on a fresh launch until an unrelated action happened to wake it.
 - "Remember this" works on every setup, including a cloud-only one with no embedding model.
 

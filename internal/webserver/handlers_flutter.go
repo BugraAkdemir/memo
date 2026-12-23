@@ -13,6 +13,7 @@ import (
 	"memo/internal/config"
 	"memo/internal/livemode"
 	"memo/internal/logx"
+	"memo/internal/memory"
 	"memo/internal/models"
 	"memo/internal/orchestra"
 	"memo/internal/provider"
@@ -66,6 +67,10 @@ func (s *Server) handleSendStream(w http.ResponseWriter, r *http.Request) {
 	// (found live). Attachments go through /api/send_file*, not here.
 	if strings.TrimSpace(req.Message) == "" {
 		http.Error(w, "message is empty", http.StatusBadRequest)
+		return
+	}
+	if !s.memoryCommandAllowed(r, req.Message) {
+		http.Error(w, "forbidden: missing permission", http.StatusForbidden)
 		return
 	}
 
@@ -3423,6 +3428,10 @@ func (s *Server) handleMemoryExplicitDelete(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	deleted, err := s.fullBridge.DeleteExplicitMemory(body.Pattern)
+	if errors.Is(err, memory.ErrNoWords) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

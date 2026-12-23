@@ -1839,7 +1839,7 @@ func (s *Store) ListGobFiles() []MemoryFileInfo {
 
 // DeleteGobFile soft-deletes one row by uuid.
 func (s *Store) DeleteGobFile(relPath string) error {
-	n, err := s.retireByUUIDs(context.Background(), []string{relPath}, retirement{reason: ReasonUser})
+	n, err := s.retireByUUIDs(context.Background(), []string{relPath}, retirement{reason: ReasonUser, changeID: deleteChangeID()})
 	if err != nil {
 		return err
 	}
@@ -2222,44 +2222,6 @@ func (s *Store) SaveExplicit(ctx context.Context, sc Scope, content, tags string
 	})
 }
 
-func (s *Store) DeleteByContent(ctx context.Context, pattern string) (int, error) {
-	type entry struct{ id int64 }
-	rows, err := s.db.QueryContext(ctx,
-		"SELECT id FROM memories WHERE content LIKE ? OR user_msg LIKE ?",
-		"%"+pattern+"%", "%"+pattern+"%",
-	)
-	if err != nil {
-		return 0, fmt.Errorf("memory.DeleteByContent: %w", err)
-	}
-	var entries []entry
-	for rows.Next() {
-		var e entry
-		if scanErr := rows.Scan(&e.id); scanErr == nil {
-			entries = append(entries, e)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	if len(entries) == 0 {
-		return 0, nil
-	}
-	ids := make([]int64, len(entries))
-	for i, e := range entries {
-		ids[i] = e.id
-	}
-	deleted := 0
-	if err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		n, err := s.retireRows(tx, ids, retirement{reason: ReasonUser})
-		deleted = n
-		return err
-	}); err != nil {
-		return 0, err
-	}
-	return deleted, nil
-}
-
 // DeleteByUUIDs deletes exactly the rows named by uuids — the
 // Settings > Memory tab's checkbox-based deletion, for both pinned facts
 // and plain conversation history. Deliberately exact-match on the unique
@@ -2271,7 +2233,7 @@ func (s *Store) DeleteByContent(ctx context.Context, pattern string) (int, error
 // stale selection from a since-refreshed list can't fail the whole batch.
 // The rows can be restored for DeletedKeepDays (lifecycle.go).
 func (s *Store) DeleteByUUIDs(ctx context.Context, uuids []string) (int, error) {
-	n, err := s.retireByUUIDs(ctx, uuids, retirement{reason: ReasonUser})
+	n, err := s.retireByUUIDs(ctx, uuids, retirement{reason: ReasonUser, changeID: deleteChangeID()})
 	if err != nil {
 		return 0, fmt.Errorf("memory.DeleteByUUIDs: %w", err)
 	}

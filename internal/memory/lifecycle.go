@@ -5,10 +5,12 @@ package memory
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	"memo/internal/logx"
+	"memo/internal/memory/memcmd"
 )
 
 // Deleting a memory is soft everywhere except "clear all": the row keeps its
@@ -298,3 +300,107 @@ func (s *Store) PurgePendingDeletions(ctx context.Context) (int, error) {
 	}
 	return n, nil
 }
+
+// ErrNoWords: a search for what to forget had no word in it ("%", "...").
+var ErrNoWords = errors.New("type at least one word to look for")
+
+// FindByWords lists the memories that contain every word of text as a whole
+// word, newest first — how /forget finds what to delete. Upper and lower case
+// and the Turkish i forms are the same, and nothing is a wildcard. history
+// looks at old chat messages (and mails) instead of the saved facts. At most
+// limit rows come back (0 = all); total counts every match.
+func (s *Store) FindByWords(ctx context.Context, sc Scope, text string, history bool, limit int) ([]MemoryResult, int, error) {
+	need := memcmd.Words(text)
+	if len(need) == 0 {
+		return nil, 0, ErrNoWords
+	}
+	if s.scopeUnavailable(sc) {
+		return nil, 0, nil
+	}
+	pool := "source = 'explicit'"
+	if history {
+		pool = "source != 'explicit'"
+	}
+	scopeSQL, scopeArgs := s.scopeClause(sc, "project_id")
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT uuid, content, timestamp, user_msg, assist_msg, importance, source, tags
+		FROM memories
+		WHERE pending_deletion = 0 AND `+pool+scopeSQL+`
+		ORDER BY timestamp DESC, id DESC`, scopeArgs...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("memory.FindByWords: %w", err)
+	}
+	defer rows.Close()
+	var out []MemoryResult
+	total := 0
+	for rows.Next() {
+		var r MemoryResult
+		if err := rows.Scan(&r.ID, &r.Content, &r.Timestamp, &r.UserMsg, &r.AssistMsg, &r.Importance, &r.Source, &r.Tags); err != nil {
+			return nil, 0, fmt.Errorf("memory.FindByWords scan: %w", err)
+		}
+		// Not content for a chat turn: it repeats both texts behind
+		// "User:"/"Assistant:", which are not the person's words.
+		text := r.UserMsg + " " + r.AssistMsg
+		if r.UserMsg == "" {
+			text = r.Content
+		}
+		if !memcmd.HasWords(text, need) {
+			continue
+		}
+		total++
+		if limit <= 0 || len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, total, rows.Err()
+}
+
+// UndoLastDelete restores everything the person's most recent delete removed
+// (one /forget, or one delete in Settings) and returns how many came back.
+func (s *Store) UndoLastDelete(ctx context.Context) (int, error) {
+	n := 0
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		n = 0
+		var changeID string
+		err := tx.QueryRow(`SELECT change_id FROM memories
+			WHERE pending_deletion = 1 AND deleted_reason = ? AND change_id != ''
+			ORDER BY change_id DESC LIMIT 1`, ReasonUser).Scan(&changeID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		ids, err := changeRows(tx, changeID)
+		if err != nil {
+			return err
+		}
+		n, err = s.restoreRows(tx, ids)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("memory.UndoLastDelete: %w", err)
+	}
+	return n, nil
+}
+
+// changeRows returns the deleted rows that belong to one run or command.
+func changeRows(tx *sql.Tx, changeID string) ([]int64, error) {
+	rows, err := tx.Query("SELECT id FROM memories WHERE pending_deletion = 1 AND change_id = ? ORDER BY id", changeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// deleteChangeID names one delete, so it can be undone as a whole.
+func deleteChangeID() string { return fmt.Sprintf("delete_%d", time.Now().UnixNano()) }

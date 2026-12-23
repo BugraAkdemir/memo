@@ -230,6 +230,9 @@ func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.
 	if ch := a.handleSkillCommand(ctx, skillChatID, userMsg); ch != nil {
 		return ch
 	}
+	if ch := a.handleMemoryCommand(skillChatID, userMsg); ch != nil {
+		return ch
+	}
 
 	a.incognitoMu.RLock()
 	incog := a.isIncognito
@@ -511,6 +514,9 @@ func (a *App) SendMessageStreamTo(ctx context.Context, chatID, userMsg string) <
 	if ch := a.handleSkillCommand(ctx, chatID, userMsg); ch != nil {
 		return ch
 	}
+	if ch := a.handleMemoryCommand(chatID, userMsg); ch != nil {
+		return ch
+	}
 	return a.sendMessageStreamInnerTo(ctx, chatID, userMsg, sm.IsAgentChat(chatID))
 }
 
@@ -545,6 +551,9 @@ func (a *App) SendMessageStreamToAsAgent(ctx context.Context, chatID, userMsg st
 		return errCh
 	}
 	if ch := a.handleSkillCommand(ctx, chatID, userMsg); ch != nil {
+		return ch
+	}
+	if ch := a.handleMemoryCommand(chatID, userMsg); ch != nil {
 		return ch
 	}
 	return a.sendMessageStreamInnerTo(ctx, chatID, userMsg, true)

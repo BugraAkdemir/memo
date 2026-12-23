@@ -884,27 +884,9 @@ func (a *App) SaveExplicitMemory(content, tags string) error {
 	return nil
 }
 
-// DeleteExplicitMemory deletes memories matching the given pattern.
-func (a *App) DeleteExplicitMemory(pattern string) (int, error) {
-	a.storeMu.Lock()
-	defer a.storeMu.Unlock()
-	if a.store == nil {
-		return 0, fmt.Errorf("memory store not initialized")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	n, err := a.store.DeleteByContent(ctx, pattern)
-	if n > 0 {
-		a.notifyMemoryNotes()
-	}
-	return n, err
-}
-
 // DeleteMemoriesByIDs is the Settings > Memory tab's checkbox-based bulk
-// delete — exact-uuid, hard delete, works for both pinned facts and
-// conversation-history rows (see Store.DeleteByUUIDs' doc comment for why
-// this is the safe primitive to build a selection UI on, unlike
-// DeleteExplicitMemory's pattern matching above).
+// delete — exact uuids, works for both pinned facts and conversation-history
+// rows, restorable for memory.DeletedKeepDays (see Store.DeleteByUUIDs).
 func (a *App) DeleteMemoriesByIDs(ids []string) (int, error) {
 	a.storeMu.Lock()
 	defer a.storeMu.Unlock()

@@ -1161,12 +1161,26 @@ class MemoApiClient {
     );
   }
 
-  Future<int> deleteExplicitMemory(String pattern) async {
-    final res = await _dio.post(
-      '/api/memory/explicit/delete',
-      data: {'pattern': pattern},
+  /// What "/forget [words]" would delete: the saved facts that contain every
+  /// word, or old chat messages with [chats]. Deletes nothing.
+  Future<ConversationMemoriesPage> searchMemoriesToForget(
+    String words, {
+    String? chatId,
+    bool chats = false,
+    int limit = 100,
+  }) async {
+    final res = await _dio.get(
+      '/api/memory/forget/search',
+      queryParameters: {
+        'q': words,
+        if (chatId != null && chatId.isNotEmpty) 'chat_id': chatId,
+        if (chats) 'chats': '1',
+        'limit': limit,
+      },
     );
-    return (res.data['deleted'] as int?) ?? 0;
+    return ConversationMemoriesPage.fromJson(
+      _guard<Map<String, dynamic>>(res.data),
+    );
   }
 
   Future<String> exportMemories() async {

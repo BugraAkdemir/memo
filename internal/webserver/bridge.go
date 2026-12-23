@@ -103,6 +103,8 @@ type FullBridge interface {
 	SaveExplicitMemory(content, tags string) error
 	DeleteExplicitMemory(pattern string) (int, error)
 	DeleteMemoriesByIDs(ids []string) (int, error)
+	// The search behind the /forget dialog (internal/app/memory_command.go).
+	SearchMemoriesToForget(chatID, words string, chats bool, limit int) ([]memory.MemoryResult, int, error)
 	// Recently deleted memories (internal/memory/lifecycle.go).
 	ListDeletedMemories(limit, offset int) ([]memory.DeletedMemory, int, error)
 	RestoreMemories(ids []string) (int, error)

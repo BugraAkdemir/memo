@@ -133,6 +133,7 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/mail/stats` | `GET` | İzleyicinin sayaçları (değerlendirilen, süzülen, güvenlik kalkanının engellediği). Yalnız neden kodları, mesaj metni asla |
 | `/api/mail/security/check` | `POST` | Yapıştırılan metin için gelen injection kalkanını ve giden taramayı kuru çalıştır. Hiçbir şey göndermez, saklamaz, saymaz |
 | `/api/mail/settings` | `GET`/`PUT` | İzleyici ve sınıflandırma ayarları |
+| `/api/message-reading` | `GET`/`PUT` | Başkalarının yazdıklarını bir yapay zekâ modeli okuyabilir mi: `whatsapp_plans`, `mail_ai`, `mail_memory`; yanıt modelleri ve tek seferlik bildirimin açık olup olmadığını da söyler (`told: true` kapatır). Yalnız yönetici |
 
 ### 🪞 Dijital İkiz (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md)
 `/api/twin/{işlem}` altında işlem başına bir rota. `state` ve `activity` `GET`'tir; diğer her işlem en çok 32 KB'lık bir JSON gövdeli `POST`'tur ve bilinmeyen alanlar reddedilir. Bilinmeyen işlem `404` döner.

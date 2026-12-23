@@ -44,7 +44,7 @@ func (a *App) initMail(ctx context.Context) {
 		MaxAutonomyAge:  6 * time.Hour,
 		AutoIndexMemory: mailCfg.AutoIndexMemory,
 	})
-	watcher.SetMemoryIndexer(a.indexMailInMemory)
+	watcher.SetMemoryIndexer(a.indexIncomingMail)
 	watcher.SetReliableEventHandler(a.onIncomingMailEvent)
 	watcher.SetSecurityGuard(a.inspectIncomingMail)
 
@@ -83,7 +83,7 @@ func (a *App) ensureMailManager() *mail.Manager {
 				MaxAutonomyAge:  6 * time.Hour,
 				AutoIndexMemory: true,
 			})
-			w.SetMemoryIndexer(a.indexMailInMemory)
+			w.SetMemoryIndexer(a.indexIncomingMail)
 			w.SetReliableEventHandler(a.onIncomingMailEvent)
 			w.SetSecurityGuard(a.inspectIncomingMail)
 			a.mailWatcher = w
@@ -93,6 +93,9 @@ func (a *App) ensureMailManager() *mail.Manager {
 }
 
 func (a *App) callMailClassifierLLM(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+	if !a.mailReadingAllowed(ctx) {
+		return "", errMailNotRead // the gatekeeper goes on with its rules
+	}
 	a.twinMu.RLock()
 	s := a.twinStore
 	if s == nil {
@@ -282,7 +285,8 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 		})
 	}
 
-	if !foundStructured {
+	// Only invitations and the like are read by rules; anything else needs a model.
+	if !foundStructured && a.mailReadingAllowed(ctx) {
 		text := strings.TrimSpace(detail.Subject + "\n" + detail.TextBody)
 		ts := detail.Timestamp
 		if ts.IsZero() {

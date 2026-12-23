@@ -64,7 +64,7 @@ func TestMailCalendarUsesOriginalDateAndDoesNotGuessAnUnknownOrigin(t *testing.T
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	a := &App{cfg: &config.AppConfig{}, lifecycleCtx: context.Background(), calendarStore: cs}
+	a := &App{cfg: &config.AppConfig{Mail: config.MailConfig{ReadIncoming: true}}, lifecycleCtx: context.Background(), calendarStore: cs}
 	var reference string
 	a.intentExtractor = intent.NewExtractor(func(_ context.Context, _ string, user string) (string, error) {
 		reference = user

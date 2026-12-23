@@ -751,6 +751,8 @@ func (a *App) Startup(ctx context.Context) {
 		a.superviseEmbedding(a.lifecycleCtx, 30*time.Second)
 	})
 
+	a.skipMessageReadingNotice()
+
 	// Auto-init WhatsApp when explicitly enabled OR when a paired session
 	// already exists on disk. The latter means a previously-connected user no
 	// longer has to click "Connect" (and re-pair) after every app restart —

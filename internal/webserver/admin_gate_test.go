@@ -126,6 +126,8 @@ func TestDestructiveEndpoints_AdminOnly(t *testing.T) {
 		{"POST", "/api/mail/draft"},
 		{"POST", "/api/mail/sync"},
 		{"PUT", "/api/mail/settings"},
+		{"GET", "/api/message-reading"},
+		{"PUT", "/api/message-reading"},
 	} {
 		if st, _ := do(t, c.method, base+c.path, "user-session", "{}"); st != http.StatusForbidden {
 			t.Errorf("%s %s as a restricted user: status %d, want 403", c.method, c.path, st)

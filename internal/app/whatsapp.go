@@ -143,21 +143,12 @@ func (a *App) runWhatsAppIntentLoop(ctx context.Context) {
 			// message must not permanently kill this loop for the rest of
 			// the process's life — every future WhatsApp message would
 			// silently stop reaching the observer/intent pipeline.
-			// A picture with no caption has no text for the observer or intent
-			// extraction to look at; it still reaches the self-chat reply below.
-			if strings.TrimSpace(msg.Text) != "" && !a.autonomyWhatsAppEnabled(ctx, msg) {
-				func() {
-					defer recoverPanic("runWhatsAppIntentLoop/RecordWhatsAppMessage")
-					// Record in observer regardless of intent.
-					if a.observerRecorder != nil {
-						a.observerRecorder.RecordWhatsAppMessage(msg.Text, msg.FromMe, msg.Timestamp)
-					}
-				}()
-				// Run intent extraction asynchronously so the channel never blocks.
-				goRecover("processMessageIntent", func() {
-					a.processMessageIntent(msg.Text, "whatsapp", msg.SenderName, msg.Timestamp)
-				})
-			}
+			func() {
+				defer recoverPanic("runWhatsAppIntentLoop/learnFromWhatsApp")
+				if !a.waClient.IsSelfSentRecently(msg.ID) { // Memo's words are not the person's
+					a.learnFromWhatsApp(ctx, msg, a.waClient.OwnJIDs())
+				}
+			}()
 			if a.shouldAutoReplyToWhatsApp(msg) {
 				goRecover("whatsAppSelfChatReply", func() {
 					a.handleWhatsAppSelfChatMessage(msg)

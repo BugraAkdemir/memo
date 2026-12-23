@@ -149,6 +149,11 @@ type AppConfig struct {
 	Image          ImageConfig        `yaml:"image" json:"image"`
 	ActiveProvider string             `yaml:"active_provider" json:"active_provider"`
 
+	// MessageReadingTold: the person knows that an AI model reads what others
+	// write to them only when they switch it on (WhatsApp.ExtractPlans,
+	// Mail.ReadIncoming). False in a config from before that rule.
+	MessageReadingTold bool `yaml:"message_reading_told" json:"message_reading_told"`
+
 	// Beta gates genuinely experimental features (e.g. Memo Swarm). Off by
 	// default: beta features are hidden and never run. The embedded
 	// Tailscale tunnel graduated out of Beta and has its own independent
@@ -508,6 +513,10 @@ type WhatsAppConfig struct {
 	// Telegram side. Opt-in (default false): the safe default is asking,
 	// same reasoning as SelfChatAssistant itself.
 	AutoApprovePermissions bool `yaml:"auto_approve_permissions" json:"auto_approve_permissions"`
+	// ExtractPlans lets the learning model read one-to-one WhatsApp messages
+	// that mention a time, to find plans. Opt-in: it is other people's private
+	// text, and the model may run in the cloud. Groups are never read.
+	ExtractPlans bool `yaml:"extract_plans" json:"extract_plans"`
 }
 
 // MailConfig holds email integration and background watcher settings.
@@ -516,6 +525,11 @@ type MailConfig struct {
 	PollIntervalSeconds int  `yaml:"poll_interval_seconds" json:"poll_interval_seconds"`
 	AutoIndexMemory     bool `yaml:"auto_index_memory" json:"auto_index_memory"`
 	MaxInitialSync      int  `yaml:"max_initial_sync" json:"max_initial_sync"`
+	// ReadIncoming lets AI models read incoming mail: to sort out advertising,
+	// to find plans, and (with AutoIndexMemory) to remember it. Opt-in for the
+	// same reason as WhatsAppConfig.ExtractPlans. Reply automation for mail
+	// (twin preferences) includes it.
+	ReadIncoming bool `yaml:"read_incoming" json:"read_incoming"`
 }
 
 // AutonomyChannelsConfig controls which communication channels feed into the

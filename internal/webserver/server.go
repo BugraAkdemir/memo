@@ -475,6 +475,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/mail/stats", s.handleMailStats)
 	route("/api/mail/security/check", s.adminOnly(s.handleMailSecurityCheck))
 	route("/api/mail/settings", s.adminWrites(s.handleMailSettings))
+	// Whether an AI model may read what others write to the owner (WhatsApp, mail).
+	route("/api/message-reading", s.adminOnly(s.handleMessageReading))
 
 	route("/api/export", s.adminOnly(s.handleExport))
 

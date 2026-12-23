@@ -2764,6 +2764,17 @@ class MemoApiClient {
     return _guard<Map<String, dynamic>>(res.data);
   }
 
+  /// Which messages of other people an AI model may read (owner only).
+  Future<Map<String, dynamic>> getMessageReading() async {
+    final res = await _dio.get('/api/message-reading');
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
+  }
+
+  Future<Map<String, dynamic>> updateMessageReading(Map<String, dynamic> patch) async {
+    final res = await _dio.put('/api/message-reading', data: patch);
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
+  }
+
   /// Stop/disconnect WhatsApp (keeps session).
   Future<void> stopWhatsApp() async {
     await _dio.post('/api/whatsapp/stop');

@@ -16,6 +16,7 @@ import '../providers/chat_provider.dart';
 import '../providers/gate_guard.dart';
 import '../providers/image_config_provider.dart';
 import '../providers/learning_provider.dart';
+import '../providers/message_reading_provider.dart';
 import '../providers/models_provider.dart';
 import '../providers/orchestra_provider.dart';
 import '../providers/provider_provider.dart';
@@ -37,6 +38,7 @@ import '../widgets/update_prompt.dart';
 import '../widgets/version_banner.dart';
 import '../providers/update_provider.dart';
 import '../widgets/calendar_notice_card.dart';
+import '../widgets/message_reading_notice.dart';
 import '../widgets/proactive_suggestion_banner.dart';
 import '../widgets/engine_strip.dart';
 import '../widgets/launchpad_view.dart';
@@ -280,6 +282,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         // here silently hands that decision to the local mirror pref.
         ref.invalidate(remoteAccessProvider);
         ref.invalidate(whatsAppSelfChatAssistantProvider);
+        ref.invalidate(messageReadingProvider);
         // BUG-ONB13: Live Mode providers were missing from the invalidation list.
         // When the app starts, auth gate is briefly blocked (even on localhost),
         // these providers run, return default config (enabled=false, local engine),
@@ -461,6 +464,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                 const VersionBanner(),
                 const ProactiveSuggestionBanner(),
                 const CalendarNoticeCard(),
+                const MessageReadingNotice(),
                 // Phone-only first screen; renders nothing on desktop/web and
                 // once an address has been saved. Last so it covers everything.
                 const MobileConnectOverlay(),

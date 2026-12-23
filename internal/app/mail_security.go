@@ -52,7 +52,13 @@ func (a *App) mailSecurityDecider() autonomy.Decider {
 func (a *App) inspectIncomingMail(ctx context.Context, account mail.Account, detail *mail.MessageDetail) autonomy.Verdict {
 	a.ensureMailShield().ObserveOTP(detail.Structured.OTPCode, time.Now())
 	text, _ := mail.FormatMailForMemory(account, detail, mail.TriageDecision{})
-	return autonomy.DetectPromptInjection(ctx, text, a.mailSecurityDecider())
+	// Without consent no model reads the mail, and then there is nothing in it
+	// that could give a model orders: the rules are enough.
+	var decide autonomy.Decider
+	if a.mailReadingAllowed(ctx) {
+		decide = a.mailSecurityDecider()
+	}
+	return autonomy.DetectPromptInjection(ctx, text, decide)
 }
 func (a *App) inspectMailOutbound(req mail.SendRequest) error {
 	// Check every outward header as well as the body. Even a draft is uploaded

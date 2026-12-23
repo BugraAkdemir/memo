@@ -111,7 +111,7 @@ func TestMailCalendarCounterTracksAcceptedStructuredAndTextEvents(t *testing.T) 
 	defer cs.Close()
 	watcher := mail.NewWatcher(nil, nil, mail.WatcherConfig{})
 	now := time.Now()
-	a := &App{cfg: &config.AppConfig{}, lifecycleCtx: context.Background(), calendarStore: cs, mailWatcher: watcher}
+	a := &App{cfg: &config.AppConfig{Mail: config.MailConfig{ReadIncoming: true}}, lifecycleCtx: context.Background(), calendarStore: cs, mailWatcher: watcher}
 	a.extractMailStructuredToCalendar(context.Background(), &mail.MessageDetail{Structured: mail.StructuredExtraction{CalendarInvites: []mail.CalendarInvite{{Summary: "ICS meeting", StartTime: now.Add(time.Hour)}}}})
 	accept := func() {
 		t.Helper()

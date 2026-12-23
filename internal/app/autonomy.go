@@ -205,19 +205,6 @@ func (a *App) autonomyVoiceEnabled(ctx context.Context) bool {
 	return err == nil && p.Autonomy.Voice
 }
 
-func (a *App) autonomyWhatsAppEnabled(ctx context.Context, m whatsapp.Message) bool {
-	if m.FromMe {
-		return false
-	}
-	a.twinMu.RLock()
-	defer a.twinMu.RUnlock()
-	if a.twinStore == nil {
-		return false
-	}
-	p, err := a.twinStore.Preferences(ctx)
-	return err == nil && p.Autonomy.Enabled && p.Autonomy.WhatsApp
-}
-
 // Draft generation has its own budget; the five-second classifier deadline is
 // too short for a complete reply. The selected API is used without fallback.
 func (a *App) callAutonomyReplyModel(ctx context.Context, selection twin.ReplyModel, system, user string) (string, error) {

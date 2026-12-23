@@ -6,6 +6,7 @@ import '../../../core/l10n.dart';
 import '../../../core/theme.dart';
 import '../../../models/whatsapp.dart';
 import '../../../providers/whatsapp_provider.dart';
+import '../message_reading_card.dart';
 
 /// Settings → WhatsApp. Connection management only (pair/reconnect/logout +
 /// the self-chat assistant toggle) — replaces the old dedicated WhatsApp
@@ -149,6 +150,11 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
         L10n.t('uses_whatsapp_web_your_phone_must_stay_online'),
         style: TextStyle(fontSize: 11, color: theme.textMuted),
       ),
+      const SizedBox(height: 6),
+      Text(
+        L10n.t('whatsapp_privacy_line'),
+        style: TextStyle(fontSize: 11, height: 1.4, color: theme.textMuted),
+      ),
     ]);
   }
 
@@ -202,6 +208,11 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
           const SizedBox(width: 10),
           Text(L10n.t('waiting_for_qr_scan'), style: TextStyle(fontSize: 12, color: theme.textDim)),
         ],
+      ),
+      const SizedBox(height: 14),
+      Text(
+        L10n.t('whatsapp_privacy_line'),
+        style: TextStyle(fontSize: 11, height: 1.4, color: theme.textMuted),
       ),
     ]);
   }
@@ -276,6 +287,8 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
             style: TextStyle(fontSize: 12, color: theme.textDim),
           ),
         ]),
+        const SizedBox(height: 12),
+        const MessageReadingCard.whatsapp(),
       ],
     );
   }

@@ -8,6 +8,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../core/duplex_audio_engine.dart';
 import '../core/friendly_error.dart';
+import '../core/l10n.dart';
 import '../core/live_pcm_player.dart';
 import '../models/chat.dart';
 import 'chat_provider.dart';
@@ -116,7 +117,16 @@ String buildLiveModeSessionWsUrl(String httpBaseUrl) {
 /// StateNotifierProvider doesn't exhibit; this generation counter exists
 /// for the same defensive reason regardless of which API creates it).
 class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState> {
-  LiveRealtimeSessionNotifier(this._ref) : super(const LiveRealtimeSessionState());
+  LiveRealtimeSessionNotifier(this._ref) : super(const LiveRealtimeSessionState()) {
+    // The voice model gets the memories and what it hands to Memo is saved, so a
+    // live conversation ends when Incognito begins. After an error message the
+    // conversation can still be going on: then the microphone is open.
+    _ref.listen<bool>(incognitoProvider, (_, on) {
+      if (!on || (!isActive && _captureEngine == null)) return;
+      unawaited(disconnect());
+      _ref.read(errorMessageProvider.notifier).state = L10n.t('live_realtime_incognito');
+    });
+  }
 
   final Ref _ref;
   WebSocketChannel? _channel;
@@ -156,6 +166,10 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
     final audioConfig = _engineAudioConfigs[engineType];
     if (audioConfig == null) {
       _setError('Unsupported realtime engine: $engineType');
+      return;
+    }
+    if (_ref.read(incognitoProvider)) {
+      _setError(L10n.t('live_realtime_incognito'));
       return;
     }
 

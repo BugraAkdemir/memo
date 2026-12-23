@@ -103,6 +103,79 @@ func TestNewLiveModeSession_BuildsRealGoogleClientWhenConfigured(t *testing.T) {
 	}
 }
 
+// A live conversation gets the memories and the last messages, and what it hands
+// over is saved in the chat "Live Mode" and learned from: nothing of that may
+// happen in Incognito.
+func TestNewLiveModeSession_DoesNotStartInIncognito(t *testing.T) {
+	a := newTestAppForLiveModeSession(t)
+	a.cfg.LiveMode.ActiveEngine = "google_live"
+	a.liveModeEngineCfgMgr.Set(livemode.EngineConfig{
+		Type: livemode.EngineGoogleLive, APIKey: "g-key", Model: "models/gemini-3.1-flash-live-preview", Enabled: true,
+	})
+	a.ToggleIncognito(true)
+
+	s := a.NewLiveModeSession(context.Background())
+	if _, ok := s.(*livemode.EchoSession); !ok {
+		t.Fatalf("a real session (%T) was built in Incognito", s)
+	}
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	select {
+	case ev := <-s.Events():
+		if ev.Type != livemode.EventError || ev.Err == nil || ev.Err.Error() != a.liveVoiceIncognitoError().Error() {
+			t.Errorf("first event = %+v, want the sentence about Incognito", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("nobody says why there is no conversation")
+	}
+
+	a.ToggleIncognito(false)
+	if _, ok := a.NewLiveModeSession(context.Background()).(*livePermissionRoutingSession); !ok {
+		t.Error("no real session after Incognito was switched off")
+	}
+}
+
+// Incognito can be switched on on another device while a conversation goes on.
+func TestBuildLiveModeToolCallHandler_RefusesInIncognito(t *testing.T) {
+	a := newTestAppForLiveModeSession(t)
+	dir := t.TempDir()
+	a.agentExecutor = agent.NewExecutor(dir, nil, nil, nil)
+	sessionID := liveModeChatRootedAt(t, a, dir)
+	if err := os.WriteFile(filepath.Join(dir, "hello.txt"), []byte("hi there"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var injected []string
+	inject := func(text string) error { injected = append(injected, text); return nil }
+	delegate := a.buildLiveModeToolCallHandler("delegate", sessionID, inject)
+	standalone := a.buildLiveModeToolCallHandler("standalone", sessionID, inject)
+	a.ToggleIncognito(true)
+
+	for name, call := range map[string]func() (string, error){
+		"delegate": func() (string, error) {
+			return delegate(context.Background(), livemode.DelegateToolName, json.RawMessage(`{"instruction":"remember my doctor's name"}`))
+		},
+		"standalone, handing over": func() (string, error) {
+			return standalone(context.Background(), livemode.DelegateToolName, json.RawMessage(`{"instruction":"remember my doctor's name"}`))
+		},
+		"standalone, own tool": func() (string, error) {
+			return standalone(context.Background(), "read_file", json.RawMessage(`{"path":"hello.txt"}`))
+		},
+	} {
+		result, err := call()
+		if err == nil || err.Error() != a.liveVoiceIncognitoError().Error() || result != "" {
+			t.Errorf("%s: %q, %v; want the refusal", name, result, err)
+		}
+	}
+	if len(injected) != 0 {
+		t.Errorf("said to the live model: %v", injected)
+	}
+	if msgs := a.getSessionManager().GetActiveMessagesForSession(sessionID); len(msgs) != 0 {
+		t.Errorf("saved in the Live Mode chat: %+v", msgs)
+	}
+}
+
 func TestBuildLiveModeToolList_DelegateModeHasExactlyDelegateTool(t *testing.T) {
 	a := newTestAppForLiveModeSession(t)
 	tools := a.buildLiveModeToolList("delegate", "")

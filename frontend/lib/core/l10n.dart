@@ -2412,6 +2412,8 @@ class L10n {
         '“Ben konuşunca dursun”: araya girip Memo’nun sözünü kesebilirsin (sessiz ortam için ideal). “Sadece net konuşmada”: klavye/arka plan gürültüsü modelin sözünü kesmez, ama alçak sesli bir “dur” kaçabilir.',
     'live_realtime_start': 'Canlı sesli sohbeti başlat (Google/OpenAI)',
     'live_realtime_stop': 'Canlı sesli sohbeti durdur',
+    'live_realtime_incognito':
+        'Canlı sesli sohbet Gizli Mod\'da çalışmaz, çünkü konuşulanlar kaydedilir. Önce Gizli Mod\'u kapat.',
     'live_realtime_state_connecting': 'Bağlanıyor…',
     'live_realtime_state_connected': 'Canlı',
     'live_realtime_state_listening': 'Dinliyor…',
@@ -6547,6 +6549,8 @@ class L10n {
         '“Stop when I start talking”: you can talk over Memo and it stops (best for a quiet room). “Only stop for clear speech”: keyboard/background noise won\'t cut the model off, but a soft or distant “stop” may be missed.',
     'live_realtime_start': 'Start live voice chat (Google/OpenAI)',
     'live_realtime_stop': 'Stop live voice chat',
+    'live_realtime_incognito':
+        'Live voice chat does not work in Incognito, because what is said in it is saved. Turn Incognito off first.',
     'live_realtime_state_connecting': 'Connecting…',
     'live_realtime_state_connected': 'Live',
     'live_realtime_state_listening': 'Listening…',

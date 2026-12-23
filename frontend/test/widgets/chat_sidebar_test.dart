@@ -171,25 +171,25 @@ void main() {
     await pump(tester);
     api.kept = const ChatMemories(facts: 2, messages: 5);
 
-    await tester.tap(bin('Dinner plans'));
+    await tester.tap(bin('Şifre sorusu'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(L10n.t('cancel')));
     await tester.pumpAndSettle();
-    expect(find.text('Dinner plans'), findsOneWidget, reason: 'cancelled');
+    expect(find.text('Şifre sorusu'), findsOneWidget, reason: 'cancelled');
 
-    await tester.tap(bin('Dinner plans'));
+    await tester.tap(bin('Şifre sorusu'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(CheckboxListTile));
     await tester.pumpAndSettle();
     await tester.tap(find.text(L10n.t('delete')));
     await tester.pumpAndSettle();
-    expect(find.text('Dinner plans'), findsNothing);
+    expect(find.text('Şifre sorusu'), findsNothing);
     expect(find.text(L10n.t('chat_deleted')), findsOneWidget, reason: 'Undo is still offered');
 
     await tester.pump(const Duration(seconds: 8));
     await tester.pumpAndSettle();
-    expect(api.deleted, ['c2']);
-    expect(api.forgotten, ['c2']);
+    expect(api.deleted, ['c1']);
+    expect(api.forgotten, ['c1']);
     await dispose(tester);
   });
 

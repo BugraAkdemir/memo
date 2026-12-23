@@ -32,8 +32,8 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog>
       .add(Duration(seconds: widget.event.waitSecs ?? 60));
 
   int get _secondsLeft {
-    final left = _deadline.difference(DateTime.now()).inSeconds;
-    return left < 0 ? 0 : left;
+    final left = _deadline.difference(DateTime.now()).inMilliseconds;
+    return left <= 0 ? 0 : (left / 1000).ceil();
   }
 
   Timer? _countdownTimer;

@@ -121,8 +121,14 @@ func TestAttachedDocument_InIncognitoLeavesNothingBehind(t *testing.T) {
 	}
 	srv.requests.mu.Lock()
 	defer srv.requests.mu.Unlock()
-	if n := len(srv.requests.bodies); n != 2 || !strings.Contains(srv.requests.bodies[1], "the secret text") {
-		t.Errorf("the second private question lost the document (%d requests)", n)
+	var asked []string // without the lookups of what the model can do, which carry nothing
+	for _, body := range srv.requests.bodies {
+		if body != "" {
+			asked = append(asked, body)
+		}
+	}
+	if len(asked) != 2 || !strings.Contains(asked[1], "the secret text") {
+		t.Errorf("want two private questions, the second one with the document, got %d:\n%s", len(asked), strings.Join(asked, "\n---\n"))
 	}
 }
 

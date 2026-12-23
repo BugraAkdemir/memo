@@ -70,6 +70,8 @@ void main() {
 
   Future<void> wait(WidgetTester tester, [int steps = 6]) async {
     for (var i = 0; i < steps; i++) {
+      // Leaving a stream completes outside the test's own clock.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump(const Duration(milliseconds: 200));
     }
   }
@@ -88,6 +90,7 @@ void main() {
       activeProviderTypeProvider.overrideWith(_Active.new),
     ]);
     addTearDown(container.dispose);
+    container.listen(authGateProvider, (_, _) {});
     await container.read(authGateProvider.future);
     await container.read(activeProviderTypeProvider.future);
     await tester.pumpWidget(UncontrolledProviderScope(

@@ -71,8 +71,9 @@ void main() {
       authGateProvider.overrideWith((ref) => Stream.value(const AuthGateInfo(AuthGateState.ok))),
     ]);
     addTearDown(container.dispose);
+    container.listen(authGateProvider, (_, _) {});
     await container.read(authGateProvider.future);
-    await container.read(activeChatIdProvider.future);
+    container.listen(activeChatIdProvider, (_, _) {});
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
@@ -98,6 +99,7 @@ void main() {
         ),
       ),
     ));
+    await tester.pumpAndSettle(); // which chat is open
   }
 
   Future<void> open(WidgetTester tester) async {

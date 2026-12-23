@@ -132,6 +132,7 @@ void main() {
     // Simulate what stopStreaming() does, whether triggered by the Stop
     // button or ActiveChatIdNotifier.switchTo() switching chats.
     container.read(isSendingProvider.notifier).state = false;
+    await tester.pump(); // the dialog hears of it with the next frame
     // The auto-dismiss is debounced ~1.8s AND floored so the dialog is
     // always visible at least 2s first (BUG-PERM1: a transient not-sending
     // read at an agentic tool-round boundary, or an out-of-order first

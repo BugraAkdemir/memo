@@ -54,6 +54,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
   }
 
+  /// A menu or a dialog starts with one frame and then takes its time.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
   double opacityOf(WidgetTester tester, Finder button) => tester
       .widget<Opacity>(find.ancestor(of: button, matching: find.byType(Opacity)).first)
       .opacity;
@@ -105,9 +111,9 @@ void main() {
 
     // One's own message: through its menu.
     await tester.tap(find.byKey(const Key('message_more')).first);
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     await tester.tap(find.text(L10n.t('copy')));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(copied, 'What is the capital?');
   });
 
@@ -123,9 +129,9 @@ void main() {
 
   Future<void> openEdit(WidgetTester tester, int message) async {
     await tester.tap(find.byKey(const Key('message_more')).at(message));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     await tester.tap(find.text(L10n.t('edit')));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(find.byType(EditMessageDialog), findsOneWidget);
   }
 
@@ -135,12 +141,12 @@ void main() {
     expect(find.text(L10n.t('edit_message_removes', {'n': '3'})), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'What is the capital of Turkey?');
     await tester.tap(find.text(L10n.t('edit_message_send')));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(calls, ['send 0 What is the capital of Turkey?']);
 
     await openEdit(tester, 0);
     await tester.tap(find.text(L10n.t('edit_message_only_save')));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(calls.last, 'save 0 What is the capital?');
   });
 
@@ -149,25 +155,25 @@ void main() {
     await tester.tap(find.byKey(const Key('message_memories')));
     expect(calls, ['memories 3']);
     await tester.tap(find.byKey(const Key('message_more')).at(1));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     await tester.tap(find.text(L10n.t('remember_this')));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(calls.last, 'remember Ankara');
   });
 
   testWidgets('an answer can only be saved, and its menu shows its figures', (tester) async {
     await pump(tester, platform: TargetPlatform.android);
     await tester.tap(find.byKey(const Key('message_more')).at(1));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(
       find.text('${L10n.t('msg_stats_tokens', {'n': '12'})} · ${L10n.t('msg_stats_duration', {'s': '1.5'})}'),
       findsOneWidget,
     );
     await tester.tap(find.text(L10n.t('edit')));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(find.text(L10n.t('edit_message_send')), findsNothing);
     await tester.tap(find.text(L10n.t('save')));
-    await tester.pump(const Duration(milliseconds: 400));
+    await settle(tester);
     expect(calls, ['save 1 Ankara']);
   });
 }

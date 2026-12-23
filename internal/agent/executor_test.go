@@ -3,11 +3,13 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"memo/internal/config"
@@ -193,11 +195,14 @@ func TestExecutor_RunStreamWithRouter_UsesGivenRouterNotSyncedOne(t *testing.T) 
 // the event — the worst case — and the answer must be accepted and the tool
 // must then actually run.
 func TestExecutor_PermissionRequestIsAnswerableTheMomentItIsEmitted(t *testing.T) {
-	calls := 0
+	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		calls++
-		if calls == 1 {
+		// This endpoint cannot stream: the turn goes on with blocking calls.
+		if body, _ := io.ReadAll(r.Body); strings.Contains(string(body), `"stream":true`) {
+			return
+		}
+		if calls.Add(1) == 1 {
 			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"","tool_calls":[{"id":"w1","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"out.txt\",\"content\":\"hi\"}"}}]}}]}`))
 			return
 		}

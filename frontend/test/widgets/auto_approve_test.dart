@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/providers/agent_provider.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
@@ -124,6 +125,8 @@ void main() {
 
   testWidgets('where no agent answers, Shift+Tab does not touch it either', (tester) async {
     await pump(tester, composer, agent: false);
+    ProviderScope.containerOf(tester.element(box)).read(agentEnabledProvider); // the shell asks for it
+    await tester.pumpAndSettle();
     await tester.tap(box);
     await tester.pump();
     await shiftTab(tester);

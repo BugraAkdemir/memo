@@ -56,9 +56,8 @@ func TestMemoryNotes_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitUntil(t, "export to the notes", 10*time.Second, func() bool { return fileContains(facts, "- My editor is Helix ^m-") })
-	if !fileContains(filepath.Join(notes, "Memory.md"), "[[Facts]]") {
-		t.Fatal("hub does not link the facts note")
-	}
+	// The hub is written after the notes it links.
+	waitUntil(t, "a link to the facts note in the hub", 10*time.Second, func() bool { return fileContains(filepath.Join(notes, "Memory.md"), "[[Facts]]") })
 
 	// The user edits the note: the fact follows within seconds.
 	data, _ := os.ReadFile(facts)

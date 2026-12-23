@@ -71,6 +71,7 @@ Future<ProviderContainer> _open(_Backend backend, {bool streaming = true}) async
     authGateProvider.overrideWith((ref) => Stream.value(const AuthGateInfo(AuthGateState.ok))),
   ]);
   addTearDown(container.dispose);
+  container.listen(authGateProvider, (_, _) {}); // it forgets its answer when nobody listens
   await container.read(authGateProvider.future);
   await container.read(activeChatIdProvider.future);
   container.listen(messagesProvider, (_, _) {}); // the chat screen watches it

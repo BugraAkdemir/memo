@@ -127,6 +127,7 @@ void main() {
       await tester.pumpAndSettle();
       final controller = controllerOf(tester);
       expect(controller.position.extentAfter, lessThan(1));
+      await tester.drag(find.byType(ListView), const Offset(0, 300));
       controller.jumpTo(0);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(L10n.t('chat_jump_to_latest')));
@@ -139,6 +140,7 @@ void main() {
   testWidgets('scrolling manually cancels an unfinished jump', (tester) async {
     await tester.pumpWidget(chat(messages(80)));
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 300));
     controllerOf(tester).jumpTo(0);
     await tester.pumpAndSettle();
     final jump = find.byTooltip(L10n.t('chat_jump_to_latest'));

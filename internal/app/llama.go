@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"memo/internal/logx"
 	"os"
 	"strings"

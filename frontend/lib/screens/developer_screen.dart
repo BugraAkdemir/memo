@@ -180,109 +180,111 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = MemoTheme.of(context);
-    // Two independently-wrapping groups laid out via spaceBetween, NOT a
-    // single Wrap with a Spacer in the middle — Spacer wraps Expanded,
-    // which requires a direct Flex (Row/Column) ancestor; Wrap isn't one,
-    // so that combination throws at runtime (RenderFlex/ParentDataWidget
-    // error) and blanks the whole screen in a release build, where the
-    // error widget renders as an empty box with no visible message.
+    final status = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: theme.bgElement,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: theme.borderSoft),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                L10n.t('dev_gateway_status_active'),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.textMain),
+              ),
+            ],
+          ),
+        ),
+        Material(
+          color: theme.bgElement,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: onSettingsTap,
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: theme.borderSoft)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.tune_rounded, size: 14, color: theme.textDim),
+                  const SizedBox(width: 6),
+                  Text(
+                    L10n.t('dev_gateway_settings_title'),
+                    style: TextStyle(fontSize: 12, color: theme.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    final address = Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        Text(
+          L10n.t('dev_gateway_title'),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: theme.textMain),
+        ),
+        GestureDetector(
+          onTap: () => copyAndNotify(context, baseUrl),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: theme.bgElement,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: theme.borderSoft),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    baseUrl,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12, color: MemoTheme.accent),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.copy_rounded, size: 14, color: theme.textDim),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
     return Padding(
       padding: EdgeInsets.fromLTRB(20 + MemoTheme.menuInset(context), 12, 20, 12),
-      child: Row(
-        children: [
-          Flexible(
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: theme.bgElement,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: theme.borderSoft),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(color: MemoTheme.green, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        L10n.t('dev_gateway_status_active'),
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: theme.textMain),
-                      ),
-                    ],
-                  ),
-                ),
-                Material(
-                  color: theme.bgElement,
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    onTap: onSettingsTap,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: theme.borderSoft)),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.tune_rounded, size: 14, color: theme.textDim),
-                          const SizedBox(width: 6),
-                          Text(
-                            L10n.t('dev_gateway_settings_title'),
-                            style: TextStyle(fontSize: 12, color: theme.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                Text(
-                  L10n.t('dev_gateway_title'),
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: theme.textMain),
-                ),
-                GestureDetector(
-                  onTap: () => copyAndNotify(context, baseUrl),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: theme.bgElement,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: theme.borderSoft),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          baseUrl,
-                          style: TextStyle(fontFamily: MemoTheme.monoFont, fontSize: 12, color: MemoTheme.accent),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(Icons.copy_rounded, size: 14, color: theme.textDim),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => constraints.maxWidth < 560
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [status, const SizedBox(height: 8), address],
+              )
+            : Row(
+                children: [
+                  Flexible(child: status),
+                  const SizedBox(width: 12),
+                  Flexible(child: address),
+                ],
+              ),
       ),
     );
   }

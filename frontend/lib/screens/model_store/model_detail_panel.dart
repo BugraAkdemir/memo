@@ -163,8 +163,9 @@ class _ModelDetailPanelState extends ConsumerState<ModelDetailPanel> {
   Future<void> _loadFiles() async {
     if (_filesError != null) setState(() => _filesError = null);
     try {
-      final files =
-          await ref.read(apiClientProvider).getModelFiles(widget.item.repoId);
+      final files = [
+        ...await ref.read(apiClientProvider).getModelFiles(widget.item.repoId),
+      ];
       files.sort((a, b) =>
           quantInfo(b.filename).priority.compareTo(quantInfo(a.filename).priority));
       if (mounted) {

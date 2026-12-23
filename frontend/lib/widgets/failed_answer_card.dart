@@ -48,6 +48,9 @@ class FailedAnswerCard extends ConsumerWidget {
         ref.watch(orchestraConfigProvider).valueOrNull?.enabled == true) {
       return const SizedBox.shrink();
     }
+    // Known by the time somebody taps: the list must not offer what is blocked.
+    final onlyHere =
+        ref.watch(onlyThisComputerProvider).valueOrNull?.enabled ?? false;
     final c = MemoTheme.of(context);
     return Padding(
       key: const Key('failedAnswerCard'),
@@ -62,7 +65,8 @@ class FailedAnswerCard extends ConsumerWidget {
           ),
           Builder(
             builder: (buttonContext) => TextButton.icon(
-              onPressed: () => _tryAnotherModel(buttonContext, ref, chatId),
+              onPressed: () =>
+                  _tryAnotherModel(buttonContext, ref, chatId, onlyHere),
               icon: const Icon(Icons.swap_horiz, size: 18),
               label: Text(L10n.t('failed_answer_other_model')),
             ),
@@ -76,6 +80,7 @@ class FailedAnswerCard extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     String chatId,
+    bool onlyHere,
   ) async {
     final box = context.findRenderObject() as RenderBox;
     final anchor = box.localToGlobal(Offset.zero) & box.size;
@@ -83,8 +88,6 @@ class FailedAnswerCard extends ConsumerWidget {
     final api = ref.read(apiClientProvider);
     final errors = ref.read(errorMessageProvider.notifier);
     try {
-      final onlyHere =
-          ref.read(onlyThisComputerProvider).valueOrNull?.enabled ?? false;
       final active = await api.getActiveProvider();
       final providers = [
         for (final p in await api.getProviders())

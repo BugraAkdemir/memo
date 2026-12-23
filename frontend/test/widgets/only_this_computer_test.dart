@@ -98,6 +98,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    // The backend's answers arrive without a frame that waits for them.
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
   }
 
   final toggle = find.byKey(const Key('onlyThisComputerToggle'));

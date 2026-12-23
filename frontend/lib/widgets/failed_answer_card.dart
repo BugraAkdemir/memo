@@ -114,6 +114,7 @@ class FailedAnswerCard extends ConsumerWidget {
       final provider = await selectNonCLIChatModel(api, picked, chatId: chatId);
       if (!context.mounted) return;
       await ref.read(activeProviderTypeProvider.notifier).setActive(provider);
+      if (!context.mounted) return;
       ref.invalidate(activeChatCLIProviderProvider);
       ref.invalidate(providerListProvider);
 

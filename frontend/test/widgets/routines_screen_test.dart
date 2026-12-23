@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,8 +34,12 @@ class _Api extends MemoApiClient {
   final started = <String>[];
   final seen = <String>[];
 
+  /// The backend's answer to an account without the routines permission.
+  bool refuses = false;
+
   @override
-  Future<List<Map<String, dynamic>>> getRoutines() async => routines;
+  Future<List<Map<String, dynamic>>> getRoutines() async =>
+      refuses ? throw Exception('403') : routines;
 
   @override
   Future<List<Map<String, dynamic>>> getRoutineNotices() async => notices;
@@ -126,7 +132,12 @@ void main() {
   late _Api api;
   late _Alert alert;
 
-  Future<void> mount(WidgetTester tester, Widget child, {int tab = 0}) async {
+  Future<void> mount(
+    WidgetTester tester,
+    Widget child, {
+    int tab = 0,
+    Stream<AuthGateInfo>? gate,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(900, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final container = ProviderContainer(
@@ -135,7 +146,7 @@ void main() {
         desktopAlertProvider.overrideWith((ref) => alert = _Alert(ref)),
         activeTabProvider.overrideWith((ref) => tab),
         authGateProvider.overrideWith(
-          (ref) => Stream.value(const AuthGateInfo(AuthGateState.ok)),
+          (ref) => gate ?? Stream.value(const AuthGateInfo(AuthGateState.ok)),
         ),
         prefsProvider.overrideWithValue(_prefs),
       ],
@@ -320,6 +331,21 @@ void main() {
     await tester.tap(find.textContaining(L10n.t('routines_last_result')));
     await tester.pumpAndSettle();
     expect(find.text('Two meetings today.'), findsOneWidget);
+  });
+
+  testWidgets('what one account saw is gone when the next one may not see it', (tester) async {
+    final gate = StreamController<AuthGateInfo>()..add(const AuthGateInfo(AuthGateState.ok));
+    api.routines = [_saved(more: {'prompt': 'Call the bank'})];
+    await mount(tester, const RoutinesScreen(), gate: gate.stream);
+    expect(find.text('Call the bank'), findsOneWidget);
+
+    api.refuses = true;
+    for (final state in [AuthGateState.loginNeeded, AuthGateState.ok]) {
+      gate.add(AuthGateInfo(state));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Call the bank'), findsNothing);
+    unawaited(gate.close());
   });
 
   testWidgets('without the Agent permission and without routines nothing is offered', (tester) async {

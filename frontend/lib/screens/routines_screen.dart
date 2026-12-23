@@ -109,6 +109,7 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
       if (!mounted) return;
       if (!silent) {
         setState(() {
+          _routines = []; // else those of the account before would stay
           _loading = false;
           _error = L10n.t('routines_load_error', {'e': FriendlyError.describeGeneric(e)});
         });

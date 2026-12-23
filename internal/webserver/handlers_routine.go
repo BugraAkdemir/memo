@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"memo/internal/routine"
 )
@@ -25,6 +26,29 @@ type RoutineBridge interface {
 	SyncRoutineUTCOffsets(minutes int) (int, error)
 }
 
+// RoutineRunBridge is what the app shows and does about a routine's runs.
+// *app.App implements it (asserted there).
+type RoutineRunBridge interface {
+	RunRoutineNow(id string) error
+	RoutineRunning(id string) bool
+	RoutineNoticeSeen(id string) error
+}
+
+// routineView is a routine with what a client cannot work out from it.
+type routineView struct {
+	routine.Routine
+	NextRun time.Time `json:"next_run,omitzero"`
+	Running bool      `json:"running"`
+}
+
+func (s *Server) routineView(r routine.Routine) routineView {
+	v := routineView{Routine: r, NextRun: r.NextRun(time.Now())}
+	if runs, ok := s.bridge.(RoutineRunBridge); ok {
+		v.Running = runs.RoutineRunning(r.ID)
+	}
+	return v
+}
+
 // handleRoutines handles GET /api/routines (list) and POST /api/routines (create).
 func (s *Server) handleRoutines(w http.ResponseWriter, r *http.Request) {
 	bridge, ok := s.bridge.(RoutineBridge)
@@ -35,12 +59,11 @@ func (s *Server) handleRoutines(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		list := bridge.ListRoutines()
-		if list == nil {
-			list = []routine.Routine{}
+		views := []routineView{}
+		for _, r := range bridge.ListRoutines() {
+			views = append(views, s.routineView(r))
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, views)
 
 	case http.MethodPost:
 		var body struct {
@@ -71,7 +94,7 @@ func (s *Server) handleRoutines(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(created)
+		json.NewEncoder(w).Encode(s.routineView(*created))
 
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -108,7 +131,65 @@ func (s *Server) handleParseRoutine(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(draft)
 }
 
-// handleRoutine handles PUT /api/routines/{id} and DELETE /api/routines/{id}.
+// handleRoutineNotices handles GET /api/routines/notices: the routines the
+// person has not been told about yet (a result that went nowhere else, or a run
+// that failed for good). POST /api/routines/{id}/seen takes one off the list.
+func (s *Server) handleRoutineNotices(w http.ResponseWriter, r *http.Request) {
+	bridge, ok := s.bridge.(RoutineBridge)
+	if !ok {
+		http.Error(w, "routines not available", http.StatusNotImplemented)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	views := []routineView{}
+	for _, rt := range bridge.ListRoutines() {
+		if rt.Notice != "" {
+			views = append(views, s.routineView(rt))
+		}
+	}
+	writeJSON(w, views)
+}
+
+// routineAction handles POST /api/routines/{id}/run and /api/routines/{id}/seen.
+func (s *Server) routineAction(w http.ResponseWriter, r *http.Request, id, action string) {
+	bridge, ok := s.bridge.(RoutineRunBridge)
+	if !ok {
+		http.Error(w, "routines not available", http.StatusNotImplemented)
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var err error
+	status := http.StatusOK
+	switch action {
+	case "run":
+		err = bridge.RunRoutineNow(id)
+		status = http.StatusAccepted
+	case "seen":
+		err = bridge.RoutineNoticeSeen(id)
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	switch {
+	case errors.Is(err, routine.ErrRunning):
+		jsonError(w, s.t("Bu rutin zaten çalışıyor.", "This routine is already running."), http.StatusConflict)
+	case err != nil:
+		jsonError(w, err.Error(), http.StatusNotFound)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+	}
+}
+
+// handleRoutine handles PUT /api/routines/{id} and DELETE /api/routines/{id},
+// and hands /api/routines/{id}/{action} on to routineAction.
 func (s *Server) handleRoutine(w http.ResponseWriter, r *http.Request) {
 	bridge, ok := s.bridge.(RoutineBridge)
 	if !ok {
@@ -116,9 +197,14 @@ func (s *Server) handleRoutine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id := strings.TrimPrefix(r.URL.Path, "/api/routines/")
+	path := strings.Replace(r.URL.Path, "/api/v1/", "/api/", 1)
+	id, action, _ := strings.Cut(strings.TrimPrefix(path, "/api/routines/"), "/")
 	if id == "" {
 		jsonError(w, "routine id required", http.StatusBadRequest)
+		return
+	}
+	if action != "" {
+		s.routineAction(w, r, id, action)
 		return
 	}
 
@@ -148,8 +234,7 @@ func (s *Server) handleRoutine(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, err.Error(), routineErrStatus(err))
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(updated)
+		writeJSON(w, s.routineView(*updated))
 
 	case http.MethodDelete:
 		if err := bridge.DeleteRoutine(id); err != nil {

@@ -4,6 +4,7 @@ package routine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -28,12 +29,23 @@ type GenerateFn func(ctx context.Context, r Routine) (string, error)
 // stays channel-agnostic.
 type DeliverFn func(ctx context.Context, r Routine, content string) error
 
+// ErrBusy from a GenerateFn means that it could not start because Memo is
+// answering somebody. That is not a failure: the next tick tries again.
+var ErrBusy = errors.New("routine: busy, another reply is being written")
+
+// ErrRunning is returned by RunNow for a routine that is already running.
+var ErrRunning = errors.New("routine: already running")
+
 // RoutineLoop fires due routines on a one-minute tick, mirroring
 // internal/calendar/reminder.go's ReminderLoop shape.
 type RoutineLoop struct {
 	store    *Store
 	generate GenerateFn
 	deliver  DeliverFn
+
+	// OnFailed, when set, is told once per fire time that a routine failed and
+	// will not be tried again. Set it before Start.
+	OnFailed func(ctx context.Context, r Routine)
 
 	runningMu sync.Mutex
 	running   map[string]bool
@@ -52,7 +64,7 @@ func NewRoutineLoop(store *Store, generate GenerateFn, deliver DeliverFn) *Routi
 // gap fixed in calendar.ReminderLoop.Start (BUG-M7): time.NewTicker's first
 // tick doesn't fire until a full interval has elapsed, so without this a
 // routine due right at app startup wouldn't be checked for up to a minute.
-// tick's own same-day dedup (LastRunDate) means this can never double-fire
+// tick's own per-day dedup (LastRunDate) means this can never double-fire
 // a routine — worst case a routine not yet due is checked one extra time
 // and skipped.
 func (r *RoutineLoop) Start(ctx context.Context) {
@@ -81,38 +93,42 @@ func (r *RoutineLoop) Start(ctx context.Context) {
 // stopped the entire routine system permanently. generateTimeout bounds the
 // worst case per routine; the running map prevents the same routine from
 // being launched twice concurrently if it's still mid-flight on the next
-// tick (same-day dedup via LastRunDate only gets written after a run
-// completes, so without this a slow routine could otherwise be picked up
-// again before its first run finishes).
+// tick (LastRunDate only gets written after a run completes, so without this
+// a slow routine could otherwise be picked up again before its first run
+// finishes). What is due, and for how long, is decided in Routine.due.
 func (r *RoutineLoop) tick(ctx context.Context, now time.Time) {
-	today := now.Format("2006-01-02")
 	for _, rt := range r.store.List() {
-		if !rt.Enabled || rt.LastRunDate == today {
+		if _, what := rt.due(now); what == wait {
+			if err := rt.Schedule.Validate(); err != nil && rt.Enabled {
+				logx.Printf("routine: bad schedule for %s: %v", rt.ID, err)
+			}
 			continue
 		}
-		if !rt.Schedule.FiresOn(now.Weekday()) {
-			continue
-		}
-		fireTime, err := ParseFireTime(rt.Schedule.TimeOfDay, rt.Schedule.UTCOffsetMinutes, now)
-		if err != nil {
-			logx.Printf("routine: bad schedule for %s: %v", rt.ID, err)
-			continue
-		}
-
-		if now.Before(fireTime) {
-			continue // not time yet
-		}
-
 		if !r.tryMarkRunning(rt.ID) {
 			continue // already in flight from an earlier tick
 		}
 		r.wg.Add(1)
-		go func(rt Routine) {
-			defer logx.Recover("routine.processDueRoutine")
+		go func(id string) {
+			defer logx.Recover("routine.tick")
 			defer r.wg.Done()
-			defer r.clearRunning(rt.ID)
-			r.processDueRoutine(ctx, rt, now, today, fireTime)
-		}(rt)
+			defer r.clearRunning(id)
+			// Read again: a run may have ended between the list and the mark.
+			rt, err := r.store.Get(id)
+			if err != nil {
+				return
+			}
+			switch at, what := rt.due(now); what {
+			case run:
+				r.runScheduled(ctx, *rt, at, now)
+			case missed:
+				r.save(id, func(s *Routine) {
+					s.LastRunDate = at.Format(dayFormat)
+					s.MissedAt = at
+				})
+			case giveUp:
+				r.giveUp(ctx, id, at.Format(dayFormat))
+			}
+		}(rt.ID)
 	}
 }
 
@@ -140,42 +156,156 @@ func (r *RoutineLoop) clearRunning(id string) {
 	r.runningMu.Unlock()
 }
 
-// processDueRoutine runs the generate/deliver steps for a single routine
-// already confirmed due, bounding the generate call so one stuck provider or
-// runaway agent turn can't hang this goroutine forever.
-func (r *RoutineLoop) processDueRoutine(ctx context.Context, rt Routine, now time.Time, today string, fireTime time.Time) {
-	if rt.LastGeneratedDate() != today {
+// Running reports whether the routine is running at this moment.
+func (r *RoutineLoop) Running(id string) bool {
+	r.runningMu.Lock()
+	defer r.runningMu.Unlock()
+	return r.running[id]
+}
+
+// RunNow starts the routine at once, outside its schedule, and returns. The
+// outcome is written down like that of a scheduled run, but a failure is not
+// tried again: the person who asked for it is there.
+func (r *RoutineLoop) RunNow(ctx context.Context, id string) error {
+	if _, err := r.store.Get(id); err != nil {
+		return err
+	}
+	if !r.tryMarkRunning(id) {
+		return ErrRunning
+	}
+	r.wg.Add(1)
+	go func() {
+		defer logx.Recover("routine.RunNow")
+		defer r.wg.Done()
+		defer r.clearRunning(id)
+		rt, err := r.store.Get(id)
+		if err != nil {
+			return
+		}
+		now := time.Now()
+		err = r.attempt(ctx, *rt, now, now)
+		if ctx.Err() != nil {
+			return
+		}
+		r.save(id, func(s *Routine) {
+			s.LastAttemptAt = now
+			if err != nil {
+				s.LastError = err.Error()
+				return
+			}
+			// It also stands in for a scheduled run that failed or was missed.
+			s.succeeded()
+			if at, ok := s.Schedule.Previous(now); ok {
+				s.LastRunDate = max(s.LastRunDate, at.Format(dayFormat))
+			}
+		})
+	}()
+	return nil
+}
+
+// runScheduled runs rt for the fire time at and writes down how it went.
+func (r *RoutineLoop) runScheduled(ctx context.Context, rt Routine, at, now time.Time) {
+	day := at.Format(dayFormat)
+	started := time.Now()
+	err := r.attempt(ctx, rt, at, now)
+	if errors.Is(err, ErrBusy) {
+		return
+	}
+	if ctx.Err() != nil {
+		return // Memo is closing; it runs when Memo is back
+	}
+	ended := now.Add(time.Since(started))
+	if err == nil {
+		r.save(rt.ID, func(s *Routine) {
+			s.LastAttemptAt = now
+			s.succeeded()
+			if !at.Before(s.since()) { // else switched on or changed meanwhile
+				s.LastRunDate = day
+			}
+			if !s.DeliveryWhatsApp && !s.DeliveryTelegram {
+				s.Notice = NoticeReady
+			}
+		})
+		return
+	}
+
+	logx.Printf("routine: run %s: %v", rt.ID, err)
+	last := false
+	r.save(rt.ID, func(s *Routine) {
+		s.LastAttemptAt = now
+		s.LastError = err.Error()
+		if at.Before(s.since()) {
+			return // switched on or changed meanwhile: it counts anew
+		}
+		if s.AttemptDay != day {
+			s.AttemptDay, s.Attempts = day, 0
+		}
+		s.Attempts++
+		if last = s.Attempts > len(retryPauses); !last {
+			s.NextAttemptAt = ended.Add(retryPauses[s.Attempts-1])
+		}
+	})
+	if last {
+		r.giveUp(ctx, rt.ID, day)
+	}
+}
+
+// giveUp ends the tries for day and tells the person, once.
+func (r *RoutineLoop) giveUp(ctx context.Context, id, day string) {
+	rt := r.save(id, func(s *Routine) {
+		s.LastRunDate = day
+		s.NextAttemptAt = time.Time{}
+		s.Notice = NoticeFailed
+	})
+	if rt != nil && r.OnFailed != nil {
+		r.OnFailed(ctx, *rt)
+	}
+}
+
+// attempt generates and delivers once. A result that is already there for the
+// fire time at (its delivery failed last time) is sent, not written again.
+func (r *RoutineLoop) attempt(ctx context.Context, rt Routine, at, now time.Time) error {
+	if rt.LastGeneratedAt.Before(at) {
 		genCtx, cancel := context.WithTimeout(ctx, generateTimeout)
 		content, err := r.generate(genCtx, rt)
 		cancel()
 		if err != nil {
-			logx.Printf("routine: generate %s: %v", rt.ID, err)
-			return
+			return err
 		}
-		rt.LastGeneratedContent = content
-		rt.LastGeneratedAt = now
-		updated, err := r.store.Update(rt)
+		saved, err := r.store.Modify(rt.ID, func(s *Routine) {
+			s.LastGeneratedContent = content
+			s.LastGeneratedAt = now
+		})
 		if err != nil {
-			logx.Printf("routine: save generated content %s: %v", rt.ID, err)
-			return
+			return fmt.Errorf("routine: save the result: %w", err)
 		}
-		rt = *updated
+		rt = *saved
 	}
+	if !rt.DeliveryWhatsApp && !rt.DeliveryTelegram {
+		return nil
+	}
+	deliverCtx, cancel := context.WithTimeout(ctx, generateTimeout)
+	defer cancel()
+	return r.deliver(deliverCtx, rt, rt.LastGeneratedContent)
+}
 
-	if rt.DeliveryWhatsApp || rt.DeliveryTelegram {
-		deliverCtx, cancel := context.WithTimeout(ctx, generateTimeout)
-		err := r.deliver(deliverCtx, rt, rt.LastGeneratedContent)
-		cancel()
-		if err != nil {
-			logx.Printf("routine: deliver %s: %v", rt.ID, err)
-			return
-		}
+// save changes the stored routine; nil when it is gone or cannot be written.
+func (r *RoutineLoop) save(id string, change func(*Routine)) *Routine {
+	rt, err := r.store.Modify(id, change)
+	if err != nil {
+		logx.Printf("routine: save %s: %v", id, err)
+		return nil
 	}
+	return rt
+}
 
-	rt.LastRunDate = today
-	if _, err := r.store.Update(rt); err != nil {
-		logx.Printf("routine: mark run %s: %v", rt.ID, err)
-	}
+// succeeded forgets what earlier failures left behind.
+func (s *RunState) succeeded() {
+	s.LastError = ""
+	s.Attempts = 0
+	s.NextAttemptAt = time.Time{}
+	s.MissedAt = time.Time{}
+	s.Notice = ""
 }
 
 // ParseFireTime resolves "HH:MM" into an absolute instant on today's date in

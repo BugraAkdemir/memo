@@ -24,13 +24,11 @@ type Store struct {
 	mu   sync.RWMutex
 	list map[string]*Routine
 
-	// writeMu serializes disk writes independently of mu, so a slow write
-	// doesn't hold mu (and therefore block concurrent List()/Get() reads —
-	// hit by both the mobile poll and the desktop UI) for its whole duration
-	// (BUG-L6). Only Update uses it today — it's the hot path, called up to
-	// twice per routine per day by RoutineLoop.tick. Create/Delete are rare
-	// enough that holding mu across their own writes isn't worth the same
-	// treatment.
+	// writeMu serializes Update and Modify independently of mu, so a slow
+	// disk write doesn't hold mu (and therefore block concurrent
+	// List()/Get() reads — hit by both the mobile poll and the desktop UI)
+	// for its whole duration (BUG-L6). Create/Delete are rare enough that
+	// holding mu across their own writes isn't worth the same treatment.
 	writeMu sync.Mutex
 }
 
@@ -86,15 +84,19 @@ func (s *Store) Create(r Routine) (*Routine, error) {
 	defer s.mu.Unlock()
 
 	now := time.Now()
+	r = r.clone()
 	r.ID = uuid.NewString()
 	r.CreatedAt = now
 	r.UpdatedAt = now
+	if r.EnabledAt.IsZero() {
+		r.EnabledAt = now
+	}
 
 	if err := s.saveLocked(&r); err != nil {
 		return nil, err
 	}
 	s.list[r.ID] = &r
-	out := r
+	out := r.clone()
 	return &out, nil
 }
 
@@ -106,7 +108,7 @@ func (s *Store) Get(id string) (*Routine, error) {
 	if !ok {
 		return nil, fmt.Errorf("routine: not found: %s", id)
 	}
-	out := *r
+	out := r.clone()
 	return &out, nil
 }
 
@@ -116,7 +118,7 @@ func (s *Store) List() []Routine {
 	defer s.mu.RUnlock()
 	out := make([]Routine, 0, len(s.list))
 	for _, r := range s.list {
-		out = append(out, *r)
+		out = append(out, r.clone())
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out
@@ -127,6 +129,28 @@ func (s *Store) List() []Routine {
 // List()/Get() calls never block on it (BUG-L6) — mu is only held for the
 // two brief map operations (existence check, then applying the result).
 func (s *Store) Update(r Routine) (*Routine, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.replace(r.clone())
+}
+
+// Modify applies change to the stored routine. A run can take minutes, and
+// writing back the copy it started with would undo what the person changed in
+// the meantime (switching the routine off, for one).
+func (s *Store) Modify(id string, change func(*Routine)) (*Routine, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	r, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	change(r)
+	r.ID = id
+	return s.replace(*r)
+}
+
+// replace writes r and puts it in the list. The caller holds writeMu.
+func (s *Store) replace(r Routine) (*Routine, error) {
 	s.mu.RLock()
 	_, ok := s.list[r.ID]
 	s.mu.RUnlock()
@@ -136,10 +160,7 @@ func (s *Store) Update(r Routine) (*Routine, error) {
 
 	r.UpdatedAt = time.Now()
 
-	s.writeMu.Lock()
-	err := s.saveLocked(&r)
-	s.writeMu.Unlock()
-	if err != nil {
+	if err := s.saveLocked(&r); err != nil {
 		return nil, err
 	}
 
@@ -154,7 +175,7 @@ func (s *Store) Update(r Routine) (*Routine, error) {
 		return nil, fmt.Errorf("routine: not found: %s", r.ID)
 	}
 	s.list[r.ID] = &r
-	out := r
+	out := r.clone()
 	return &out, nil
 }
 
@@ -174,29 +195,30 @@ func (s *Store) Update(r Routine) (*Routine, error) {
 // transition or relocation then self-corrects the next time the app talks to
 // the backend, instead of staying frozen forever.
 //
-// Reuses Update for the actual per-routine write instead of touching s.list
-// or disk directly, so this gets Update's existing concurrency handling
-// (BUG-L6's writeMu, and its "deleted mid-write" guard) for free. A routine
-// deleted concurrently just fails its own Update call here — logged via the
+// Reuses Modify for the actual per-routine write instead of touching s.list
+// or disk directly, so this gets its concurrency handling (BUG-L6's writeMu,
+// and the "deleted mid-write" guard) for free. A routine deleted
+// concurrently just fails its own Modify call here — logged via the
 // returned error, skipped, harmless — rather than aborting the whole sync.
 func (s *Store) SyncUTCOffset(minutes int) (int, error) {
 	s.mu.RLock()
-	var toUpdate []Routine
-	for _, r := range s.list {
+	var toUpdate []string
+	for id, r := range s.list {
 		if r.Schedule.UTCOffsetMinutes == nil || *r.Schedule.UTCOffsetMinutes != minutes {
-			toUpdate = append(toUpdate, *r)
+			toUpdate = append(toUpdate, id)
 		}
 	}
 	s.mu.RUnlock()
 
 	changed := 0
 	var firstErr error
-	for _, r := range toUpdate {
-		offset := minutes
-		r.Schedule.UTCOffsetMinutes = &offset
-		if _, err := s.Update(r); err != nil {
+	for _, id := range toUpdate {
+		if _, err := s.Modify(id, func(r *Routine) {
+			offset := minutes
+			r.Schedule.UTCOffsetMinutes = &offset
+		}); err != nil {
 			if firstErr == nil {
-				firstErr = fmt.Errorf("routine: sync utc offset (id=%s): %w", r.ID, err)
+				firstErr = fmt.Errorf("routine: sync utc offset (id=%s): %w", id, err)
 			}
 			continue
 		}

@@ -353,7 +353,7 @@ func TestRoutinePermissionCallbacks_WiresToWhicheverChannelIsConfigured(t *testi
 	})
 
 	t.Run("whatsapp_channel_attempts_a_real_send", func(t *testing.T) {
-		r := routine.Routine{DeliveryWhatsApp: true, WhatsAppTargetJID: "905551234567@s.whatsapp.net"}
+		r := routine.Routine{DeliveryWhatsApp: true, WhatsAppTargetJID: "905551234567@s.whatsapp.net", WhatsAppTargetSelf: true}
 		send, _ := a.routinePermissionCallbacks(context.Background(), r)
 		// a.waClient is nil in this test app, so the send itself fails —
 		// what's under test is that it actually TRIES WhatsApp (the right
@@ -361,6 +361,15 @@ func TestRoutinePermissionCallbacks_WiresToWhicheverChannelIsConfigured(t *testi
 		err := send("soru")
 		if err == nil || !strings.Contains(err.Error(), "not initialized") {
 			t.Errorf("expected a WhatsApp-not-initialized error (proving it tried WhatsApp), got %v", err)
+		}
+	})
+
+	t.Run("somebody_elses_chat_is_never_asked", func(t *testing.T) {
+		// Anybody in it could answer "yes" to a command on this computer.
+		r := routine.Routine{DeliveryWhatsApp: true, WhatsAppTargetJID: "120363000000000000@g.us"}
+		send, _ := a.routinePermissionCallbacks(context.Background(), r)
+		if err := send("soru"); err == nil || strings.Contains(err.Error(), "not initialized") {
+			t.Errorf("send = %v, want a refusal without trying WhatsApp", err)
 		}
 	})
 
@@ -528,10 +537,7 @@ func TestBuildRoutinePrompt_MergesCalendarContext(t *testing.T) {
 // test for legacy data: a routine persisted before this fix (AgentMode:
 // false, from the old extractor-gated behavior) must still run through the
 // full agent pipeline today, not the removed tool-less path — runRoutineGenerate
-// no longer branches on Routine.AgentMode at all. Verified the same way
-// TestRunAgentRoutine_DoesNotMutateGlobalAgentModeOrActiveChat verifies
-// runAgentRoutine ran: NewAgentChat's active-chat side effect happens (and is
-// then restored), which only happens on the agent path.
+// no longer branches on Routine.AgentMode at all.
 func TestRunRoutineGenerate_IgnoresStaleAgentModeFalse(t *testing.T) {
 	a := newRoutineTestApp(t)
 
@@ -545,9 +551,7 @@ func TestRunRoutineGenerate_IgnoresStaleAgentModeFalse(t *testing.T) {
 	defer cancel()
 
 	// The stream itself will fail (no LLM client/provider configured in this
-	// test) — that's fine, we only care that it went through the agent path
-	// (active chat restored to the pre-existing one afterward) rather than
-	// erroring immediately from some other, tool-less code path.
+	// test) — that's fine, we only care that it leaves the open chat alone.
 	_, _ = a.runRoutineGenerate(ctx, r)
 
 	if got := a.GetActiveChatID(); got != userChatID {
@@ -641,10 +645,17 @@ func TestRunAgentRoutine_BusyStreamFailsFastWithoutMutatingState(t *testing.T) {
 	a.streamMu.Lock()
 	defer a.streamMu.Unlock()
 
+	chatsBefore := len(a.ListChats())
 	r := routine.Routine{Prompt: "test prompt", AgentMode: true, AutoApproveTools: true}
 	_, err := a.runAgentRoutine(context.Background(), r)
-	if err == nil {
-		t.Fatal("expected an error when streamMu is already held")
+	if !errors.Is(err, routine.ErrBusy) {
+		t.Fatalf("runAgentRoutine = %v, want ErrBusy when streamMu is already held", err)
+	}
+	if _, err := a.runRoutineGenerate(context.Background(), r); !errors.Is(err, routine.ErrBusy) {
+		t.Errorf("runRoutineGenerate = %v, want ErrBusy", err)
+	}
+	if got := len(a.ListChats()); got != chatsBefore {
+		t.Errorf("busy path left %d chats, want %d", got, chatsBefore)
 	}
 
 	if a.GetAgentEnabled() {
@@ -682,5 +693,84 @@ func TestUpdateRoutine_InvalidScheduleCanBeDisabledButNotEnabled(t *testing.T) {
 	disabled.Enabled = false
 	if _, err := a.UpdateRoutine(disabled); err != nil {
 		t.Errorf("UpdateRoutine(disabled, 25:99) = %v, want the toggle to work", err)
+	}
+}
+
+// Every failed run used to leave an "Agent Chat" in the list, once a minute.
+func TestRunAgentRoutine_FailureLeavesNoEmptyChat(t *testing.T) {
+	a := newRoutineTestApp(t)
+	a.NewChat()
+	before := len(a.ListChats())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// No model and no provider: the run fails.
+	_, err := a.runAgentRoutine(ctx, routine.Routine{Prompt: "test prompt"})
+	if err == nil {
+		t.Fatal("a run without a model succeeded")
+	}
+	if strings.HasPrefix(err.Error(), "⚠️") || strings.HasPrefix(err.Error(), "routine:") {
+		t.Errorf("error = %q, want a plain sentence for the person", err)
+	}
+	if got := len(a.ListChats()); got != before {
+		t.Errorf("chats = %d, want %d", got, before)
+	}
+}
+
+// Switched on again at 15:00, "every morning at 8" starts tomorrow; an edit that
+// leaves the times alone does not make it run twice a day.
+func TestUpdateRoutine_CountsFromNowAfterSwitchingOnOrOtherTimes(t *testing.T) {
+	a := newRoutineTestApp(t)
+	st, err := routine.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.routineStore = st
+	longAgo := time.Now().Add(-48 * time.Hour)
+	created, err := st.Create(routine.Routine{
+		Prompt:   "plan",
+		Schedule: routine.Schedule{TimeOfDay: "08:00"},
+		Enabled:  true,
+		RunState: routine.RunState{EnabledAt: longAgo, LastRunDate: "2026-07-17", LastError: "no model"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	edited := *created
+	edited.Prompt = "a longer plan"
+	edited.LastRunDate = "" // a client cannot change what Memo wrote down
+	got, err := a.UpdateRoutine(edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Prompt != "a longer plan" || got.LastRunDate != "2026-07-17" || !got.EnabledAt.Equal(longAgo) {
+		t.Errorf("after another prompt: %+v", got)
+	}
+
+	off := *got
+	off.Enabled = false
+	if _, err := a.UpdateRoutine(off); err != nil {
+		t.Fatal(err)
+	}
+	on := off
+	on.Enabled = true
+	if got, err = a.UpdateRoutine(on); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(got.EnabledAt) > time.Minute || got.LastRunDate != "" {
+		t.Errorf("after switching on: %+v", got.RunState)
+	}
+
+	if _, err := st.Modify(created.ID, func(r *routine.Routine) { r.EnabledAt = longAgo }); err != nil {
+		t.Fatal(err)
+	}
+	later := *got
+	later.Schedule.TimeOfDay = "18:00"
+	if got, err = a.UpdateRoutine(later); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(got.EnabledAt) > time.Minute {
+		t.Errorf("after another time: EnabledAt = %v, want now", got.EnabledAt)
 	}
 }

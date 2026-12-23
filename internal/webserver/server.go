@@ -505,10 +505,12 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/learning/settings", s.adminWrites(s.handleLearningSettings))
 
 	// Routines (scheduled automations)
-	// Routines permission (Faz 5.1.1, yapacam.md), lenient-gated.
-	route("/api/routines", s.requirePermission(s.handleRoutines, hasRoutinesPerm))
+	// Routines permission (Faz 5.1.1, yapacam.md). Strict (GET too): a routine
+	// carries its last result, which can be the summary of a private chat.
+	route("/api/routines", s.requirePermissionStrict(s.handleRoutines, hasRoutinesPerm))
 	route("/api/routines/parse", s.requirePermission(s.handleParseRoutine, hasRoutinesPerm))
-	route("/api/routines/", s.requirePermission(s.handleRoutine, hasRoutinesPerm))
+	route("/api/routines/notices", s.requirePermissionStrict(s.handleRoutineNotices, hasRoutinesPerm))
+	route("/api/routines/", s.requirePermissionStrict(s.handleRoutine, hasRoutinesPerm))
 	route("/api/routines/sync-offset", s.requirePermission(s.handleRoutinesSyncOffset, hasRoutinesPerm))
 
 	// Dev gateway (Settings > Developer): local Anthropic/OpenAI-compatible

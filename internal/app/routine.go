@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,9 +18,12 @@ import (
 	"memo/internal/config"
 	"memo/internal/logx"
 	"memo/internal/routine"
+	"memo/internal/webserver"
 	"memo/internal/websearch"
 	"memo/internal/whatsapp"
 )
+
+var _ webserver.RoutineRunBridge = (*App)(nil)
 
 // initRoutines sets up the scheduled-automation ("routine") system: a JSON
 // store plus a one-minute ticker loop that generates and delivers due
@@ -34,6 +38,7 @@ func (a *App) initRoutines(ctx context.Context) {
 	a.routineStore = st
 	a.routineLoop = routine.NewRoutineLoop(st, a.runRoutineGenerate, a.runRoutineDeliver)
 	loop := a.routineLoop
+	loop.OnFailed = a.tellRoutineFailed
 	goRecover("routineLoop.Start", func() { loop.Start(ctx) })
 	logx.Info("Routine system initialized")
 }
@@ -407,7 +412,10 @@ func (a *App) GetRoutine(id string) (*routine.Routine, error) {
 	return a.routineStore.Get(id)
 }
 
-// UpdateRoutine persists changes to an existing routine (e.g. toggling Enabled).
+// UpdateRoutine persists what the person changed about an existing routine
+// (e.g. toggling Enabled). What Memo noted about its runs stays as it is; one
+// that is switched on or gets other times counts from now, so a time that has
+// already passed today means tomorrow.
 func (a *App) UpdateRoutine(r routine.Routine) (*routine.Routine, error) {
 	if a.routineStore == nil {
 		return nil, fmt.Errorf("routine: store not initialized")
@@ -421,7 +429,65 @@ func (a *App) UpdateRoutine(r routine.Routine) (*routine.Routine, error) {
 			return nil, err
 		}
 	}
-	return a.routineStore.Update(r)
+	return a.routineStore.Modify(r.ID, func(cur *routine.Routine) {
+		restart := (r.Enabled && !cur.Enabled) || !r.Schedule.SameTimes(cur.Schedule)
+		r.CreatedAt, r.RunState = cur.CreatedAt, cur.RunState
+		*cur = r
+		if restart {
+			cur.Restart(time.Now())
+		}
+	})
+}
+
+// RunRoutineNow starts a routine at once; the outcome is written into it.
+func (a *App) RunRoutineNow(id string) error {
+	if a.routineLoop == nil {
+		return fmt.Errorf("routine: loop not initialized")
+	}
+	return a.routineLoop.RunNow(a.lifecycle(), id)
+}
+
+// RoutineRunning reports whether a routine is running at this moment.
+func (a *App) RoutineRunning(id string) bool {
+	return a.routineLoop != nil && a.routineLoop.Running(id)
+}
+
+// RoutineNoticeSeen notes that the person has seen what there was to tell.
+func (a *App) RoutineNoticeSeen(id string) error {
+	if a.routineStore == nil {
+		return fmt.Errorf("routine: store not initialized")
+	}
+	_, err := a.routineStore.Modify(id, func(r *routine.Routine) { r.Notice = "" })
+	return err
+}
+
+// tellRoutineFailed is the loop's OnFailed: besides the notice in the app, the
+// person hears about it where they wait for the result. Only on their own chats:
+// a group that gets the morning message has no use for Memo's errors.
+func (a *App) tellRoutineFailed(ctx context.Context, r routine.Routine) {
+	en := routineLanguageIsEnglish(r.Language)
+	text := fmt.Sprintf("Rutinin çalışamadı: %q\n%s", r.Prompt, r.LastError)
+	if en {
+		text = fmt.Sprintf("Your routine did not run: %q\n%s", r.Prompt, r.LastError)
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if r.DeliveryWhatsApp && a.isOwnRoutineChat(r) {
+		if _, err := a.WhatsAppSend(ctx, r.WhatsAppTargetJID, text); err != nil {
+			logx.Printf("routine: failure notice over WhatsApp: %v", err)
+		}
+	}
+	if r.DeliveryTelegram && r.TelegramTargetChatID != 0 {
+		if err := a.TelegramSend(ctx, r.TelegramTargetChatID, text); err != nil {
+			logx.Printf("routine: failure notice over Telegram: %v", err)
+		}
+	}
+}
+
+// isOwnRoutineChat reports whether r's WhatsApp messages go to the account's
+// own "message yourself" chat.
+func (a *App) isOwnRoutineChat(r routine.Routine) bool {
+	return r.WhatsAppTargetSelf || (a.waClient != nil && slices.Contains(a.waClient.OwnJIDs(), r.WhatsAppTargetJID))
 }
 
 // DeleteRoutine removes a routine.
@@ -466,8 +532,20 @@ func (a *App) SyncRoutineUTCOffsets(minutes int) (int, error) {
 // for already-agent-mode routines — this change only ever widens tool
 // *availability*, never bypasses the danger-level gate itself.
 func (a *App) runRoutineGenerate(ctx context.Context, r routine.Routine) (string, error) {
+	// Asked first: gathering the context below can cost a web search or a model
+	// call, and a busy routine comes back every minute.
+	if !a.streamMu.TryLock() {
+		return "", a.routineBusy()
+	}
+	a.streamMu.Unlock()
 	r.Prompt = a.buildRoutinePrompt(ctx, r)
 	return a.runAgentRoutine(ctx, r)
+}
+
+func (a *App) routineBusy() error {
+	return routine.WithText(routine.ErrBusy, a.t(
+		"Memo şu an başka bir cevap yazıyor. Biraz sonra yeniden dene.",
+		"Memo is writing another reply right now. Try again in a moment."))
 }
 
 // routineLanguageIsEnglish reports whether lang (Routine.Language) selects
@@ -589,28 +667,18 @@ func (a *App) buildRoutinePrompt(ctx context.Context, r routine.Routine) string 
 // runs before the unlock, so no other stream can observe the true value
 // either before or after this call.
 func (a *App) runAgentRoutine(ctx context.Context, r routine.Routine) (string, error) {
-	// sessions.Manager.NewAgentChat sets the newly created chat as globally
-	// "active" as a side effect of creating it — independent of, and not
-	// fixed by, dropping the explicit SwitchChat call above. Capture and
-	// restore immediately so this routine's background chat doesn't hijack
-	// the user's actual active chat; sendMessageStreamCore below is keyed off
-	// the explicit chatID captured here, not the "active" pointer, so
-	// restoring it doesn't affect the routine's own stream at all.
-	prevActiveChat := a.GetActiveChatID()
-	chatID := a.NewAgentChat("")
+	// Before the chat is made: a busy moment must not leave an empty chat behind.
+	if !a.streamMu.TryLock() {
+		return "", a.routineBusy()
+	}
+	defer a.streamMu.Unlock()
+
+	// Not activated: a background chat must not take the place of the one the
+	// person has open.
+	chatID := a.NewAgentChatNoActivate("")
 	if chatID == "" {
 		return "", fmt.Errorf("routine: could not create agent chat")
 	}
-	if prevActiveChat != "" {
-		if err := a.SwitchChat(prevActiveChat); err != nil {
-			logx.Printf("routine: restore active chat after creating agent chat: %v", err)
-		}
-	}
-
-	if !a.streamMu.TryLock() {
-		return "", fmt.Errorf("routine: busy, another stream already in progress")
-	}
-	defer a.streamMu.Unlock()
 
 	if r.AutoApproveTools {
 		prevAuto := a.GetAgentAutoPermission()
@@ -629,23 +697,47 @@ func (a *App) runAgentRoutine(ctx context.Context, r routine.Routine) (string, e
 	// autoApprove is always false here on purpose (the "auto" branch is
 	// already handled upstream, not by this loop).
 	sendQuestion, awaitAnswer := a.routinePermissionCallbacks(ctx, r)
-	buildQuestion := routinePermissionQuestion(r.Language, r.DeliveryWhatsApp)
+	buildQuestion := routinePermissionQuestion(r.Language, a.routineAsksOnWhatsApp(r))
 
 	var out strings.Builder
+	streamErr := ""
+	acted := false // a tool ran: the chat is the record of what it did
 	for chunk := range ch {
+		if chunk.Error != "" {
+			streamErr = chunk.Error
+			break
+		}
 		if chunk.FinishReason == "agent_event" {
+			acted = true
 			var ev agent.AgentEvent
 			if err := json.Unmarshal([]byte(chunk.Content), &ev); err == nil && ev.Type == agent.EventPermissionRequest {
 				a.resolveSelfChatPermission(ev, false, buildQuestion, sendQuestion, awaitAnswer)
 			}
 			continue
 		}
-		out.WriteString(chunk.Content)
-		if chunk.Error != "" {
-			return "", fmt.Errorf("routine: agent stream: %s", chunk.Error)
+		// Only plain chunks are the reply; the rest are markers whose content
+		// ("9" memories used, a status name) is not text. See drainToReply.
+		if chunk.FinishReason == "" {
+			out.WriteString(chunk.Content)
 		}
 	}
-	return out.String(), nil
+	content := strings.TrimSpace(out.String())
+	if streamErr == "" && content != "" {
+		return content, nil
+	}
+	if !acted && content == "" {
+		// Nothing to read in there, and the routine itself says what went wrong.
+		if err := a.DeleteChat(chatID); err != nil {
+			logx.Printf("routine: remove the empty chat: %v", err)
+		}
+	}
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return "", errors.New(a.t("Çok uzun sürdü, durduruldu.", "It took too long and was stopped."))
+	case streamErr == "":
+		streamErr = a.emptyReplyMsg()
+	}
+	return "", errors.New(strings.TrimSpace(strings.TrimPrefix(a.FriendlyError(streamErr), "⚠️")))
 }
 
 // routinePermissionCallbacks wires resolveSelfChatPermission's
@@ -662,7 +754,9 @@ func (a *App) runAgentRoutine(ctx context.Context, r routine.Routine) (string, e
 // immediately, which resolveSelfChatPermission already treats as a safe
 // default: deny.
 func (a *App) routinePermissionCallbacks(ctx context.Context, r routine.Routine) (sendQuestion func(string) error, awaitAnswer func(context.Context) (string, bool)) {
-	if r.DeliveryWhatsApp && r.WhatsAppTargetJID != "" {
+	// Never in somebody else's chat: whoever is in it could answer "yes" to a
+	// command on this computer.
+	if a.routineAsksOnWhatsApp(r) {
 		return func(q string) error {
 				_, err := a.WhatsAppSend(ctx, r.WhatsAppTargetJID, q)
 				return err
@@ -678,6 +772,11 @@ func (a *App) routinePermissionCallbacks(ctx context.Context, r routine.Routine)
 	}
 	return func(string) error { return fmt.Errorf("routine: no chat surface to ask for permission through") },
 		func(context.Context) (string, bool) { return "", false }
+}
+
+// routineAsksOnWhatsApp reports whether r's permission questions go to WhatsApp.
+func (a *App) routineAsksOnWhatsApp(r routine.Routine) bool {
+	return r.DeliveryWhatsApp && r.WhatsAppTargetJID != "" && a.isOwnRoutineChat(r)
 }
 
 // routinePermissionQuestion builds resolveSelfChatPermission's y/n prompt

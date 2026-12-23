@@ -23,6 +23,22 @@ type routineTestBridge struct {
 	syncOffsetCalledWith int
 	syncOffsetReturn     int
 	syncOffsetErr        error
+
+	started []string
+	seen    []string
+	runErr  error
+}
+
+func (b *routineTestBridge) RunRoutineNow(id string) error {
+	b.started = append(b.started, id)
+	return b.runErr
+}
+
+func (b *routineTestBridge) RoutineRunning(id string) bool { return id == "busy" }
+
+func (b *routineTestBridge) RoutineNoticeSeen(id string) error {
+	b.seen = append(b.seen, id)
+	return nil
 }
 
 func (b *routineTestBridge) ListRoutines() []routine.Routine {
@@ -236,5 +252,65 @@ func TestHandleRoutinesSyncOffset_WrongMethod_Returns405(t *testing.T) {
 
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("status = %d, want 405", w.Code)
+	}
+}
+
+func TestHandleRoutine_RunAndSeen(t *testing.T) {
+	bridge := &routineTestBridge{routines: map[string]routine.Routine{}}
+	s := &Server{bridge: bridge}
+	post := func(method, path string) int {
+		w := httptest.NewRecorder()
+		s.handleRoutine(w, httptest.NewRequest(method, path, nil))
+		return w.Code
+	}
+	if code := post(http.MethodPost, "/api/routines/r1/run"); code != http.StatusAccepted {
+		t.Errorf("run = %d, want 202", code)
+	}
+	if code := post(http.MethodPost, "/api/v1/routines/r1/seen"); code != http.StatusOK {
+		t.Errorf("seen = %d, want 200", code)
+	}
+	if code := post(http.MethodGet, "/api/routines/r1/run"); code != http.StatusMethodNotAllowed {
+		t.Errorf("GET run = %d, want 405", code)
+	}
+	if code := post(http.MethodPost, "/api/routines/r1/dance"); code != http.StatusNotFound {
+		t.Errorf("unknown action = %d, want 404", code)
+	}
+	bridge.runErr = routine.ErrRunning
+	if code := post(http.MethodPost, "/api/routines/r1/run"); code != http.StatusConflict {
+		t.Errorf("run while running = %d, want 409", code)
+	}
+	if len(bridge.started) != 2 || bridge.started[0] != "r1" || len(bridge.seen) != 1 || bridge.seen[0] != "r1" {
+		t.Errorf("started %v, seen %v", bridge.started, bridge.seen)
+	}
+}
+
+func TestHandleRoutines_ListSaysWhenItRunsNextAndNoticesAreFiltered(t *testing.T) {
+	bridge := &routineTestBridge{routines: map[string]routine.Routine{
+		"busy": {ID: "busy", Enabled: true, Schedule: routine.Schedule{TimeOfDay: "08:00"}},
+	}}
+	s := &Server{bridge: bridge}
+	list := func(handler http.HandlerFunc) []map[string]any {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodGet, "/api/routines", nil))
+		var got []map[string]any
+		if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
+			t.Fatalf("status %d: %v", w.Code, err)
+		}
+		return got
+	}
+	got := list(s.handleRoutines)
+	if len(got) != 1 || got[0]["running"] != true || got[0]["next_run"] == nil {
+		t.Fatalf("list = %v, want one running routine with its next run", got)
+	}
+	if got := list(s.handleRoutineNotices); len(got) != 0 {
+		t.Errorf("notices = %v, want none", got)
+	}
+	told := bridge.routines["busy"]
+	told.Notice = routine.NoticeFailed
+	told.LastError = "no model"
+	bridge.routines["busy"] = told
+	if got := list(s.handleRoutineNotices); len(got) != 1 || got[0]["last_error"] != "no model" {
+		t.Errorf("notices = %v, want the failed one", got)
 	}
 }

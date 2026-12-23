@@ -1398,6 +1398,7 @@ class L10n {
     'uninstall_section_title': 'Memo\'yu Kaldır',
     'uninstall_section_desc':
         'CLI, yapılandırma, sohbet geçmişi ve indirilen motor dosyaları dahil her şey silinir.',
+    'uninstall_client_only_note': 'Burası yalnızca Memo\'ya bağlanan bir pencere; onu diğer uygulamalar gibi kaldırabilirsin. Memo\'nun kendisi ve verilerin \${host} üzerinde. Oradan kaldırmak için Memo\'yu o bilgisayarda aç.',
     'uninstall_keep_memory_title': 'Hafızayı koru',
     'uninstall_keep_memory_desc':
         'Kaldırmadan önce hafızayı ~/memo-memory-backup içine yedekler.',
@@ -4840,6 +4841,7 @@ class L10n {
     'uninstall_section_title': 'Remove Memo',
     'uninstall_section_desc':
         'Everything is deleted, including the CLI, configuration, chat history, and downloaded engine files.',
+    'uninstall_client_only_note': 'This is only a window to Memo; remove it like any other app. Memo itself and your data are on \${host}. To remove them, open Memo on that computer.',
     'uninstall_keep_memory_title': 'Keep memory',
     'uninstall_keep_memory_desc':
         'Backs up memory to ~/memo-memory-backup before removal.',

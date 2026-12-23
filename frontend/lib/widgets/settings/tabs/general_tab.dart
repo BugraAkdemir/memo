@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme.dart';
 import '../../../core/l10n.dart';
+import '../../../core/backend_url.dart';
 import '../../../core/platform_capabilities.dart';
 import '../../../providers/agent_provider.dart';
 import '../../../providers/chat_provider.dart';
@@ -1382,6 +1383,26 @@ class _CliUninstallSectionState extends ConsumerState<_CliUninstallSection> {
     // home directory to live in and no terminal to run it from. See
     // cliInstallSupported.
     final showCliActions = cliInstallSupported;
+
+    final backendUrl = ref.watch(apiClientProvider).baseUrl;
+    if (!isAppOnMemosComputer(backendUrl)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            L10n.t('uninstall_section_title'),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textMain),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            L10n.t('uninstall_client_only_note', {
+              'host': Uri.tryParse(backendUrl)?.host ?? backendUrl,
+            }),
+            style: TextStyle(fontSize: 13, color: theme.textDim),
+          ),
+        ],
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -164,4 +164,27 @@ void main() {
       expect(webBackendUrl('127.0.0.1', lanPage), lanPage);
     });
   });
+
+  group('isAppOnMemosComputerFor', () {
+    bool here(TargetPlatform platform, String url, {bool isWeb = false}) =>
+        isAppOnMemosComputerFor(isWeb: isWeb, platform: platform, backendUrl: url);
+
+    test('only the desktop app that talks to its own computer', () {
+      for (final p in [
+        TargetPlatform.linux,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+      ]) {
+        expect(here(p, 'http://127.0.0.1:8090'), isTrue);
+        expect(here(p, 'http://192.168.1.50:8090'), isFalse);
+      }
+    });
+
+    test('never a phone or a browser, whatever the address says', () {
+      expect(here(TargetPlatform.android, 'http://127.0.0.1:8090'), isFalse);
+      expect(here(TargetPlatform.iOS, 'http://192.168.1.50:8090'), isFalse);
+      expect(here(TargetPlatform.linux, 'http://127.0.0.1:8090', isWeb: true),
+          isFalse);
+    });
+  });
 }

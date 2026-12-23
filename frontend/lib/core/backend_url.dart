@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 
 import 'platform_capabilities.dart';
 
@@ -149,6 +150,25 @@ String webBackendUrl(String saved, String pageOrigin) {
 
 /// Whether [url] points at this very device.
 bool isThisDeviceUrl(String url) => _isLoopbackHost(url);
+
+/// Whether this is the desktop app on the computer its Memo runs on. What
+/// changes that computer (installing the terminal command, removing Memo) is
+/// only offered there: the same button on a phone or in a browser would act on
+/// the home server, not on the device in the person's hand.
+bool isAppOnMemosComputer(String backendUrl) => isAppOnMemosComputerFor(
+      isWeb: kIsWeb,
+      platform: defaultTargetPlatform,
+      backendUrl: backendUrl,
+    );
+
+bool isAppOnMemosComputerFor({
+  required bool isWeb,
+  required TargetPlatform platform,
+  required String backendUrl,
+}) =>
+    !isWeb &&
+    !isMobilePlatformFor(isWeb: isWeb, platform: platform) &&
+    isThisDeviceUrl(backendUrl);
 
 bool _isLoopbackHost(String url) {
   final uri = Uri.tryParse(url);

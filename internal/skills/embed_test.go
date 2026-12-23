@@ -2,7 +2,11 @@
 
 package skills
 
-import "testing"
+import (
+	"os/exec"
+	"strings"
+	"testing"
+)
 
 // TestMemoSystemFS_ContainsSkillMd guards the go:embed contract:
 // skill.MaterializeEmbedded (internal/skill) reads this exact path at
@@ -18,5 +22,23 @@ func TestMemoSystemFS_ContainsSkillMd(t *testing.T) {
 	}
 	if len(data) == 0 {
 		t.Error("memo-system/SKILL.md is embedded but empty")
+	}
+}
+
+// The Windows release is built from a checkout in which Git gives every text file \r\n
+// line ends unless .gitattributes says otherwise. These texts are embedded and compared
+// with files on the person's computer, or searched for a whole line.
+func TestEmbeddedTexts_KeepTheirLineEndsInAWindowsCheckout(t *testing.T) {
+	for _, dir := range []string{"internal/mcpserver/skill", "internal/project/templates", "internal/skills/memo-system"} {
+		out, err := exec.Command("git", "-C", "../..", "ls-files", "--eol", "--", dir).Output()
+		if err != nil {
+			t.Skipf("not a git checkout: %v", err)
+		}
+		files := strings.Split(strings.TrimSpace(string(out)), "\n")
+		for _, f := range files {
+			if !strings.Contains(f, "eol=lf") {
+				t.Errorf("%s: no \"text eol=lf\" in .gitattributes for %q", dir, f)
+			}
+		}
 	}
 }

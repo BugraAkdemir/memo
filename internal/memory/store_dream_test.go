@@ -246,7 +246,7 @@ func TestParseDreamReply(t *testing.T) {
 		"I'm sorry, I can't help with that.",
 		"1,2 => User has a dog", // no END: cut off
 		"Here is the list:\n1,2 => a\nEND",
-		"1,9 => a\nEND",            // 9 was not offered
+		"1,9 => a\nEND",           // 9 was not offered
 		"1,2 => a\n2,3 => b\nEND", // 2 used twice
 		"User has a dog\nUser lives in Ankara\nEND",
 		"END\nand one more thing",

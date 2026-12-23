@@ -880,7 +880,9 @@ func TestRoutineAgenda_TodayAndTomorrow(t *testing.T) {
 	defer store.Close()
 	a.calendarStore = store
 	n := time.Now()
-	day := func(d, hour int) time.Time { return time.Date(n.Year(), n.Month(), n.Day()+d, hour, 0, 0, 0, n.Location()) }
+	day := func(d, hour int) time.Time {
+		return time.Date(n.Year(), n.Month(), n.Day()+d, hour, 0, 0, 0, n.Location())
+	}
 	if got, want := a.routineAgenda(context.Background(), routine.Routine{Language: "en"}),
 		"No events on today's calendar.\nTomorrow: no events on the calendar."; got != want {
 		t.Errorf("empty = %q, want %q", got, want)

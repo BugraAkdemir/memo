@@ -288,7 +288,7 @@ func toWireToolCalls(calls []provider.ToolCall) []map[string]any {
 			"id":    tc.ID,
 			"type":  "function",
 			"function": map[string]any{
-				"name": tc.Function.Name,
+				"name":      tc.Function.Name,
 				"arguments": wireArguments(tc.Function.Arguments),
 			},
 		}
@@ -475,7 +475,7 @@ func StreamSSEFromResponse(w http.ResponseWriter, flusher http.Flusher, model st
 					"id":    tc.ID,
 					"type":  "function",
 					"function": map[string]any{
-						"name": tc.Function.Name,
+						"name":      tc.Function.Name,
 						"arguments": wireArguments(tc.Function.Arguments),
 					},
 				},

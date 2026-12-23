@@ -12,7 +12,7 @@ func TestLoad_ADamagedFileKeepsOnlyThisComputer(t *testing.T) {
 	for text, want := range map[string]bool{
 		"only_this_computer: true\nidentity: [broken\n":  true,
 		"only_this_computer: false\nidentity: [broken\n": false,
-		"identity: [broken\n": false,
+		"identity: [broken\n":                            false,
 	} {
 		dir := t.TempDir()
 		t.Setenv("MEMO_DATA_DIR", dir)

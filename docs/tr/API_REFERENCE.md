@@ -22,11 +22,13 @@ Aşağıdaki liste kapsayıcı değildir — v4.6.0 itibarıyla 180+ kayıtlı e
 ### 💬 Sohbet (Chat)
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
-| `/api/send` | `POST` | Standart bir JSON mesajı gönderin. |
+| `/api/send` | `POST` | Standart bir JSON mesajı gönderin. İsteğe bağlı `chat_id`. |
 | `/api/send/stream` | `POST` | SSE (Server-Sent Events) akışlı yanıt. |
 | `/api/messages` | `GET` | Bir sohbetin geçmişini getir. `chat_id` gönder — göndermezsen çağrı, başka bir istemcinin her an değiştirebileceği genel aktif sohbete işler. `/api/messages/update` ve `/api/messages/delete` de `chat_id` alır. |
 | `/api/context?chat_id=` | `GET` | Bağlam göstergesi (v4.6.0): `{provider, model, window, used, used_real, percent, categories:[{key,tokens}], auto_compact_enabled, auto_compact_pct, summarized_messages, limits:[{label,remaining_percent,reset_at}], limits_vendor}`. `used`, sağlayıcı bildirdiyse onun istem + cevap token sayısıdır (`used_real`), yoksa len/3 tahmini; `categories` (`messages`, `summary`, `system`, `memory`, `skills`, `tools`, `current`) Memo'nun kurduğu son istemden gelir ve gerçek sayıya oranlanır. `limits`, bir Abonelikler modeli için hesabın hak pencerelerini listeler (`5h`, `7d` ya da etiketsiz tek bir model rakamı), aksi halde `[]`. Salt okunur; bellekten ve kota önbelleğinden cevap verir, model çağırmaz. |
 | `/api/chats/streaming` | `GET` | `{"chat_ids": [...]}` — şu anda cevap üreten her sohbet (kenar çubuğundaki "hâlâ çalışıyor" göstergesi; arka plan görevlerini, WhatsApp/Telegram cevaplarını ve başka tarayıcı sekmelerini kapsar). |
+| `/api/chats/stop` | `POST` | `{chat_id}` → `{stopped}` — o sohbette ne çalışıyorsa bitirir (cevap, ajan, sırada bekleyen mesaj, Claude Code/Codex işi). Akışı kapatmak bitirmez: istemci ayrılınca tur sürer ve cevabı kaydedilir. Gizli Mod turları istisnadır, bağlantılarıyla birlikte biterler. |
+| `/api/chats/turn?chat_id=` | `GET` | `{running, permission?}` — bu sohbet hâlâ bir cevap üzerinde çalışıyor mu ve beklediği izin sorusu (kalan süresi `wait_secs` olan bir `agent_event`). |
 | `/api/chats` | `GET` | Mevcut tüm oturumları listele. |
 | `/api/chats/new` | `POST` | Yeni bir oturum oluştur. |
 

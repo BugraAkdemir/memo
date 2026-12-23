@@ -122,10 +122,12 @@ func (a *App) selfChatStream(ctx context.Context, chatID, text string, img *inbo
 	if forced {
 		ctx = withForcedImage(ctx)
 	}
-	if img != nil {
-		return a.SendMessageWithImageStreamTo(ctx, chatID, text, img.Data, img.MIME, true)
-	}
-	return a.SendMessageStreamToAsAgent(ctx, chatID, text)
+	return a.stoppableStream(ctx, chatID, func(ctx context.Context) <-chan api.StreamChunk {
+		if img != nil {
+			return a.SendMessageWithImageStreamTo(ctx, chatID, text, img.Data, img.MIME, true)
+		}
+		return a.SendMessageStreamToAsAgent(ctx, chatID, text)
+	})
 }
 
 // deliverSelfChatReply hands a finished turn back over the surface: pictures

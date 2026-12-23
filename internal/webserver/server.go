@@ -134,6 +134,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/chats/rename", s.handleRenameChat)
 	route("/api/chats/active", s.handleActiveChat)
 	route("/api/chats/streaming", s.handleStreamingChats)
+	// Stopping has the same access as sending (ungated), reading the state the
+	// same as the list above.
+	route("/api/chats/stop", s.handleStopChat)
+	route("/api/chats/turn", s.handleChatTurn)
 	route("/api/context", s.handleContext)
 	route("/api/messages", s.handleMessages)
 	route("/api/messages/update", s.handleUpdateMessage)
@@ -715,6 +719,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Message string `json:"message"`
+		ChatID  string `json:"chat_id"` // optional, see handleSendStream
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -726,7 +731,13 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	}
 	var reply string
 	if s.fullBridge != nil {
-		reply = collectChatReply(s.fullBridge.SendMessageStream(r.Context(), req.Message))
+		ctx, private, finish := s.beginChatTurn(r, req.ChatID)
+		defer finish()
+		if req.ChatID != "" && !private {
+			reply = collectChatReply(s.fullBridge.SendMessageStreamTo(ctx, req.ChatID, req.Message))
+		} else {
+			reply = collectChatReply(s.fullBridge.SendMessageStream(ctx, req.Message))
+		}
 	} else {
 		reply = s.bridge.SendMessage(req.Message)
 	}
@@ -771,7 +782,9 @@ func (s *Server) handleSendFile(w http.ResponseWriter, r *http.Request) {
 
 	if isImage {
 		if ds, ok := s.bridge.(imageDataStreamSender); ok {
-			writeJSON(w, map[string]string{"reply": collectChatReply(ds.SendMessageWithImageDataStream(r.Context(), msg, header.Filename, content))})
+			ctx, _, finish := s.beginChatTurn(r, "")
+			defer finish()
+			writeJSON(w, map[string]string{"reply": collectChatReply(ds.SendMessageWithImageDataStream(ctx, msg, header.Filename, content))})
 			return
 		}
 		if ds, ok := s.bridge.(imageDataSender); ok {
@@ -796,10 +809,12 @@ func (s *Server) handleSendFile(w http.ResponseWriter, r *http.Request) {
 
 	var reply string
 	if s.fullBridge != nil {
+		ctx, _, finish := s.beginChatTurn(r, "")
+		defer finish()
 		if isImage {
-			reply = collectChatReply(s.fullBridge.SendMessageWithImageStream(r.Context(), msg, tmpFilePath))
+			reply = collectChatReply(s.fullBridge.SendMessageWithImageStream(ctx, msg, tmpFilePath))
 		} else {
-			reply = collectChatReply(s.fullBridge.SendMessageWithFileStream(r.Context(), msg, tmpFilePath))
+			reply = collectChatReply(s.fullBridge.SendMessageWithFileStream(ctx, msg, tmpFilePath))
 		}
 	} else if isImage {
 		reply = s.bridge.SendMessageWithImage(msg, tmpFilePath)

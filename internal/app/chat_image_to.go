@@ -67,7 +67,11 @@ func (a *App) SendMessageWithImageStreamTo(ctx context.Context, chatID, userMsg 
 	}
 	if a.chatSubAgents != nil {
 		imgData = append([]byte(nil), imgData...)
-		return a.queueChatStream(ctx, chatID, start)
+		return a.queueChatStream(ctx, chatID, start, func() {
+			a.recordUnstartedTurn(ctx, chatID, userMsg, func() {
+				sm.AddMessageToSession(chatID, "user", userMsg, persistChatImage("inbound"+imageExtension(mime), imgData), "")
+			})
+		})
 	}
 	return start(ctx)
 }

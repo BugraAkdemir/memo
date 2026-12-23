@@ -133,6 +133,8 @@ func (a *App) DeleteChat(id string) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
+	// An agent must not go on changing files for a chat nobody can open any more.
+	a.StopChatTurn(id)
 	a.clearWorkingSet(id)
 	return sm.DeleteChat(id)
 }

@@ -19,7 +19,7 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 ### 💬 Chat
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/send` | Send a standard JSON message (non-streaming) |
+| `POST` | `/api/send` | Send a standard JSON message (non-streaming). Optional `chat_id` |
 | `POST` | `/api/send/stream` | SSE streaming response. Body: `message`, optional `chat_id`, optional `options` `{auto_permission, web_tools}` — this client's own settings for this one request (they never change a backend-wide flag; absent = follow the backend) |
 | `POST` | `/api/send_file` | File/image message (Multipart) |
 | `GET` | `/api/chats` | List all sessions |
@@ -28,6 +28,8 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 | `POST` | `/api/chats/delete` | Delete session |
 | `GET` | `/api/messages` | Get a chat's history. Pass `chat_id` — without it the call acts on the global active chat, which another client can switch at any moment. `/api/messages/update` and `/api/messages/delete` take `chat_id` too |
 | `GET` | `/api/chats/streaming` | `{"chat_ids": [...]}` — every chat that is generating a reply right now (the sidebar's "still working" spinner; covers background tasks, WhatsApp/Telegram replies and other browser tabs) |
+| `POST` | `/api/chats/stop` | `{chat_id}` → `{stopped}` — ends whatever is running in that chat (an answer, an agent, a queued message, a Claude Code/Codex job). Closing the stream does not: a turn goes on when its client leaves and its answer is saved. Incognito turns are the exception, they end with their connection |
+| `GET` | `/api/chats/turn?chat_id=` | `{running, permission?}` — is this chat still working on an answer, and the permission question it is waiting on (an `agent_event` with `wait_secs` left) |
 | `GET` | `/api/status` | System status + memory count |
 | `POST` | `/api/incognito` | Toggle incognito mode |
 | `GET`/`PUT` | `/api/system-prompt` | Get/update system prompt |

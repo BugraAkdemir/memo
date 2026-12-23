@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/agent.dart';
+import 'package:memo_flutter/providers/agent_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/widgets/agent/permission_dialog.dart';
 
@@ -200,6 +201,37 @@ void main() {
     expect(find.byType(PermissionDialog), findsNothing,
         reason: 'a dialog for an already-ended turn must not stay stuck '
             'open with no way to dismiss it');
+  });
+
+  // The backend waits longer for a turn that goes on in the background, and says
+  // so. The dialog must count that time down, not a fixed minute.
+  testWidgets('permission dialog counts down the time the backend gives, and stays for a turn '
+      'that goes on without us', (tester) async {
+    const event = AgentEvent(
+      type: 'permission_request',
+      requestId: 'req-9',
+      toolName: 'run_command',
+      dangerLevel: 'safe',
+      args: '{}',
+      waitSecs: 540,
+    );
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(isSendingProvider.notifier).state = false;
+    container.read(chatWorkingProvider.notifier).state = true;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: PermissionDialog(event: event))),
+      ),
+    );
+    expect(find.text(L10n.t('permission_auto_deny_timer', {'time': '9:00'})), findsOneWidget);
+    expect(openPermissionRequests, contains('req-9'));
+    await tester.pump(const Duration(milliseconds: 4200));
+    expect(find.byType(PermissionDialog), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(openPermissionRequests, isNot(contains('req-9')));
   });
 
   testWidgets(

@@ -159,6 +159,7 @@ type App struct {
 	isIncognito          bool
 	incognitoMessages    []api.Message
 	incognitoSession     uint64 // counts Incognito sessions; see incognito_turn.go
+	chatTurns            chatTurns
 	whisperServer        *whisper.Server
 	whisperMu            sync.RWMutex
 	ttsSynthesizer       *tts.Synthesizer

@@ -34,14 +34,14 @@ func TestQueuedAttachmentStreamReturnsPromptlyAndPreservesFIFO(t *testing.T) {
 			}
 		}()
 		return out
-	})
+	}, func() {})
 	second := a.queueChatStream(ctx, "chat", func(context.Context) <-chan api.StreamChunk {
 		started <- "later user"
 		out := make(chan api.StreamChunk, 1)
 		out <- api.StreamChunk{Content: "later", Done: true}
 		close(out)
 		return out
-	})
+	}, func() {})
 	select {
 	case name := <-started:
 		t.Fatal("started during main result", name)
@@ -119,15 +119,26 @@ func TestStreamingAttachmentCapturesChatBeforeWaiting(t *testing.T) {
 			cancel()
 			main.release()
 			select {
-			case _, ok := <-output:
-				if ok {
-					t.Fatal("cancelled queued upload produced a model response")
+			case chunk := <-output:
+				if !chunk.Done || chunk.Content != "" {
+					t.Fatalf("cancelled queued upload produced a model response: %+v", chunk)
 				}
-			case <-time.After(time.Second):
+			case <-time.After(5 * time.Second):
 				t.Fatal("cancelled attachment did not release queue")
 			}
-			if len(sm.GetActiveMessagesForSession(target)) != 0 || len(sm.GetActiveMessagesForSession(other)) != 0 {
-				t.Fatal("cancelled queued upload mutated history")
+			for range output {
+			}
+			// The question stays in its own chat, marked as stopped. It used to
+			// vanish, together with the attachment.
+			saved := sm.GetActiveMessagesForSession(target)
+			if len(saved) != 2 || saved[0].Role != "user" || saved[0].Content != "question" || saved[1].Content != a.stopMarker() {
+				t.Fatalf("stopped upload left %+v", saved)
+			}
+			if saved[0].ImagePath == "" && saved[0].FilePath == "" {
+				t.Error("the attachment is gone")
+			}
+			if len(sm.GetActiveMessagesForSession(other)) != 0 {
+				t.Fatal("cancelled queued upload reached another chat")
 			}
 		})
 	}

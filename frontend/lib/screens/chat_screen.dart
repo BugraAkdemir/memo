@@ -151,7 +151,7 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
     final landing = activeChat != null &&
         loadedMessages != null &&
         loadedMessages.isEmpty &&
-        !ref.watch(isSendingProvider) &&
+        !ref.watch(chatBusyProvider) &&
         ref.watch(streamingContentProvider).isEmpty &&
         ref.watch(streamingAgentEventsProvider).isEmpty &&
         ref.watch(streamingNarrationProvider).isEmpty &&
@@ -281,7 +281,7 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                 );
               }
 
-              if (messages.isEmpty && !isSending && streamingContent.isEmpty && streamingAgentEvents.isEmpty) {
+              if (messages.isEmpty && !ref.watch(chatBusyProvider) && streamingContent.isEmpty && streamingAgentEvents.isEmpty) {
                 return const Column(
                   children: [
                     _ChatConfigNoticeBanner(),
@@ -290,10 +290,16 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                 );
               }
               final taskChatId = ref.watch(activeChatIdProvider).valueOrNull ?? '';
+              final task = taskChatId.isEmpty
+                  ? null
+                  : ref.watch(chatTaskForProvider(taskChatId));
               return ChatMessageList(
                 modelRoute: ref.watch(streamingModelRouteProvider),
                 messages: messages,
-                isTyping: isSending,
+                // Also while the chat works without us; a running task shows
+                // that in its own card.
+                isTyping: isSending ||
+                    (task?.running != true && ref.watch(chatWorkingProvider)),
                 streamingContent: streamingContent,
                 streamingThinking: streamingThinking,
                 streamingAgentEvents: streamingAgentEvents,
@@ -302,9 +308,7 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                 streamTiming: ref.watch(streamTimingProvider),
                 isCLIChat: isCLIChat,
                 apiBaseUrl: ref.watch(apiClientProvider).baseUrl,
-                taskActivity: taskChatId.isEmpty
-                    ? null
-                    : ref.watch(chatTaskForProvider(taskChatId)),
+                taskActivity: task,
                 onEdit: (index, newContent) {
                   ref.read(messagesProvider.notifier).updateMessage(index, newContent);
                 },

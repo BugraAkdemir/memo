@@ -86,6 +86,8 @@ func (a *App) ToggleIncognito(enabled bool) {
 	a.incognitoMessages = nil
 	a.incognitoSession++
 	a.incognitoMu.Unlock()
+	// The conversation is gone, and with it the only place an answer could go.
+	a.chatTurns.stop(privateTurnChat, errTurnStopped)
 	if enabled {
 		logx.Info("Entered Incognito Mode")
 	} else {
@@ -782,7 +784,13 @@ func (a *App) SendMessageWithImageDataStream(ctx context.Context, userMsg string
 		// The caller may release/reuse its upload buffer once this returns.
 		// Preserve the exact picture encoded above until the queued turn persists it.
 		imgData = append([]byte(nil), imgData...)
-		return a.queueChatStream(ctx, chatID, start)
+		return a.queueChatStream(ctx, chatID, start, func() {
+			a.recordUnstartedTurn(ctx, chatID, userMsg, func() {
+				if sm != nil {
+					sm.AddMessageToSession(chatID, "user", userMsg, persistChatImage(imagePath, imgData), "")
+				}
+			})
+		})
 	}
 	return start(ctx)
 }
@@ -863,7 +871,13 @@ func (a *App) SendMessageWithFileStream(ctx context.Context, userMsg string, fil
 		return out
 	}
 	if a.chatSubAgents != nil {
-		return a.queueChatStream(ctx, chatID, start)
+		return a.queueChatStream(ctx, chatID, start, func() {
+			a.recordUnstartedTurn(ctx, chatID, userMsg, func() {
+				if sm != nil {
+					sm.AddMessageToSession(chatID, "user", userMsg, "", filePath)
+				}
+			})
+		})
 	}
 	return start(ctx)
 }

@@ -204,6 +204,10 @@ class AgentPermissionsNotifier extends AsyncNotifier<List<AgentPermission>> {
   }
 }
 
+/// Ids of the permission questions that are on screen right now, kept by
+/// PermissionDialog, so that a question found again is not shown twice.
+final Set<String> openPermissionRequests = {};
+
 /// A stream controller to broadcast agent events (like permission requests) to the UI.
 final agentEventBusProvider = Provider<AgentEventBus>((ref) {
   final bus = AgentEventBus();

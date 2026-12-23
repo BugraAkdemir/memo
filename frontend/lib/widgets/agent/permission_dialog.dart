@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
 import '../../models/agent.dart';
+import '../../providers/agent_provider.dart';
 import '../../providers/chat_provider.dart';
 import '../../utils/tool_names.dart';
 import '../../core/friendly_error.dart';
@@ -21,17 +22,15 @@ class PermissionDialog extends ConsumerStatefulWidget {
 }
 
 class _PermissionDialogState extends ConsumerState<PermissionDialog> {
-  // Must match internal/agent/executor.go's permTimer (60 * time.Second)
-  // exactly - they were out of sync (this used to say 5 minutes) and it
-  // produced a real, reproduced-live bug: the backend auto-denies at 60s
-  // regardless of what this dialog tells the user, so anyone who answered
-  // between 1 and 5 minutes in saw "Could not send permission: Something
-  // went wrong" for a request the backend had already discarded, with a
-  // countdown still innocently ticking down from 4-something minutes as if
-  // nothing had happened.
-  static const Duration _timeout = Duration(seconds: 60);
+  // The event says how long the backend waits (AgentEvent.waitSecs); this must
+  // not claim more. The two were out of sync once (this said 5 minutes, the
+  // backend refused after 60s) and anyone who answered in between saw "Could
+  // not send permission" for a request the backend had already discarded. A
+  // backend that does not say waits 60 seconds.
+  static const Duration _defaultTimeout = Duration(seconds: 60);
 
-  late int _secondsLeft = _timeout.inSeconds;
+  late int _secondsLeft =
+      widget.event.waitSecs ?? _defaultTimeout.inSeconds;
   Timer? _countdownTimer;
   Timer? _staleCheckTimer;
   bool _staleScheduled = false;
@@ -66,7 +65,7 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog> {
     _staleCheckTimer = Timer(delay, () {
       if (mounted &&
           !_submitting &&
-          !ref.read(isSendingProvider) &&
+          !ref.read(chatBusyProvider) &&
           widget.event.requestId != null) {
         Navigator.of(context).pop();
       }
@@ -76,6 +75,8 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog> {
   @override
   void initState() {
     super.initState();
+    final id = widget.event.requestId;
+    if (id != null) openPermissionRequests.add(id);
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       if (_secondsLeft <= 1) {
@@ -92,6 +93,7 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog> {
   void dispose() {
     _countdownTimer?.cancel();
     _staleCheckTimer?.cancel();
+    openPermissionRequests.remove(widget.event.requestId);
     super.dispose();
   }
 
@@ -126,11 +128,12 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // isSendingProvider covers every way this dialog's underlying turn can
-    // end without the user answering: the explicit Stop button, switching to
-    // a different chat (ActiveChatIdNotifier.switchTo calls stopStreaming()
-    // before switching), natural completion, or an error — all of them flip
-    // it to false. Once that has really happened the backend has given up on
+    // chatBusyProvider (isSendingProvider, or a turn that goes on without us)
+    // covers every way this dialog's underlying turn can end without the user
+    // answering: the explicit Stop button, switching to a different chat
+    // (ActiveChatIdNotifier.switchTo calls detachStream() before switching;
+    // the question is asked again when the chat is opened), natural
+    // completion, or an error — all of them flip it to false. Once that has really happened the backend has given up on
     // this requestId (context cancellation) or moved on, so leaving the
     // dialog up would only let the user answer a request that no longer
     // exists (BUG-L1). But isSendingProvider ALSO dips to false for a single
@@ -140,14 +143,14 @@ class _PermissionDialogState extends ConsumerState<PermissionDialog> {
     // first build route through _scheduleStaleCheck()'s ~1.8s debounce
     // instead of popping immediately (BUG-PERM1). A resume to sending
     // cancels the pending check; an in-flight submit suppresses it.
-    ref.listen<bool>(isSendingProvider, (prev, next) {
+    ref.listen<bool>(chatBusyProvider, (prev, next) {
       if (!next && !_submitting && mounted) {
         _scheduleStaleCheck();
       } else if (next) {
         _staleCheckTimer?.cancel();
       }
     });
-    if (!ref.read(isSendingProvider) && !_submitting && !_staleScheduled) {
+    if (!ref.read(chatBusyProvider) && !_submitting && !_staleScheduled) {
       _scheduleStaleCheck();
     }
 

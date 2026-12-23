@@ -407,11 +407,7 @@ func (a *App) relayModelRoute(ctx context.Context, inner <-chan api.StreamChunk)
 				trySend(ctx, out, api.StreamChunk{FinishReason: "model_route", Content: string(b)})
 				lastProvider, lastModel = currentProvider, currentModel
 			}
-			select {
-			case out <- chunk:
-			case <-ctx.Done():
-				return
-			}
+			trySend(ctx, out, chunk)
 		}
 	}()
 	return out

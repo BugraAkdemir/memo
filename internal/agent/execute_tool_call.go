@@ -102,6 +102,7 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 			Args:        args,
 			DangerLevel: toolDef.DangerLevel,
 			Preview:     preview,
+			WaitSecs:    int(permissionWait(ctx) / time.Second),
 		}
 
 		// Register the pending request BEFORE emitting the event: a caller's
@@ -110,7 +111,7 @@ func (e *Executor) ExecuteToolCall(ctx context.Context, sessionID, toolName stri
 		// in pendingPerms. Emitting first left a window where a fast
 		// responder got "permission request not found" — flaky under -race
 		// in CI (TestExecuteToolCall_WaitsForHandlePermissionResponse).
-		resCh := e.registerPending(reqID, ev)
+		resCh := e.registerPending(ctx, sessionID, ev)
 		defer e.unregisterPending(reqID)
 
 		e.emitToolCallEvent(sessionID, onEvent, ev)
@@ -163,10 +164,16 @@ func (e *Executor) emitToolCallEvent(sessionID string, onEvent func(AgentEvent),
 // channel HandlePermissionResponse will deliver the answer on. Must be
 // called (and its unregisterPending deferred) before the caller emits the
 // permission_request event — see the call site in ExecuteToolCall.
-func (e *Executor) registerPending(requestID string, ev AgentEvent) <-chan PermissionPolicy {
+func (e *Executor) registerPending(ctx context.Context, sessionID string, ev AgentEvent) <-chan PermissionPolicy {
 	resCh := make(chan PermissionPolicy, 1)
 	e.mu.Lock()
-	e.pendingPerms[requestID] = &PermissionRequest{ID: requestID, Event: ev, ResCh: resCh}
+	e.pendingPerms[ev.RequestID] = &PermissionRequest{
+		ID:        ev.RequestID,
+		Event:     ev,
+		ResCh:     resCh,
+		SessionID: sessionID,
+		Deadline:  time.Now().Add(permissionWait(ctx)),
+	}
 	e.mu.Unlock()
 	return resCh
 }
@@ -178,9 +185,9 @@ func (e *Executor) unregisterPending(requestID string) {
 }
 
 // awaitPermission blocks until resCh (from registerPending) receives an
-// answer, or auto-denies after 60s.
+// answer, or auto-denies after permissionWait(ctx).
 func (e *Executor) awaitPermission(ctx context.Context, resCh <-chan PermissionPolicy) (PermissionPolicy, error) {
-	permTimer := time.NewTimer(60 * time.Second)
+	permTimer := time.NewTimer(permissionWait(ctx))
 	defer permTimer.Stop()
 
 	select {

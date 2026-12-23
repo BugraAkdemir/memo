@@ -14,7 +14,7 @@ import '../models/agent.dart';
 import '../models/agent_timeline.dart';
 import '../models/browser_frame.dart';
 import '../models/chat.dart';
-import '../models/provider_models.dart';
+import '../models/chat_turn.dart';
 import '../models/token_usage.dart';
 import 'agent_provider.dart';
 import 'auth_gate_provider.dart';
@@ -242,6 +242,11 @@ class ChatListNotifier extends AsyncNotifier<List<ChatSession>> {
 
   Future<void> delete(String id) async {
     final api = ref.read(apiClientProvider);
+    // The server stops what is running in a deleted chat; that is not an error
+    // to report here.
+    if (ref.read(activeChatIdProvider).valueOrNull == id) {
+      ref.read(messagesProvider.notifier).detachStream();
+    }
     await api.deleteChat(id);
     await refresh();
     // If the deleted chat was active, invalidate activeChatId so it reloads
@@ -274,9 +279,11 @@ class ActiveChatIdNotifier extends AsyncNotifier<String> {
   }
 
   Future<void> switchTo(String id) async {
+    // The chat that is open and answering stays as it is.
+    if (state.valueOrNull == id && ref.read(isSendingProvider)) return;
     final api = ref.read(apiClientProvider);
-    // Cancel any in-flight stream
-    ref.read(messagesProvider.notifier).stopStreaming();
+    // The answer being written goes on without us and is saved in its chat.
+    ref.read(messagesProvider.notifier).detachStream();
     await api.switchChat(id);
     state = AsyncData(id);
     ref.invalidate(messagesProvider);
@@ -305,6 +312,16 @@ final streamingAgentEventsProvider = StateProvider<List<AgentEvent>>(
 /// clears this. A step with no tools is the final answer, which arrives as the
 /// ordinary content and replaces this.
 final streamingNarrationProvider = StateProvider<String>((ref) => '');
+
+/// True while the open chat works on an answer this client is not reading along
+/// with: the chat was left and opened again, the connection broke, or another
+/// device asked. The answer is loaded when it is done.
+final chatWorkingProvider = StateProvider<bool>((ref) => false);
+
+/// The open chat is answering, whether we read along or not.
+final chatBusyProvider = Provider<bool>(
+  (ref) => ref.watch(isSendingProvider) || ref.watch(chatWorkingProvider),
+);
 
 /// Transient pre-token status (e.g. 'web_search') shown in the typing indicator
 /// while the backend works before the first content token arrives.
@@ -423,15 +440,26 @@ final messagesProvider =
     );
 
 class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
-  // Keep routing metadata and cold-load heartbeats even when token-by-token
-  // display is disabled. The content remains buffered until completion.
-  Future<bool> _autoRouteActive(MemoApiClient api) async {
-    try { return await api.getActiveProvider() == kAutoRouteProviderName; }
-    catch (_) { return false; }
-  }
-
   CancelToken? _cancelToken;
   bool _stopped = false;
+
+  /// Counts the sends of this notifier. A send that is no longer the current
+  /// one ([detachStream], or a newer send) must not touch anything any more.
+  int _run = 0;
+
+  /// The current send is an Incognito one: its turn ends with the connection.
+  bool _privateRun = false;
+
+  /// The answer so far while "Streaming" is off and the screen does not show it.
+  String _hiddenReply = '';
+
+  /// A stop that the server has not confirmed yet. A new message waits for it,
+  /// or the stop could hit the new turn.
+  Future<void>? _stopping;
+
+  Timer? _followTimer;
+  int _followGen = 0;
+
   Timer? _delayedRefreshTimer;
   Timer? _settleTimer;
   int _settleGen = 0;
@@ -521,6 +549,8 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     ref.onDispose(() {
       _delayedRefreshTimer?.cancel();
       _settleTimer?.cancel();
+      _followTimer?.cancel();
+      _followGen++;
     });
     // BUG-ONB4: while the auth gate is up, the backend answers 401 — which
     // used to surface as a visible "Bir şeyler ters gitti" over the login
@@ -540,7 +570,9 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         // it: fall back to the backend's active chat, as before.
         _chatId = '';
       }
-      return await _fetch(ref.read(apiClientProvider));
+      final messages = await _fetch(ref.read(apiClientProvider));
+      unawaited(_followRunningTurn(loaded: messages));
+      return messages;
     } on DioException catch (e) {
       // A 401 despite a closed gate means the saved token went stale — the
       // gate's own probe is about to flip back to loginNeeded, which re-runs
@@ -556,15 +588,194 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     state = AsyncData([...current, msg]);
   }
 
+  /// Shows that the open chat is still working on an answer we are not reading
+  /// along with, and loads the answer when it is done. Every chat that is opened
+  /// asks once. [assumeRunning]: we were reading along and the connection broke,
+  /// so keep asking until the server can be reached again.
+  Future<void> _followRunningTurn({
+    bool assumeRunning = false,
+    List<ChatMessage> loaded = const [],
+  }) async {
+    final chatId = _chatId;
+    if (chatId.isEmpty) return;
+    final token = ++_followGen;
+    _followTimer?.cancel();
+    final api = ref.read(apiClientProvider);
+    bool stale() => token != _followGen;
+    var seen = assumeRunning;
+    while (true) {
+      ChatTurnState? turn;
+      try {
+        turn = await api.getChatTurn(chatId);
+        if (stale()) return;
+      } catch (e) {
+        if (stale()) return;
+        // The server answered, but not this question: an older version.
+        if (!seen || (e is DioException && e.response != null)) {
+          _setWorking(false);
+          return;
+        }
+      }
+      if (ref.read(isSendingProvider)) {
+        _setWorking(false);
+        return;
+      }
+      if (turn != null) {
+        if (!turn.running) break;
+        seen = true;
+        final question = turn.permission;
+        if (question != null &&
+            question.requestId != null &&
+            !openPermissionRequests.contains(question.requestId)) {
+          ref.read(agentEventBusProvider).emit(question);
+        }
+      }
+      _setWorking(true);
+      final pause = Completer<void>();
+      _followTimer = Timer(const Duration(seconds: 2), pause.complete);
+      await pause.future;
+      if (stale()) return;
+    }
+    // Finished: either while we watched, or between loading the messages and
+    // asking (then the question is the last thing we have).
+    if (seen || (loaded.isNotEmpty && loaded.last.role == 'user')) {
+      final result = await AsyncValue.guard(() => _fetch(api));
+      if (stale()) return;
+      if (result.hasValue && !ref.read(isSendingProvider)) state = result;
+    }
+    _setWorking(false);
+    if (seen) ref.invalidate(chatListProvider);
+  }
+
+  void _setWorking(bool value) {
+    if (ref.read(chatWorkingProvider) != value) {
+      ref.read(chatWorkingProvider.notifier).state = value;
+    }
+  }
+
+  /// The connection broke while an answer was coming in. The answer goes on
+  /// without us, so this is not "could not be sent". Returns false when it
+  /// really was not. [before] is how many messages the chat had, [started]
+  /// whether the server had begun to answer.
+  Future<bool> _recoverLostConnection(
+    bool Function() abandoned, {
+    required int before,
+    required bool started,
+  }) async {
+    if (_chatId.isEmpty || _privateRun) return false;
+    final api = ref.read(apiClientProvider);
+    try {
+      final turn = await api.getChatTurn(_chatId);
+      if (abandoned()) return true;
+      if (!turn.running) {
+        await refresh();
+        if (abandoned()) return true;
+        final now = state.valueOrNull ?? const <ChatMessage>[];
+        final answered =
+            now.length >= before + 2 && now.last.role == 'assistant';
+        if (answered) {
+          _clearLiveAnswer();
+          ref.invalidate(chatListProvider);
+        }
+        return answered;
+      }
+    } catch (e) {
+      if (abandoned()) return true;
+      if (!started || (e is DioException && e.response != null)) return false;
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('chat_connection_lost');
+    }
+    _clearLiveAnswer();
+    ref.read(isSendingProvider.notifier).state = false;
+    _timingEnd();
+    _setWorking(true);
+    unawaited(_followRunningTurn(assumeRunning: true));
+    return true;
+  }
+
+  /// Takes the live answer off the screen.
+  void _clearLiveAnswer() {
+    ref.read(streamingContentProvider.notifier).state = '';
+    ref.read(streamingModelRouteProvider.notifier).state = null;
+    ref.read(streamingThinkingProvider.notifier).state = '';
+    ref.read(streamingAgentEventsProvider.notifier).state = [];
+    ref.read(streamingNarrationProvider.notifier).state = '';
+    ref.read(streamingStatusProvider.notifier).state = '';
+  }
+
+  /// Stops reading along without stopping the answer: another chat is being
+  /// opened. The server goes on writing it and saves it in its chat. The
+  /// connection is closed at the next piece that arrives (a heartbeat comes every
+  /// 10 seconds) and not at once: a message that is still on its way must not be
+  /// torn off.
+  void detachStream() {
+    _run++;
+    _followGen++;
+    _followTimer?.cancel();
+    if (_privateRun) _cancelToken?.cancel();
+    _cancelToken = null;
+    ref.read(isSendingProvider.notifier).state = false;
+    _timingEnd();
+    _clearLiveAnswer();
+    _setWorking(false);
+  }
+
+  /// Ends a private answer that is being written; Incognito is switched off.
+  void stopPrivateStream() {
+    if (_privateRun && ref.read(isSendingProvider)) stopStreaming();
+  }
+
+  /// Tells the server to stop what is running in this chat. Closing the
+  /// connection does not.
+  Future<void> _stopOnServer(String chatId) async {
+    final api = ref.read(apiClientProvider);
+    final run = _run;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        if (await api.stopChat(chatId).timeout(const Duration(seconds: 5))) return;
+      } catch (e) {
+        debugPrint('chat: stop failed: ${FriendlyError.describeGeneric(e)}');
+        return;
+      }
+      // Nothing was running yet: the message may still be on its way.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (_run != run) return;
+    }
+  }
+
+  /// The stop button: ends the answer on the server, whatever kind of turn it is,
+  /// and keeps on screen what was there. See [detachStream] for leaving a chat.
   void stopStreaming() {
+    final chatId = _chatId.isNotEmpty
+        ? _chatId
+        : (ref.read(activeChatIdProvider).valueOrNull ?? '');
+    if (!_privateRun && chatId.isNotEmpty && ref.read(chatBusyProvider)) {
+      final stopping = _stopOnServer(chatId);
+      _stopping = stopping;
+      unawaited(stopping.whenComplete(() {
+        if (identical(_stopping, stopping)) _stopping = null;
+      }));
+    }
+    if (!ref.read(isSendingProvider)) {
+      // We are not reading along: load what the server saved.
+      final following = _followGen;
+      _stopping?.whenComplete(() {
+        if (following == _followGen) {
+          unawaited(_followRunningTurn(assumeRunning: true));
+        }
+      });
+      return;
+    }
+
     _stopped = true;
     final shownText = ref.read(streamingContentProvider);
     final shownStep = ref.read(streamingNarrationProvider);
     final shownThinking = ref.read(streamingThinkingProvider);
     final shownEvents = ref.read(streamingAgentEventsProvider);
-    final shownBody = shownText.isNotEmpty ? shownText : shownStep;
-    if (ref.read(isSendingProvider) &&
-        (shownBody.isNotEmpty || shownThinking.isNotEmpty || shownEvents.isNotEmpty)) {
+    final shownBody = shownText.isNotEmpty
+        ? shownText
+        : (shownStep.isNotEmpty ? shownStep : _hiddenReply);
+    if (shownBody.isNotEmpty || shownThinking.isNotEmpty || shownEvents.isNotEmpty) {
       final route = ref.read(streamingModelRouteProvider);
       final marker = L10n.t('stream_stopped_marker');
       _stoppedSnapshot = ChatMessage(
@@ -581,12 +792,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     _cancelToken = null;
     ref.read(isSendingProvider.notifier).state = false;
     _timingEnd();
-    ref.read(streamingContentProvider.notifier).state = '';
-    ref.read(streamingModelRouteProvider.notifier).state = null;
-    ref.read(streamingThinkingProvider.notifier).state = '';
-    ref.read(streamingAgentEventsProvider.notifier).state = [];
-          ref.read(streamingNarrationProvider.notifier).state = '';
-    ref.read(streamingStatusProvider.notifier).state = '';
+    _clearLiveAnswer();
   }
 
   /// Ends a turn the user stopped. The stopped answer is put back on screen
@@ -605,6 +811,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       if (kept != null) {
         state = AsyncData([...(state.valueOrNull ?? <ChatMessage>[]), kept]);
       }
+      if (_privateRun) return; // the server keeps nothing of it
     }
     // A new send or a chat switch has taken over the screen: this chain must
     // not write over it.
@@ -614,7 +821,15 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     );
     if (stale()) return;
     if (kept == null) {
-      state = result;
+      if (attempt == 0 || result.hasValue) state = result;
+      // Stopped before anything was shown: the server's note about it can come
+      // a moment later.
+      if (attempt < 5 && result.valueOrNull?.lastOrNull?.role == 'user') {
+        _settleTimer?.cancel();
+        _settleTimer = Timer(const Duration(milliseconds: 1200), () {
+          if (!stale()) _settleStoppedTurn(attempt: attempt + 1, token: token);
+        });
+      }
       return;
     }
     final saved = result.valueOrNull;
@@ -784,6 +999,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   Future<void> sendMessage(String message) async {
     if (ref.read(isSendingProvider)) return;
     final myGeneration = _generation;
+    final myRun = ++_run;
+    // A chat switch, a rebuild or a newer send has taken over: this call must not
+    // touch anything any more.
+    bool abandoned() => _generation != myGeneration || _run != myRun;
     // Claim the sending state synchronously, right after the guard check,
     // with no `await` in between — otherwise two sendMessage() calls fired
     // back-to-back (double Enter press, OS key-repeat while Enter is held,
@@ -804,11 +1023,18 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     _stoppedSnapshot = null;
     _settleGen++; // a stopped turn still settling must not write over this send
     _settleTimer?.cancel();
-    _cancelToken = CancelToken();
+    final cancelToken = CancelToken();
+    _cancelToken = cancelToken;
+    _privateRun = ref.read(incognitoProvider);
+    _hiddenReply = '';
+    _followGen++; // nothing to follow: we read along ourselves
+    _followTimer?.cancel();
+    _setWorking(false);
     final api = ref.read(apiClientProvider);
 
     // Intercept /remember and /forget before sending to AI
     if (await _handleMemoryCommand(message, api)) {
+      if (abandoned()) return;
       ref.read(isSendingProvider.notifier).state = false;
       _timingEnd();
       return;
@@ -827,8 +1053,14 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
 
     final current = state.valueOrNull ?? [];
     state = AsyncData([...current, userMsg]);
+    var started = false; // the server has begun to answer
+    var ended = false; // and has said that it is done
 
     try {
+      // Read before the wait: the message belongs to the chat it was typed in.
+      final activeChatId = ref.read(activeChatIdProvider).valueOrNull;
+      final stopping = _stopping;
+      if (stopping != null) await stopping;
       final streamingEnabled = ref.read(streamingEnabledProvider);
       String fullReply = '';
       ModelRoute? modelRoute;
@@ -840,8 +1072,8 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       // 'generated_image' marker chunk. Null on every ordinary text turn.
       String? generatedImagePath;
 
-      final activeChatId = ref.read(activeChatIdProvider).valueOrNull;
-      final cliProvider = activeChatId != null
+      // A private message never goes to a CLI chat: that would save it there.
+      final cliProvider = activeChatId != null && !_privateRun
           ? await api.getChatCLIProvider(activeChatId)
           : '';
 
@@ -853,9 +1085,12 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         final stream = api.sendCLIMessageStream(
           activeChatId,
           message,
-          cancelToken: _cancelToken,
+          cancelToken: cancelToken,
         );
         await for (final chunk in stream) {
+          if (abandoned()) break;
+          started = true;
+          if (chunk.done) ended = true;
           _timingTouch();
           if (chunk.stats != null) {
             finalStats = chunk.stats;
@@ -867,9 +1102,13 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               // the last step, which was showing the same words.
               ref.read(streamingNarrationProvider.notifier).state = '';
             }
-          ref.read(streamingContentProvider.notifier).state = fullReply;
+          if (streamingEnabled) {
+            ref.read(streamingContentProvider.notifier).state = fullReply;
+          } else {
+            _hiddenReply = fullReply;
+          }
         }
-        if (_generation != myGeneration) return;
+        if (abandoned()) return;
         if (_stopped) {
           _stopped = false;
           // Clear the overlay synchronously (before any await) — touching
@@ -881,11 +1120,14 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           await _settleStoppedTurn();
           return;
         }
-      } else if (streamingEnabled || await _autoRouteActive(api)) {
+      } else {
+        // "Streaming" off only changes what is shown: the text appears when it is
+        // complete. The request is the same, or an agent's permission questions
+        // would reach nobody and long answers would run into a timeout.
         final stream = api.sendMessageStream(
           message,
           chatId: activeChatId,
-          cancelToken: _cancelToken,
+          cancelToken: cancelToken,
         );
 
         // Backend budgets up to 5 minutes for a single generation (local model
@@ -907,6 +1149,9 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
                 : L10n.t('error_server_timeout')),
           ),
         )) {
+          if (abandoned()) break;
+          started = true;
+          if (chunk.done) ended = true;
           // Any chunk — the backend's periodic heartbeat included — proves
           // the turn is alive; a heartbeat carries nothing else.
           final hasGenToken =
@@ -967,8 +1212,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
               final ev = AgentEvent.fromJson(json.decode(chunk.content));
               if (ev.type == 'narration_delta') {
                 // The model's current step, as it is being written.
-                ref.read(streamingNarrationProvider.notifier).state +=
-                    ev.content ?? '';
+                if (streamingEnabled) {
+                  ref.read(streamingNarrationProvider.notifier).state +=
+                      ev.content ?? '';
+                }
               } else {
                 if (ev.type == 'narration') {
                   // The step is over and tools follow: its text now lives in
@@ -1011,6 +1258,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             }
             if (chunk.content.isNotEmpty) {
               fullReply += chunk.content;
+              if (!streamingEnabled) _hiddenReply = fullReply;
               contentDirty = true;
               // The final answer has arrived; it replaces the live text of
               // the last step, which was showing the same words.
@@ -1041,7 +1289,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
             }
           }
         }
-        if (_generation == myGeneration && streamingEnabled && !_stopped) {
+        if (!abandoned() && streamingEnabled && !_stopped) {
           if (contentDirty) {
             ref.read(streamingContentProvider.notifier).state = fullReply;
           }
@@ -1051,33 +1299,31 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         }
 
         // A chat switch mid-stream (ActiveChatIdNotifier.switchTo) calls
-        // stopStreaming() then ref.invalidate(messagesProvider) — this
-        // bumps _generation (whether or not Riverpod reuses this same
-        // object), but Riverpod doesn't cancel the coroutine, so execution
-        // reaches here regardless. Touching a shared provider like
-        // isSendingProvider below would clobber whatever the newly-active
-        // chat's own send is doing (BUG-H2). Bail before touching anything
-        // once that's happened.
-        if (_generation != myGeneration) return;
+        // detachStream() then ref.invalidate(messagesProvider); Riverpod
+        // doesn't cancel this coroutine, so execution reaches here
+        // regardless. Touching a shared provider like isSendingProvider
+        // below would clobber whatever the newly-active chat's own send is
+        // doing (BUG-H2). Bail before touching anything once that's happened.
+        if (abandoned()) return;
 
         if (_stopped) {
           _stopped = false;
           // Clear synchronously before awaiting — see the matching comment in
           // the CLI branch above. Backend persists the partial (Faz G).
-          ref.read(streamingContentProvider.notifier).state = '';
-          ref.read(streamingModelRouteProvider.notifier).state = null;
-          ref.read(streamingThinkingProvider.notifier).state = '';
-          ref.read(streamingAgentEventsProvider.notifier).state = [];
-          ref.read(streamingNarrationProvider.notifier).state = '';
-          ref.read(streamingStatusProvider.notifier).state = '';
+          _clearLiveAnswer();
           await _settleStoppedTurn();
           return;
         }
-      } else {
-        fullReply = await api.sendMessage(message);
       }
 
-      if (_generation != myGeneration) return;
+      // The stream broke off without its last chunk: the connection is gone, the
+      // turn is not.
+      if (!ended &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return;
+      }
+      if (abandoned()) return;
 
       // Append final assistant message to the list
       final list = [...(state.valueOrNull ?? <ChatMessage>[])];
@@ -1123,10 +1369,18 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
         if (_generation == myGeneration) ref.invalidate(chatListProvider);
       });
     } catch (e) {
-      if (_generation != myGeneration) return;
+      if (abandoned()) return;
       _stopped = false;
-      ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Mesaj gönderilemedi (${FriendlyError.describeGeneric(e)})';
+      if (e is! TurnFailedException &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return;
+      }
+      // Stopped on another device: the chat says so itself.
+      if (e is! TurnFailedException || !e.wasStopped) {
+        ref.read(errorMessageProvider.notifier).state =
+            '${L10n.t('error')}: ${L10n.t('message_send_failed')} (${FriendlyError.describeGeneric(e)})';
+      }
       _refreshOnEntitlementError(e);
       ref.read(streamingContentProvider.notifier).state = '';
       ref.read(streamingModelRouteProvider.notifier).state = null;
@@ -1144,10 +1398,10 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       // was invisible until the next full reload pulled it in. refresh()
       // pulls it in immediately, matching every other terminal path above
       // (_stopped, the CLI branch) which already call it.
-      await refresh();
+      if (!_privateRun) await refresh();
     } finally {
-      _cancelToken = null;
-      if (_generation == myGeneration) {
+      if (identical(_cancelToken, cancelToken)) _cancelToken = null;
+      if (!abandoned()) {
         ref.read(isSendingProvider.notifier).state = false;
         _timingEnd();
       }
@@ -1183,12 +1437,20 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
   }) async {
     if (ref.read(isSendingProvider)) return '';
     final myGeneration = _generation;
+    final myRun = ++_run;
+    bool abandoned() => _generation != myGeneration || _run != myRun; // see sendMessage
 
     _stopped = false;
     _stoppedSnapshot = null;
     _settleGen++; // a stopped turn still settling must not write over this send
     _settleTimer?.cancel();
-    _cancelToken = CancelToken();
+    final cancelToken = CancelToken();
+    _cancelToken = cancelToken;
+    _privateRun = ref.read(incognitoProvider);
+    _hiddenReply = '';
+    _followGen++; // nothing to follow: we read along ourselves
+    _followTimer?.cancel();
+    _setWorking(false);
     final api = ref.read(apiClientProvider);
 
     _userTurnEpoch++;
@@ -1216,8 +1478,12 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
 
     final current = state.valueOrNull ?? [];
     state = AsyncData([...current, userMsg]);
+    var started = false;
+    var ended = false;
 
     try {
+      final stopping = _stopping;
+      if (stopping != null) await stopping;
       final streamingEnabled = ref.read(streamingEnabledProvider);
       String fullReply = '';
       ModelRoute? modelRoute;
@@ -1225,141 +1491,137 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       List<AgentEvent> finalAgentEvents = [];
       MessageStats? finalStats;
 
-      if (streamingEnabled || await _autoRouteActive(api)) {
-        final stream = api.sendFileStream(
-          message,
-          filePath: filePath,
-          fileBytes: fileBytes,
-          fileName: resolvedFileName,
-          cancelToken: _cancelToken,
-        );
+      final stream = api.sendFileStream(
+        message,
+        filePath: filePath,
+        fileBytes: fileBytes,
+        fileName: resolvedFileName,
+        cancelToken: cancelToken,
+      );
 
-        final isAgentMode = ref.read(agentEnabledProvider);
+      final isAgentMode = ref.read(agentEnabledProvider);
 
-        await for (final chunk in stream.timeout(
-          const Duration(seconds: 300),
-          onTimeout: (sink) => sink.addError(
-            Exception(isAgentMode
-                ? L10n.t('error_agent_timeout')
-                : L10n.t('error_server_timeout')),
-          ),
-        )) {
-          _timingTouch();
-          if (chunk.stats != null) {
-            finalStats = chunk.stats;
-          }
-          if (chunk.finishReason == 'heartbeat') continue;
-          // The allowance ran out / is running low: a metadata marker, never
-          // reply text (see internal/models/quota_signal.go).
-          if (chunk.finishReason == 'quota_exhausted' || chunk.finishReason == 'quota_low') {
-            ref.read(quotaNoticeProvider.notifier).showFromMarker(
-                  ref.read(activeChatIdProvider).valueOrNull ?? '',
-                  chunk.content,
-                );
-            continue;
-          }
-          if (chunk.finishReason == 'model_route') {
-            try {
-              final data = json.decode(chunk.content);
-              if (data is Map<String, dynamic>) {
-                final parsed = ModelRoute.fromJson(data);
-                if (parsed.model.isNotEmpty) {
-                  modelRoute = parsed;
-                  ref.read(streamingModelRouteProvider.notifier).state = parsed;
-                }
+      await for (final chunk in stream.timeout(
+        const Duration(seconds: 300),
+        onTimeout: (sink) => sink.addError(
+          Exception(isAgentMode
+              ? L10n.t('error_agent_timeout')
+              : L10n.t('error_server_timeout')),
+        ),
+      )) {
+        if (abandoned()) break;
+        started = true;
+        if (chunk.done) ended = true;
+        _timingTouch();
+        if (chunk.stats != null) {
+          finalStats = chunk.stats;
+        }
+        if (chunk.finishReason == 'heartbeat') continue;
+        // The allowance ran out / is running low: a metadata marker, never
+        // reply text (see internal/models/quota_signal.go).
+        if (chunk.finishReason == 'quota_exhausted' || chunk.finishReason == 'quota_low') {
+          ref.read(quotaNoticeProvider.notifier).showFromMarker(
+                ref.read(activeChatIdProvider).valueOrNull ?? '',
+                chunk.content,
+              );
+          continue;
+        }
+        if (chunk.finishReason == 'model_route') {
+          try {
+            final data = json.decode(chunk.content);
+            if (data is Map<String, dynamic>) {
+              final parsed = ModelRoute.fromJson(data);
+              if (parsed.model.isNotEmpty) {
+                modelRoute = parsed;
+                ref.read(streamingModelRouteProvider.notifier).state = parsed;
               }
-            } catch (_) {}
-          } else if (chunk.finishReason == 'status') {
-            ref.read(streamingStatusProvider.notifier).state = chunk.content;
-          } else if (chunk.finishReason == 'activity' || chunk.finishReason == 'usage') {
-            try {
-              final decoded = json.decode(chunk.content);
-              if (decoded is Map<String, dynamic> && chunk.finishReason == 'usage') {
-                ref.read(tokenUsageProvider.notifier).state =
-                    TokenUsage.fromJson(decoded);
-              }
-            } catch (e) {
-              debugPrint('chat_provider: malformed activity/usage SSE chunk: $e');
             }
-          } else if (chunk.finishReason == 'agent_event') {
-            try {
-              final ev = AgentEvent.fromJson(json.decode(chunk.content));
-              if (ev.type == 'narration_delta') {
-                // The model's current step, as it is being written.
+          } catch (_) {}
+        } else if (chunk.finishReason == 'status') {
+          ref.read(streamingStatusProvider.notifier).state = chunk.content;
+        } else if (chunk.finishReason == 'activity' || chunk.finishReason == 'usage') {
+          try {
+            final decoded = json.decode(chunk.content);
+            if (decoded is Map<String, dynamic> && chunk.finishReason == 'usage') {
+              ref.read(tokenUsageProvider.notifier).state =
+                  TokenUsage.fromJson(decoded);
+            }
+          } catch (e) {
+            debugPrint('chat_provider: malformed activity/usage SSE chunk: $e');
+          }
+        } else if (chunk.finishReason == 'agent_event') {
+          try {
+            final ev = AgentEvent.fromJson(json.decode(chunk.content));
+            if (ev.type == 'narration_delta') {
+              // The model's current step, as it is being written.
+              if (streamingEnabled) {
                 ref.read(streamingNarrationProvider.notifier).state +=
                     ev.content ?? '';
-              } else {
-                if (ev.type == 'narration') {
-                  // The step is over and tools follow: its text now lives in
-                  // the timeline, in order with them.
-                  ref.read(streamingNarrationProvider.notifier).state = '';
-                }
-                if (ev.type == 'permission_request') {
-                  ref.read(agentEventBusProvider).emit(ev);
-                }
-                final currentEvents = foldAgentEvent(
-                    ref.read(streamingAgentEventsProvider), ev);
-                _applyBrowserPaneEvent(ref, ev);
-                ref.read(streamingAgentEventsProvider.notifier).state =
-                    currentEvents;
-                finalAgentEvents = currentEvents;
               }
-            } catch (e) {
-              debugPrint('chat_provider: malformed agent_event SSE chunk: $e');
+            } else {
+              if (ev.type == 'narration') {
+                // The step is over and tools follow: its text now lives in
+                // the timeline, in order with them.
+                ref.read(streamingNarrationProvider.notifier).state = '';
+              }
+              if (ev.type == 'permission_request') {
+                ref.read(agentEventBusProvider).emit(ev);
+              }
+              final currentEvents = foldAgentEvent(
+                  ref.read(streamingAgentEventsProvider), ev);
+              _applyBrowserPaneEvent(ref, ev);
+              ref.read(streamingAgentEventsProvider.notifier).state =
+                  currentEvents;
+              finalAgentEvents = currentEvents;
             }
-          } else if (chunk.finishReason == 'browser_frame') {
-            try {
-              ref.read(browserFrameProvider.notifier).state =
-                  BrowserFrame.fromJson(json.decode(chunk.content));
-            } catch (e) {
-              debugPrint('chat_provider: malformed browser_frame SSE chunk: $e');
-            }
+          } catch (e) {
+            debugPrint('chat_provider: malformed agent_event SSE chunk: $e');
+          }
+        } else if (chunk.finishReason == 'browser_frame') {
+          try {
+            ref.read(browserFrameProvider.notifier).state =
+                BrowserFrame.fromJson(json.decode(chunk.content));
+          } catch (e) {
+            debugPrint('chat_provider: malformed browser_frame SSE chunk: $e');
+          }
+        } else {
+          if (ref.read(streamingStatusProvider).isNotEmpty) {
+            ref.read(streamingStatusProvider.notifier).state = '';
+          }
+          fullReply += chunk.content;
+          if (chunk.content.isNotEmpty) {
+            // The final answer has arrived; it replaces the live text of
+            // the last step, which was showing the same words.
+            ref.read(streamingNarrationProvider.notifier).state = '';
+          }
+          fullThinking += chunk.thinking ?? '';
+          if (streamingEnabled) {
+            ref.read(streamingContentProvider.notifier).state = fullReply;
+            ref.read(streamingThinkingProvider.notifier).state = fullThinking;
           } else {
-            if (ref.read(streamingStatusProvider).isNotEmpty) {
-              ref.read(streamingStatusProvider.notifier).state = '';
-            }
-            fullReply += chunk.content;
-            if (chunk.content.isNotEmpty) {
-              // The final answer has arrived; it replaces the live text of
-              // the last step, which was showing the same words.
-              ref.read(streamingNarrationProvider.notifier).state = '';
-            }
-            fullThinking += chunk.thinking ?? '';
-            if (streamingEnabled) {
-              ref.read(streamingContentProvider.notifier).state = fullReply;
-              ref.read(streamingThinkingProvider.notifier).state = fullThinking;
-            }
+            _hiddenReply = fullReply;
           }
         }
-
-        // See the matching guard + comment in sendMessage() (BUG-H2): this
-        // call's generation may already be stale by the time execution
-        // resumes here (chat switched away from mid-stream).
-        if (_generation != myGeneration) return '';
-
-        if (_stopped) {
-          _stopped = false;
-          // Clear synchronously before awaiting — see the matching comment in
-          // the CLI branch above. Backend persists the partial (Faz G).
-          ref.read(streamingContentProvider.notifier).state = '';
-          ref.read(streamingModelRouteProvider.notifier).state = null;
-          ref.read(streamingThinkingProvider.notifier).state = '';
-          ref.read(streamingAgentEventsProvider.notifier).state = [];
-          ref.read(streamingNarrationProvider.notifier).state = '';
-          ref.read(streamingStatusProvider.notifier).state = '';
-          await _settleStoppedTurn();
-          return '';
-        }
-      } else {
-        fullReply = await api.sendFile(
-          message,
-          filePath: filePath,
-          fileBytes: fileBytes,
-          fileName: resolvedFileName,
-        );
       }
 
-      if (_generation != myGeneration) return '';
+      // See the matching guard + comment in sendMessage() (BUG-H2).
+      if (abandoned()) return '';
+
+      if (_stopped) {
+        _stopped = false;
+        // Clear synchronously before awaiting — see the matching comment in
+        // the CLI branch above. Backend persists the partial (Faz G).
+        _clearLiveAnswer();
+        await _settleStoppedTurn();
+        return '';
+      }
+
+      if (!ended &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return '';
+      }
+      if (abandoned()) return '';
 
       final list = [...(state.valueOrNull ?? <ChatMessage>[])];
       if (fullReply.isNotEmpty || fullThinking.isNotEmpty || finalAgentEvents.isNotEmpty) {
@@ -1387,13 +1649,20 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ref.read(streamingNarrationProvider.notifier).state = '';
       ref.read(streamingStatusProvider.notifier).state = '';
 
-      await refresh();
+      if (!_privateRun) await refresh();
       ref.invalidate(chatListProvider);
       return fullReply;
     } catch (e) {
-      if (_generation != myGeneration) return '';
-      ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Dosya gönderilemedi (${FriendlyError.describeGeneric(e)})';
+      if (abandoned()) return '';
+      if (e is! TurnFailedException &&
+          await _recoverLostConnection(abandoned,
+              before: current.length, started: started)) {
+        return '';
+      }
+      if (e is! TurnFailedException || !e.wasStopped) {
+        ref.read(errorMessageProvider.notifier).state =
+            '${L10n.t('error')}: ${L10n.t('file_send_failed')} (${FriendlyError.describeGeneric(e)})';
+      }
       _refreshOnEntitlementError(e);
       ref.read(streamingContentProvider.notifier).state = '';
       ref.read(streamingModelRouteProvider.notifier).state = null;
@@ -1405,11 +1674,11 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       // stream's error chunk is the backend's own terminal message for this
       // turn, already persisted — pull it in now instead of leaving it
       // invisible until the next reload.
-      await refresh();
+      if (!_privateRun) await refresh();
       return '';
     } finally {
-      _cancelToken = null;
-      if (_generation == myGeneration) {
+      if (identical(_cancelToken, cancelToken)) _cancelToken = null;
+      if (!abandoned()) {
         ref.read(isSendingProvider.notifier).state = false;
         _timingEnd();
       }
@@ -1465,6 +1734,9 @@ class IncognitoNotifier extends StateNotifier<bool> {
   }
 
   Future<void> toggle() async {
+    // A private answer that is still being written belongs to the mode that is
+    // being left.
+    if (state) _ref.read(messagesProvider.notifier).stopPrivateStream();
     final previous = state;
     state = !state;
     try {

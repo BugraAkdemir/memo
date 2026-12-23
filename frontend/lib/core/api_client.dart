@@ -11,6 +11,7 @@ import 'sse_stream.dart';
 import '../models/browser_frame.dart';
 import '../models/browser_install_progress.dart';
 import '../models/chat.dart';
+import '../models/chat_turn.dart';
 import '../models/cli_command.dart';
 import '../models/gpu_info.dart';
 import '../models/image_config.dart';
@@ -252,12 +253,6 @@ class MemoApiClient {
 
   // ─── Chat ───────────────────────────────────────────────────────
 
-  /// Send a message and get the full reply (non-streaming).
-  Future<String> sendMessage(String message) async {
-    final res = await _dio.post('/api/send', data: {'message': message});
-    return res.data['reply'] as String? ?? '';
-  }
-
   /// One SSE request, yielding decoded text lines (the `data: ` prefix is left
   /// intact — callers strip it).
   ///
@@ -353,7 +348,7 @@ class MemoApiClient {
 
         final err = data['error'];
         if (err is String && err.isNotEmpty) {
-          throw Exception(err);
+          throw TurnFailedException(err);
         }
         if (data['content'] != null ||
             data['thinking'] != null ||
@@ -366,6 +361,7 @@ class MemoApiClient {
             stats: data['stats'] is Map<String, dynamic>
                 ? MessageStats.fromJson(data['stats'] as Map<String, dynamic>)
                 : null,
+            done: data['done'] == true,
           );
         }
         if (data['done'] == true) {
@@ -408,12 +404,13 @@ class MemoApiClient {
         }
         final err = data['error'];
         if (err is String && err.isNotEmpty) {
-          throw Exception(err);
+          throw TurnFailedException(err);
         }
         if (data['content'] != null || data['finish_reason'] != null) {
           yield StreamChunk(
             content: data['content'] as String? ?? '',
             finishReason: data['finish_reason'] as String?,
+            done: data['done'] == true,
           );
         }
         if (data['done'] == true) break;
@@ -617,6 +614,24 @@ class MemoApiClient {
     final res = await _dio.get('/api/chats/streaming');
     final ids = res.data['chat_ids'];
     return ids is List ? ids.cast<String>() : const [];
+  }
+
+  /// Ends whatever is running in [chatId]: an answer, an agent, a message that
+  /// still waits in line, a Claude Code / Codex job. Closing a stream does not.
+  /// False when nothing was running.
+  Future<bool> stopChat(String chatId) async {
+    final res = await _dio.post('/api/chats/stop', data: {'chat_id': chatId});
+    final data = res.data;
+    return data is Map && data['stopped'] == true;
+  }
+
+  /// Whether [chatId] is working on an answer, and what it is waiting for.
+  Future<ChatTurnState> getChatTurn(String chatId) async {
+    final res = await _dio.get(
+      '/api/chats/turn',
+      queryParameters: {'chat_id': chatId},
+    );
+    return ChatTurnState.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
   /// Get recent background events (chat:done, memory:saved, memory:error,
@@ -1875,27 +1890,10 @@ class MemoApiClient {
 
   // ─── File Upload ────────────────────────────────────────────────
 
-  /// Exactly one of [filePath] (desktop's real filesystem path) or
-  /// [fileBytes] (web, which has no filesystem to point a path at — see
-  /// chat_input.dart's picker handlers) is expected to be non-null.
-  Future<String> sendFile(
-    String message, {
-    String? filePath,
-    Uint8List? fileBytes,
-    String? fileName,
-  }) async {
-    final formData = FormData.fromMap({
-      'message': message,
-      'file': filePath != null
-          ? await MultipartFile.fromFile(filePath, filename: fileName)
-          : MultipartFile.fromBytes(fileBytes!, filename: fileName),
-    });
-    final res = await _dio.post('/api/send_file', data: formData);
-    return res.data['reply'] as String? ?? '';
-  }
-
-  /// Send a file (image or document) with SSE streaming. See [sendFile]'s
-  /// doc comment for the filePath/fileBytes split.
+  /// Send a file (image or document) with SSE streaming. Exactly one of
+  /// [filePath] (desktop's real filesystem path) or [fileBytes] (web, which has
+  /// no filesystem to point a path at — see chat_input.dart's picker handlers)
+  /// is expected to be non-null.
   Stream<StreamChunk> sendFileStream(
     String message, {
     String? filePath,
@@ -1940,7 +1938,7 @@ class MemoApiClient {
 
         final err = data['error'];
         if (err is String && err.isNotEmpty) {
-          throw Exception(err);
+          throw TurnFailedException(err);
         }
         if (data['content'] != null ||
             data['thinking'] != null ||
@@ -1953,6 +1951,7 @@ class MemoApiClient {
             stats: data['stats'] is Map<String, dynamic>
                 ? MessageStats.fromJson(data['stats'] as Map<String, dynamic>)
                 : null,
+            done: data['done'] == true,
           );
         }
         if (data['done'] == true) {
@@ -2999,7 +2998,7 @@ class MemoApiClient {
           final data = json.decode(jsonStr) as Map<String, dynamic>;
           final err = data['error'] as String?;
           if (err != null && err.isNotEmpty) {
-            throw Exception(err);
+            throw TurnFailedException(err);
           }
           yield StreamChunk.fromJson(data);
         } on FormatException {

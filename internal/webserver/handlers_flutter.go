@@ -81,7 +81,8 @@ func (s *Server) handleSendStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	ctx, private, finish := s.beginChatTurn(r, req.ChatID)
+	ctx = agent.WithPermissionWait(ctx, chatPermissionWait)
 	if req.Options != nil {
 		ctx = agent.WithClientOptions(ctx, agent.ClientOptions{
 			AutoPermission: req.Options.AutoPermission,
@@ -97,12 +98,12 @@ func (s *Server) handleSendStream(w http.ResponseWriter, r *http.Request) {
 	// the app sent — the Flutter client always sends chat_id — was written
 	// to the chat's history on disk and the model saw that chat's full
 	// context (found live).
-	if req.ChatID != "" && !s.fullBridge.GetIncognito() {
+	if req.ChatID != "" && !private {
 		ch = s.fullBridge.SendMessageStreamTo(ctx, req.ChatID, req.Message)
 	} else {
 		ch = s.fullBridge.SendMessageStream(ctx, req.Message)
 	}
-	streamSSE(ctx, w, flusher, s.withQuotaSignals(ctx, ch))
+	s.streamChatTurn(w, r, flusher, s.withQuotaSignals(ctx, ch), finish)
 }
 
 // withQuotaSignals passes a chat stream through unchanged except for two
@@ -125,12 +126,17 @@ func (s *Server) withQuotaSignals(ctx context.Context, ch <-chan api.StreamChunk
 	out := make(chan api.StreamChunk, 128)
 	go func() {
 		defer close(out)
-		send := func(c api.StreamChunk) bool {
+		// Read to the end whatever happens: a stopped turn still saves itself
+		// before it closes ch, and closing the app waits for that.
+		send := func(c api.StreamChunk) {
 			select {
 			case out <- c:
-				return true
+				return
+			default:
+			}
+			select {
+			case out <- c:
 			case <-ctx.Done():
-				return false
 			}
 		}
 		for c := range ch {
@@ -148,9 +154,7 @@ func (s *Server) withQuotaSignals(ctx context.Context, ch <-chan api.StreamChunk
 			}
 			if sig != nil {
 				if b, err := json.Marshal(sig); err == nil {
-					if !send(api.StreamChunk{FinishReason: marker, Content: string(b)}) {
-						return
-					}
+					send(api.StreamChunk{FinishReason: marker, Content: string(b)})
 				}
 			}
 			// Classified above on the raw text (the quota card needs the vendor's own
@@ -158,9 +162,7 @@ func (s *Server) withQuotaSignals(ctx context.Context, ch <-chan api.StreamChunk
 			if c.Error != "" {
 				c.Error = s.fullBridge.FriendlyError(c.Error)
 			}
-			if !send(c) {
-				return
-			}
+			send(c)
 		}
 	}()
 	return out
@@ -349,7 +351,8 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	ctx, _, finish := s.beginChatTurn(r, "")
+	ctx = agent.WithPermissionWait(ctx, chatPermissionWait)
 	var ch <-chan api.StreamChunk
 	if inMemory {
 		ch = imageSender.SendMessageWithImageDataStream(ctx, msg, header.Filename, content)
@@ -359,7 +362,7 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 		ch = s.fullBridge.SendMessageWithFileStream(ctx, msg, tmpFilePath)
 	}
 
-	streamSSE(ctx, w, flusher, s.withQuotaSignals(ctx, ch))
+	s.streamChatTurn(w, r, flusher, s.withQuotaSignals(ctx, ch), finish)
 }
 
 // ─── Backup / Restore (.memo) ─────────────────────────────────────────────────

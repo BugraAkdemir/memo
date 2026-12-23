@@ -682,7 +682,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
       }
     }
 
-    if (ref.read(isSendingProvider)) return;
+    if (ref.read(chatBusyProvider)) return;
 
     final before = widget.beforeSend;
     if (before != null && !await before()) return;
@@ -1238,6 +1238,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
         : ref.watch(chatTaskForProvider(sdChatId));
     final taskLocksInput =
         sdTask != null && (sdTask.running || sdTask.awaitingPlan);
+    // The chat may also be answering without us reading along (it was opened
+    // again in the middle of an answer): it can be stopped just the same.
+    final isBusy =
+        isSending || (ref.watch(chatWorkingProvider) && !taskLocksInput);
 
     ref.listen(activeChatIdProvider, (prev, next) {
       final prevId = prev?.valueOrNull ?? '';
@@ -1773,7 +1777,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   ));
 
             // ─── Send / Stop / Pause-task Button ──────
-            final showStop = isSending || taskLocksInput;
+            final showStop = isBusy || taskLocksInput;
             // Round in the designs whose bar is a rounded card.
             final sendRadius = BorderRadius.circular(
               switch (MemoTheme.design.messages) {
@@ -1787,7 +1791,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                   color: showStop ? MemoTheme.red : MemoTheme.accent,
                   borderRadius: sendRadius,
                   child: InkWell(
-                    onTap: isSending
+                    onTap: isBusy
                         ? () {
                               _whatsappStopped = true;
                               _whatsappCancelToken?.cancel();
@@ -1808,7 +1812,7 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                       height: MemoTheme.design.shadows ? 42 : 36,
                       child: showStop
                           ? Icon(
-                              taskLocksInput && !isSending
+                              taskLocksInput && !isBusy
                                   ? Icons.pause_rounded
                                   : Icons.stop_rounded,
                               size: 22,

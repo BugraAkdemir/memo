@@ -79,10 +79,11 @@
 
 **Send/Stop button:**
 - Gold accent (idle) → red (sending) via AnimatedContainer
-- Stop icon when sending, Send icon when idle
+- Stop icon while the chat is answering (also when it was left and opened again), Send icon when idle
+- Stop ends the answer on the server, whatever kind of turn it is; opening another chat does not (`POST /api/chats/stop`)
 
 **Send logic:**
-- If image/file picked → sendFile(text, path) (streaming or non-streaming)
+- If image/file picked → sendFile(text, path) (always streamed; "Streaming" off only shows the text when it is complete)
 - If text only → sendMessage(text)
 - WhatsApp mode → _sendWhatsApp(text)
 

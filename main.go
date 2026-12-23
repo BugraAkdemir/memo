@@ -605,7 +605,11 @@ func runPrintMode(port int, prompt, chatID string, autoAllow bool) {
 		}
 		return nil
 	}
-	if err := client.SendStreamWith(ctx, chatID, prompt, replcli.SendOptions{AutoPermission: &autoAllow}, onChunk); err != nil {
+	// Ctrl+C ends the turn on the backend too, not only this process.
+	streamCtx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	err = client.SendStreamWith(streamCtx, chatID, prompt, replcli.SendOptions{AutoPermission: &autoAllow}, onChunk)
+	stopSignals()
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "FATAL: %v\n", err)
 		os.Exit(1)
 	}

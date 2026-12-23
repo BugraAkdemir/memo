@@ -30,6 +30,9 @@ type PermissionRequest struct {
 	ID    string
 	Event AgentEvent
 	ResCh chan PermissionPolicy
+	// SessionID is the chat that asked, Deadline when the answer becomes "no".
+	SessionID string
+	Deadline  time.Time
 }
 
 // AgentLogEntry represents an execution step for auditing.
@@ -453,7 +456,7 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 
 	wrappedOnEvent := func(ev AgentEvent) {
 		if ev.Type == EventPermissionRequest && ev.RequestID != "" {
-			ch := e.registerPending(ev.RequestID, ev)
+			ch := e.registerPending(ctx, sessionID, ev)
 			earlyMu.Lock()
 			early[ev.RequestID] = ch
 			earlyMu.Unlock()
@@ -473,14 +476,14 @@ func (e *Executor) RunStreamWithRouter(ctx context.Context, router *provider.Rou
 		delete(early, requestID)
 		earlyMu.Unlock()
 		if !ok { // the event was not routed through wrappedOnEvent: register now
-			resCh = e.registerPending(requestID, ev)
+			resCh = e.registerPending(ctx, sessionID, ev)
 		}
 		defer e.unregisterPending(requestID)
 
-		// Auto-deny after 60 seconds if the user doesn't respond.
+		// Auto-deny if the user doesn't respond in time (see WithPermissionWait).
 		policy, err := e.awaitPermission(ctx, resCh)
 		if err != nil && ctx.Err() == nil {
-			logx.Printf("AGENT: permission request %s timed out (60s), auto-denied", requestID)
+			logx.Printf("AGENT: permission request %s timed out (%v), auto-denied", requestID, permissionWait(ctx))
 		}
 		return policy, err
 	}

@@ -38,6 +38,8 @@ type AgentEvent struct {
 	DurationMs  int64           `json:"duration_ms,omitempty"`
 	Content     string          `json:"content,omitempty"`
 	Preview     string          `json:"preview,omitempty"`
+	// WaitSecs is how long a permission_request stays open.
+	WaitSecs int `json:"wait_secs,omitempty"`
 }
 
 // AgentProvider is an interface that wraps ChatCompletion.
@@ -635,6 +637,7 @@ func (p *Pipeline) RunStream(ctx context.Context, messages []provider.Message, m
 						Args:        args,
 						DangerLevel: toolDef.DangerLevel,
 						Preview:     preview,
+						WaitSecs:    int(permissionWait(ctx) / time.Second),
 					}
 					onEvent(ev)
 

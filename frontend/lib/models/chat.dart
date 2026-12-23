@@ -103,11 +103,15 @@ class StreamChunk {
   final String? finishReason;
   final MessageStats? stats;
 
+  /// The last chunk of the turn. A stream that ends without it broke off.
+  final bool done;
+
   const StreamChunk({
     required this.content,
     this.thinking,
     this.finishReason,
     this.stats,
+    this.done = false,
   });
 
   factory StreamChunk.fromJson(Map<String, dynamic> json) => StreamChunk(
@@ -117,6 +121,7 @@ class StreamChunk {
         stats: json['stats'] is Map<String, dynamic>
             ? MessageStats.fromJson(json['stats'] as Map<String, dynamic>)
             : null,
+        done: json['done'] == true,
       );
 }
 

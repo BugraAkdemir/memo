@@ -14,6 +14,9 @@ class AgentEvent {
   final String? content;
   final String? preview;
 
+  /// How long a permission_request stays open, in seconds.
+  final int? waitSecs;
+
   const AgentEvent({
     required this.type,
     this.requestId,
@@ -25,6 +28,7 @@ class AgentEvent {
     this.durationMs,
     this.content,
     this.preview,
+    this.waitSecs,
   });
 
   factory AgentEvent.fromJson(Map<String, dynamic> json) => AgentEvent(
@@ -38,6 +42,7 @@ class AgentEvent {
         durationMs: json['duration_ms'] as int?,
         content: json['content'] as String?,
         preview: json['preview'] as String?,
+        waitSecs: json['wait_secs'] as int?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -51,6 +56,7 @@ class AgentEvent {
         if (durationMs != null) 'duration_ms': durationMs,
         if (content != null) 'content': content,
         if (preview != null) 'preview': preview,
+        if (waitSecs != null) 'wait_secs': waitSecs,
       };
 }
 

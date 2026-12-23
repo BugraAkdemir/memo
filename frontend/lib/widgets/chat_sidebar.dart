@@ -58,12 +58,15 @@ class ChatSidebar extends ConsumerWidget {
                     icon: Icons.add,
                     label: L10n.t('new_chat'),
                     onTap: () async {
-                      if (isIncognito) {
-                        ref.read(incognitoProvider.notifier).toggle();
-                      }
+                      // Everything is read before the first wait: the drawer that
+                      // holds this list may be closed by then.
                       final notifier = ref.read(chatListProvider.notifier);
+                      final active = ref.read(activeChatIdProvider.notifier);
+                      if (isIncognito) {
+                        await ref.read(incognitoProvider.notifier).toggle();
+                      }
                       final id = await notifier.createNew();
-                      ref.read(activeChatIdProvider.notifier).switchTo(id);
+                      active.switchTo(id);
                       onChatSelected?.call();
                     },
                   ),
@@ -148,12 +151,15 @@ class ChatSidebar extends ConsumerWidget {
                       isCLIFinished: finishedCLIChats.contains(chat.id) ||
                           finishedStreamingChats.contains(chat.id),
                       onTap: (id) {
+                        // Incognito is off before the other chat opens, not
+                        // some time during it.
+                        final active = ref.read(activeChatIdProvider.notifier);
                         if (isIncognito) {
-                          ref.read(incognitoProvider.notifier).toggle();
+                          final leaving = ref.read(incognitoProvider.notifier).toggle();
+                          leaving.then((_) => active.switchTo(id));
+                        } else {
+                          active.switchTo(id);
                         }
-                        ref
-                            .read(activeChatIdProvider.notifier)
-                            .switchTo(id);
                         ref.read(cliJustFinishedChatsProvider.notifier).markSeen(id);
                         ref.read(streamingJustFinishedChatsProvider.notifier).markSeen(id);
                         onChatSelected?.call();

@@ -51,7 +51,7 @@ func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // bridge's own: an agent starts its stdio servers in its workspace).
 func RemoteTransport(endpoint, token, workdir string) mcp.Transport {
 	return &mcp.StreamableClientTransport{
-		Endpoint:   endpoint,
+		Endpoint: endpoint,
 		// A new connection for every request: on a kept one that a stopped
 		// backend has just closed, "sent" and "not sent" look the same, and
 		// Bridge would have to treat the call as possibly carried out.

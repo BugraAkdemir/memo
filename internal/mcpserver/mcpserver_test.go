@@ -466,7 +466,7 @@ func TestServer_CallToolRunsUnderClientSession(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("unexpected tool error: %+v", res.Content)
 	}
-	if text := res.Content[0].(*mcp.TextContent).Text; text != "result of web_search" {
+	if text := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(text, "result of web_search") || !strings.HasPrefix(text, `<untrusted source="web">`) {
 		t.Fatalf("text = %q", text)
 	}
 	b.mu.Lock()

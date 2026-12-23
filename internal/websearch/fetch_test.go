@@ -42,6 +42,9 @@ func TestFetch_TruncatesLongContent(t *testing.T) {
 	if len([]rune(page.Content)) > maxFetchContentRunes+10 {
 		t.Errorf("content not truncated: %d runes", len([]rune(page.Content)))
 	}
+	if page.Full != long {
+		t.Errorf("the whole page is not kept: %d characters", len(page.Full))
+	}
 }
 
 func TestFetch_WrapsError(t *testing.T) {

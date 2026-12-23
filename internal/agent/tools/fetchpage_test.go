@@ -62,6 +62,41 @@ func TestFetchPage_StaticFetch_NoNote(t *testing.T) {
 	}
 }
 
+// A long page used to end in "..." with no way to read on.
+func TestFetchPage_LongPageComesInParts(t *testing.T) {
+	orig := websearchFetch
+	defer func() { websearchFetch = orig }()
+	whole := strings.Repeat("a", fetchPartChars) + "ŞIMDI" + strings.Repeat("b", 100)
+	websearchFetch = func(ctx context.Context, url string) (*websearch.Page, error) {
+		return &websearch.Page{URL: url, Title: "Long", Content: whole[:10] + "...", Full: whole}, nil
+	}
+	fetch := func(a FetchPageArgs) string {
+		t.Helper()
+		a.URL = "https://example.com"
+		args, _ := json.Marshal(a)
+		out, err := FetchPage(context.Background(), args, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	first := fetch(FetchPageArgs{})
+	if !strings.Contains(first, "offset=8000") || !strings.Contains(first, "8105") || strings.Contains(first, "ŞIMDI") {
+		t.Fatalf("the first part does not say how to go on: %q", first[len(first)-200:])
+	}
+	rest := fetch(FetchPageArgs{Offset: 8000})
+	if !strings.Contains(rest, "ŞIMDI"+strings.Repeat("b", 100)) || strings.Contains(rest, "offset=") {
+		t.Fatalf("rest = %q", rest)
+	}
+	if out := fetch(FetchPageArgs{MaxChars: 1 << 30}); !strings.Contains(out, "ŞIMDI") || strings.Contains(out, "offset=") {
+		t.Fatal("max_chars was not used")
+	}
+	if out := fetch(FetchPageArgs{Offset: 9000}); !strings.Contains(out, "8105") || strings.Contains(out, "# Long") {
+		t.Fatalf("past the end = %q", out)
+	}
+}
+
 func TestFetchPage_RequiresURL(t *testing.T) {
 	args, _ := json.Marshal(FetchPageArgs{URL: ""})
 	_, err := FetchPage(context.Background(), args, "", nil)

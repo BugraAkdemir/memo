@@ -117,7 +117,7 @@ func addCatalog(srv *mcp.Server, b Backend, c Client) {
 			if err != nil {
 				return nil, err
 			}
-			return textResource(req.Params.URI, text), nil
+			return textResource(req.Params.URI, fenceUntrusted(untrustedSource("get_calendar_events"), text)), nil
 		})
 	}
 }

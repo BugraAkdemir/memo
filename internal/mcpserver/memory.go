@@ -181,12 +181,10 @@ var nativeTools = map[string]nativeTool{
 }
 
 func init() {
-	notDestructive := false
+	no := false
 	for name, nt := range nativeTools {
-		if name == "memory_save" {
-			continue
-		}
-		nt.tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &notDestructive}
+		// Saving adds a fact; it replaces and removes nothing.
+		nt.tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: name != "memory_save", DestructiveHint: &no, OpenWorldHint: &no}
 		nativeTools[name] = nt
 	}
 	groupTools[GroupMemory] = []string{"memory_search", "memory_known_facts", "memory_save"}
@@ -271,8 +269,12 @@ func clampLimit(v, def, max int) int {
 	return min(v, max)
 }
 
-// maxItemChars caps one memory in a result list.
-const maxItemChars = 1000
+// maxItemChars caps one memory in a result list, maxResultBytes the whole
+// list: agents cut or refuse a tool result that is much longer.
+const (
+	maxItemChars   = 1000
+	maxResultBytes = 30000
+)
 
 // excerpt shortens a long memory to the part around the first word of the
 // query it contains, so a hit deep inside a long conversation is not cut
@@ -328,6 +330,10 @@ func formatItems(a MemoryAccess, items []MemoryItem, empty string) string {
 	fmt.Fprintf(&sb, "Scope: %s\n", a.describe())
 	var pool PoolLabel
 	for i, it := range items {
+		if i > 0 && sb.Len() > maxResultBytes {
+			fmt.Fprintf(&sb, "… %d more left out, the answer would be too long. Ask for something more specific.\n", len(items)-i)
+			break
+		}
 		if a.All && (i == 0 || it.Pool != pool) {
 			pool = it.Pool
 			fmt.Fprintf(&sb, "%s\n", pool.heading())
@@ -346,6 +352,9 @@ func formatItems(a MemoryAccess, items []MemoryItem, empty string) string {
 		fmt.Fprintf(&sb, "%d. ", i+1)
 		if len(about) > 0 {
 			fmt.Fprintf(&sb, "(%s) ", strings.Join(about, ", "))
+		}
+		if it.Kind == MemoryKindMail {
+			content = fenced("mail", content)
 		}
 		sb.WriteString(content)
 		if it.Tags != "" {

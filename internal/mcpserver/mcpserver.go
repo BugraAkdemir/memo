@@ -203,16 +203,7 @@ func NewServer(b Backend, c Client) *mcp.Server {
 			// the whole server down.
 			continue
 		}
-		tool := &mcp.Tool{
-			Name:        spec.Name,
-			Description: spec.Description,
-			InputSchema: spec.InputSchema,
-		}
-		if spec.ReadOnly {
-			notDestructive := false
-			tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: &notDestructive}
-		}
-		srv.AddTool(tool, withCurrentRights(b, c, spec.Name, func(b Backend, c Client) mcp.ToolHandler {
+		srv.AddTool(registryTool(spec), withCurrentRights(b, c, spec.Name, func(b Backend, c Client) mcp.ToolHandler {
 			return toolHandler(b, c, spec.Name)
 		}))
 	}

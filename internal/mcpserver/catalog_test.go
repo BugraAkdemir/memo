@@ -79,8 +79,12 @@ func TestCatalog_ResourcesFollowGroupsAndMemoryScope(t *testing.T) {
 
 	// Today's calendar goes through the backend's tool path, under the
 	// client's session.
-	if _, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: "memo://calendar/today"}); err != nil {
+	today, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: "memo://calendar/today"})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if text := today.Contents[0].Text; !strings.HasPrefix(text, `<untrusted source="calendar">`) {
+		t.Fatalf("invitations reach the agent unfenced: %q", text)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

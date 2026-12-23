@@ -5,12 +5,23 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"memo/internal/truncate"
 	"memo/internal/websearch"
 )
 
 type FetchPageArgs struct {
 	URL string `json:"url"`
+	// Offset and MaxChars read a long page in parts; the end of a cut result
+	// says which offset comes next.
+	Offset   int `json:"offset,omitempty"`
+	MaxChars int `json:"max_chars,omitempty"`
 }
+
+// How many characters of a page one call returns.
+const (
+	fetchPartChars    = 8000
+	maxFetchPartChars = 20000
+)
 
 // websearchFetch is a package var (not a direct websearch.Fetch call) so
 // tests can substitute a fake and exercise FetchPage's own logic (budget
@@ -73,12 +84,38 @@ func FetchPage(ctx context.Context, argsJSON json.RawMessage, _ string, _ func(s
 		), nil
 	}
 
+	full := page.Full
+	if full == "" {
+		full = page.Content
+	}
+	limit := args.MaxChars
+	if limit <= 0 {
+		limit = fetchPartChars
+	}
+	text, from, to, total := truncate.Part(full, args.Offset, min(limit, maxFetchPartChars))
+	switch {
+	case text == "":
+		return fmt.Sprintf(T(
+			"Sayfa %d karakter; offset=%d sayfanın dışında.",
+			"The page has %d characters; offset=%d is past its end.",
+		), total, args.Offset), nil
+	case to < total:
+		// Without this a model takes the first part for the whole page and
+		// reports that something "is not documented".
+		text += "\n\n" + fmt.Sprintf(T(
+			"(Sayfanın %d–%d arası karakterleri, toplam %d. Devamı için aynı adresi offset=%d ile yeniden getir.)",
+			"(Characters %d–%d of %d. For the rest, fetch the same address again with offset=%d.)",
+		), from, to, total, to)
+	case from > 0:
+		text += "\n\n" + fmt.Sprintf(T("(Sayfanın sonu: %d–%d / %d.)", "(End of the page: characters %d–%d of %d.)"), from, to, total)
+	}
+
 	if page.UsedBrowser {
 		note := T(
 			"(Not: bu içerik gerçek bir tarayıcı motoruyla (headless Chromium) JavaScript çalıştırılarak render edildi — hızlı statik istek bu sayfada boş dönmüştü.)",
 			"(Note: this content was rendered by an actual browser engine (headless Chromium) executing JavaScript — the fast static request came back empty for this page.)",
 		)
-		return fmt.Sprintf("# %s\n%s\n%s\n\n%s", page.Title, page.URL, note, page.Content), nil
+		return fmt.Sprintf("# %s\n%s\n%s\n\n%s", page.Title, page.URL, note, text), nil
 	}
-	return fmt.Sprintf("# %s\n%s\n\n%s", page.Title, page.URL, page.Content), nil
+	return fmt.Sprintf("# %s\n%s\n\n%s", page.Title, page.URL, text), nil
 }

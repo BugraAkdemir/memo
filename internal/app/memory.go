@@ -143,7 +143,7 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 	// reaches this path. Near-duplicate cosine skip in store.SaveInteraction
 	// still applies to everything that does get saved.
 	if memory.IsLowValueTurn(userMsg, reply) {
-		logx.Printf("MEMORY SAVE SKIPPED: low-value interaction %q", truncate.Text(userMsg, 40))
+		logx.Printf("MEMORY SAVE SKIPPED: low-value interaction (%d chars)", len(userMsg))
 		return
 	}
 
@@ -188,7 +188,7 @@ func (a *App) saveMemorySync(ctx context.Context, sc memory.Scope, userMsg, repl
 		a.emitEvent("memory:error", a.t("Hafıza kaydedilemedi: ", "Could not save to memory: ")+err.Error())
 	} else {
 		logx.Printf("LATENCY app.memory_save_sync total_ms=%d status=ok", time.Since(start).Milliseconds())
-		logx.Printf("Memory saved: %q → %d chars reply", truncate.Text(userMsg, 60), len(reply))
+		logx.Printf("Memory saved: %d chars → %d chars reply", len(userMsg), len(reply))
 		// Only signal here, once the async save has actually completed — lets
 		// clients (e.g. the terminal REPL) show a "memory saved" confirmation
 		// that's tied to a real write instead of just assuming it happened.
@@ -363,11 +363,11 @@ func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, tu
 		}
 		key := normalizeFactText(fact)
 		if _, dup := pinned[key]; dup {
-			logx.Printf("MEMORY: skipping duplicate extracted fact: %q", truncate.Text(fact, 60))
+			logx.Printf("MEMORY: skipping duplicate extracted fact (%d chars)", len(fact))
 			continue
 		}
 		if slices.ContainsFunc(rejected, func(r string) bool { return repeatsRejected(fact, r) }) {
-			logx.Printf("MEMORY: not learning again what was deleted: %q", truncate.Text(fact, 60))
+			logx.Printf("MEMORY: not learning again what was deleted (%d chars)", len(fact))
 			continue
 		}
 		if err := a.saveLearnedFact(ctx, chatID, fact, old); err != nil {

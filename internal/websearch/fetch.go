@@ -14,10 +14,6 @@ import (
 // context bütçesini tek bir sayfa yüzünden patlatmamak için.
 const maxFetchContentRunes = 8000
 
-// maxFetchLogPreviewRunes bounds how much of a fetched page Fetch writes to
-// the log.
-const maxFetchLogPreviewRunes = 300
-
 // Page, Fetch ile alınan bir sayfanın okunabilir içeriğidir.
 type Page struct {
 	URL     string
@@ -72,20 +68,21 @@ var browserFallbackFetch = func(ctx context.Context, url string) (*gosearch.Page
 // bir sayfa olabilir) sistemde kurulu bir tarayıcı varsa onunla bir kez daha
 // dener — bkz. browserFallbackFetch.
 func Fetch(ctx context.Context, url string) (*Page, error) {
-	logx.Info("WEBSEARCH: fetch", "url", url)
+	logx.Info("WEBSEARCH: fetch")
 
 	page, err := gosearchFetch(ctx, url, gosearch.WithMarkdown())
 	if err != nil {
-		logx.Info("WEBSEARCH: fetch failed", "url", url, "error", err)
+		err = quietError{err}
+		logx.Info("WEBSEARCH: fetch failed", "error", err)
 		return nil, fmt.Errorf("websearch: fetch: %w", err)
 	}
 
 	content := truncate.Text(page.Content, maxFetchContentRunes)
 	usedBrowser := false
 	if content == "" {
-		logx.Info("WEBSEARCH: static fetch empty, trying browser render", "url", url)
+		logx.Info("WEBSEARCH: static fetch empty, trying browser render")
 		if bpage, berr := browserFallbackFetch(ctx, url); berr != nil {
-			logx.Info("WEBSEARCH: browser render unavailable or failed", "url", url, "error", berr)
+			logx.Info("WEBSEARCH: browser render unavailable or failed", "error", quietError{berr})
 		} else if bpage.Content != "" {
 			page = bpage
 			content = truncate.Text(page.Content, maxFetchContentRunes)
@@ -93,15 +90,7 @@ func Fetch(ctx context.Context, url string) (*Page, error) {
 		}
 	}
 
-	logx.Info("WEBSEARCH: fetch done", "url", url, "resolved_url", page.URL, "title", page.Title, "content_runes", len([]rune(content)), "content_empty", content == "", "used_browser", usedBrowser)
-	// A short preview, separate from the summary line above so a log viewer
-	// can filter it easily — enough to diagnose "fetched but the content is
-	// garbage / a JS shell / irrelevant" from the log. This used to log the
-	// entire page (up to maxFetchContentRunes) at Info on every fetch,
-	// flagged in its own comment as a temporary debugging aid: every page
-	// the agent read landed verbatim in the backend log (and repl.log),
-	// growing it quickly and keeping copies of whatever the pages contained.
-	logx.Info("WEBSEARCH: fetch content preview", "url", url, "preview", truncate.Text(content, maxFetchLogPreviewRunes))
+	logx.Info("WEBSEARCH: fetch done", "content_runes", len([]rune(content)), "content_empty", content == "", "used_browser", usedBrowser)
 
 	return &Page{URL: page.URL, Title: page.Title, Content: content, Full: page.Content, UsedBrowser: usedBrowser}, nil
 }

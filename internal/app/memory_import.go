@@ -9,7 +9,6 @@ import (
 	"memo/internal/api"
 	"memo/internal/config"
 	"memo/internal/logx"
-	"memo/internal/truncate"
 )
 
 const importMemorySystemPrompt = `You extract personal memory items from arbitrary text a user pastes in — usually another AI assistant's answer describing what it knows about the user. The input is often organized into labeled categories (e.g. Demographics, Interests & Preferences, Relationships, Dated Events, Communication Style & Personality, Instructions), with each entry followed by an "Evidence:"/"Basis:" sub-line quoting or explaining where it came from, and a trailing "Source: <name>" line. Read it carefully and return ONLY a single JSON object, no other text, no markdown fences, in this exact shape:
@@ -144,7 +143,7 @@ func (a *App) ImportMemoryFromText(ctx context.Context, rawText string) (factsSa
 		fact = cutFact(fact)
 		key := normalizeFactText(fact)
 		if _, dup := pinned[key]; dup {
-			logx.Printf("MEMORY: ImportMemoryFromText: skipping duplicate imported fact: %q", truncate.Text(fact, 60))
+			logx.Printf("MEMORY: ImportMemoryFromText: skipping duplicate imported fact (%d chars)", len(fact))
 			continue
 		}
 		if err := a.SaveExplicitMemory(fact, "imported"); err != nil {

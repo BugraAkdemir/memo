@@ -15,6 +15,7 @@ import (
 	"memo/internal/config"
 	"memo/internal/llama"
 	"memo/internal/modelstore"
+	"memo/internal/provider"
 )
 
 // newLocalModelApp is an App with a real child process in place of llama-server
@@ -276,6 +277,28 @@ func TestEnsureLocalModel_LeavesOtherAnswersAlone(t *testing.T) {
 	a.originalBaseURL = "http://192.168.1.20:1234/v1" // a hand-written server address
 	if err := a.ensureLocalModel(context.Background()); err != nil || a.llamaServer.IsRunning() {
 		t.Errorf("with another server configured: err %v, running %v; want nothing started", err, a.llamaServer.IsRunning())
+	}
+}
+
+// Outside Incognito a picture request goes to the image model and the local one may
+// stay off. In Incognito the local model answers it, so it has to be started: the
+// turn used to end with a refused connection.
+func TestPictureRequest_StartsTheLocalModelOnlyInIncognito(t *testing.T) {
+	a, dir := newLocalModelApp(t)
+	addModel(t, dir, "chat.gguf")
+	a.providerCfgMgr = provider.NewConfigManager(filepath.Join(t.TempDir(), "providers.json"), nil)
+	if err := a.providerCfgMgr.Set(provider.ProviderConfig{Type: provider.ProviderCustom, Name: "draws", BaseURL: "http://127.0.0.1:1", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.Image = config.ImageConfig{AutoRoute: true, DefaultProvider: "draws", DefaultModel: "draw"}
+
+	if _, err := a.prepareAutoRoute(context.Background(), "", "draw a picture of a cat", false, false); err != nil || a.llamaServer.IsRunning() {
+		t.Errorf("outside Incognito: err %v, running %v; want the request left to the image model", err, a.llamaServer.IsRunning())
+	}
+	a.ToggleIncognito(true)
+	ctx := a.withPrivacyDecided(context.Background())
+	if _, err := a.prepareAutoRoute(ctx, "", "draw a picture of a cat", false, false); err != nil || !a.llamaServer.IsRunning() {
+		t.Errorf("in Incognito: err %v, running %v; want the local model started", err, a.llamaServer.IsRunning())
 	}
 }
 

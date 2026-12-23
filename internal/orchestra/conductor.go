@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"memo/internal/logx"
 	"math/rand"
+	"memo/internal/logx"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -514,14 +514,13 @@ func (c *Conductor) createPlan(ctx context.Context, cfg OrchestraConfig, userMes
 		return nil, fmt.Errorf("the chief did not answer: %w", err)
 	}
 
-	logx.Printf("ORCHESTRA: chief raw response (%d chars): %s", len(content), content[:min(len(content), 200)])
+	logx.Printf("ORCHESTRA: chief raw response (%d chars)", len(content))
 
 	content = extractJSON(content)
 
 	var plan OrchestraPlan
 	if err := json.Unmarshal([]byte(content), &plan); err != nil {
 		logx.Printf("ORCHESTRA: chief JSON parse error: %v", err)
-		logx.Printf("ORCHESTRA: extracted JSON: %s", content)
 		return nil, fmt.Errorf("%s: %w", c.t(
 			"Şefin planı okunamadı. Tekrar dene ya da başka bir şef modeli seç",
 			"The chief's plan could not be read. Try again or choose another chief model"), err)

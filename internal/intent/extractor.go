@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"memo/internal/jsonutil"
 	"memo/internal/logx"
-	"memo/internal/truncate"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +47,7 @@ func (e *Extractor) Extract(ctx context.Context, text string, source Source, con
 
 	res, err := parseResponse(raw, source, contact, now)
 	if err != nil {
-		logx.Printf("intent: parse response: %v (raw=%q)", err, truncate.Text(raw, 200))
+		logx.Printf("intent: parse response: %v (%d chars)", err, len(raw))
 		return IntentResult{Source: source, ContactName: contact}, nil
 	}
 	return res, nil

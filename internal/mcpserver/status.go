@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"memo/internal/localonly"
 )
 
 // MemoryState says what Memo's memory can do at this moment.
@@ -89,7 +91,9 @@ func statusText(ctx context.Context, b Backend, c Client, a MemoryAccess) string
 			continue
 		}
 		state := "ok"
-		if problem := b.GroupProblem(ctx, g); problem != "" {
+		if localonly.On() && slices.Contains(personalGroups, g) {
+			state = "refused while " + onlyHereOn
+		} else if problem := b.GroupProblem(ctx, g); problem != "" {
 			state = problem
 		}
 		what := strings.Join(availableTools(b, g), ", ")

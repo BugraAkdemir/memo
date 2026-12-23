@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"memo/internal/localonly"
 )
 
 // Two prompts of Memo's own, which clients show as commands. A shared memory
@@ -29,6 +31,9 @@ func addMemoryPrompts(srv *mcp.Server, b Backend, c Client) {
 		if !ok || !hasGroup(cur, GroupMemory) {
 			return nil, errors.New(noLongerAllowed)
 		}
+		if localonly.On() {
+			return nil, errors.New(keptHere)
+		}
 		text, err := startText(ctx, b, resolveMemoryAccess(ctx, b, cur, req.Session), req.Params.Arguments["task"])
 		if err != nil {
 			return nil, err
@@ -42,6 +47,9 @@ func addMemoryPrompts(srv *mcp.Server, b Backend, c Client) {
 	}, func(_ context.Context, _ *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 		if cur, ok := currentClient(b, c); !ok || !hasGroup(cur, GroupMemory) {
 			return nil, errors.New(noLongerAllowed)
+		}
+		if localonly.On() {
+			return nil, errors.New(keptHere)
 		}
 		return promptResult("Remember this session", wrapUpText), nil
 	})

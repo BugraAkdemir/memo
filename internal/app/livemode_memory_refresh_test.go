@@ -52,6 +52,26 @@ func TestRefreshLiveModeMemory_DisabledConfigNeverInjects(t *testing.T) {
 	}
 }
 
+// Incognito works without memory access; a memory must not leave for the voice
+// model either.
+func TestRefreshLiveModeMemory_IncognitoNeverInjects(t *testing.T) {
+	store := newExtractionTestStore(t)
+	if err := store.SaveExplicit(context.Background(), memory.AllProjects, "Kullanıcının köpeğinin adı Zeytin", "profile"); err != nil {
+		t.Fatalf("SaveExplicit: %v", err)
+	}
+	a := &App{store: store, cfg: &config.AppConfig{Memory: config.MemoryConfig{MemoryEnabled: true, TopK: 5, PinnedFactsPerTurn: 3}}}
+	a.ToggleIncognito(true)
+	s := newRecordingInjectSession()
+
+	a.refreshLiveModeMemory(s, "köpeğim hakkında ne biliyorsun")
+
+	select {
+	case got := <-s.injected:
+		t.Fatalf("a memory was given to the voice model in Incognito: %q", got)
+	default:
+	}
+}
+
 func TestRefreshLiveModeMemory_EmptyTranscriptNeverInjects(t *testing.T) {
 	store := newExtractionTestStore(t)
 	a := &App{store: store, cfg: &config.AppConfig{Memory: config.MemoryConfig{MemoryEnabled: true, TopK: 5}}}

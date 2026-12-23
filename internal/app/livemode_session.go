@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -46,6 +47,11 @@ func (a *App) NewLiveModeSession(ctx context.Context) livemode.Session {
 	if localonly.On() {
 		logx.Printf("livemode: only this computer is on, using EchoSession")
 		return livemode.NewEchoSessionWithReason(a.onlyThisComputerError(string(engineType)))
+	}
+
+	if a.GetIncognito() {
+		logx.Printf("livemode: Incognito is on, using EchoSession")
+		return livemode.NewEchoSessionWithReason(a.liveVoiceIncognitoError())
 	}
 
 	engineCfg, ok := a.findLiveModeEngineConfig(engineType)
@@ -127,6 +133,15 @@ func (a *App) NewLiveModeSession(ctx context.Context) livemode.Session {
 	return a.wrapLiveModeSessionForPermissionRouting(session)
 }
 
+// liveVoiceIncognitoError says why live voice and Incognito do not go together.
+// A live conversation is given the memories and the last messages, and what it
+// hands to Memo is saved and learned from like any other message.
+func (a *App) liveVoiceIncognitoError() error {
+	return errors.New(a.t(
+		"Canlı sesli sohbet Gizli Mod'da çalışmaz, çünkü konuşulanlar kaydedilir. Önce Gizli Mod'u kapat.",
+		"Live voice chat does not work in Incognito, because what is said in it is saved. Turn Incognito off first."))
+}
+
 // refreshLiveModeMemory is the mid-session memory refresh
 // docs/plans/PLAN_live_mode_v2.md's Phase 11 deliberately deferred (it
 // needed live API confirmation that InjectContext actually works — Phase
@@ -146,9 +161,10 @@ func (a *App) NewLiveModeSession(ctx context.Context) livemode.Session {
 // finds nothing relevant — an empty "nothing found" injection would just be
 // noise the model has to read past, the same reasoning
 // injectDelegateOutcome already applies to a delegated task's own result.
+// Nothing either while Incognito is on.
 func (a *App) refreshLiveModeMemory(session livemode.Session, userText string) {
 	defer logx.Recover("livemode mid-session memory refresh")
-	if !a.GetMemoryEnabled() {
+	if !a.GetMemoryEnabled() || a.GetIncognito() {
 		return
 	}
 	text := strings.TrimSpace(userText)
@@ -218,6 +234,9 @@ func (a *App) buildLiveModeToolList(workMode, sessionID string) []livemode.ToolS
 // injectContext is the (possibly not-yet-ready, see NewLiveModeSession's
 // forward-reference closure) session InjectContext used to ask a
 // voice_prompt permission question out loud.
+//
+// While Incognito is on every call is refused. The app ends its conversation
+// when it is switched on; this is for one that goes on on another device.
 func (a *App) buildLiveModeToolCallHandler(workMode, sessionID string, injectContext func(string) error) livemode.ToolCallHandler {
 	autoApprove := a.GetLiveModeConfig().AgentPermissionPolicy == "auto_allow_once"
 	buildQuestion, sendQuestion, awaitAnswer := a.liveModeVoicePermissionCallbacks(injectContext)
@@ -318,6 +337,9 @@ func (a *App) buildLiveModeToolCallHandler(workMode, sessionID string, injectCon
 
 	if workMode == "standalone" {
 		return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+			if a.GetIncognito() {
+				return "", a.liveVoiceIncognitoError()
+			}
 			if name == livemode.DelegateToolName {
 				return runDelegate(ctx, args)
 			}
@@ -358,6 +380,9 @@ func (a *App) buildLiveModeToolCallHandler(workMode, sessionID string, injectCon
 	}
 
 	return func(ctx context.Context, name string, args json.RawMessage) (string, error) {
+		if a.GetIncognito() {
+			return "", a.liveVoiceIncognitoError()
+		}
 		if name != livemode.DelegateToolName {
 			return "", fmt.Errorf("unknown tool: %s", name)
 		}

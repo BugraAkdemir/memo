@@ -202,7 +202,7 @@ func (a *App) StopRecordingAndTranscribe() (string, error) {
 		return "", fmt.Errorf("stt decode: %w", err)
 	}
 
-	logx.Printf("STT result: %q", result.Text)
+	logx.Printf("STT result: %d chars", len(result.Text))
 	return result.Text, nil
 }
 

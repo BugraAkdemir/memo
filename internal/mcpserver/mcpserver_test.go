@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"memo/internal/localonly"
 )
 
 // fakeBackend is a scripted Backend: two clients, the two web tools plus one
@@ -662,6 +664,74 @@ func TestServer_TakingARightAwayWorksForAConnectedAgent(t *testing.T) {
 	}
 	if _, err := cat.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "commit-style"}); err == nil {
 		t.Fatal("skill prompt still readable")
+	}
+}
+
+// What an agent reads goes to its model, usually one in the cloud. While "Only on
+// this computer" is on it gets nothing of what Memo knows about the user, also
+// when it was connected before; what is not personal goes on.
+func TestServer_OnlyThisComputerKeepsPersonalThingsFromAgents(t *testing.T) {
+	b := newFakeBackend()
+	for _, name := range ToolsFor(KnownGroups()) {
+		if _, known := b.specs[name]; !known {
+			b.specs[name] = ToolSpec{Name: name, InputSchema: json.RawMessage(`{"type":"object"}`)}
+		}
+	}
+	b.setClient("tok-every", func(c *Client) {
+		*c = Client{ID: "c11", Name: "codex", Groups: KnownGroups(), MemoryScope: MemoryScopeAll}
+	})
+	b.approveAnswer = true
+	srv := startServer(t, b)
+	cs := connectWithRoots(t, srv.URL, "tok-every")
+	t.Cleanup(func() { localonly.Set(false) })
+	localonly.Set(true)
+
+	namesTheSwitch := func(text string) bool {
+		return strings.Contains(text, `"Only on this computer" is on in Memo (Settings > Privacy)`)
+	}
+	args := map[string]any{"query": "sql", "content": "a fact", "id": "#1f0c9a2e"}
+	for _, group := range []string{GroupMemory, GroupMemoryWrite, GroupCalendar, GroupMail, GroupMessages, GroupContacts} {
+		for _, name := range ToolsFor([]string{group}) {
+			if text, isErr := call(t, cs, name, args); !isErr || !namesTheSwitch(text) {
+				t.Errorf("%s = %q (error %v), want an error that names the switch", name, text, isErr)
+			}
+		}
+	}
+	for _, name := range []string{promptStart, promptWrapUp} {
+		if _, err := cs.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: name}); err == nil || !namesTheSwitch(err.Error()) {
+			t.Errorf("prompt %s: %v, want an error that names the switch", name, err)
+		}
+	}
+	for _, uri := range []string{"memo://memory/known-facts", "memo://calendar/today"} {
+		if _, err := cs.ReadResource(context.Background(), &mcp.ReadResourceParams{URI: uri}); err == nil || !namesTheSwitch(err.Error()) {
+			t.Errorf("resource %s: %v, want an error that names the switch", uri, err)
+		}
+	}
+	b.mu.Lock()
+	asked, read := len(b.calls), len(b.memAccess)
+	b.mu.Unlock()
+	if asked != 0 || read != 0 {
+		t.Errorf("Memo looked it up anyway: %d tool calls, %d times in the memory", asked, read)
+	}
+	if text, _ := call(t, cs, "memo_status", nil); !strings.Contains(text, "mail_read") || strings.Count(text, "refused while ") != 5 || !namesTheSwitch(text) {
+		t.Errorf("memo_status does not say why:\n%s", text)
+	}
+
+	for _, name := range []string{"web_search", "fetch_page", "dev_status"} {
+		if text, isErr := call(t, cs, name, args); isErr {
+			t.Errorf("%s stopped working: %q", name, text)
+		}
+	}
+	if text, isErr := call(t, cs, "telegram_send", map[string]any{"text": "done"}); isErr {
+		t.Errorf("a message the user approved was refused: %q", text)
+	}
+	if _, err := cs.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "commit-style"}); err != nil {
+		t.Errorf("a skill stopped working: %v", err)
+	}
+
+	localonly.Set(false)
+	if text, isErr := call(t, cs, "memory_search", args); isErr || !strings.Contains(text, "sqlite_fts5") {
+		t.Errorf("after the switch was turned off: %q", text)
 	}
 }
 

@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"memo/internal/truncate"
 )
 
 // Plan is the planner model's output for a task list running in "planlayıcı"
@@ -335,7 +333,8 @@ func ParsePlannerJSON(raw string) (*Plan, error) {
 	cleaned := extractJSON(raw)
 	var p Plan
 	if err := json.Unmarshal([]byte(cleaned), &p); err != nil {
-		return nil, fmt.Errorf("taskloop: planner JSON: %w (raw: %s)", err, truncate.Text(cleaned, 300))
+		// Without the answer itself: this text is logged.
+		return nil, fmt.Errorf("taskloop: planner JSON: %w (%d chars)", err, len(cleaned))
 	}
 	if err := p.Normalize(); err != nil {
 		return nil, err

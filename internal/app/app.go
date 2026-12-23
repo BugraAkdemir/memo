@@ -158,7 +158,8 @@ type App struct {
 	incognitoMu          sync.RWMutex
 	isIncognito          bool
 	incognitoMessages    []api.Message
-	incognitoSession     uint64 // counts Incognito sessions; see incognito_turn.go
+	incognitoPictures    map[string][]byte // drawn in this Incognito session, by name; never a file
+	incognitoSession     uint64            // counts Incognito sessions; see incognito_turn.go
 	chatTurns            chatTurns
 	whisperServer        *whisper.Server
 	whisperMu            sync.RWMutex
@@ -577,7 +578,13 @@ func (a *App) emitEvent(name string, data ...interface{}) {
 	if a.events != nil {
 		a.events.push(AppEvent{Name: name, Data: dataStr})
 	}
-	logx.Printf("event: %s — %s", name, dataStr)
+	// What an event carries is mostly something people wrote or were sent: a mail,
+	// a reminder, a task. Only errors and sign-ins go into the log in full.
+	if strings.HasSuffix(name, "error") || strings.HasPrefix(name, "remote_auth:") {
+		logx.Printf("event: %s — %s", name, dataStr)
+	} else {
+		logx.Printf("event: %s (%d bytes)", name, len(dataStr))
+	}
 }
 
 // recoverPanic logs and swallows a panic in a background goroutine. An

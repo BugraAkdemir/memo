@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/live_realtime_session_provider.dart';
@@ -83,6 +84,38 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(backend.saved, isEmpty);
       expect(container.read(messagesProvider).valueOrNull!.single.content, 'secret');
+    });
+  });
+
+  group('live conversation and Incognito', () {
+    test('does not start while Incognito is on, and says why', () async {
+      final container = await _container(_Backend(incognito: true));
+      final live = container.read(liveRealtimeSessionProvider.notifier);
+      final connecting = live.connect('google_live');
+      expect(container.read(liveRealtimeSessionProvider).status, LiveRealtimeSessionStatus.error,
+          reason: 'nothing was opened, not even for a moment');
+      await connecting;
+      expect(container.read(errorMessageProvider), L10n.t('live_realtime_incognito'));
+    });
+
+    test('ends when Incognito is switched on, and says why', () async {
+      final container = await _container(_Backend());
+      final live = container.read(liveRealtimeSessionProvider.notifier);
+      final connecting = live.connect('google_live');
+      expect(live.isActive, isTrue);
+
+      await container.read(incognitoProvider.notifier).toggle();
+      await connecting;
+      expect(container.read(liveRealtimeSessionProvider).status, LiveRealtimeSessionStatus.idle);
+      expect(container.read(errorMessageProvider), L10n.t('live_realtime_incognito'));
+    });
+
+    test('switching Incognito on without a conversation says nothing', () async {
+      final container = await _container(_Backend());
+      container.read(liveRealtimeSessionProvider);
+      await container.read(incognitoProvider.notifier).toggle();
+      expect(container.read(incognitoProvider), isTrue);
+      expect(container.read(errorMessageProvider), isEmpty);
     });
   });
 

@@ -972,13 +972,13 @@ func (e *Engine) executePlan(ctx context.Context, listID string, tl *TaskList) {
 				// Not out of tries yet — back to pending so the next wave
 				// re-runs it (coder gets another shot, then escalation).
 				logx.Printf("TASKLOOP: step %s/%s failed (attempt %d/%d), retrying: %v",
-					listID, r.id, attemptsOf(r.id), maxAttempts, r.err)
+					listID, r.id, attemptsOf(r.id), maxAttempts, stepErrorReason(r.err))
 				_ = e.store.SetStepStatus(listID, r.id, "pending", r.err.Error())
 				e.emitActivity(listID, "step_retry", fmt.Sprintf(e.txt("%s tekrar deneniyor (%d/%d)", "%s is tried again (%d/%d)"), r.id, attemptsOf(r.id), maxAttempts))
 				progressed = true // a wave with a retry queued is still forward motion
 				retried++
 			} else {
-				logx.Printf("TASKLOOP: step %s/%s stuck after %d attempts: %v", listID, r.id, maxAttempts, r.err)
+				logx.Printf("TASKLOOP: step %s/%s stuck after %d attempts: %v", listID, r.id, maxAttempts, stepErrorReason(r.err))
 				_ = e.store.SetStepStatus(listID, r.id, "stuck", r.err.Error())
 				e.emitActivity(listID, "step_stuck", fmt.Sprintf(e.txt("%s takıldı — %s", "%s is stuck — %s"), r.id, truncateLine(r.err.Error(), 160)))
 			}
@@ -1216,10 +1216,25 @@ func (e *Engine) runOneStep(ctx context.Context, listID string, step PlanStep, s
 			return "", fmt.Errorf(e.txt("kabul kontrolü hatası: %w", "the check of the result failed to run: %w"), cerr)
 		}
 		if !pass {
-			return "", fmt.Errorf(e.txt("kabul kontrolü geçmedi: %s", "the result did not pass its check: %s"), detail)
+			return "", checkError{fmt.Sprintf(e.txt("kabul kontrolü geçmedi: %s", "the result did not pass its check: %s"), detail)}
 		}
 	}
 	return out, nil
+}
+
+// checkError is a step whose result did not pass its check. The text also says
+// what was missing, in the words of the checking model or the output of a
+// command: the person reads it in the list, and it does not belong into the log.
+type checkError struct{ text string }
+
+func (e checkError) Error() string { return e.text }
+
+// stepErrorReason is what the log gets of a failed step.
+func stepErrorReason(err error) error {
+	if errors.As(err, new(checkError)) {
+		return errors.New("the result did not pass its check")
+	}
+	return err
 }
 
 func approxTokens(s string) int { return len(s) / 4 }
@@ -1577,7 +1592,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 			if ctx.Err() != nil {
 				return false, true, false
 			}
-			logx.Printf("TASKLOOP: CEO review error on item %s round %d: %v", item.ID, round, err)
+			logx.Printf("TASKLOOP: CEO review error on item %s round %d: %v", item.ID, round, ReviewErrorReason(err))
 			if round < maxRoundsPerItem {
 				lastFeedback = "CEO yanıtı anlaşılamadı: " + err.Error()
 				workerPrompt = withPreamble(item.Text + "\n\nÖnceki çıktı:\n" + truncate.Text(workerOutput, 2000) + "\n\nEksik/yanlış: " + lastFeedback + ". Lütfen görevi eksiksiz tamamlayıp tekrar dene.")
@@ -1737,6 +1752,16 @@ func ExtractAndParseReview(raw string) (approved bool, feedback string, err erro
 		return false, "", fmt.Errorf("JSON ayrıştırılamadı: %w (ham: %s)", err, truncate.Text(cleaned, 200))
 	}
 	return result.Approved, result.Feedback, nil
+}
+
+// ReviewErrorReason is what the log gets of a failed review: an answer that was
+// no JSON is quoted in the error, for the worker and the item's note, and what a
+// model wrote does not belong into the log.
+func ReviewErrorReason(err error) error {
+	if reason := errors.Unwrap(err); reason != nil {
+		return reason
+	}
+	return err
 }
 
 func extractJSON(text string) string {

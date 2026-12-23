@@ -291,7 +291,7 @@ func (a *App) acceptancecheck(ctx context.Context, listID string, step taskloop.
 		case "fuzzy":
 			ok, detail, err := a.runFuzzyCheck(ctx, listID, projectPath, c.Spec)
 			if err != nil {
-				logx.Printf("TASKLOOP: fuzzy check error (%s): %v — treating as pass", listID, err)
+				logx.Printf("TASKLOOP: fuzzy check error (%s): %v — treating as pass", listID, taskloop.ReviewErrorReason(err))
 				continue
 			}
 			if !ok {

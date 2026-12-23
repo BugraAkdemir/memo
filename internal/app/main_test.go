@@ -1,10 +1,14 @@
 package app
 
 import (
+	"bytes"
+	"io"
 	"os"
+	"sync"
 	"testing"
 
 	"memo/internal/config"
+	"memo/internal/logx"
 )
 
 // TestMain gives the whole package a throwaway data directory. Many tests
@@ -23,7 +27,45 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("MEMO_DATA_DIR", dir)
 	config.ResetForTests()
+	logx.SetOutput(io.MultiWriter(os.Stderr, testLog))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// testLog keeps what is logged while a test reads along. It is set once, before
+// the tests: exchanging the output of a logger in use is a data race.
+var testLog = &logRecorder{}
+
+type logRecorder struct {
+	mu  sync.Mutex
+	on  bool
+	buf bytes.Buffer
+}
+
+func (r *logRecorder) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.on {
+		r.buf.Write(p)
+	}
+	return len(p), nil
+}
+
+// recordLog keeps the log until the test ends; the returned func reads it.
+func recordLog(t *testing.T) func() string {
+	t.Helper()
+	set := func(on bool) {
+		testLog.mu.Lock()
+		defer testLog.mu.Unlock()
+		testLog.on = on
+		testLog.buf.Reset()
+	}
+	set(true)
+	t.Cleanup(func() { set(false) })
+	return func() string {
+		testLog.mu.Lock()
+		defer testLog.mu.Unlock()
+		return testLog.buf.String()
+	}
 }

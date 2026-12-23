@@ -11,7 +11,6 @@ import (
 	"memo/internal/agent"
 	"memo/internal/api"
 	"memo/internal/logx"
-	"memo/internal/truncate"
 )
 
 const (
@@ -182,7 +181,7 @@ func (a *App) SendLiveDelegatedMessageStream(sessionCtx context.Context, instruc
 		return ch
 	}
 
-	logx.Printf("livemode delegate: START chat=%s timeout=%s instruction=%q", chatID, timeout, truncate.Text(instruction, 200))
+	logx.Printf("livemode delegate: START chat=%s timeout=%s instruction=%d chars", chatID, timeout, len(instruction))
 	outCh := make(chan api.StreamChunk, 128)
 	go func() {
 		defer close(outCh)

@@ -26,6 +26,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"memo/internal/localonly"
 )
 
 // Tool groups a client can be granted. GroupWeb is here; every other group
@@ -219,6 +221,19 @@ func NewServer(b Backend, c Client) *mcp.Server {
 // connected.
 const noLongerAllowed = "The user has taken this permission away in Memo (Developer > Connect your agents). Do not call it again; tell the user if you need it."
 
+// personalGroups give out what Memo knows about the user. They are refused while
+// "Only on this computer" is on: what an agent reads goes to its model, and that
+// is usually one in the cloud. GroupActions is not among them: the user approves
+// each of those calls, and the answer only says whether it was done.
+var personalGroups = []string{GroupMemory, GroupMemoryWrite, GroupCalendar, GroupMail, GroupMessages, GroupContacts}
+
+const (
+	onlyHereOn = `"Only on this computer" is on in Memo (Settings > Privacy)`
+	// keptHere is what an agent reads instead of something personal.
+	keptHere = onlyHereOn + ". While it is, connected agents get nothing from the user's memory, calendar, mail, messages and contacts. " +
+		"Do not call this again; tell the user if you need it. Web search, page reading and skills still work."
+)
+
 // currentClient is c with the rights it has now; false if it was deleted.
 // The working directory belongs to the session and stays.
 func currentClient(b Backend, c Client) (Client, bool) {
@@ -240,6 +255,9 @@ func withCurrentRights(b Backend, c Client, tool string, handler func(Backend, C
 		cur, ok := mayUse(b, c, tool)
 		if !ok {
 			return textResult(true, "%s", noLongerAllowed), nil
+		}
+		if localonly.On() && slices.Contains(ToolsFor(personalGroups), tool) {
+			return textResult(true, "%s", keptHere), nil
 		}
 		b.ClientUsed(cur.ID)
 		return handler(b, cur)(ctx, req)

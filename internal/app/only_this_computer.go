@@ -48,6 +48,11 @@ func (a *App) SetOnlyThisComputer(on bool) error {
 			}
 		}
 		a.swarmMu.Unlock()
+		// Claude Code and Codex were asked about the switch when their job began.
+		// It goes on sending files of the project until it is done, for hours.
+		for _, chatID := range a.GetRunningCLIChats() {
+			a.StopChatTurn(chatID)
+		}
 	}
 	return nil
 }

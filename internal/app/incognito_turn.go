@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"memo/internal/api"
 	"memo/internal/truncate"
 )
@@ -86,6 +88,32 @@ func (a *App) endIncognitoTurn(ctx context.Context, reply string) {
 	if n := len(a.incognitoMessages); n > 0 && a.incognitoMessages[n-1].Role == "user" {
 		a.incognitoMessages = a.incognitoMessages[:n-1]
 	}
+}
+
+// keepIncognitoPicture keeps a picture that was drawn in Incognito and returns the
+// name the app loads it by (GetImageBase64). It is held in memory only: as a file
+// it stayed on the disk when the conversation was gone, and went into the backups.
+func (a *App) keepIncognitoPicture(ctx context.Context, picture []byte, extension string) (string, error) {
+	// Not to be guessed: other accounts may load pictures, too.
+	name := "incognito-" + uuid.NewString() + extension
+	a.incognitoMu.Lock()
+	defer a.incognitoMu.Unlock()
+	if !a.ownsIncognitoLocked(ctx) {
+		return "", errTurnStopped // its conversation ended while it was drawn
+	}
+	if a.incognitoPictures == nil {
+		a.incognitoPictures = make(map[string][]byte)
+	}
+	a.incognitoPictures[name] = picture
+	return name, nil
+}
+
+// incognitoPicture returns a picture drawn in the open Incognito conversation, nil
+// when there is none by this name.
+func (a *App) incognitoPicture(name string) []byte {
+	a.incognitoMu.RLock()
+	defer a.incognitoMu.RUnlock()
+	return a.incognitoPictures[name]
 }
 
 // incognitoPictureTokens is a rough allowance for the one picture a private

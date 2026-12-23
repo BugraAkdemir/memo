@@ -3,12 +3,15 @@
 package proactive
 
 import (
+	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"memo/internal/logx"
 	"memo/internal/observer"
 )
 
@@ -214,6 +217,26 @@ func TestEngineSuggestsThenAccepts(t *testing.T) {
 	}
 	if pending.HasPending() {
 		t.Error("pending should be cleared after response")
+	}
+}
+
+// A suggestion is made of what Memo knows about the person's day.
+func TestEngineSuggestion_IsNotInTheLog(t *testing.T) {
+	var log bytes.Buffer
+	logx.SetOutput(&log)
+	defer logx.SetOutput(os.Stderr)
+	for _, answer := range []string{
+		`{"decision":"suggest","message":"zebrafish","pattern_id":"time:coding"}`,
+		"No JSON, but zebrafish",
+	} {
+		eng, _, _, _ := newEngineWithPattern(t, LevelNormal, answer)
+		eng.tick(context.Background())
+	}
+	if strings.Contains(log.String(), "zebrafish") {
+		t.Errorf("the log has the suggestion:\n%s", log.String())
+	}
+	if !strings.Contains(log.String(), "suggest for pattern time:coding") {
+		t.Errorf("no line about the suggestion:\n%s", log.String())
 	}
 }
 

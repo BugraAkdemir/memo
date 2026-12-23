@@ -153,6 +153,7 @@ while true; do
     sleep 0.5
 
     # Backend'i başlat (yazılabilir dizinden)
+    touch "$MEMO_HOME/backend.log" && chmod 600 "$MEMO_HOME/backend.log"
     "$DIR/memo-backend" > "$MEMO_HOME/backend.log" 2>&1 &
     BACKEND_PID=$!
     sleep 1

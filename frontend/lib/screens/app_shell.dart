@@ -843,11 +843,18 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
+  /// The phone's way to every page. It lies on top of the page, which leaves
+  /// [MemoTheme.menuInset] free for it; on a chat it is centred in the top bar.
   Widget _buildMobileNavButton() {
     final c = MemoTheme.of(context);
+    const size = 40;
+    final onChat = _currentIndex == 0;
+    final inCard = onChat && c.floating;
     return Positioned(
-      top: 12,
-      left: 12,
+      top: onChat
+          ? (inCard ? 12 : 0) + (MemoTheme.topBarHeight - size) / 2
+          : 10,
+      left: inCard ? 18 : 8,
       child: SafeArea(
         bottom: false,
         child: Material(

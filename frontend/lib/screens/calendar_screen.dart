@@ -295,7 +295,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
   Widget _header(ThemeColors c) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: EdgeInsets.fromLTRB(20 + MemoTheme.menuInset(context), 14, 20, 14),
       decoration: BoxDecoration(
         color: c.bgPanel,
         border: Border(bottom: BorderSide(color: c.borderSoft)),

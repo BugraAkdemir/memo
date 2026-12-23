@@ -55,7 +55,7 @@ class _SwarmScreenState extends ConsumerState<SwarmScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+            padding: EdgeInsets.fromLTRB(24 + MemoTheme.menuInset(context), 20, 24, 8),
             child: Row(
               children: [
                 if (_mode != _SwarmMode.pick)

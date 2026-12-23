@@ -799,6 +799,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
         : _buildAccountSwitcher(c, accounts, activeAccountId);
     final row = Row(
       children: [
+        SizedBox(width: MemoTheme.menuInset(context)),
         Text(
           L10n.t('mail_title'),
           style: TextStyle(

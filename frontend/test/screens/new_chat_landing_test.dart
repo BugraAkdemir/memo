@@ -53,11 +53,7 @@ class _Api extends MemoApiClient {
 
   final projectCalls = <String>[];
   final sent = <String>[];
-  bool memoryOn = true;
   int messages = 0; // in another chat, when there are any
-
-  @override
-  Future<bool> getMemoryEnabled() async => memoryOn;
 
   @override
   Future<List<ChatSession>> listChats() async => [

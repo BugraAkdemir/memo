@@ -92,15 +92,20 @@ class ChatScreen extends ConsumerWidget {
         // gradient (see the Session 19 fix this replaced). ChatTopBar's
         // menu button still opens a drawer via Scaffold.of(context) — it
         // now finds AppShell's ancestor Scaffold instead of a local one.
+        // The phone's menu button lies in the corner where these panes have their
+        // own "back": they start below it.
+        Widget belowMenu(Widget pane) => MemoTheme.menuInset(context) == 0
+            ? pane
+            : Padding(padding: const EdgeInsets.only(top: 54), child: pane);
         // A details panel must not squeeze the composer between two sidebars.
-        if (childPane != null && constraints.maxWidth < 1100) return childPane;
+        if (childPane != null && constraints.maxWidth < 1100) return belowMenu(childPane);
         if (narrow) {
           // Full-width takeover, not a side-by-side split — see
           // BrowserPane's own doc comment for why narrow mode gets a
           // different layout than the desktop Row below.
           if (ref.watch(betaEnabledProvider) &&
               ref.watch(browserSessionActiveProvider)) {
-            return const BrowserPane(narrow: true);
+            return belowMenu(const BrowserPane(narrow: true));
           }
           return content;
         }
@@ -1586,8 +1591,7 @@ class ChatTopBar extends ConsumerWidget {
 
     final design = MemoTheme.design;
     return Container(
-      // Flat designs are the dense ones: a lower bar leaves more room to read.
-      height: design.shadows ? 56 : 44,
+      height: MemoTheme.topBarHeight,
       margin: c.floating
           ? const EdgeInsets.fromLTRB(12, 12, 12, 8)
           : EdgeInsets.zero,
@@ -1611,7 +1615,7 @@ class ChatTopBar extends ConsumerWidget {
           // just this one) sits on top of this corner — reserve the same
           // space its predecessor here used to occupy so the title doesn't
           // render underneath it.
-          if (showMenuButton) const SizedBox(width: 36),
+          SizedBox(width: MemoTheme.menuInset(context)),
           // Title
           Expanded(
             child: Row(

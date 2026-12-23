@@ -54,7 +54,7 @@ class _Header extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = MemoTheme.of(context);
     return Container(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      padding: EdgeInsets.fromLTRB(24 + MemoTheme.menuInset(context), 16, 24, 0),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: c.borderSoft)),
       ),

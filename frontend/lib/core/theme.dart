@@ -263,6 +263,16 @@ class MemoTheme {
   // drawer — see app_shell.dart/chat_screen.dart/agent_screen.dart.
   static const double mobileNavBreakpoint = 600;
 
+  /// Room for the phone's menu button, which AppShell lays over the corner of
+  /// every page: what a page leaves free at the start of its first row. Nothing
+  /// where the navigation rail is shown.
+  static double menuInset(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < mobileNavBreakpoint ? 44 : 0;
+
+  /// Height of the bar on top of a chat. The flat designs are the dense ones: a
+  /// lower bar leaves more room to read.
+  static double get topBarHeight => design.shadows ? 56 : 44;
+
   // ─── Shadows ──────────────────────────────────────────────────
   // Black on dark surfaces; a much lighter tint of the text colour on light
   // ones, where black at the same strength looks dirty. None in flat designs.

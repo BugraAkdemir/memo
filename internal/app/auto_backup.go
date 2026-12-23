@@ -16,7 +16,6 @@ import (
 	"memo/internal/fileutil"
 	"memo/internal/logx"
 	"memo/internal/models"
-	"memo/internal/updater"
 )
 
 // Once a day Memo copies the person's data into data/backups, next to the
@@ -42,7 +41,7 @@ const (
 )
 
 // freeDiskBytes is replaced by tests.
-var freeDiskBytes = updater.FreeBytes
+var freeDiskBytes = fileutil.FreeBytes
 
 // autoBackupState is what one look tells the next (data/backups/auto.json).
 type autoBackupState struct {

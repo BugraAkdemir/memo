@@ -187,7 +187,7 @@ class _TopBar extends StatelessWidget {
     // error) and blanks the whole screen in a release build, where the
     // error widget renders as an empty box with no visible message.
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: EdgeInsets.fromLTRB(20 + MemoTheme.menuInset(context), 12, 20, 12),
       child: Row(
         children: [
           Flexible(

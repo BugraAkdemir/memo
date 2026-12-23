@@ -280,8 +280,11 @@ class _RoutinesScreenState extends ConsumerState<RoutinesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(L10n.t('routines_title'),
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.textMain)),
+          Padding(
+            padding: EdgeInsets.only(left: MemoTheme.menuInset(context)),
+            child: Text(L10n.t('routines_title'),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: c.textMain)),
+          ),
           const SizedBox(height: 4),
           Text(
             L10n.t('routines_example'),

@@ -352,6 +352,57 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
   );
 
+  testWidgets('the menu button of a phone lies on nothing that a page shows', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final (_, api, container) = await createHarness();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: AppShell()),
+      ),
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+
+    await settle();
+    final menu = find.byIcon(Icons.menu);
+    for (final page in [
+      'chats',
+      'model_store',
+      'calendar_title',
+      'tab_mail',
+      'routines_title',
+      'tab_dev_gateway',
+    ]) {
+      await tester.tap(menu);
+      await settle();
+      await tester.tap(find.text(L10n.t('mobile_nav_menu_tab')));
+      await settle();
+      await tester.tap(
+        find.descendant(of: find.byType(Drawer), matching: find.text(L10n.t(page))),
+      );
+      await settle();
+      final button = tester.getRect(menu).inflate(8);
+      final texts = find.descendant(
+        of: find.byType(IndexedStack).first,
+        matching: find.byType(RichText),
+      );
+      expect(texts, findsWidgets, reason: page);
+      for (final element in texts.evaluate()) {
+        final box = element.renderObject! as RenderBox;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        expect(rect.overlaps(button), isFalse,
+            reason: '$page: "${(element.widget as RichText).text.toPlainText()}"');
+      }
+    }
+    await disposeHarness(tester, api, container);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   testWidgets(
     'AppShell reconciles mobile calendar OS reminders from launch even before visiting CalendarScreen',
     (tester) async {

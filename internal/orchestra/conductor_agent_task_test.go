@@ -3,6 +3,7 @@ package orchestra
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -110,8 +111,8 @@ func TestRunAgentTasksUsesAgentRunnerNotPlainCompletion(t *testing.T) {
 	if len(agentRunnerCalls) != 1 {
 		t.Fatalf("expected agentRunner to be called exactly once, got %d calls", len(agentRunnerCalls))
 	}
-	if agentRunnerCalls[0] != "run echo combo-test" {
-		t.Errorf("agentRunner got prompt %q, want the task's context", agentRunnerCalls[0])
+	if !strings.HasSuffix(agentRunnerCalls[0], "\nrun echo combo-test") || !strings.Contains(agentRunnerCalls[0], DefaultSystemPrompt(RoleGeneral)) {
+		t.Errorf("agentRunner got prompt %q, want the instructions of the role and the task's context", agentRunnerCalls[0])
 	}
 	if taskProvider.calls != 0 {
 		t.Errorf("task's plain-completion provider was called %d times, want 0 — task execution must go through agentRunner, not CreateProviderForType", taskProvider.calls)

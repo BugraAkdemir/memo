@@ -665,9 +665,9 @@ func buildConversationContext(messages []api.Message, userPrompt string) string 
 
 	for i := len(prevMsgs) - 1; i >= 0; i-- {
 		msg := prevMsgs[i]
-		roleLabel := "Kullanıcı"
+		roleLabel := "User"
 		if msg.Role == "assistant" {
-			roleLabel = "Asistan"
+			roleLabel = "Assistant"
 		}
 		if text, ok := msg.Content.(string); ok {
 			cleanText := stripOrchestraLines(text)
@@ -676,11 +676,11 @@ func buildConversationContext(messages []api.Message, userPrompt string) string 
 	}
 
 	if sb.Len() > 0 {
-		ctx := fmt.Sprintf("Önceki konuşma:\n%s\n---\nYeni mesaj:\nKullanıcı: %s", sb.String(), userPrompt)
+		ctx := fmt.Sprintf("Earlier conversation:\n%s\n---\nNew message:\nUser: %s", sb.String(), userPrompt)
 		return ctx
 	}
 
-	return fmt.Sprintf("Kullanıcı: %s", userPrompt)
+	return fmt.Sprintf("User: %s", userPrompt)
 }
 
 var orchestraPrefixes = []string{"🎵", "🧙", "🧠", "✅", "❌", "📝", "📋", "🎯", "🤖"}
@@ -709,7 +709,7 @@ func stripOrchestraLines(text string) string {
 				}
 			}
 		}
-		if !skip && strings.HasPrefix(trimmed, "Sistem talimatları:") {
+		if !skip && (strings.HasPrefix(trimmed, "System instructions:") || strings.HasPrefix(trimmed, "Sistem talimatları:")) {
 			skip = true
 		}
 		if !skip {

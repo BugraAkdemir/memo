@@ -290,6 +290,7 @@ func (a *App) reinitProviderAndOrchestra() {
 		},
 	)
 	a.orchestraConductor.SetErrorText(a.orchestraErrText)
+	a.orchestraConductor.SetTranslate(a.t)
 	a.providerMu.Unlock()
 
 	if hctx != nil {

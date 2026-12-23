@@ -288,6 +288,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - **Tekrar Deneme:** Rate-limit farkında üstel geri çekilmeli tekrar deneme (en fazla 3 deneme).
 - **Streaming:** Faz-başı ilerleme güncellemeleri (plan → çalıştır → sentezle).
 - **Yerel model:** Şef ya da herhangi bir rol "Yerel Model" olabilir. O bölüm yalnızca bu bilgisayarda çalışır; çalışan bir yerel model yoksa buluta sormak yerine bunu söyler.
+- **Her rol kendi modelinde, ajan sohbetlerinde de:** tek bir abonelik dahil, herhangi bir sağlayıcının herhangi bir modeli. Görev, rolünün talimatını alır ve o rolün modelinde çalışır
 - **Yedek:** Seçili bir sağlayıcı yanıt vermezse yerine yalnızca aynı Orchestra'da kullanılan başka bir sağlayıcı, kendi modeliyle geçebilir. Sadece Memo'ya eklenmiş olan sağlayıcılar, web sohbetleri ve CLI ajanları asla yedek olmaz.
 
 ### Frontend Kontrolleri

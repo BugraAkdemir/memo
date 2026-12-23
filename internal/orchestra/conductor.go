@@ -3,6 +3,7 @@ package orchestra
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"memo/internal/logx"
 	"math/rand"
@@ -27,7 +28,9 @@ type Conductor struct {
 	pf         ProviderFactory
 	getConfigs func() []provider.ProviderConfig
 	errText    func(error) string // words an error for the person; nil = err.Error()
-	mu         sync.RWMutex
+	// translate picks the text in the language of the interface; nil = English.
+	translate func(turkish, english string) string
+	mu        sync.RWMutex
 }
 
 // NewConductor creates a new orchestra conductor.
@@ -45,6 +48,24 @@ func (c *Conductor) SetErrorText(fn func(error) string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.errText = fn
+}
+
+// SetTranslate sets how texts a person reads are chosen, see App.t.
+func (c *Conductor) SetTranslate(fn func(turkish, english string) string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.translate = fn
+}
+
+// t returns the text in the language of the interface.
+func (c *Conductor) t(turkish, english string) string {
+	c.mu.RLock()
+	fn := c.translate
+	c.mu.RUnlock()
+	if fn == nil {
+		return english
+	}
+	return fn(turkish, english)
 }
 
 func (c *Conductor) describe(err error) string {
@@ -168,7 +189,7 @@ func (c *Conductor) run(ctx context.Context, userMessage string, onProgress Prog
 	}
 
 	if onProgress != nil {
-		c.safeProgress(onProgress, ProgressUpdate{Type: ProgressPlan, Content: "🧠 **Şef planlıyor...**\n\n"})
+		c.safeProgress(onProgress, ProgressUpdate{Type: ProgressPlan, Content: c.t("🧠 **Şef planlıyor...**\n\n", "🧠 **Chief is planning...**\n\n")})
 	}
 
 	logx.Info("ORCHESTRA: chief planning...")
@@ -199,8 +220,9 @@ func (c *Conductor) run(ctx context.Context, userMessage string, onProgress Prog
 	default:
 	}
 
-	if onProgress != nil {
-		c.safeProgress(onProgress, ProgressUpdate{Type: ProgressSynthChunk, Content: "📝 **Şef sentezliyor...**\n\n"})
+	// In an agent chat only the answer itself is shown; the steps have their panel.
+	if onProgress != nil && agentRunner == nil {
+		c.safeProgress(onProgress, ProgressUpdate{Type: ProgressSynthChunk, Content: c.t("📝 **Şef sentezliyor...**\n\n", "📝 **Chief is writing the answer...**\n\n")})
 	}
 
 	logx.Info("ORCHESTRA: chief synthesizing...")
@@ -253,6 +275,7 @@ func LoadConfig(filePath string) OrchestraConfig {
 	// Ensure all built-in roles are present (merge missing roles from defaults)
 	cfg.Roles = MergeRoles(cfg.Roles)
 	cfg.replaceRetiredDefault()
+	cfg.replaceTurkishPrompts()
 	return cfg.Sanitize()
 }
 
@@ -390,7 +413,7 @@ func configKey(cfg provider.ProviderConfig) string {
 func (c *Conductor) chiefAttempt(ctx context.Context, pCfg provider.ProviderConfig, req provider.ChatRequest, onProgress ProgressFn, onChunk func(chunk string)) (string, error) {
 	prov, err := c.pf(pCfg)
 	if err != nil {
-		return "", fmt.Errorf("provider (%s/%s) oluşturulamadı: %w", pCfg.Type, pCfg.Model, err)
+		return "", fmt.Errorf("provider (%s/%s) could not be created: %w", pCfg.Type, pCfg.Model, err)
 	}
 	req.Model = pCfg.Model
 	req.EffortLevel = pCfg.EffortLevel
@@ -398,13 +421,13 @@ func (c *Conductor) chiefAttempt(ctx context.Context, pCfg provider.ProviderConf
 	if onProgress != nil {
 		streamCh, streamErr := prov.ChatCompletionStream(ctx, req)
 		if streamErr != nil {
-			return "", fmt.Errorf("(%s/%s) stream başlatılamadı: %w", pCfg.Type, pCfg.Model, streamErr)
+			return "", fmt.Errorf("(%s/%s) did not start to answer: %w", pCfg.Type, pCfg.Model, streamErr)
 		}
 		var sb strings.Builder
 		gotChunk := false
 		for chunk := range streamCh {
 			if chunk.Error != "" {
-				return "", fmt.Errorf("(%s/%s) stream hatası: %s", pCfg.Type, pCfg.Model, chunk.Error)
+				return "", fmt.Errorf("(%s/%s) stopped answering: %s", pCfg.Type, pCfg.Model, chunk.Error)
 			}
 			gotChunk = true
 			sb.WriteString(chunk.Content)
@@ -413,7 +436,9 @@ func (c *Conductor) chiefAttempt(ctx context.Context, pCfg provider.ProviderConf
 			}
 		}
 		if !gotChunk {
-			return "", fmt.Errorf("(%s/%s) stream hiç veri döndürmedi — model adı geçerli mi ve sağlayıcı streaming destekliyor mu kontrol et", pCfg.Type, pCfg.Model)
+			return "", errors.New(fmt.Sprintf(c.t(
+				"(%s/%s) boş yanıt verdi. Model adını kontrol et ya da başka bir model seç",
+				"(%s/%s) gave an empty answer. Check the name of the model or choose another one"), pCfg.Type, pCfg.Model))
 		}
 		return strings.TrimSpace(sb.String()), nil
 	}
@@ -425,7 +450,7 @@ func (c *Conductor) chiefAttempt(ctx context.Context, pCfg provider.ProviderConf
 		return innerErr
 	})
 	if err != nil {
-		return "", fmt.Errorf("(%s/%s) yanıt vermedi: %w", pCfg.Type, pCfg.Model, err)
+		return "", fmt.Errorf("(%s/%s) did not answer: %w", pCfg.Type, pCfg.Model, err)
 	}
 	return strings.TrimSpace(resp.Content), nil
 }
@@ -461,7 +486,7 @@ func (c *Conductor) runChiefWithFallback(ctx context.Context, label, primaryType
 
 func (c *Conductor) createPlan(ctx context.Context, cfg OrchestraConfig, userMessage string, onProgress ProgressFn) (*OrchestraPlan, error) {
 	roleInfo := c.buildRoleInfo(cfg)
-	systemMsg := ChiefSystemPrompt + "\n\nMevcut roller ve yetenekleri:\n" + roleInfo
+	systemMsg := ChiefSystemPrompt + "\n\nAvailable roles and what they are for:\n" + roleInfo
 
 	req := provider.ChatRequest{
 		Messages: []provider.Message{
@@ -484,9 +509,9 @@ func (c *Conductor) createPlan(ctx context.Context, cfg OrchestraConfig, userMes
 	// so it's accumulated internally and never streamed to the UI (showing
 	// raw `{"tasks":[...]}` mid-generation was confusing); a clean
 	// ProgressPlanReady is emitted once the plan is parsed below.
-	content, err := c.runChiefWithFallback(planCtx, "chief planlama", cfg.ChiefType, cfg.ChiefModel, req, onProgress, nil)
+	content, err := c.runChiefWithFallback(planCtx, "chief planning", cfg.ChiefType, cfg.ChiefModel, req, onProgress, nil)
 	if err != nil {
-		return nil, fmt.Errorf("chief planlama başarısız: %w. API key ve provider konfigürasyonunu kontrol et.", err)
+		return nil, fmt.Errorf("the chief did not answer: %w", err)
 	}
 
 	logx.Printf("ORCHESTRA: chief raw response (%d chars): %s", len(content), content[:min(len(content), 200)])
@@ -497,7 +522,9 @@ func (c *Conductor) createPlan(ctx context.Context, cfg OrchestraConfig, userMes
 	if err := json.Unmarshal([]byte(content), &plan); err != nil {
 		logx.Printf("ORCHESTRA: chief JSON parse error: %v", err)
 		logx.Printf("ORCHESTRA: extracted JSON: %s", content)
-		return nil, fmt.Errorf("chief JSON parse hatası: %w\nGelen cevap: %s", err, content)
+		return nil, fmt.Errorf("%s: %w", c.t(
+			"Şefin planı okunamadı. Tekrar dene ya da başka bir şef modeli seç",
+			"The chief's plan could not be read. Try again or choose another chief model"), err)
 	}
 
 	for i, task := range plan.Tasks {
@@ -524,7 +551,9 @@ func (c *Conductor) createPlan(ctx context.Context, cfg OrchestraConfig, userMes
 					if onProgress != nil {
 						c.safeProgress(onProgress, ProgressUpdate{
 							Type: ProgressError,
-							Content: fmt.Sprintf("⚠️ Chief %s rolünü seçti ama bu rol etkin değil. %s rolüne yönlendirildi.\n", originalRole, role.Role),
+							Content: fmt.Sprintf(c.t(
+								"⚠️ Şef %s rolünü seçti ama bu rol açık değil. Görev %s rolüne verildi.\n",
+								"⚠️ The chief chose the role %s, which is switched off. The task went to %s.\n"), originalRole, role.Role),
 						})
 					}
 					break
@@ -532,7 +561,9 @@ func (c *Conductor) createPlan(ctx context.Context, cfg OrchestraConfig, userMes
 			}
 		}
 		if !found {
-			return nil, fmt.Errorf("hiçbir rol etkin değil, orkestrasyon çalıştırılamaz")
+			return nil, errors.New(c.t(
+				"Orchestra'da hiçbir rol açık değil. Orchestra ayarlarından en az birini aç.",
+				"No role is switched on in Orchestra. Switch on at least one in the Orchestra settings."))
 		}
 	}
 
@@ -669,7 +700,7 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 	logx.Printf("ORCHESTRA: task %d starting: role=%s model=%s/%s", index, task.Role, task.ModelType, task.ModelName)
 
 	if onProgress != nil {
-		c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskStart, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, Content: fmt.Sprintf("🎯 **%s** (%s/%s) çalışıyor...\n", task.Role, task.ModelType, task.ModelName)})
+		c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskStart, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, Content: fmt.Sprintf(c.t("🎯 **%s** (%s/%s) çalışıyor...\n", "🎯 **%s** (%s/%s) is working...\n"), task.Role, task.ModelType, task.ModelName)})
 	}
 
 	var systemPrompt string
@@ -693,7 +724,7 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 	}
 
 	if agentRunner != nil {
-		content, err := agentRunner(ctx, task, contextMsg, func(eventJSON string) {
+		content, err := agentRunner(ctx, task, rolePrompt(task.Role, systemPrompt, contextMsg), func(eventJSON string) {
 			if onProgress != nil {
 				c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskChunk, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, Content: eventJSON})
 			}
@@ -806,7 +837,7 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 				}
 				return result
 			}
-			result.Error = lastErr.Error()
+			result.Error = c.describe(lastErr)
 			if onProgress != nil {
 				c.safeProgress(onProgress, ProgressUpdate{
 					Type:       ProgressTaskDone,
@@ -815,7 +846,7 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 					ModelType:  task.ModelType,
 					ModelName:  task.ModelName,
 					DurationMs: result.DurationMs,
-					Error:      lastErr.Error(),
+					Error:      result.Error,
 				})
 			}
 			return result
@@ -846,9 +877,9 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 		}
 
 		logx.Printf("ORCHESTRA: task %d (%s/%s) error: %v", index, task.ModelType, task.ModelName, err)
-		result.Error = err.Error()
+		result.Error = c.describe(err)
 		if onProgress != nil {
-			c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskDone, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, DurationMs: result.DurationMs, Error: err.Error()})
+			c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskDone, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, DurationMs: result.DurationMs, Error: result.Error})
 		}
 	} else {
 		logx.Printf("ORCHESTRA: task %d (%s/%s) OK %dms", index, task.ModelType, task.ModelName, result.DurationMs)
@@ -891,7 +922,7 @@ func (c *Conductor) tryFallbackProviders(ctx context.Context, task OrchestraTask
 				Index:     index,
 				ModelType: string(cfg.Type),
 				ModelName: cfg.Model,
-				Content:   fmt.Sprintf("🔄 **%s** → fallback: %s/%s deneniyor...\n", task.Role, cfg.Type, cfg.Model),
+				Content:   fmt.Sprintf(c.t("🔄 **%s**: yerine %s/%s deneniyor...\n", "🔄 **%s**: trying %s/%s instead...\n"), task.Role, cfg.Type, cfg.Model),
 			})
 		}
 
@@ -950,39 +981,44 @@ func (c *Conductor) synthesize(ctx context.Context, cfg OrchestraConfig, userMes
 
 	if successCount == 0 {
 		var sb strings.Builder
-		sb.WriteString("Orkestrasyon tamamlandı ancak tüm görevler başarısız:\n\n")
+		sb.WriteString(c.t("Hiçbir görev tamamlanamadı:\n\n", "None of the tasks could be done:\n\n"))
 		for _, r := range results {
 			sb.WriteString(fmt.Sprintf("- %s (%s): %s\n", r.Role, r.ModelType, r.Error))
+		}
+		// The callers show and save what was streamed, so it has to go there too.
+		if onProgress != nil {
+			c.safeProgress(onProgress, ProgressUpdate{Type: ProgressSynthChunk, Content: sb.String()})
 		}
 		return sb.String(), nil
 	}
 
 	var sb strings.Builder
-	sb.WriteString("Kullanıcının orijinal mesajı:\n")
+	sb.WriteString("The user's original message:\n")
 	sb.WriteString(userMessage)
-	sb.WriteString("\n\nUzmanlara dağıtılan görevler ve sonuçları:\n\n")
+	sb.WriteString("\n\nThe tasks given to the specialists and their results:\n\n")
 
 	for i, task := range tasks {
-		sb.WriteString(fmt.Sprintf("=== Görev %d: %s (%s) ===\n", i+1, task.Role, task.ModelType))
+		sb.WriteString(fmt.Sprintf("=== Task %d: %s (%s) ===\n", i+1, task.Role, task.ModelType))
 		if results[i].Error != "" {
-			sb.WriteString(fmt.Sprintf("HATA: %s\n", results[i].Error))
-			sb.WriteString("Bu görev başarısız oldu, atlandı.\n")
+			sb.WriteString(fmt.Sprintf("ERROR: %s\n", results[i].Error))
+			sb.WriteString("This task failed and was skipped.\n")
 		} else {
-			sb.WriteString(fmt.Sprintf("Görev: %s\n", task.Context))
-			sb.WriteString("Sonuç:\n")
+			sb.WriteString(fmt.Sprintf("Task: %s\n", task.Context))
+			sb.WriteString("Result:\n")
 			sb.WriteString(results[i].Content)
 		}
 		sb.WriteString("\n\n")
 	}
-	sb.WriteString("Yukarıdaki sonuçları kullanarak kullanıcıya tek bir tutarlı cevap oluştur. Başarısız görevleri belirt. Cevabı kısa ve öz tut.")
+	sb.WriteString("Use the results above to write one coherent answer for the user, in the language of the user's message. Say which tasks failed. Keep it short and to the point.")
 
-	synthesisMsg := `Sen bir Orkestra Şefi'sin. Alt uzmanların sonuçlarını alıp kullanıcıya tek bir cevap olarak sunuyorsun.
-Kurallar:
-- Başarılı sonuçları birleştir
-- Başarısız görevleri belirt
-- Kullanıcının sorusuna doğrudan cevap ver
-- Doğal ve akıcı ol
-- Cevabı kısa tut`
+	synthesisMsg := `You are the conductor of an orchestra of specialists. You turn their results into one answer for the user.
+Rules:
+- Combine the results that succeeded
+- Say which tasks failed
+- Answer the user's question directly
+- Answer in the language of the user's message
+- Write naturally and fluently
+- Keep the answer short`
 
 	req := provider.ChatRequest{
 		Messages: []provider.Message{
@@ -1009,12 +1045,21 @@ Kurallar:
 	}
 	finalContent, err := c.runChiefWithFallback(synthCtx, "synthesis", cfg.ChiefType, cfg.ChiefModel, req, onProgress, onChunk)
 	if err != nil {
-		return "", fmt.Errorf("synthesis başarısız: %w", err)
+		return "", fmt.Errorf("the chief did not answer: %w", err)
 	}
 	return finalContent, nil
 }
 
 // ─── Helpers ───────────────────────────────────────────────────
+
+// rolePrompt is what an agent gets for one task: who it is here, and the task. It
+// is one user turn on top of the chat, which has its own system prompt.
+func rolePrompt(role RoleName, instructions, task string) string {
+	if strings.TrimSpace(instructions) == "" {
+		return task
+	}
+	return fmt.Sprintf("Your role for this task: %s\n%s\n\nThe task:\n%s", role, instructions, task)
+}
 
 func (c *Conductor) buildRoleInfo(cfg OrchestraConfig) string {
 	var sb strings.Builder

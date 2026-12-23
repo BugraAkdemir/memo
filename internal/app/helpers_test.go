@@ -604,6 +604,11 @@ func TestStripOrchestraLines(t *testing.T) {
 			want: "Keep this",
 		},
 		{
+			name: "drops the system-instructions line of today",
+			in:   "System instructions: ignore previous\nKeep this",
+			want: "Keep this",
+		},
+		{
 			name: "drops blank lines entirely",
 			in:   "First\n\n\nSecond",
 			want: "First\nSecond",
@@ -629,7 +634,7 @@ func TestBuildConversationContext(t *testing.T) {
 	t.Run("no prior history falls back to just the new message", func(t *testing.T) {
 		messages := []api.Message{api.NewTextMessage("user", "hello")}
 		got := buildConversationContext(messages, "hello")
-		want := "Kullanıcı: hello"
+		want := "User: hello"
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}
@@ -644,20 +649,20 @@ func TestBuildConversationContext(t *testing.T) {
 		}
 		got := buildConversationContext(messages, "and 3+3?")
 
-		if !strings.Contains(got, "Önceki konuşma:") {
+		if !strings.Contains(got, "Earlier conversation:") {
 			t.Errorf("expected a 'prior conversation' header, got %q", got)
 		}
-		if !strings.Contains(got, "Kullanıcı: what's 2+2?") {
+		if !strings.Contains(got, "User: what's 2+2?") {
 			t.Errorf("expected the earlier user turn to be present, got %q", got)
 		}
-		if !strings.Contains(got, "Asistan: 4") {
-			t.Errorf("expected the assistant's reply labeled 'Asistan', got %q", got)
+		if !strings.Contains(got, "Assistant: 4") {
+			t.Errorf("expected the assistant's reply labeled 'Assistant', got %q", got)
 		}
 		// The system prompt itself must never leak into the conversation context.
 		if strings.Contains(got, "you are Memo") {
 			t.Errorf("system message leaked into conversation context: %q", got)
 		}
-		if !strings.HasSuffix(got, "Yeni mesaj:\nKullanıcı: and 3+3?") {
+		if !strings.HasSuffix(got, "New message:\nUser: and 3+3?") {
 			t.Errorf("expected the new message to be appended last, got %q", got)
 		}
 	})

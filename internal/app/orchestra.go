@@ -41,7 +41,33 @@ func (a *App) orchestraErrText(err error) string {
 	if to, ok := localonly.Blocked(err.Error()); ok {
 		return a.onlyThisComputerText(to)
 	}
-	return err.Error()
+	return a.FriendlyError(err.Error())
+}
+
+// orchestraTaskRouter returns where one task of an agent chat runs: on the model
+// its role was given, or on another one of this Orchestra when that provider is
+// gone. A nil router means the chat's own model: a CLI agent or a web chat is a
+// program of its own that cannot use Memo's tools.
+func (a *App) orchestraTaskRouter(task orchestra.OrchestraTask) (router *provider.Router, model, effort string, err error) {
+	if orchestra.IsLocal(task.ModelType) {
+		return a.localLlamaAgentRouter()
+	}
+	_, used, err := a.orchestraConductor.CreateProviderForType(task.ModelType, task.ModelName)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if !provider.AllowedAsFallback(used.Type) {
+		return nil, "", "", nil
+	}
+	// The saved window and list belong to the provider's own model.
+	if saved := a.orchestraConductor.FindProviderConfig(task.ModelType); saved != nil && saved.Model != used.Model {
+		used.ContextTokens = 0
+	}
+	used.Models = nil
+	if used.Name == subsProviderName {
+		used.EffortLevel = supportedSubscriptionEffort(used.Model, used.EffortLevel)
+	}
+	return provider.NewRouter([]provider.ProviderConfig{used}), used.Model, used.EffortLevel, nil
 }
 
 // orchestraProvider makes the provider for one Orchestra call. The router's own

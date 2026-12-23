@@ -249,6 +249,20 @@ CuratedModel recommendedChatModel(GPUInfo gpu) {
   return chatModels.last;
 }
 
+/// Whether a model on this computer is the way to begin with: one fits that is
+/// pleasantly fast and better than the smallest there is, whose answers would be
+/// a poor first impression.
+bool localAnswersWell(GPUInfo gpu) {
+  final best = recommendedChatModel(gpu);
+  return hardwareFit(best.approxBytes, gpu).level == FitLevel.good &&
+      curatedModels.any((m) => m.kind == ModelKind.chat && m.approxBytes < best.approxBytes);
+}
+
+/// Minutes a download of [bytes] takes at [megabits] a second, an ordinary home
+/// connection.
+int downloadMinutes(int bytes, {int megabits = 50}) =>
+    (bytes * 8 / (megabits * 1000000) / 60).ceil();
+
 /// Whether Memo knows enough about this machine to judge a model's fit.
 bool hardwareKnown(GPUInfo gpu) => (gpu.hasGpu && gpu.vramMb > 0) || gpu.ramTotalMb > 0;
 

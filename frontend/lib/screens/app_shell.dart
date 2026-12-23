@@ -515,6 +515,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       case AfterSetup.chat:
         ref.read(launchpadSeenProvider.notifier).markSeen();
         _openNewChat();
+      case AfterSetup.agents:
+        ref.read(launchpadSeenProvider.notifier).markSeen();
+        _handleTabChange(5);
     }
   }
 

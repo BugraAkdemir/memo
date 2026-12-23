@@ -32,6 +32,18 @@ void main() {
       expect(blocksNextStep(SetupStepId.model, const SetupSnapshot()), isTrue);
     });
 
+    test('Memo for a coding agent only needs no model', () {
+      const s = SetupSnapshot(agentsOnly: true);
+      expect(requiredSteps(s), isEmpty);
+      expect(canFinishSetup(s), isTrue);
+      expect(blocksNextStep(SetupStepId.model, s), isFalse);
+      expect(stepState(SetupStepId.model, s), SetupStepState.optional);
+      expect(
+        summaryStateOf(SetupStepId.model, s, const {SetupStepId.model}),
+        SetupSummaryState.skipped,
+      );
+    });
+
     test('an embedding model alone is not a chat model', () {
       const s = SetupSnapshot(hasEmbeddingModel: true);
       expect(canFinishSetup(s), isFalse);
@@ -201,6 +213,7 @@ void main() {
         const SetupDraft(
           step: SetupStepId.voiceImage,
           visited: {SetupStepId.model, SetupStepId.persona},
+          connection: setupAgents,
           name: 'Ada "L"',
           persona: 'custom',
           customPersona: 'be short\nplease',
@@ -212,6 +225,7 @@ void main() {
         SetupStepId.model,
         SetupStepId.persona,
       });
+      expect(back.connection, setupAgents);
       expect(back.name, 'Ada "L"');
       expect(back.persona, 'custom');
       expect(back.customPersona, 'be short\nplease');
@@ -223,13 +237,14 @@ void main() {
         '',
         'not json',
         '[1]',
-        '{"step":"a page of the future","visited":[7,"gone"],"name":3}',
+        '{"step":"a page of the future","visited":[7,"gone"],"connection":"wire","name":3}',
       ]) {
         final draft = SetupDraft.decode(raw);
         expect(draft.step, SetupStepId.languageTheme, reason: '$raw');
         expect(draft.visited, {SetupStepId.languageTheme}, reason: '$raw');
         expect(draft.name, '', reason: '$raw');
         expect(draft.persona, isNull, reason: '$raw');
+        expect(draft.connection, isNull, reason: '$raw');
       }
     });
   });

@@ -80,9 +80,13 @@ class SetupSummaryStep extends StatelessWidget {
       ),
     };
     // What it costs, where skipping costs something.
-    final cost = state == SetupSummaryState.skipped && id == SetupStepId.embedding
-        ? 'setup_summary_no_memory'
-        : null;
+    final cost = state != SetupSummaryState.skipped
+        ? null
+        : switch (id) {
+            SetupStepId.embedding => 'setup_summary_no_memory',
+            SetupStepId.model => 'setup_summary_no_model',
+            _ => null,
+          };
     return InkWell(
       key: Key('setup_summary_${id.name}'),
       onTap: () => onGoTo(id),

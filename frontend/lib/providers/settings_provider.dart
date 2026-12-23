@@ -283,6 +283,9 @@ enum AfterSetup {
 
   /// Straight into a chat.
   chat,
+
+  /// The page that connects coding agents, for somebody who wants Memo for them.
+  agents,
 }
 
 final afterSetupProvider = StateProvider<AfterSetup>(

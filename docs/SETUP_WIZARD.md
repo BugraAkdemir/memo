@@ -15,7 +15,7 @@ and unit history:
 | Step | What it does |
 |---|---|
 | Language & appearance | Defaults are preselected. |
-| **Model connection \*** | **Local**: opens the Model Store as a window (the same store as the app, with sizes and hardware fit); closing it re-reads what is installed. **API key**: the existing provider dialog. **Subscription**: the existing sign-in flow inline. Done when a provider is active **or** a local chat model is downloaded. An embedding model alone is not a chat model. |
+| **Model connection \*** | One of the ways is marked as recommended, from the hardware (`localAnswersWell`). **On this computer**: one suggested model with its size and download time and one button; "Choose another model" opens the Model Store as a window. **Free cloud key**: the provider dialog with a vendor that has a free quota preselected, or any other provider. **I already pay for ChatGPT, Claude or Gemini**: the subscription sign-in inline. Done when a provider is active **or** a local chat model is downloaded. An embedding model alone is not a chat model. Whoever only wants Memo for Claude Code or Codex says so here; then no model is required and the setup ends on the page that connects the agent. |
 | Embedding model | Recommended, skippable. Download the recommended one, pick another in the store, or skip; skipping says plainly that memory will not work. Independent of how the chat model is connected. |
 | Persona | Name and persona prompt. |
 | Mail (optional) | Gmail, Outlook or custom IMAP/SMTP, using the same dialogs as the Mail screen. |
@@ -37,8 +37,8 @@ separate progress record of what is done, so the wizard stays right when somethi
 is changed elsewhere. Only the open page, the pages looked at and the unfinished
 persona answers are kept on the device (`memo_setup_draft`, removed when the setup
 ends), so closing Memo half way goes on at the same page. Language and theme apply
-at once. The model step is always required; the reply
-model step is required only while a mail account exists; everything else is
+at once. The model step is required unless Memo is only wanted for a coding agent;
+the reply model step is required only while a mail account exists; everything else is
 optional.
 
 Leaving early without having opened the embedding page lets Memo fetch its small

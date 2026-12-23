@@ -8,6 +8,18 @@ library;
 
 import 'dart:convert';
 
+/// The ways to a model on the model step. Agents: none, Memo only serves a coding
+/// agent that has its own.
+const setupLocal = 'local';
+const setupApi = 'api';
+const setupSubscriptions = 'subscriptions';
+const setupAgents = 'agents';
+const setupConnections = {setupLocal, setupApi, setupSubscriptions, setupAgents};
+
+/// The provider the setup proposes for a free key: a Google account is enough and
+/// the free quota is a generous one.
+const setupFreeKeyProvider = 'gemini';
+
 /// Every step, in the order the wizard shows them.
 enum SetupStepId {
   languageTheme,
@@ -53,6 +65,10 @@ class SetupSnapshot {
   /// is no reason to hold the person on that page meanwhile.
   final bool chatModelDownloading;
 
+  /// Memo is only wanted for the memory and the tools of a coding agent, which
+  /// brings its own model.
+  final bool agentsOnly;
+
   /// The small memory model is on its way.
   final bool embeddingDownloading;
 
@@ -68,6 +84,7 @@ class SetupSnapshot {
     this.briefingOn = false,
     this.chatModelDownloading = false,
     this.embeddingDownloading = false,
+    this.agentsOnly = false,
   });
 
   bool get hasModel => hasActiveProvider || localChatModels > 0;
@@ -89,7 +106,7 @@ enum SetupStepState {
 }
 
 bool _required(SetupStepId id, SetupSnapshot s) => switch (id) {
-  SetupStepId.model => true,
+  SetupStepId.model => !s.agentsOnly,
   // Mail can only be answered with a model chosen for it.
   SetupStepId.mailModel => s.hasMail,
   _ => false,
@@ -187,6 +204,9 @@ SetupSummaryState summaryStateOf(
 class SetupDraft {
   final SetupStepId step;
   final Set<SetupStepId> visited;
+
+  /// The way to a model that was picked, null while none was.
+  final String? connection;
   final String name;
 
   /// The chosen persona's key, 'custom' for the person's own words, null while
@@ -197,6 +217,7 @@ class SetupDraft {
   const SetupDraft({
     this.step = SetupStepId.languageTheme,
     this.visited = const {SetupStepId.languageTheme},
+    this.connection,
     this.name = '',
     this.persona,
     this.customPersona = '',
@@ -206,6 +227,7 @@ class SetupDraft {
   String encode() => jsonEncode({
     'step': step.name,
     'visited': [for (final id in visited) id.name],
+    'connection': connection,
     'name': name,
     'persona': persona,
     'custom_persona': customPersona,
@@ -234,6 +256,9 @@ class SetupDraft {
         SetupStepId.languageTheme,
         if (visited is List) ...visited.map((v) => ids[v]).nonNulls,
       },
+      connection: setupConnections.contains(map['connection'])
+          ? text('connection')
+          : null,
       name: text('name') ?? '',
       persona: text('persona'),
       customPersona: text('custom_persona') ?? '',

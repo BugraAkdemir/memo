@@ -564,6 +564,26 @@ void main() {
     });
   });
 
+  group('localAnswersWell', () {
+    // Below that the only pleasant model is the smallest one, a poor first
+    // impression next to a free cloud key.
+    for (final (name, json, well) in [
+      ('4 GB, no graphics card', {'ram_total_mb': 4096}, false),
+      ('8 GB, no graphics card', {'ram_total_mb': 8192}, true),
+      ('8 GB Mac', {'type': 'metal', 'vram_mb': 8192, 'ram_total_mb': 8192}, true),
+      ('8 GB NVIDIA card', {'type': 'nvidia', 'vram_mb': 8192, 'ram_total_mb': 32768}, true),
+    ]) {
+      test('$name: $well', () {
+        expect(localAnswersWell(GPUInfo.fromJson(json)), well);
+      });
+    }
+
+    test('downloadMinutes rounds up', () {
+      expect(downloadMinutes(2497280256), 7);
+      expect(downloadMinutes(1000), 1);
+    });
+  });
+
   group('curatedForSystem', () {
     test('unknown hardware keeps the full list and marks nothing', () {
       final sys = curatedForSystem(const GPUInfo());

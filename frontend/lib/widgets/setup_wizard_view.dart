@@ -10,6 +10,7 @@ import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
 import '../core/theme.dart';
 import '../models/curated_models.dart';
+import '../models/gpu_info.dart';
 import '../models/local_model.dart';
 import '../models/persona_presets.dart';
 import '../models/provider_config.dart';
@@ -156,6 +157,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
       ref.read(prefsProvider).getString(setupDraftPrefsKey),
     );
     _step = draft.step;
+    _pickedConnection = draft.connection;
     _visited.addAll(draft.visited);
     _nameController.text = draft.name;
     _customPromptController.text = draft.customPersona;
@@ -170,6 +172,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     final draft = SetupDraft(
       step: _step,
       visited: _visited,
+      connection: _pickedConnection,
       name: _nameController.text,
       persona: !_personaTouched
           ? null
@@ -348,6 +351,30 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   bool get _fetchingMemoryModel =>
       _memoryModelDownloading || _memoryModelProgress != null;
 
+  /// Starts the one recommended chat model; from there on the download shows up
+  /// in the list and is followed like any other.
+  Future<void> _downloadChatModel(CuratedModel model) async {
+    _pickConnection(setupLocal);
+    setState(() {
+      _startingChatDownload = true;
+      _chatDownloadError = null;
+    });
+    String? problem;
+    try {
+      await _downloadCurated(model);
+      if (!mounted) return;
+      ref.invalidate(downloadProgressProvider);
+      await ref.read(downloadProgressProvider.future);
+    } catch (e) {
+      problem = FriendlyError.describe(e);
+    }
+    if (!mounted) return;
+    setState(() {
+      _startingChatDownload = false;
+      _chatDownloadError = problem;
+    });
+  }
+
   Future<void> _downloadCurated(CuratedModel model) async {
     final api = ref.read(apiClientProvider);
     final files = await api.getModelFiles(model.repoId);
@@ -456,7 +483,9 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
           debugPrint('setup: could not save that memory has no model: $e');
         }
       }
-      if (early && !_isRerun) {
+      if (_agentsOnly) {
+        ref.read(afterSetupProvider.notifier).state = AfterSetup.agents;
+      } else if (early && !_isRerun) {
         ref.read(afterSetupProvider.notifier).state = AfterSetup.chat;
       }
       await ref.read(setupCompleteProvider.notifier).completeSetup();
@@ -483,6 +512,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     briefingOn: _briefingOn,
     chatModelDownloading: _chatDownload?.running ?? false,
     embeddingDownloading: _fetchingMemoryModel,
+    agentsOnly: _agentsOnly,
   );
 
   SetupSnapshot get _snapshot =>
@@ -518,7 +548,11 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
 
   /// The open step. Not a page number: pages come and go with a mail account.
   SetupStepId _step = SetupStepId.languageTheme;
-  String _connection = 'local';
+
+  /// The way to a model the person picked, see [_connectionFor].
+  String? _pickedConnection;
+  bool _startingChatDownload = false;
+  String? _chatDownloadError;
   bool _connectingSubscription = false;
   String? _subscriptionError;
 
@@ -547,6 +581,35 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
     if (_pageScroll.hasClients) _pageScroll.jumpTo(0);
     if (step == SetupStepId.summary) _checkDiagnostics();
   }
+
+  bool get _hasModel => _providerConfigured || _localModelCount > 0;
+
+  bool get _agentsOnly => _pickedConnection == setupAgents && !_hasModel;
+
+  void _pickConnection(String connection) {
+    setState(() => _pickedConnection = connection);
+    _saveDraft();
+  }
+
+  /// The way to a model that suits this computer, null while the hardware is not
+  /// known.
+  String? _recommendedConnection(GPUInfo gpu) => !hardwareKnown(gpu)
+      ? null
+      : localAnswersWell(gpu)
+      ? setupLocal
+      : setupApi;
+
+  /// The one that is open: what was picked, else what is in use already, else
+  /// what suits this computer.
+  String _connectionFor(GPUInfo gpu) =>
+      _pickedConnection ??
+      (_activeProviderName == 'Subscriptions'
+          ? setupSubscriptions
+          : _providerConfigured
+          ? setupApi
+          : _localModelCount > 0 || _chatDownload != null
+          ? setupLocal
+          : _recommendedConnection(gpu) ?? setupLocal);
 
   /// The list of steps for windows without room for it at the side.
   Future<void> _showSteps(
@@ -993,7 +1056,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                         SetupDiagRow(
                           title: L10n.t('local_models_status'),
                           ok: _modelsOk,
-                          optional: _providerConfigured,
+                          optional: _providerConfigured || _agentsOnly,
                           color: c,
                           tooltip: L10n.t('setup_check_models_tooltip'),
                         ),
@@ -1003,6 +1066,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                           ok: _providerConfigured
                               ? (_providerProblem ?? '').isEmpty
                               : _modelsOk,
+                          optional: _agentsOnly,
                           color: c,
                         ),
                         if (_providerConfigured &&
@@ -1076,7 +1140,9 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                           ),
                         ],
                         if (!_backendOk ||
-                            !(_modelsOk || _providerConfigured)) ...[
+                            !(_modelsOk ||
+                                _providerConfigured ||
+                                _agentsOnly)) ...[
                           SizedBox(height: 12),
                           Container(
                             padding: EdgeInsets.all(10),
@@ -1267,7 +1333,11 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                                   child: Column(
                                     children: [
                                       if (offerFinish) ...[
-                                        _buildFinishNow(c, snapshot),
+                                        _buildFinishNow(
+                                          c,
+                                          snapshot,
+                                          narrow: narrow,
+                                        ),
                                         const SizedBox(height: 12),
                                       ],
                                       Row(
@@ -1385,47 +1455,67 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   }
 
   /// The way out before the last page, with what is left undone.
-  Widget _buildFinishNow(ThemeColors c, SetupSnapshot snapshot) {
+  Widget _buildFinishNow(
+    ThemeColors c,
+    SetupSnapshot snapshot, {
+    required bool narrow,
+  }) {
     // Memo then fetches its memory model by itself, see _saveSetup.
     final fetchesMemory =
         !_isRerun &&
         !_hasEmbeddingModel &&
         !_visited.contains(SetupStepId.embedding);
+    final note = Text(
+      L10n.t(
+        fetchesMemory ? 'setup_finish_note_memory' : 'setup_finish_note',
+        {'size': recommendedMemoryModel.sizeFormatted},
+      ),
+      style: TextStyle(fontSize: 12, height: 1.4, color: c.textDim),
+    );
+    final button = OutlinedButton(
+      key: const Key('setup_finish_now'),
+      onPressed: _saving ? null : () => _saveSetup(early: true),
+      child: Text(
+        L10n.t(
+          _isRerun || snapshot.agentsOnly
+              ? 'setup_finish'
+              : 'setup_start_chatting',
+        ),
+      ),
+    );
+    if (narrow) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [note, const SizedBox(height: 8), button],
+      );
+    }
     return Row(
-      children: [
-        Expanded(
-          child: Text(
-            L10n.t(
-              fetchesMemory ? 'setup_finish_note_memory' : 'setup_finish_note',
-              {'size': recommendedMemoryModel.sizeFormatted},
-            ),
-            style: TextStyle(fontSize: 12, height: 1.4, color: c.textDim),
-          ),
-        ),
-        const SizedBox(width: 12),
-        OutlinedButton(
-          key: const Key('setup_finish_now'),
-          onPressed: _saving ? null : () => _saveSetup(early: true),
-          child: Text(
-            L10n.t(_isRerun ? 'setup_finish' : 'setup_start_chatting'),
-          ),
-        ),
-      ],
+      children: [Expanded(child: note), const SizedBox(width: 12), button],
     );
   }
 
   Widget _buildConnection(ThemeColors c) {
     final subscriptions = ref.watch(subscriptionsProvider).valueOrNull;
+    final hardware = ref.watch(gpuInfoProvider);
+    final gpu = hardware.valueOrNull ?? const GPUInfo();
+    final connection = _connectionFor(gpu);
+    final suits = _recommendedConnection(gpu);
+    final freeName =
+        ProviderDefaults.displayNames[setupFreeKeyProvider] ??
+        setupFreeKeyProvider;
     final options = [
       (
-        'local',
+        setupLocal,
         Icons.computer_outlined,
-        'setup_local_title',
+        // A phone and a browser are not the computer the model would run on.
+        isMobilePlatform || kIsWeb
+            ? 'setup_local_title_server'
+            : 'setup_local_title',
         'setup_local_desc',
       ),
-      ('api', Icons.key_outlined, 'setup_api_title', 'setup_api_desc'),
+      (setupApi, Icons.key_outlined, 'setup_api_title', 'setup_api_desc'),
       (
-        'subscriptions',
+        setupSubscriptions,
         Icons.account_circle_outlined,
         'setup_subs_title',
         'setup_subs_desc',
@@ -1450,19 +1540,44 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                     child: SetupConnectionChoice(
                       key: ValueKey('setup_connection_${option.$1}'),
                       color: c,
-                      selected: _connection == option.$1,
+                      selected: connection == option.$1,
+                      recommended: suits == option.$1,
                       icon: option.$2,
                       title: L10n.t(option.$3),
                       description: L10n.t(option.$4),
-                      onTap: () => setState(() => _connection = option.$1),
+                      onTap: () => _pickConnection(option.$1),
                     ),
                   ),
               ],
             );
           },
         ),
-        const SizedBox(height: 20),
-        if (_connection == 'local')
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('setup_agents_only'),
+            onPressed: () => _pickConnection(setupAgents),
+            icon: Icon(
+              connection == setupAgents
+                  ? Icons.check_circle
+                  : Icons.terminal_outlined,
+              size: 18,
+            ),
+            label: Text(L10n.t('setup_agents_only')),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (connection == setupAgents)
+          SetupCard(
+            color: c,
+            child: Text(
+              L10n.t('setup_agents_desc'),
+              key: const Key('setup_agents_desc'),
+              style: TextStyle(color: c.textMain, fontSize: 13, height: 1.5),
+            ),
+          ),
+        if (connection == setupLocal)
           SetupLocalModelCard(
             color: c,
             checking: _checking,
@@ -1477,8 +1592,14 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
               final d = _chatDownload;
               if (d != null) _resumeChatDownload(d);
             },
+            recommended: hardware.isLoading ? null : recommendedChatModel(gpu),
+            gpu: gpu,
+            startingDownload: _startingChatDownload,
+            startError: _chatDownloadError,
+            onDownloadRecommended: () =>
+                _downloadChatModel(recommendedChatModel(gpu)),
           ),
-        if (_connection == 'api')
+        if (connection == setupApi)
           SetupCard(
             color: c,
             child: Column(
@@ -1487,22 +1608,42 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                 if (_providerConfigured) ...[
                   _buildProviderState(c),
                   const SizedBox(height: 12),
+                ] else ...[
+                  Text(
+                    L10n.t('setup_api_free_how', {'name': freeName}),
+                    style: TextStyle(
+                      color: c.textMain,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                 ],
-                FilledButton.icon(
-                  onPressed: () async {
-                    final before = _activeProviderName;
-                    await _connectProvider();
-                    if (mounted && _activeProviderName != before) {
-                      await _checkProvider();
-                    }
-                  },
-                  icon: const Icon(Icons.add_link, size: 18),
-                  label: Text(L10n.t('setup_provider_connect_button')),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    if (!_providerConfigured)
+                      FilledButton.icon(
+                        key: const Key('setup_api_free'),
+                        onPressed: () => _addProvider(setupFreeKeyProvider),
+                        icon: const Icon(Icons.key_outlined, size: 18),
+                        label: Text(
+                          L10n.t('setup_api_free_button', {'name': freeName}),
+                        ),
+                      ),
+                    OutlinedButton.icon(
+                      key: const Key('setup_api_other'),
+                      onPressed: () => _addProvider(null),
+                      icon: const Icon(Icons.add_link, size: 18),
+                      label: Text(L10n.t('setup_provider_connect_button')),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-        if (_connection == 'subscriptions') ...[
+        if (connection == setupSubscriptions) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(14),
             child: const SubscriptionsTab(embedded: true),
@@ -1529,7 +1670,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
             ),
           ),
         ],
-        if (_connection == 'subscriptions' &&
+        if (connection == setupSubscriptions &&
             _activeProviderName == 'Subscriptions')
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -1538,7 +1679,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
               style: TextStyle(color: MemoTheme.green, fontSize: 13),
             ),
           ),
-        if (_connection == 'subscriptions' && _subscriptionError != null)
+        if (connection == setupSubscriptions && _subscriptionError != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Text(
@@ -1548,6 +1689,14 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
           ),
       ],
     );
+  }
+
+  /// Adds a provider, [type] preselected, and tries it at once.
+  Future<void> _addProvider(String? type) async {
+    _pickConnection(setupApi);
+    final before = _activeProviderName;
+    await _connectProvider(type: type);
+    if (mounted && _activeProviderName != before) await _checkProvider();
   }
 
   /// Tries the provider in use with one short message. Saving a key proves nothing:

@@ -21,6 +21,7 @@ import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
 import 'package:memo_flutter/providers/provider_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
+import 'package:memo_flutter/widgets/provider_config_dialog.dart';
 import 'package:memo_flutter/widgets/setup/setup_progress.dart';
 import 'package:memo_flutter/widgets/setup_wizard_view.dart';
 
@@ -48,6 +49,22 @@ class _Api extends MemoApiClient {
   @override
   Future<Map<String, dynamic>> testProvider(ProviderConfig config) async =>
       testResult;
+
+  /// What was downloaded, and where it comes from.
+  final downloaded = <String>[];
+  @override
+  Future<List<GGUFFile>> getModelFiles(String repoId) async => const [
+    GGUFFile(filename: 'model-Q4_K_M.gguf', size: 100),
+  ];
+  @override
+  Future<void> downloadModel(
+    String repoId,
+    String filename, {
+    int expectedSize = 0,
+  }) async => downloaded.add('$repoId/$filename');
+  @override
+  Future<List<String>> getEffortLevels(String type, {String? model}) async =>
+      const [];
 
   final cancelledDownloads = <String>[];
   @override
@@ -169,9 +186,12 @@ void main() {
       // Language, then the model page.
       await tester.tap(find.byKey(const Key('setup_next')));
       await tester.pumpAndSettle();
-      // Local is the default choice: the store card says nothing is ready,
-      // and the embedding model does not count as a chat model.
-      expect(find.byKey(const Key('setup_local_empty')), findsOneWidget);
+      // Local is the default choice: it proposes a chat model, the embedding
+      // model does not count as one.
+      expect(
+        find.byKey(const Key('setup_download_recommended')),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('setup_local_ready')), findsNothing);
       expect(find.byKey(const Key('setup_open_store')), findsOneWidget);
       // Without a chat model the required step blocks "next".
@@ -279,6 +299,7 @@ void main() {
     Stream<List<DownloadProgress>>? downloads,
     Map<String, Object> saved = const {},
     Size size = const Size(1100, 900),
+    GPUInfo gpu = const GPUInfo(),
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -294,7 +315,7 @@ void main() {
           activeProviderTypeProvider.overrideWith(_Active.new),
           mailAccountsProvider.overrideWith(() => _Mail(mail)),
           subscriptionsProvider.overrideWith(() => _Subs(api)),
-          gpuInfoProvider.overrideWith((ref) async => const GPUInfo()),
+          gpuInfoProvider.overrideWith((ref) async => gpu),
           downloadProgressProvider.overrideWith(
             (ref) => downloads ?? Stream.value(<DownloadProgress>[]),
           ),
@@ -534,19 +555,120 @@ void main() {
   );
 
   testWidgets(
-    'choosing local opens the Model Store window instead of one recommendation',
+    'whoever wants to choose opens the Model Store window',
     (tester) async {
       await pumpDesktopWizard(tester, _Api());
       await tester.tap(find.byKey(const Key('setup_next')));
       await tester.pumpAndSettle();
-      // The old single "download these models" recommendation is gone.
-      expect(find.text(L10n.t('setup_model_download_button')), findsNothing);
+      await tester.ensureVisible(find.byKey(const Key('setup_open_store')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('setup_open_store')));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const Key('setup_model_store_dialog')), findsOneWidget);
       await tester.tap(find.byKey(const Key('setup_store_done')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('setup_model_store_dialog')), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'one tap downloads the model that suits this computer',
+    (tester) async {
+      final api = _Api();
+      await pumpDesktopWizard(
+        tester,
+        api,
+        gpu: const GPUInfo(ramTotalMb: 16384),
+      );
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('setup_connection_local')),
+          matching: find.text(L10n.t('setup_recommended')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Qwen 3 4B'), findsOneWidget);
+      expect(find.byKey(const Key('setup_local_weak')), findsNothing);
+      final button = find.byKey(const Key('setup_download_recommended'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(api.downloaded, ['Qwen/Qwen3-4B-GGUF/model-Q4_K_M.gguf']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'a small computer is pointed to a free key, with a vendor that gives one',
+    (tester) async {
+      await pumpDesktopWizard(
+        tester,
+        _Api(),
+        gpu: const GPUInfo(ramTotalMb: 4096),
+      );
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('setup_connection_api')),
+          matching: find.text(L10n.t('setup_recommended')),
+        ),
+        findsOneWidget,
+      );
+      final free = find.byKey(const Key('setup_api_free'));
+      await tester.ensureVisible(free);
+      await tester.pumpAndSettle();
+      await tester.tap(free);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        tester
+            .widget<ProviderConfigDialog>(find.byType(ProviderConfigDialog))
+            .initialType,
+        setupFreeKeyProvider,
+      );
+      expect(ProviderDefaults.hasGenuineFreeTier(setupFreeKeyProvider), isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant({TargetPlatform.linux}),
+  );
+
+  testWidgets(
+    'somebody who only wants Memo for a coding agent needs no model',
+    (tester) async {
+      final api = _Api();
+      await pumpDesktopWizard(tester, api);
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      expect(nextButton(tester).onPressed, isNull);
+      expect(find.byKey(const Key('setup_finish_now')), findsNothing);
+      final agents = find.byKey(const Key('setup_agents_only'));
+      await tester.ensureVisible(agents);
+      await tester.pumpAndSettle();
+      await tester.tap(agents);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('setup_agents_desc')), findsOneWidget);
+      expect(nextButton(tester).onPressed, isNotNull);
+
+      await tapStep(tester, L10n.t('setup_step_check'));
+      expect(find.byKey(const Key('setup_missing_required')), findsNothing);
+      expect(find.text(L10n.t('setup_summary_no_model')), findsOneWidget);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SetupWizardOverlay)),
+      );
+      await tester.tap(find.byKey(const Key('setup_next')));
+      await tester.pumpAndSettle();
+      expect(api.completed, true);
+      expect(api.activated, isEmpty);
+      expect(container.read(afterSetupProvider), AfterSetup.agents);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
     variant: TargetPlatformVariant({TargetPlatform.linux}),

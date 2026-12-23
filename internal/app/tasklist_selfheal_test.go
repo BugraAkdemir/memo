@@ -90,6 +90,24 @@ func TestHealTaskProvider_SwitchesOnAuthError(t *testing.T) {
 	}
 }
 
+// Roaming tries other API providers; it does not start a CLI agent or write in
+// the person's own web account.
+func TestHealTaskProvider_NeverRoamsToWebChatOrCLI(t *testing.T) {
+	a := newSelfHealApp(t, "primary")
+	for _, p := range []provider.ProviderConfig{
+		{Type: provider.ProviderWebChatGPT, Name: "web", Model: "m", Enabled: true},
+		{Type: provider.ProviderCodexCLI, Name: "codex", Model: "m", Enabled: true},
+	} {
+		if err := a.providerCfgMgr.Set(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trc := a.seedTaskRunConfig("L1", "primary")
+	if a.healTaskProvider(context.Background(), "L1", errors.New("status 401: invalid api key")) {
+		t.Fatalf("the task moved to %q", trc.providerName)
+	}
+}
+
 func TestHealTaskProvider_RateLimitDoesNotSwitch(t *testing.T) {
 	a := newSelfHealApp(t, "primary", "backup")
 	trc := a.seedTaskRunConfig("L1", "primary")

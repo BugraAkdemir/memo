@@ -83,9 +83,51 @@ func TestResolveOneRoleProvider_Routing(t *testing.T) {
 		t.Fatalf("unknown token: got %+v, want {model: some-random-model}", got)
 	}
 
-	// "local" with no llama server running -> zero (no local model).
-	if got := a.resolveOneRoleProvider("local"); got.router != nil {
-		t.Fatalf("local without a server: got %+v, want zero", got)
+	// "local" with no llama server running -> an error, so that the caller does
+	// not go on with the global provider.
+	for _, role := range []string{"local", "Local", "local/qwen"} {
+		if got := a.resolveOneRoleProvider(role); got.router != nil || got.err == nil {
+			t.Fatalf("%q without a server: got %+v, want an error", role, got)
+		}
+	}
+}
+
+// A role set to the local model, or a whole list pinned to it, must not end up
+// on the provider the chats use when no local model runs.
+func TestLocalTaskRole_DoesNotUseTheActiveProvider(t *testing.T) {
+	for _, header := range []string{
+		"# planlayıcı: local\n# kodlayıcı: local\n# doğrulayıcı: local\n",
+		"# sağlayıcı: local\n",
+	} {
+		a, sm := newSelfDrivingTaskApp(t)
+		cfgMgr := provider.NewConfigManager(filepath.Join(t.TempDir(), "providers.json"), make([]byte, 32))
+		if err := cfgMgr.Set(provider.ProviderConfig{
+			Type: provider.ProviderCustom, Name: "cloud", BaseURL: "http://127.0.0.1:1", Model: "m", Enabled: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		a.providerCfgMgr = cfgMgr
+		a.providerRouter = provider.NewRouter(cfgMgr.GetEnabled())
+		a.providerRouter.SetActiveProvider("cloud")
+		a.activeProviderName = "cloud"
+
+		dir := t.TempDir()
+		md := filepath.Join(dir, "Task.md")
+		if err := os.WriteFile(md, []byte(header+"\n- [ ] a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tl, err := a.CreateTaskListFromTaskMd(sm.NewAgentChat(dir), "", md)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, role := range []string{"planner", "coder", "verifier"} {
+			if router, _, _, err := a.planexecRouting(tl.ID, role); err == nil || router != nil {
+				t.Errorf("%q: %s runs on %v, want an error", header, role, router)
+			}
+		}
+		if router, err := a.planexecRoleRouter(tl.ID, "verifier"); err == nil || router != nil {
+			t.Errorf("%q: the verifier's router = %v, %v; want an error", header, router, err)
+		}
 	}
 }
 

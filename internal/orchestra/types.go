@@ -1,6 +1,7 @@
 package orchestra
 
 import (
+	"fmt"
 	"strings"
 
 	"memo/internal/provider"
@@ -55,6 +56,26 @@ const (
 	RoleDevOps   RoleName = "devops"
 	RoleGeneral  RoleName = "general"
 )
+
+// LocalModel is the ModelType of a chief or role that runs on the model loaded
+// on this computer. It stays there: nothing else ever stands in for it.
+const LocalModel = "local"
+
+// IsLocal reports whether modelType is the model on this computer.
+func IsLocal(modelType string) bool {
+	return strings.TrimSpace(modelType) == LocalModel
+}
+
+// NoModelError says that a chief or role has no usable model: none was chosen
+// (Wanted is empty), or the chosen provider is not set up or switched off.
+type NoModelError struct{ Wanted string }
+
+func (e *NoModelError) Error() string {
+	if e.Wanted == "" {
+		return "no model is chosen for this Orchestra role"
+	}
+	return fmt.Sprintf("Orchestra provider %q is not set up or is switched off", e.Wanted)
+}
 
 // RoleConfig defines a specialist role and its model assignment.
 type RoleConfig struct {

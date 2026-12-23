@@ -73,15 +73,37 @@ func (a *App) buildLearningDecider() intent.Decider {
 	}
 }
 
+// singleModelRouter pins the provider that has modelID: one the model is
+// registered with, else the provider in use (a typed-in id needs no
+// registration). The request must not walk through every provider that happens
+// to be set up, and with the local model in use an unknown id goes nowhere.
+func (a *App) singleModelRouter(modelID string) (*provider.Router, error) {
+	active := a.GetActiveProvider()
+	var match, inUse *provider.ProviderConfig
+	for _, p := range a.fallbackProviderConfigs() {
+		pc := p
+		if p.Name == active {
+			inUse = &pc
+		}
+		if (p.Model == modelID || p.ModelKind(modelID) != "") && (match == nil || p.Name == active) {
+			match = &pc
+		}
+	}
+	if match == nil {
+		match = inUse
+	}
+	if match == nil {
+		return nil, fmt.Errorf("single model call: no provider has the model %q", modelID)
+	}
+	return provider.NewRouter([]provider.ProviderConfig{*match}), nil
+}
+
 // callSingleModel calls a specific model by ID, bypassing Orchestra and the
 // active provider selection. Used by single model mode in the learning system.
 func (a *App) callSingleModel(ctx context.Context, modelID, systemPrompt, userPrompt string) (string, error) {
-	a.providerMu.RLock()
-	router := a.providerRouter
-	a.providerMu.RUnlock()
-
-	if router == nil {
-		return "", fmt.Errorf("no provider router available")
+	router, err := a.singleModelRouter(modelID)
+	if err != nil {
+		return "", err
 	}
 
 	msgs := []provider.Message{

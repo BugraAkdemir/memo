@@ -255,16 +255,7 @@ func (a *App) reinitProviderAndOrchestra() {
 	orchestraCfg := orchestra.LoadConfig(config.DataPath("orchestra.json"))
 	a.orchestraConductor = orchestra.NewConductor(
 		orchestraCfg,
-		func(cfg provider.ProviderConfig) (provider.Provider, error) {
-			if a.providerRouter == nil {
-				return nil, fmt.Errorf("provider router not initialized, cannot create %s/%s", cfg.Type, cfg.Model)
-			}
-			p, ok := a.providerRouter.GetProvider(cfg.Name)
-			if !ok {
-				return nil, fmt.Errorf("provider %s not found in router (disabled or not configured), enable it in API Providers", cfg.Name)
-			}
-			return p, nil
-		},
+		a.orchestraProvider,
 		func() []provider.ProviderConfig {
 			if a.providerCfgMgr == nil {
 				return nil
@@ -272,6 +263,7 @@ func (a *App) reinitProviderAndOrchestra() {
 			return a.providerCfgMgr.GetAll()
 		},
 	)
+	a.orchestraConductor.SetErrorText(a.orchestraErrText)
 	a.providerMu.Unlock()
 
 	if hctx != nil {

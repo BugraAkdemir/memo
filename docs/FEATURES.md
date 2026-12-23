@@ -285,6 +285,8 @@ Multiple AI models collaborate as a team:
 - **Sequential Tasks:** Dependency resolution via `depends_on` field
 - **Retry:** Rate-limit aware retry with exponential backoff (up to 3 retries)
 - **Streaming:** Progress updates streamed per phase (plan → execute → synthesize)
+- **Local model:** The chief or any role can be set to "Local Model". That part then runs only on this computer; if no local model is running it says so instead of asking a cloud provider
+- **Fallback:** When a chosen provider fails, only another provider used in the same Orchestra can stand in, with its own model. Providers that are merely set up, web chats and CLI agents never do
 
 ### Frontend Controls
 - **Settings Tab:** Enable/disable, configure chief model, assign models to roles

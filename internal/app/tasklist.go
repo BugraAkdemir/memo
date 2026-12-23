@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"memo/internal/api"
 	"memo/internal/logx"
@@ -397,22 +398,20 @@ func (a *App) reviewChiefViaOrchestra(ctx context.Context, itemText, workerOutpu
 	cfg := a.orchestraConductor.Config()
 	a.providerMu.RUnlock()
 
-	prov, err := a.orchestraConductor.CreateProviderForType(cfg.ChiefType, cfg.ChiefModel)
+	prov, used, err := a.orchestraConductor.CreateProviderForType(cfg.ChiefType, cfg.ChiefModel)
 	if err != nil {
-		return false, "", fmt.Errorf("chief provider oluşturulamadı: %w", err)
+		return false, "", errors.New(a.orchestraErrText(err))
 	}
 
 	req := provider.ChatRequest{
-		Model: cfg.ChiefModel,
+		Model: used.Model,
 		Messages: []provider.Message{
 			provider.TextMessage("system", taskloop.ChiefReviewSystemPrompt()),
 			provider.TextMessage("user", taskloop.ChiefReviewPrompt(itemText, workerOutput)),
 		},
 		Temperature: 0.2,
 		MaxTokens:   1024,
-	}
-	if pCfg := a.orchestraConductor.FindProviderConfig(cfg.ChiefType); pCfg != nil {
-		req.EffortLevel = pCfg.EffortLevel
+		EffortLevel: used.EffortLevel,
 	}
 
 	reviewCtx, cancel := context.WithTimeout(ctx, 120*time.Second)

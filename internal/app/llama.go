@@ -255,12 +255,21 @@ func resolveLocalLlamaRouter(baseURL, modelName string, contextTokens int) *prov
 	return provider.NewRouter([]provider.ProviderConfig{cfg})
 }
 
+// localModelOffError says, in the interface language, that something must run on
+// the local model and none is running. orchestraErrText finds it in the
+// technical wrapping of an Orchestra failure.
+type localModelOffError struct{ msg string }
+
+func (e *localModelOffError) Error() string { return e.msg }
+
 // localLlamaAgentRouter builds a single-provider router for the running local
 // llama.cpp server — the "local" choice for a planexec role model. Errors if
 // no local model is loaded.
 func (a *App) localLlamaAgentRouter() (*provider.Router, string, string, error) {
 	if a.llamaServer == nil || !a.llamaServer.IsRunning() {
-		return nil, "", "", fmt.Errorf("yerel model çalışmıyor")
+		return nil, "", "", &localModelOffError{msg: a.t(
+			"Burada yerel model seçili ama şu an çalışan bir model yok. Modeller bölümünden birini başlat ya da başka bir model seç. Yazdıkların başka bir yere gönderilmedi.",
+			"The local model is chosen here, but none is running. Start one under Models or choose another model. Nothing was sent anywhere else.")}
 	}
 	status := a.llamaServer.GetStatus()
 	modelName := status.ModelName

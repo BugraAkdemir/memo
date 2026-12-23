@@ -93,7 +93,10 @@ func TestRunAgentTasksUsesAgentRunnerNotPlainCompletion(t *testing.T) {
 	})
 
 	var agentRunnerCalls []string
-	agentRunner := func(_ context.Context, prompt string, onEvent func(string)) (string, error) {
+	agentRunner := func(_ context.Context, task OrchestraTask, prompt string, onEvent func(string)) (string, error) {
+		if task.Role != RoleGeneral || task.ModelType != "openai" {
+			t.Errorf("agentRunner got task %+v, want the role and the model it was given", task)
+		}
 		agentRunnerCalls = append(agentRunnerCalls, prompt)
 		onEvent(`{"type":"tool_executing","tool_name":"run_command"}`)
 		return "combo-test", nil
@@ -142,7 +145,7 @@ func TestRunAgentTasksPropagatesAgentRunnerError(t *testing.T) {
 		return []provider.ProviderConfig{{Name: "chief", Type: "chief-provider", Enabled: true, Model: "chief-model"}}
 	})
 
-	agentRunner := func(_ context.Context, _ string, _ func(string)) (string, error) {
+	agentRunner := func(_ context.Context, _ OrchestraTask, _ string, _ func(string)) (string, error) {
 		return "", errors.New("permission denied")
 	}
 

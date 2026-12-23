@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"memo/internal/orchestra"
 	"memo/internal/provider"
 	"memo/internal/taskloop"
 )
@@ -66,22 +67,26 @@ type roleProvider struct {
 	router *provider.Router
 	model  string
 	effort string
+	err    error // the role is set to "local" and no local model runs
 }
 
 // resolveOneRoleProvider turns one role model string into a roleProvider.
-// "local" -> the local llama router; "provider/model" or a bare provider
-// name/type -> a private single-provider router (model overridden); anything
-// else -> just a model name for the caller to pair with the global provider.
+// "local" -> the local llama router, or err when it does not run (the task's
+// other provider must not get what was meant to stay here); "provider/model" or
+// a bare provider name/type -> a private single-provider router (model
+// overridden); anything else -> just a model name for the caller to pair with
+// the global provider.
 func (a *App) resolveOneRoleProvider(roleStr string) roleProvider {
 	roleStr = strings.TrimSpace(roleStr)
 	if roleStr == "" {
 		return roleProvider{}
 	}
-	if strings.EqualFold(roleStr, "local") {
-		if r, m, e, err := a.localLlamaAgentRouter(); err == nil {
-			return roleProvider{router: r, model: m, effort: e}
+	if head, _, _ := strings.Cut(roleStr, "/"); strings.EqualFold(strings.TrimSpace(head), orchestra.LocalModel) {
+		r, m, e, err := a.localLlamaAgentRouter()
+		if err != nil {
+			return roleProvider{err: err}
 		}
-		return roleProvider{}
+		return roleProvider{router: r, model: m, effort: e}
 	}
 	if prov, model, ok := strings.Cut(roleStr, "/"); ok {
 		if r, m, e, err := a.agentRouterFromProviderName(strings.TrimSpace(prov), strings.TrimSpace(model)); err == nil {
@@ -113,26 +118,35 @@ func (a *App) resolveOneRoleProvider(roleStr string) roleProvider {
 // "planner" | "coder" | "verifier".
 func (a *App) roleStrFor(listID, role string) string {
 	rm := a.resolveRoleModels(listID)
+	roleStr := ""
 	switch role {
 	case "planner":
-		return rm.Planner
+		roleStr = rm.Planner
 	case "coder":
-		return rm.Coder
+		roleStr = rm.Coder
 	case "verifier":
-		return rm.Verifier
+		roleStr = rm.Verifier
 	}
-	return ""
+	if roleStr == "" && a.resolveProviderPolicy(listID).pinnedLocal() {
+		return orchestra.LocalModel
+	}
+	return roleStr
 }
 
 // planexecRoleRouter returns a role's own private router, or nil when the role
 // didn't name a provider (so the caller falls back to its global default,
-// including the local-model path). Used where only the router matters.
-func (a *App) planexecRoleRouter(listID, role string) *provider.Router {
-	return a.resolveOneRoleProvider(a.roleStrFor(listID, role)).router
+// including the local-model path). Used where only the router matters. An error
+// means the role must run on the local model and that is not running.
+func (a *App) planexecRoleRouter(listID, role string) (*provider.Router, error) {
+	rp := a.resolveOneRoleProvider(a.roleStrFor(listID, role))
+	return rp.router, rp.err
 }
 
 func (a *App) planexecRouting(listID, role string) (*provider.Router, string, string, error) {
 	rp := a.resolveOneRoleProvider(a.roleStrFor(listID, role))
+	if rp.err != nil {
+		return nil, "", "", rp.err
+	}
 	if rp.router != nil {
 		return rp.router, rp.model, rp.effort, nil
 	}
@@ -153,6 +167,11 @@ func (a *App) planexecRouting(listID, role string) (*provider.Router, string, st
 type providerPolicy struct {
 	roaming bool   // "# sağlayıcı: otomatik" (or config ProviderRoaming) — try other enabled providers on failure
 	pinned  string // "# sağlayıcı: <name>" — snapshot this specific enabled provider instead of the global active one
+}
+
+// pinnedLocal reports whether the list must stay on the local model.
+func (p providerPolicy) pinnedLocal() bool {
+	return strings.EqualFold(p.pinned, orchestra.LocalModel)
 }
 
 // resolveProviderPolicy reads a list's "# sağlayıcı:" Task.md header, falling

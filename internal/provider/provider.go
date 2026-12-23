@@ -78,6 +78,14 @@ func IsOptInOnly(t ProviderType) bool {
 	return t == ProviderWebChatGPT || t == ProviderWebClaude
 }
 
+// AllowedAsFallback reports whether a provider type may stand in for another
+// one that failed. A web chat writes in the person's own account and a CLI
+// agent works on their files with its own permissions: both answer only when
+// they were picked, never because something else did not work.
+func AllowedAsFallback(t ProviderType) bool {
+	return !IsOptInOnly(t) && t != ProviderClaudeCodeCLI && t != ProviderCodexCLI
+}
+
 // Provider is the common interface all LLM providers must implement.
 type Provider interface {
 	Name() ProviderType

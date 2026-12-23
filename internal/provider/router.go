@@ -244,6 +244,11 @@ func (r *Router) getActiveEntries() []*providerEntry {
 		if r.activeName == "" && IsOptInOnly(entry.cfg.Type) {
 			continue
 		}
+		// Same for a CLI agent, which works on the person's files: a router that
+		// holds nothing else was built for it, any other did not pick it.
+		if r.activeName == "" && len(r.providers) > 1 && !AllowedAsFallback(entry.cfg.Type) {
+			continue
+		}
 		if entry.disabled {
 			disabled = append(disabled, entry)
 		} else {

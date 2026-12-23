@@ -123,6 +123,8 @@ Defined in `internal/app/llm.go` `callLLMStream()`:
 2. **External provider** — `provider.Router` with fallback chain (if `activeProvider` is set)
 3. **Local llama.cpp** — `api.Client` pointed at local `llama-server`
 
+**Local means local, and no fallback may move a conversation to a provider the person did not choose for it.** "local" (no active provider, an Orchestra chief or role, a task role or a list pinned to it) either runs on this computer or fails with a sentence — `localLlamaAgentRouter` words it. Orchestra may only fall back inside its own providers (`Conductor.fallbackConfigs`); web chats and CLI agents are never a fallback (`provider.AllowedAsFallback`). An unpinned `provider.Router` over all enabled providers is therefore a bug: pin it, or use `resolveAgentProvider`.
+
 ---
 
 ## Config & Data Layout

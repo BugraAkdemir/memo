@@ -26,6 +26,7 @@ type Conductor struct {
 	config     OrchestraConfig
 	pf         ProviderFactory
 	getConfigs func() []provider.ProviderConfig
+	errText    func(error) string // words an error for the person; nil = err.Error()
 	mu         sync.RWMutex
 }
 
@@ -36,6 +37,24 @@ func NewConductor(cfg OrchestraConfig, pf ProviderFactory, getConfigs func() []p
 		pf:         pf,
 		getConfigs: getConfigs,
 	}
+}
+
+// SetErrorText sets how a failure is worded where it becomes text a person
+// reads (a role's result). This package has no interface language of its own.
+func (c *Conductor) SetErrorText(fn func(error) string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.errText = fn
+}
+
+func (c *Conductor) describe(err error) string {
+	c.mu.RLock()
+	fn := c.errText
+	c.mu.RUnlock()
+	if fn == nil {
+		return err.Error()
+	}
+	return fn(err)
 }
 
 // UpdateConfig updates the conductor's configuration and persists it.
@@ -102,10 +121,12 @@ func (c *Conductor) RunSingle(ctx context.Context, systemPrompt, userPrompt stri
 // AgentTaskRunner executes one task's prompt through a real tool-calling
 // agent (file/command/web access, sandboxed, permission-gated) instead of a
 // plain text completion — see RunAgentTasks's doc comment for why this
-// exists. onEvent forwards each agent.AgentEvent (as JSON) so a live
+// exists. task says which role is speaking and which model it was given, so
+// a role on the local model can be kept there. onEvent forwards each
+// agent.AgentEvent (as JSON) so a live
 // permission dialog / tool-activity UI still works the same as a normal
 // agent chat turn.
-type AgentTaskRunner func(ctx context.Context, prompt string, onEvent func(eventJSON string)) (string, error)
+type AgentTaskRunner func(ctx context.Context, task OrchestraTask, prompt string, onEvent func(eventJSON string)) (string, error)
 
 // RunWithProgress executes the full orchestra workflow with optional progress streaming.
 // It checks ctx.Done() between each phase so cancellation propagates promptly.
@@ -237,16 +258,18 @@ func LoadConfig(filePath string) OrchestraConfig {
 // findProviderConfig looks up a provider config by name from the stored configs.
 // Falls back to type match for backward compatibility with old configs.
 // FindProviderConfig exposes findProviderConfig to callers outside this
-// package that build their own ChatRequest against an Orchestra-configured
-// provider instead of going through Run/RunSingle/RunAgentTasks — currently
-// internal/app/tasklist.go's task-loop chief review call, which needs the
-// resolved EffortLevel the same way chiefAttempt/executeSingleTask do
-// internally.
+// package that need the settings of an Orchestra-configured provider. To send
+// a request use CreateProviderForType, which also says which config it is for.
 func (c *Conductor) FindProviderConfig(providerName string) *provider.ProviderConfig {
 	return c.findProviderConfig(providerName)
 }
 
 func (c *Conductor) findProviderConfig(providerName string) *provider.ProviderConfig {
+	// "local" is the model on this computer, never a provider that happens to
+	// carry that name.
+	if providerName == "" || IsLocal(providerName) {
+		return nil
+	}
 	configs := c.getConfigs()
 	for _, cfg := range configs {
 		if cfg.Name == providerName && cfg.Enabled {
@@ -261,113 +284,101 @@ func (c *Conductor) findProviderConfig(providerName string) *provider.ProviderCo
 	return nil
 }
 
-// CreateProviderForType creates a provider for the given model type and model name.
-// Returns a descriptive error if the provider is "local" (unsupported) or not found.
-func (c *Conductor) CreateProviderForType(modelType, modelName string) (provider.Provider, error) {
-	// Final guard: trim stray whitespace so a dirty type/model id can never reach
-	// the provider HTTP request (see OrchestraConfig.Sanitize).
-	modelType = strings.TrimSpace(modelType)
-	modelName = strings.TrimSpace(modelName)
-
-	// "local" is not supported in orchestra mode — all roles must use external providers
-	if modelType == "" || modelType == "local" {
-		enabled := c.getConfigs()
-		available := make([]string, 0, len(enabled))
-		for _, cfg := range enabled {
-			if cfg.Enabled {
-				available = append(available, string(cfg.Type))
-			}
-		}
-		availStr := "hiçbiri"
-		if len(available) > 0 {
-			availStr = strings.Join(available, ", ")
-		}
-		return nil, fmt.Errorf("orkestra modu yerel modelleri desteklemez. Kullanılabilir provider'lar: %s. Lütfen bir provider seçip bu role ata", availStr)
+// CreateProviderForType creates the provider for the given model type and model
+// name, and returns the config it was made from: a request must carry that
+// config's model, not the asked one — when the asked provider is gone and
+// another chosen one stands in, the asked model id means nothing to it.
+func (c *Conductor) CreateProviderForType(modelType, modelName string) (provider.Provider, provider.ProviderConfig, error) {
+	candidates := c.providerCandidates(modelType, modelName)
+	if len(candidates) == 0 {
+		return nil, provider.ProviderConfig{}, &NoModelError{Wanted: strings.TrimSpace(modelType)}
 	}
-
-	// First try exact match
-	pCfg := c.findProviderConfig(modelType)
-	if pCfg != nil {
-		cfg := *pCfg // copy to avoid mutating the config manager's internal state
-		cfg.Model = modelName
-		return c.pf(cfg)
+	cfg := candidates[0]
+	if !IsLocal(modelType) && c.findProviderConfig(strings.TrimSpace(modelType)) == nil {
+		logx.Printf("ORCHESTRA WARNING: provider %s/%s not found, falling back to %s/%s", modelType, modelName, cfg.Type, cfg.Model)
 	}
-
-	// Fallback: use any enabled provider (e.g. OpenRouter) but log a warning.
-	// Deliberately keep cfg.Model as-is here (BUG-H3): this branch means the
-	// exact provider type the role asked for wasn't found, so we're handing
-	// the request to a DIFFERENT vendor entirely — model IDs are
-	// vendor-specific (e.g. "gpt-4o" only means something to OpenAI), so
-	// overwriting the fallback provider's own configured model with
-	// modelName (meant for the ORIGINAL type) sent every such fallback
-	// straight into a guaranteed "unknown model" rejection from whichever
-	// vendor it landed on. cfg.Model here is that provider's own
-	// user-configured model, exactly what should be used.
-	configs := c.getConfigs()
-	for _, cfg := range configs {
-		if cfg.Enabled {
-			logx.Printf("ORCHESTRA WARNING: provider %s/%s not found, falling back to %s/%s", modelType, modelName, cfg.Type, cfg.Model)
-			return c.pf(cfg)
-		}
+	p, err := c.pf(cfg)
+	if err != nil {
+		return nil, cfg, err
 	}
-
-	var enabledTypes []string
-	for _, cfg := range configs {
-		if cfg.Enabled {
-			enabledTypes = append(enabledTypes, fmt.Sprintf("%s (%s)", cfg.Type, cfg.Model))
-		}
-	}
-	availStr := "hiçbiri etkin değil"
-	if len(enabledTypes) > 0 {
-		availStr = strings.Join(enabledTypes, ", ")
-	}
-	return nil, fmt.Errorf("'%s' provider'ı bulunamadı. Mevcut etkin provider'lar: %s. Lütfen API Providers sayfasından '%s' tipinde bir provider ekleyip etkinleştir", modelType, availStr, modelType)
+	return p, cfg, nil
 }
 
-// chiefProviderCandidates returns the ordered list of provider configs to
-// attempt for a chief call (planning or synthesis): the configured
-// provider for primaryType (with its Model overridden to primaryModel,
-// matching CreateProviderForType's own exact-match behavior) first if
-// found, then every other enabled provider as fallback, sorted by priority
-// descending — mirroring tryFallbackProviders' own ordering. Each fallback
-// candidate's own configured Model is left untouched (BUG-H3): a
-// different vendor's model IDs are meaningless to it.
-//
-// BUG-H4: createPlan and synthesize used to call CreateProviderForType
-// once and return immediately on any failure — via executeSingleTask,
-// ordinary task execution already retries other providers on failure
-// (tryFallbackProviders); the chief's own planning/synthesis calls had
-// zero equivalent coverage.
-func (c *Conductor) chiefProviderCandidates(primaryType, primaryModel string) []provider.ProviderConfig {
+// providerCandidates returns the ordered list of provider configs to try for a
+// call: the one the person chose (primaryType, with its Model overridden to
+// primaryModel) first, then fallbackConfigs. "local" is the model on this
+// computer and nothing else; nothing chosen gives no candidate at all.
+func (c *Conductor) providerCandidates(primaryType, primaryModel string) []provider.ProviderConfig {
+	// Final guard: trim stray whitespace so a dirty type/model id can never reach
+	// the provider HTTP request (see OrchestraConfig.Sanitize).
 	primaryType = strings.TrimSpace(primaryType)
 	primaryModel = strings.TrimSpace(primaryModel)
 
-	var candidates []provider.ProviderConfig
-	seenTypes := make(map[string]bool)
-
-	if pCfg := c.findProviderConfig(primaryType); pCfg != nil {
-		cfg := *pCfg
-		cfg.Model = primaryModel
-		candidates = append(candidates, cfg)
-		seenTypes[string(cfg.Type)] = true
+	if IsLocal(primaryType) {
+		return []provider.ProviderConfig{{
+			Type:    provider.ProviderLlamaCPP,
+			Name:    LocalModel,
+			Model:   primaryModel,
+			Enabled: true,
+		}}
 	}
+	var candidates []provider.ProviderConfig
+	if pCfg := c.findProviderConfig(primaryType); pCfg != nil {
+		cfg := *pCfg // copy to avoid mutating the config manager's internal state
+		if primaryModel != "" {
+			cfg.Model = primaryModel
+		}
+		candidates = append(candidates, cfg)
+	}
+	return append(candidates, c.fallbackConfigs(primaryType)...)
+}
 
-	configs := c.getConfigs()
-	sorted := make([]provider.ProviderConfig, 0, len(configs))
-	for _, cfg := range configs {
-		if cfg.Enabled {
-			sorted = append(sorted, cfg)
+// fallbackConfigs returns the providers that may stand in when primaryType
+// fails or is missing: only the ones the person put into this Orchestra
+// themselves (the chief's and the switched-on roles'), highest priority first.
+// A provider that is merely set up in Memo was never chosen for this
+// conversation, so it is not a fallback; neither is a web chat or a CLI agent,
+// even a chosen one — those act in the person's own account or on their files.
+// Nothing stands in for the local model: choosing it means the words stay here.
+//
+// Each config keeps its own Model (BUG-H3): model ids are vendor-specific, so
+// the asked one is meaningless to another vendor.
+func (c *Conductor) fallbackConfigs(primaryType string) []provider.ProviderConfig {
+	primaryType = strings.TrimSpace(primaryType)
+	if primaryType == "" || IsLocal(primaryType) {
+		return nil
+	}
+	cfg := c.Config()
+	chosen := []string{cfg.ChiefType}
+	for _, role := range cfg.Roles {
+		if role.Enabled {
+			chosen = append(chosen, role.ModelType)
 		}
 	}
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Priority > sorted[j].Priority })
-	for _, cfg := range sorted {
-		if seenTypes[string(cfg.Type)] || cfg.Name == primaryType {
+
+	seen := make(map[string]bool)
+	if primary := c.findProviderConfig(primaryType); primary != nil {
+		seen[configKey(*primary)] = true
+	}
+	var fallbacks []provider.ProviderConfig
+	for _, name := range chosen {
+		pCfg := c.findProviderConfig(name)
+		if pCfg == nil || seen[configKey(*pCfg)] || !provider.AllowedAsFallback(pCfg.Type) {
 			continue
 		}
-		candidates = append(candidates, cfg)
-		seenTypes[string(cfg.Type)] = true
+		seen[configKey(*pCfg)] = true
+		fallbacks = append(fallbacks, *pCfg)
 	}
-	return candidates
+	sort.SliceStable(fallbacks, func(i, j int) bool { return fallbacks[i].Priority > fallbacks[j].Priority })
+	return fallbacks
+}
+
+// configKey identifies a provider config; old files may lack the name.
+func configKey(cfg provider.ProviderConfig) string {
+	if cfg.Name != "" {
+		return cfg.Name
+	}
+	return string(cfg.Type)
 }
 
 // chiefAttempt makes a single provider call for a chief request (planning
@@ -418,14 +429,14 @@ func (c *Conductor) chiefAttempt(ctx context.Context, pCfg provider.ProviderConf
 	return strings.TrimSpace(resp.Content), nil
 }
 
-// runChiefWithFallback tries chiefProviderCandidates(primaryType,
+// runChiefWithFallback tries providerCandidates(primaryType,
 // primaryModel) in order via chiefAttempt, returning the first successful
 // call's content. label is only used for log messages ("chief planlama" /
 // "synthesis"). If every candidate fails, returns the last attempt's error.
 func (c *Conductor) runChiefWithFallback(ctx context.Context, label, primaryType, primaryModel string, req provider.ChatRequest, onProgress ProgressFn, onChunk func(chunk string)) (string, error) {
-	candidates := c.chiefProviderCandidates(primaryType, primaryModel)
+	candidates := c.providerCandidates(primaryType, primaryModel)
 	if len(candidates) == 0 {
-		return "", fmt.Errorf("provider bulunamadı (istenen: %s/%s)", primaryType, primaryModel)
+		return "", &NoModelError{Wanted: strings.TrimSpace(primaryType)}
 	}
 
 	var lastErr error
@@ -628,12 +639,19 @@ const maxParallelTasks = 4
 
 func (c *Conductor) executeParallel(ctx context.Context, cfg OrchestraConfig, tasks []OrchestraTask, results []OrchestraResult, onProgress ProgressFn, agentRunner AgentTaskRunner) {
 	sem := make(chan struct{}, maxParallelTasks)
+	// The model on this computer answers one at a time; more at once would only
+	// wait in its queue while their own time limits run out.
+	localSem := make(chan struct{}, 1)
 	var wg sync.WaitGroup
 	for i, task := range tasks {
 		wg.Add(1)
 		go func(idx int, t OrchestraTask) {
 			defer logx.Recover("orchestra.executeParallel task")
 			defer wg.Done()
+			if IsLocal(t.ModelType) {
+				localSem <- struct{}{}
+				defer func() { <-localSem }()
+			}
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			// Parallel tasks must NOT stream token-by-token: concurrent streams
@@ -674,7 +692,7 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 	}
 
 	if agentRunner != nil {
-		content, err := agentRunner(ctx, contextMsg, func(eventJSON string) {
+		content, err := agentRunner(ctx, task, contextMsg, func(eventJSON string) {
 			if onProgress != nil {
 				c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskChunk, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, Content: eventJSON})
 			}
@@ -682,9 +700,9 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 		result.DurationMs = time.Since(start).Milliseconds()
 		if err != nil {
 			logx.Printf("ORCHESTRA: task %d (agent) failed: %v", index, err)
-			result.Error = err.Error()
+			result.Error = c.describe(err)
 			if onProgress != nil {
-				c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskDone, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, DurationMs: result.DurationMs, Error: err.Error()})
+				c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskDone, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, DurationMs: result.DurationMs, Error: result.Error})
 			}
 			return result
 		}
@@ -698,13 +716,20 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 		return result
 	}
 
-	p, err := c.CreateProviderForType(task.ModelType, task.ModelName)
+	p, used, err := c.CreateProviderForType(task.ModelType, task.ModelName)
 	if err != nil {
-		errMsg := fmt.Sprintf("%s (%s) provider hatası: %v. Provider'ı API Providers'dan kontrol et.", task.ModelType, task.ModelName, err)
-		logx.Printf("ORCHESTRA: %s", errMsg)
-		result.Error = errMsg
+		logx.Printf("ORCHESTRA: task %d (%s/%s) has no provider: %v", index, task.ModelType, task.ModelName, err)
+		result.Error = c.describe(err)
 		result.DurationMs = time.Since(start).Milliseconds()
+		if onProgress != nil {
+			c.safeProgress(onProgress, ProgressUpdate{Type: ProgressTaskDone, Role: task.Role, Index: index, ModelType: task.ModelType, ModelName: task.ModelName, DurationMs: result.DurationMs, Error: result.Error})
+		}
 		return result
+	}
+	if !IsLocal(task.ModelType) && c.findProviderConfig(task.ModelType) == nil {
+		// Another provider stands in: name the one that really answers.
+		task.ModelType, task.ModelName = configKey(used), used.Model
+		result.ModelType, result.ModelName = task.ModelType, task.ModelName
 	}
 
 	messages := []provider.Message{
@@ -713,19 +738,11 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 	messages = append(messages, provider.TextMessage("user", contextMsg))
 
 	req := provider.ChatRequest{
-		Model: task.ModelName,
+		Model:       used.Model,
 		Messages:    messages,
 		Temperature: 0.7,
 		MaxTokens:   8192,
-	}
-	// Only the exact type/name match case (mirrors CreateProviderForType's
-	// own primary branch just above) — the "any enabled provider" fallback
-	// inside CreateProviderForType doesn't report back which config it
-	// actually used, so that edge case is left without an effort level
-	// rather than guessing (same posture the BUG-H3 comment above takes on
-	// req.Model for that path).
-	if pCfg := c.findProviderConfig(task.ModelType); pCfg != nil {
-		req.EffortLevel = pCfg.EffortLevel
+		EffortLevel: used.EffortLevel,
 	}
 
 	taskCtx, cancel := context.WithTimeout(ctx, 300*time.Second)
@@ -843,40 +860,23 @@ func (c *Conductor) executeSingleTask(ctx context.Context, cfg OrchestraConfig, 
 	return result
 }
 
-// tryFallbackProviders attempts the request with other enabled providers
-// when the primary provider for a task has failed. Tries providers in
-// priority order, skipping the one that already failed.
+// tryFallbackProviders attempts the request with the other providers of this
+// Orchestra (see fallbackConfigs) when the primary one for a task has failed.
 func (c *Conductor) tryFallbackProviders(ctx context.Context, task OrchestraTask, req provider.ChatRequest, index int, onProgress ProgressFn) (*provider.ChatResponse, error) {
-	configs := c.getConfigs()
-	if len(configs) <= 1 {
+	fallbacks := c.fallbackConfigs(task.ModelType)
+	if len(fallbacks) == 0 {
 		return nil, fmt.Errorf("no fallback providers available")
 	}
 
-	// Sort by descending priority
-	sorted := make([]provider.ProviderConfig, 0, len(configs))
-	for _, cfg := range configs {
-		if cfg.Enabled {
-			sorted = append(sorted, cfg)
-		}
-	}
-	sort.SliceStable(sorted, func(i, j int) bool {
-		return sorted[i].Priority > sorted[j].Priority
-	})
-
-	// Skip the provider that already failed
-	primaryType := strings.TrimSpace(task.ModelType)
-	for _, cfg := range sorted {
-		cfgType := string(cfg.Type)
-		if cfgType == primaryType || cfg.Name == primaryType {
-			continue
-		}
-
-		// BUG-H3: fbCfg.Model used to be overwritten with task.ModelName —
-		// the FAILED provider's model, which is meaningless (often outright
-		// invalid) to this different vendor's API. cfg.Model here is the
-		// fallback provider's own user-configured model; use it as-is.
-		fbCfg := cfg
-		fbProv, err := c.pf(fbCfg)
+	for _, cfg := range fallbacks {
+		// BUG-H3: the request used to carry task.ModelName — the FAILED
+		// provider's model, which is meaningless (often outright invalid) to this
+		// different vendor's API, and providers prefer the request's model over
+		// their own. cfg.Model is the fallback provider's own configured model.
+		fbReq := req
+		fbReq.Model = cfg.Model
+		fbReq.EffortLevel = cfg.EffortLevel
+		fbProv, err := c.pf(cfg)
 		if err != nil {
 			logx.Printf("ORCHESTRA: fallback provider %s/%s create failed: %v", cfg.Type, cfg.Model, err)
 			continue
@@ -894,7 +894,7 @@ func (c *Conductor) tryFallbackProviders(ctx context.Context, task OrchestraTask
 			})
 		}
 
-		resp, callErr := fbProv.ChatCompletion(ctx, req)
+		resp, callErr := fbProv.ChatCompletion(ctx, fbReq)
 		if callErr == nil {
 			return resp, nil
 		}

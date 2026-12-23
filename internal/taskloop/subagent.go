@@ -25,6 +25,7 @@ const (
 type SubAgentSpec struct {
 	Role         SubRole
 	Model        string
+	Local        bool // the role is set to the model on this computer
 	SystemPrompt string
 	Task         string
 }

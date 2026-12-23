@@ -74,29 +74,34 @@ class _DeveloperScreenState extends ConsumerState<DeveloperScreen> {
                     VerticalDivider(width: 1, color: theme.borderSoft),
                   ],
                   Expanded(
-                    child: ListView(
+                    // All sections are built at once: the links on the left can
+                    // only scroll to one that exists.
+                    child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
-                      children: [
-                        _ReferenceSection(key: _referenceKey, baseUrl: baseUrl),
-                        const SizedBox(height: 32),
-                        _ModelsPanel(key: _modelsKey, modelsAsync: modelsAsync),
-                        const SizedBox(height: 32),
-                        KeyedSubtree(
-                          key: _settingsKey,
-                          child: configAsync.when(
-                            loading: () => const Center(child: CircularProgressIndicator()),
-                            error: (e, _) => ErrorRetryLine(
-                              error: e,
-                              onRetry: () => ref.invalidate(devGatewayConfigProvider),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          KeyedSubtree(key: _mcpKey, child: const McpSettingsSection()),
+                          const SizedBox(height: 32),
+                          _ReferenceSection(key: _referenceKey, baseUrl: baseUrl),
+                          const SizedBox(height: 32),
+                          _ModelsPanel(key: _modelsKey, modelsAsync: modelsAsync),
+                          const SizedBox(height: 32),
+                          KeyedSubtree(
+                            key: _settingsKey,
+                            child: configAsync.when(
+                              loading: () => const Center(child: CircularProgressIndicator()),
+                              error: (e, _) => ErrorRetryLine(
+                                error: e,
+                                onRetry: () => ref.invalidate(devGatewayConfigProvider),
+                              ),
+                              data: (config) => _SettingsPanel(config: config),
                             ),
-                            data: (config) => _SettingsPanel(config: config),
                           ),
-                        ),
-                        const SizedBox(height: 32),
-                        KeyedSubtree(key: _mcpKey, child: const McpSettingsSection()),
-                        const SizedBox(height: 32),
-                        KeyedSubtree(key: _logKey, child: const _LogSection()),
-                      ],
+                          const SizedBox(height: 32),
+                          KeyedSubtree(key: _logKey, child: const _LogSection()),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -312,6 +317,9 @@ class _NavSidebar extends StatelessWidget {
           _navSectionLabel(context, L10n.t('dev_gateway_nav_section')),
           _navItem(context, icon: Icons.dns_rounded, label: L10n.t('dev_gateway_nav_gateway'), active: true),
           const SizedBox(height: 10),
+          _navSectionLabel(context, L10n.t('mcp_section_title')),
+          _navSubItem(context, label: L10n.t('mcp_nav_item'), onTap: onTapMcp),
+          const SizedBox(height: 10),
           _navSectionLabel(context, L10n.t('dev_gateway_reference_title')),
           _navSubItem(context, label: '/v1/messages', onTap: onTapReference, method: 'POST'),
           _navSubItem(context, label: '/v1/chat/completions', onTap: onTapReference, method: 'POST'),
@@ -324,9 +332,6 @@ class _NavSidebar extends StatelessWidget {
           _navSubItem(context, label: L10n.t('dev_gateway_require_key_label'), onTap: onTapSettings),
           _navSubItem(context, label: L10n.t('dev_gateway_use_memory_label'), onTap: onTapSettings),
           _navSubItem(context, label: L10n.t('dev_gateway_system_prompt_label'), onTap: onTapSettings),
-          const SizedBox(height: 10),
-          _navSectionLabel(context, L10n.t('mcp_section_title')),
-          _navSubItem(context, label: L10n.t('mcp_nav_item'), onTap: onTapMcp),
           const SizedBox(height: 10),
           _navSectionLabel(context, L10n.t('dev_gateway_logs_title')),
           _navSubItem(context, label: L10n.t('dev_gateway_logs_title'), onTap: onTapLog),

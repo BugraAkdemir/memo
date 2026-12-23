@@ -74,7 +74,10 @@ class _CodeBlockState extends State<CodeBlock> {
   @override
   Widget build(BuildContext context) {
     final c = MemoTheme.of(context);
-    final small = TextStyle(fontSize: 11, color: c.textDim);
+    // From the theme, so the button keeps the app's font: a button's textStyle
+    // replaces the inherited one instead of merging with it.
+    final small = (Theme.of(context).textTheme.labelSmall ?? const TextStyle())
+        .copyWith(fontSize: 11, color: c.textDim);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,

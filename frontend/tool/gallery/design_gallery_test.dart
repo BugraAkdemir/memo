@@ -6,12 +6,13 @@
 // The pictures land in tool/gallery/goldens (git-ignored). The "UI Gallery"
 // workflow does the same and keeps them as a build artifact. This is not a
 // comparison test: it lives outside test/ and is never part of the normal run.
+// ignore_for_file: invalid_use_of_visible_for_testing_member
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show debugDisableShadows;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,6 +117,8 @@ class _Backend implements HttpClientAdapter {
               'msg_count': count,
             },
         ],
+      // Every start opens a fresh chat; here that is the one with the messages.
+      '/api/chats/new' => {'id': 'c1'},
       '/api/version' => {'current': '5.3.0'},
       '/api/remote-access' => {'enabled': false, 'beta': false},
       '/api/onboarding/status' => {'complete': true},
@@ -183,6 +186,8 @@ void main() {
       'memo_design': appearance.design.name,
       if (appearance.palette != null) 'memo_palette': appearance.palette!.name,
       'memo_theme_mode': brightness.name,
+      // A phone without a saved address shows the "connect" screen instead.
+      'memo_api_base_url': 'http://memo.test',
     });
     final prefs = await SharedPreferences.getInstance();
     final api = MemoApiClient(baseUrl: 'http://memo.test');
@@ -203,6 +208,13 @@ void main() {
       activeChatIdProvider.overrideWith(_ActiveChat.new),
       messagesProvider.overrideWith(_Messages.new),
     ]);
+
+    // The voice recorder looks for its plugin at start.
+    const recorder = MethodChannel('com.llfbandit.record/messages');
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(recorder, (_) async => null);
+    // Tests draw shadows as solid blocks unless told otherwise.
+    debugDisableShadows = false;
 
     MemoTheme.activate(appearance, brightness);
     await tester.pumpWidget(
@@ -242,6 +254,7 @@ void main() {
       matchesGoldenFile('goldens/$name.png'),
     );
 
+    debugDisableShadows = true;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 500));
     container.dispose();

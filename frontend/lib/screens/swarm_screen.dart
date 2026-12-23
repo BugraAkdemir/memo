@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../models/local_model.dart';
 import '../models/swarm.dart';
 import '../providers/models_provider.dart';
+import '../providers/settings_provider.dart';
 import '../providers/swarm_provider.dart';
 import '../core/friendly_error.dart';
 
@@ -344,6 +345,41 @@ class _SwarmFeatureCardState extends State<_SwarmFeatureCard> {
   }
 }
 
+/// Says what a room does to this computer's network access. [noLogin] when Memo
+/// lets in whoever finds it.
+Future<bool> askToOpenNetworkForSwarm(BuildContext context, {required bool noLogin}) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(L10n.t('swarm_network_title')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(L10n.t('swarm_network_body')),
+          if (noLogin) ...[
+            const SizedBox(height: 10),
+            Text(L10n.t('swarm_network_no_login'),
+                style: TextStyle(color: MemoTheme.warningOrange)),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(L10n.t('cancel')),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: MemoTheme.accent),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(L10n.t('swarm_network_open')),
+        ),
+      ],
+    ),
+  );
+  return yes ?? false;
+}
+
 // ─── Host view ───────────────────────────────────────────────────
 
 class _HostSwarmView extends ConsumerStatefulWidget {
@@ -357,6 +393,21 @@ class _HostSwarmView extends ConsumerStatefulWidget {
 class _HostSwarmViewState extends ConsumerState<_HostSwarmView> {
   LocalModel? _selected;
   bool _busy = false;
+
+  /// A room is reached over the network: ask before Memo is opened to it.
+  Future<void> _create(String modelPath) async {
+    final remote = ref.read(remoteAccessProvider).valueOrNull ?? const <String, dynamic>{};
+    if (remote['enabled'] != true &&
+        !await askToOpenNetworkForSwarm(context, noLogin: remote['auth_mode'] == 'none')) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _busy = true);
+    await ref.read(swarmStatusProvider.notifier).createHost(modelPath);
+    if (!mounted) return;
+    ref.invalidate(remoteAccessProvider);
+    setState(() => _busy = false);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -433,15 +484,7 @@ class _HostSwarmViewState extends ConsumerState<_HostSwarmView> {
             Align(
               alignment: Alignment.centerLeft,
               child: FilledButton.icon(
-                onPressed: _busy || _selected == null
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        await ref
-                            .read(swarmStatusProvider.notifier)
-                            .createHost(_selected!.path);
-                        if (mounted) setState(() => _busy = false);
-                      },
+                onPressed: _busy || _selected == null ? null : () => _create(_selected!.path),
                 icon: _busy
                     ? const SizedBox(
                         width: 16,
@@ -628,7 +671,9 @@ class _HostSwarmViewState extends ConsumerState<_HostSwarmView> {
                           await ref
                               .read(swarmStatusProvider.notifier)
                               .closeRoom();
-                          if (mounted) setState(() => _busy = false);
+                          if (!mounted) return;
+                          ref.invalidate(remoteAccessProvider);
+                          setState(() => _busy = false);
                         },
                   icon: const Icon(Icons.close, size: 18),
                   label: Text(L10n.t('swarm_close_room')),

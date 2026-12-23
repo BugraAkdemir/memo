@@ -792,7 +792,7 @@ class L10n {
         '• macOS’ta Swarm henüz yok (gerekli yardımcı program orada paketlemiyor).',
     'swarm_limits_title': 'Bilmen gerekenler',
     'swarm_limits_body':
-        'Bu bir beta özelliktir. Swarm’ı başlatmak model yüklemesini makineler arasında böler; sohbetin her zaman otomatik bu “birleşik” motora geçmesi henüz son cilayı bekliyor olabilir. Hız artışı bekleme — genelde daha yavaş, ama daha büyük model mümkün olur. Pay yüzdelerini 0 bırakırsan yardımcı makineler fiilen iş almaz.',
+        'Bu bir beta özelliktir. Swarm’ı başlatmak model yüklemesini makineler arasında böler; sohbetin her zaman otomatik bu “birleşik” motora geçmesi henüz son cilayı bekliyor olabilir. Hız artışı bekleme — genelde daha yavaş, ama daha büyük model mümkün olur. Pay yüzdelerini 0 bırakırsan yardımcı makineler fiilen iş almaz. Oda açıkken Memo yerel ağından ulaşılabilir olur; oda kapanınca bu da kapanır.',
     'swarm_host_title': 'Ev sahibi (Host)',
     'swarm_host_desc':
         'Modeli bu bilgisayarda tut, oda aç, kodu diğerlerine ver. Yükü sen yönetirsin.',
@@ -805,6 +805,12 @@ class L10n {
     'swarm_no_models':
         'Bu bilgisayarda indirilmiş GGUF model yok. Önce Model Mağazası’ndan bir model indir.',
     'swarm_create_room': 'Oda oluştur ve kod al',
+    'swarm_network_title': 'Memo ağına açılsın mı?',
+    'swarm_network_body':
+        'Diğer bilgisayarların odaya katılabilmesi için Memo, oda açık kaldığı sürece yerel ağından ulaşılabilir olur. Odayı kapatınca yeniden yalnız bu bilgisayara açık olur.',
+    'swarm_network_no_login':
+        "Giriş kapalı: bu sürede ağındaki herkes Memo'nu kullanabilir. Ayarlar > Uzaktan Erişim'den bir giriş yöntemi seçebilirsin.",
+    'swarm_network_open': 'Aç ve oda oluştur',
     'swarm_room_code': 'Oda kodu (bunu diğer bilgisayarlara yapıştır)',
     'swarm_copy_code': 'Kopyala',
     'swarm_code_copied': 'Oda kodu panoya kopyalandı',
@@ -4159,7 +4165,7 @@ class L10n {
         '• Swarm is not available on macOS yet (the helper binary is not packaged there).',
     'swarm_limits_title': 'Things to know',
     'swarm_limits_body':
-        'This is a beta feature. Starting the swarm splits the model load across machines; automatic routing of every chat turn onto that combined engine may still be finishing polish. Do not expect a speedup — it is usually slower, but larger models become possible. If you leave share % at 0, helper machines effectively do no work.',
+        'This is a beta feature. Starting the swarm splits the model load across machines; automatic routing of every chat turn onto that combined engine may still be finishing polish. Do not expect a speedup — it is usually slower, but larger models become possible. If you leave share % at 0, helper machines effectively do no work. While a room is open, Memo can be reached from your local network; closing the room ends that.',
     'swarm_host_title': 'Host',
     'swarm_host_desc':
         'Keep the model on this PC, open a room, share the code. You control the load.',
@@ -4172,6 +4178,12 @@ class L10n {
     'swarm_no_models':
         'No GGUF models on this PC yet. Download one from the Model Store first.',
     'swarm_create_room': 'Create room and get a code',
+    'swarm_network_title': 'Open Memo to your network?',
+    'swarm_network_body':
+        'So that the other computers can join, Memo can be reached from your local network while the room is open. When you close the room, only this computer can reach it again.',
+    'swarm_network_no_login':
+        'Sign-in is switched off: during that time anybody on your network can use your Memo. You can choose a sign-in method in Settings > Remote Access.',
+    'swarm_network_open': 'Open and create the room',
     'swarm_room_code': 'Room code (paste this on the other PCs)',
     'swarm_copy_code': 'Copy',
     'swarm_code_copied': 'Room code copied to clipboard',

@@ -102,6 +102,7 @@ func (a *App) SetTailscaleMode(enabled bool, authKey, hostname string, funnel bo
 		if enabled {
 			cfg.RemoteAccess.TunnelMode = "tailscale"
 			cfg.RemoteAccess.Enabled = true
+			clearSwarmLAN(cfg) // the tunnel needs the network, also after the room
 		} else if cfg.RemoteAccess.TunnelMode == "tailscale" {
 			cfg.RemoteAccess.TunnelMode = "lan"
 		}

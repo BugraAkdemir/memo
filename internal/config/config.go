@@ -868,6 +868,14 @@ type SwarmConfig struct {
 	// (worker-initiated registration) — Memo never dials a worker
 	// unprompted to "resume."
 	Workers []SwarmWorkerConfig `yaml:"workers" json:"workers"`
+
+	// OpenedLAN is set while the network is only open because a room is: closing
+	// the room closes it again, and so does the next start, because a room does
+	// not survive one. Any other change to remote access clears it, the network
+	// is then the person's own choice.
+	OpenedLAN bool `yaml:"opened_lan,omitempty" json:"-"`
+	// OpenedLANDevice is the first device key that was made on that occasion.
+	OpenedLANDevice string `yaml:"opened_lan_device,omitempty" json:"-"`
 }
 
 // SwarmWorkerConfig is one host-side worker slot. Order in AppConfig.Swarm.Workers

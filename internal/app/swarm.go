@@ -68,6 +68,7 @@ type SwarmStatus struct {
 // created lazily on Join / HostSwarmStart.
 func (a *App) initSwarm() {
 	a.swarmCoordinator = &swarm.Coordinator{}
+	a.closeLeftSwarmLAN()
 }
 
 func (a *App) requireSwarmBeta() error {
@@ -107,6 +108,13 @@ func (a *App) HostSwarmCreate(modelPath string) (roomCode string, err error) {
 	if _, err := os.Stat(modelPath); err != nil {
 		return "", fmt.Errorf("swarm: model not found: %w", err)
 	}
+
+	// Registered before swarmMu is taken for good, so it runs after the unlock.
+	defer func() {
+		if err != nil {
+			a.closeSwarmLANWithoutRoom()
+		}
+	}()
 
 	// LAN rebind must NOT hold swarmMu — SetRemoteAccess stops/starts the
 	// HTTP server and can block; holding the lock freezes status/join.
@@ -436,11 +444,18 @@ func (a *App) restoreChatClientAfterSwarm() {
 }
 
 // HostSwarmClose stops the swarm (if running) and tears down the room so the
-// old code/secret stop working.
+// old code/secret stop working. The network is closed again if the room opened it.
 func (a *App) HostSwarmClose() error {
 	if err := a.requireSwarmBeta(); err != nil {
 		return err
 	}
+	if err := a.closeSwarmRoom(); err != nil {
+		return err
+	}
+	return a.closeSwarmLAN()
+}
+
+func (a *App) closeSwarmRoom() error {
 	a.swarmMu.Lock()
 	defer a.swarmMu.Unlock()
 
@@ -681,7 +696,7 @@ func (a *App) ensureSwarmLANListen() error {
 	// SetRemoteAccess(true) rebinds 0.0.0.0 and generates a token if needed.
 	// Token-gated LAN is correct: workers/add is already exempt from that
 	// middleware; other routes stay protected.
-	if err := a.SetRemoteAccess(true, port); err != nil {
+	if err := a.openSwarmLAN(port); err != nil {
 		return fmt.Errorf(a.t("swarm: LAN erişimi açılamadı (diğer PC'ler odaya katılamaz): ", "swarm: LAN access could not be enabled (other PCs cannot join the room): ")+"%w", err)
 	}
 	return nil
@@ -949,6 +964,13 @@ func (a *App) persistSwarmWorkersLocked() {
 // stopSwarmForBetaOff tears down host room + worker without the beta gate
 // (beta is already being turned off). Safe to call when nothing is running.
 func (a *App) stopSwarmForBetaOff() {
+	a.stopSwarmProcesses()
+	if err := a.closeSwarmLAN(); err != nil {
+		logx.Printf("swarm: %v", err)
+	}
+}
+
+func (a *App) stopSwarmProcesses() {
 	a.swarmMu.Lock()
 	defer a.swarmMu.Unlock()
 	if a.swarmServer != nil && a.swarmServer.IsRunning() {

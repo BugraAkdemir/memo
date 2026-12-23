@@ -144,6 +144,9 @@ func (a *App) SetRemoteAccess(enabled bool, port int) error {
 	if ws == nil {
 		return fmt.Errorf("server not initialized")
 	}
+	// Whoever calls this decides about the network; openSwarmLAN notes afterwards
+	// that it was only for a room.
+	a.forgetSwarmLAN()
 
 	// Skip no-op only when listen state already matches the request. If remote
 	// is "enabled" but still bound to 127.0.0.1 (failed rebind, race with

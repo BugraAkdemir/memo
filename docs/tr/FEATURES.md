@@ -357,7 +357,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - Mail veya mesaj göndermek her çağrıda kullanıcının onayını ister. Kurulum ve grupların tamamı: [MCP.md](MCP.md).
 
 ### Memo Swarm (Beta)
-- Tek bir makinenin RAM/VRAM'ine sığmayacak kadar büyük bir GGUF modelini çalıştırmak için birden fazla PC'nin işlem gücünü havuzlayın (Ayarlar → Beta Özellikler → Swarm) — bir Host model dosyasını tutar, diğerleri bir oda koduyla Katılır ve llama.cpp'nin `rpc-server`'ı üzerinden işlem gücü ödünç verir.
+- Tek bir makinenin RAM/VRAM'ine sığmayacak kadar büyük bir GGUF modelini çalıştırmak için birden fazla PC'nin işlem gücünü havuzlayın (Ayarlar → Beta Özellikler → Swarm) — bir Host model dosyasını tutar, diğerleri bir oda koduyla Katılır ve llama.cpp'nin `rpc-server`'ı üzerinden işlem gücü ödünç verir. Oda açılırken Memo'nun yerel ağınıza açılacağı sorulur, oda kapanınca bu da kapanır.
 - Amaç kapasite, hız değil. Henüz macOS'ta yok.
 
 ### Kullanım İstatistikleri (Ayarlar → Stats)

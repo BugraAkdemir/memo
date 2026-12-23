@@ -357,7 +357,7 @@ Multiple AI models collaborate as a team:
 - Sending mail or messages needs the user's approval for every single call. Setup and the full group list: [MCP.md](MCP.md).
 
 ### Memo Swarm (Beta)
-- Pool several PCs' compute (Settings → Beta Features → Swarm) to run one GGUF model too large for a single machine's RAM/VRAM — one Host holds the model file, others Join with a room code and lend compute via llama.cpp's `rpc-server`.
+- Pool several PCs' compute (Settings → Beta Features → Swarm) to run one GGUF model too large for a single machine's RAM/VRAM — one Host holds the model file, others Join with a room code and lend compute via llama.cpp's `rpc-server`. Creating a room asks before it opens Memo to your local network, and closing the room closes that again.
 - Goal is capacity, not speed. Not available on macOS yet.
 
 ### Usage Stats (Settings → Stats)

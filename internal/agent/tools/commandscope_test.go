@@ -28,7 +28,7 @@ func scopeProject(t *testing.T) (base, other string) {
 	if err := os.WriteFile(filepath.Join(other, "keep.txt"), []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(other, filepath.Join(base, "link")); err != nil {
+	if err := os.Symlink(other, filepath.Join(base, "link")); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
 	return base, other

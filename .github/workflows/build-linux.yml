@@ -94,8 +94,10 @@ jobs:
       - name: Install rclone
         run: curl -fsSL https://rclone.org/install.sh | sudo bash
 
+      # Without the speech model (488 MB, half of the package): Memo downloads it
+      # when somebody switches voice input on (internal/app/voice_input.go).
       - name: Download engine binaries from R2
-        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/linux/ binaries/linux/ --exclude "cliproxy-arm64/**" --progress
+        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/linux/ binaries/linux/ --exclude "cliproxy-arm64/**" --exclude "ggml-*.bin" --progress
         env:
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare

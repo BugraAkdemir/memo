@@ -74,8 +74,10 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $exe)
           & $exe version
 
+      # Without the speech model (488 MB): Memo downloads it when somebody switches
+      # voice input on (internal/app/voice_input.go).
       - name: Download engine binaries from R2
-        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/windows/ binaries/windows/ --progress
+        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/windows/ binaries/windows/ --exclude "ggml-*.bin" --progress
         shell: pwsh
         env:
           RCLONE_CONFIG_R2_TYPE: s3

@@ -78,7 +78,8 @@ jobs:
         run: curl -fsSL https://rclone.org/install.sh | sudo bash
 
       - name: Download engine binaries from R2 (amd64 CPU build)
-        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/linux/cpu/ binaries/linux/cpu/ --progress
+        # Without the speech model (488 MB), see build-linux.yml.
+        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/linux/cpu/ binaries/linux/cpu/ --exclude "ggml-*.bin" --progress
         env:
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare
@@ -167,7 +168,7 @@ jobs:
       # which architecture it's building for; it always just COPYs
       # binaries/linux/cpu/, whatever happens to be staged there.
       - name: Download engine binaries from R2 (arm64 CPU build)
-        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/linux/cpu-arm64/ binaries/linux/cpu/ --progress
+        run: rclone copy R2:${{ env.R2_BUCKET }}/binaries/linux/cpu-arm64/ binaries/linux/cpu/ --exclude "ggml-*.bin" --progress
         env:
           RCLONE_CONFIG_R2_TYPE: s3
           RCLONE_CONFIG_R2_PROVIDER: Cloudflare

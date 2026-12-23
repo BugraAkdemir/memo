@@ -267,10 +267,10 @@ func runKill(backendPort int) int {
 
 	// 2. The engines on record (wherever they listen), then anything of Memo's
 	// still holding one of its ports. A program that is not Memo's is only named.
-	// Probed before and after
-	// so the command can actually say what it cleaned up — KillByPort itself
-	// reports nothing back, and a --kill that prints the same thing whether
-	// it found an orphan or not is useless for confirming the orphan is gone.
+	// Probed before and after so the command can actually say what it cleaned
+	// up — KillByPort itself reports nothing back, and a --kill that prints the
+	// same thing whether it found an orphan or not is useless for confirming the
+	// orphan is gone.
 	cleared := 0
 	if n := llama.StopAllRecordedEngines(); n > 0 {
 		fmt.Printf("  model sunucuları / model servers: %d durduruldu / stopped\n", n)

@@ -34,6 +34,8 @@ Aşağıdaki liste kapsayıcı değildir — v4.6.0 itibarıyla 180+ kayıtlı e
 | `/api/notices/dismiss` | `POST` | `{id}` — bu bildirimi bir daha gösterme. Yalnız yönetici. |
 | `/api/chats` | `GET` | Mevcut tüm oturumları listele. |
 | `/api/chats/new` | `POST` | Yeni bir oturum oluştur. |
+| `/api/chats/pin` | `POST` | `{id, pinned}` — sohbeti uygulamadaki listenin en üstünde tut. `/api/chats` onu `pinned` ile işaretler; oradaki sıra son kullanıma göre kalır. |
+| `/api/chats/search?q=` | `GET` | `[{chat_id, title, updated_at, message_index, snippet}]` — bir mesajında bu metin geçen sohbetler; yeniden eskiye, en çok 50, iki harften itibaren. Büyük/küçük harf ve Türkçe harf farkı aranmaz. |
 
 **Sağlayıcı hataları.** Bir `error` parçası (ve kaydedilen mesaj) sağlayıcının ham metni değil, arayüz dilinde düz bir cümledir; HTTP durumu sonda `(HTTP n)` etiketi olarak durur — `App.FriendlyError`, SSE sınırında ve mesaj kaydedilirken uygulanır. Ham metin önce sınıflandırılır (kota kartı yenilenme zamanını ondan okur) ve günlüğe yazılır.
 

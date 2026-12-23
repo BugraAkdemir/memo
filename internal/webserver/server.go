@@ -138,6 +138,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	// same as the list above.
 	route("/api/chats/stop", s.handleStopChat)
 	route("/api/chats/turn", s.handleChatTurn)
+	// Pinning has the same access as renaming (ungated), searching the same as
+	// listing the chats and reading them.
+	route("/api/chats/pin", s.handlePinChat)
+	route("/api/chats/search", s.handleSearchChats)
 	route("/api/context", s.handleContext)
 	route("/api/messages", s.handleMessages)
 	route("/api/messages/update", s.handleUpdateMessage)

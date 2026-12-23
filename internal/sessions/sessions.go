@@ -126,6 +126,9 @@ type Session struct {
 	// for how this gates which skill tools a given chat's turns can
 	// actually see/execute.
 	ActiveSkills []string `json:"active_skills,omitempty"`
+	// Pinned keeps the chat above the others in the app's chat list (SetPinned).
+	// ListChats does not reorder for it: its first entry stays the latest chat.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 type Manager struct {
@@ -875,6 +878,7 @@ type SessionInfo struct {
 	UpdatedAt   string `json:"updated_at"`
 	MsgCount    int    `json:"msg_count"`
 	ProjectPath string `json:"project_path,omitempty"`
+	Pinned      bool   `json:"pinned,omitempty"`
 }
 
 func (m *Manager) IsAgentChat(id string) bool {
@@ -1001,6 +1005,7 @@ func (m *Manager) ListChats() []SessionInfo {
 			UpdatedAt:   s.UpdatedAt,
 			MsgCount:    len(s.Messages),
 			ProjectPath: s.ProjectPath,
+			Pinned:      s.Pinned,
 		}
 	}
 	return out

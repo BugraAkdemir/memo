@@ -27,6 +27,8 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 | `POST` | `/api/chats/new` | Create new session |
 | `POST` | `/api/chats/switch` | Switch active session |
 | `POST` | `/api/chats/delete` | Delete session |
+| `POST` | `/api/chats/pin` | `{id, pinned}` — keep a chat at the top of the app's chat list. `/api/chats` marks it with `pinned`; its order stays by last use |
+| `GET` | `/api/chats/search?q=` | `[{chat_id, title, updated_at, message_index, snippet}]` — chats with a message that contains the text, newest first, at most 50, from two letters on. Capitals and Turkish letters do not matter |
 | `GET` | `/api/messages` | Get a chat's history. Pass `chat_id` — without it the call acts on the global active chat, which another client can switch at any moment. `/api/messages/update` and `/api/messages/delete` take `chat_id` too |
 | `GET` | `/api/chats/streaming` | `{"chat_ids": [...]}` — every chat that is generating a reply right now (the sidebar's "still working" spinner; covers background tasks, WhatsApp/Telegram replies and other browser tabs) |
 | `POST` | `/api/chats/stop` | `{chat_id}` → `{stopped}` — ends whatever is running in that chat (an answer, an agent, a queued message, a Claude Code/Codex job). Closing the stream does not: a turn goes on when its client leaves and its answer is saved. Incognito turns are the exception, they end with their connection |

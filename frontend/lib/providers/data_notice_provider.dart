@@ -5,6 +5,7 @@ import '../core/friendly_error.dart';
 import '../models/data_notice.dart';
 import 'auth_gate_provider.dart';
 import 'chat_provider.dart';
+import 'gate_guard.dart';
 
 /// What the backend has to say about damaged or unsaved data. Asked at the start
 /// and after every answer (see DataNoticeCard), never on a timer. A backend that

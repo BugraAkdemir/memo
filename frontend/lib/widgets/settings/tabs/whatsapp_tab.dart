@@ -6,6 +6,8 @@ import '../../../core/l10n.dart';
 import '../../../core/theme.dart';
 import '../../../models/whatsapp.dart';
 import '../../../providers/whatsapp_provider.dart';
+import '../../delete_messages_dialog.dart';
+import '../message_reading_card.dart';
 
 /// Settings → WhatsApp. Connection management only (pair/reconnect/logout +
 /// the self-chat assistant toggle) — replaces the old dedicated WhatsApp
@@ -84,6 +86,7 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
   }
 
   Widget _buildStatusBody(ThemeColors theme, WhatsAppStatus status) {
+    if (status.paused) return _buildPaused(theme);
     if (!status.initialized) return _buildWelcome(theme);
     if (!status.loggedIn) {
       return status.qrCodes.isNotEmpty ? _buildQR(theme, status) : _buildConnecting(theme, status);
@@ -102,6 +105,38 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
     );
   }
+
+  Widget _buildPaused(ThemeColors theme) {
+    return _buildCard(theme, children: [
+      Text(
+        L10n.t('whatsapp_paused_title'),
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textMain),
+      ),
+      const SizedBox(height: 4),
+      Text(
+        L10n.t('whatsapp_paused_desc'),
+        style: TextStyle(fontSize: 12, height: 1.45, color: theme.textDim),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 4,
+        children: [
+          TextButton.icon(
+            onPressed: () => ref.read(whatsAppStatusProvider.notifier).connect(),
+            icon: const Icon(Icons.play_circle_outline, size: 16),
+            label: Text(L10n.t('channel_resume')),
+          ),
+          _logoutButton(),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _logoutButton() => TextButton.icon(
+        onPressed: _confirmLogout,
+        icon: Icon(Icons.logout, size: 16, color: MemoTheme.red),
+        label: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
+      );
 
   Widget _buildWelcome(ThemeColors theme) {
     return _buildCard(theme, children: [
@@ -148,6 +183,11 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
       Text(
         L10n.t('uses_whatsapp_web_your_phone_must_stay_online'),
         style: TextStyle(fontSize: 11, color: theme.textMuted),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        L10n.t('whatsapp_privacy_line'),
+        style: TextStyle(fontSize: 11, height: 1.4, color: theme.textMuted),
       ),
     ]);
   }
@@ -203,6 +243,11 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
           Text(L10n.t('waiting_for_qr_scan'), style: TextStyle(fontSize: 12, color: theme.textDim)),
         ],
       ),
+      const SizedBox(height: 14),
+      Text(
+        L10n.t('whatsapp_privacy_line'),
+        style: TextStyle(fontSize: 11, height: 1.4, color: theme.textMuted),
+      ),
     ]);
   }
 
@@ -234,6 +279,12 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textMain),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            children: [
               if (!status.connected && !status.reconnecting)
                 TextButton.icon(
                   onPressed: () => ref.read(whatsAppStatusProvider.notifier).connect(),
@@ -241,10 +292,11 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
                   label: Text(L10n.t('reconnect')),
                 ),
               TextButton.icon(
-                onPressed: _confirmLogout,
-                icon: Icon(Icons.logout, size: 16, color: MemoTheme.red),
-                label: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
+                onPressed: () => ref.read(whatsAppStatusProvider.notifier).disconnect(),
+                icon: Icon(Icons.pause_circle_outline, size: 16, color: theme.textDim),
+                label: Text(L10n.t('telegram_pause'), style: TextStyle(color: theme.textDim)),
               ),
+              _logoutButton(),
             ],
           ),
         ]),
@@ -276,6 +328,8 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
             style: TextStyle(fontSize: 12, color: theme.textDim),
           ),
         ]),
+        const SizedBox(height: 12),
+        const MessageReadingCard.whatsapp(),
       ],
     );
   }
@@ -302,31 +356,15 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
     ]);
   }
 
-  void _confirmLogout() {
-    final theme = MemoTheme.of(context);
-    showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: theme.bgPanel,
-        title: Text(L10n.t('logout_from_whatsapp'), style: TextStyle(color: theme.textMain, fontSize: 16)),
-        content: Text(
-          L10n.t('your_session_will_be_removed_you_ll_need_to_scan_a'),
-          style: TextStyle(color: theme.textDim, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(L10n.t('cancel'), style: TextStyle(color: theme.textDim)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(whatsAppStatusProvider.notifier).logout();
-            },
-            child: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
-          ),
-        ],
-      ),
+  Future<void> _confirmLogout() async {
+    final deleteMessages = await confirmDisconnect(
+      context,
+      title: L10n.t('logout_from_whatsapp'),
+      body: L10n.t('your_session_will_be_removed_you_ll_need_to_scan_a'),
+      checkbox: L10n.t('whatsapp_logout_delete_messages'),
+      action: L10n.t('logout'),
     );
+    if (deleteMessages == null || !mounted) return;
+    await ref.read(whatsAppStatusProvider.notifier).logout(deleteMessages: deleteMessages);
   }
 }

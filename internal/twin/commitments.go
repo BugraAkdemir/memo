@@ -322,6 +322,26 @@ func (s *Store) DuePromises(ctx context.Context, now time.Time, limit int) ([]Co
 	return scanCommitments(rows)
 }
 
+// promiseSeen is the notification phase of a reminder the owner has closed.
+const promiseSeen = "promise_seen"
+
+// RemindedPromises lists the owner's promises that came due after since and whose
+// reminder they have not closed yet.
+func (s *Store) RemindedPromises(ctx context.Context, since time.Time) ([]Commitment, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+commitmentColumns+" FROM commitments WHERE kind='my_promise' AND status='reminded' AND due_at>? AND NOT EXISTS(SELECT 1 FROM autonomy_notifications n WHERE n.action_id=commitments.id AND n.phase='"+promiseSeen+"') ORDER BY due_at LIMIT 20", ts(since))
+	if err != nil {
+		return nil, err
+	}
+	return scanCommitments(rows)
+}
+
+// ClosePromiseReminder records that the owner has seen the reminder. The promise
+// itself stays open.
+func (s *Store) ClosePromiseReminder(ctx context.Context, id string) error {
+	_, err := s.ClaimNotification(ctx, id, promiseSeen, "ui")
+	return err
+}
+
 // ResolveCommitment lets the owner close a commitment by hand ("done"). It
 // reports ErrNotFound when nothing open or reminded has that id.
 func (s *Store) ResolveCommitment(ctx context.Context, id string) error {

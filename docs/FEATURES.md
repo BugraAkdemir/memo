@@ -160,15 +160,17 @@ Settings › Memory opens on what Memo knows about you, with the two switches (m
 - **Whitelist File Transfer**: Trusted contacts can request files from whitelisted directories.
 - **Agent Tools**: `SendWhatsApp`, `SearchWhatsApp`, `LatestWhatsAppChats`, `GetWhatsAppMessages`.
 - **Dedicated Chat Mode**: Isolated executor and tool registry for WhatsApp-only interactions.
+- **Pause**: Nothing contacts WhatsApp until you press Connect. *Pause* disconnects and stays off over a restart without pairing again. Settings → General (also the tray menu, and `/pause` / `/resume` in the Telegram and WhatsApp self-chat) has one switch for everything Memo does by itself: suggestions, routines, briefings, automatic replies and Telegram/WhatsApp notifications.
 - **Self-Chat Assistant**: Message your own WhatsApp number (the number paired for QR login) and Memo replies as a full assistant — chat, memory, and agent tools all reachable from your phone's WhatsApp app without opening Memo itself.
 - **Routines via Chat**: Ask in plain language ("her sabah 8'de bana hava durumunu hatırlat") and Memo creates, lists, or cancels a routine directly from the conversation, using the same `create_routine`/`list_routines`/`cancel_routine` agent tools available in-app.
 - **`/auto-perm`**: A self-chat slash command that flips tool-call permission prompts to auto-allow for that conversation, so routine/agent actions triggered from chat don't stall waiting for a desktop click that isn't coming.
 - **Local Storage**: All WhatsApp messages stored in an isolated SQLite database.
+- **No AI reads what others write to you** unless you switch it on (Settings → WhatsApp, off by default): then a model reads one-to-one messages that mention a time and suggests the plans for your calendar. Groups are never read. The switch names the model.
 - **Models, pictures and readable errors (v4.6.0)**: the self-chat has the same `/model` switcher, photo understanding and editing, picture generation (`/image`) and plain-language error messages as the Telegram bot — see below. A picture with no caption used to be dropped; it now reaches the assistant.
 
 ### Telegram Integration
 - **Bot Pairing**: Connect a Telegram bot token (from `@BotFather`) in Settings → Telegram; Memo long-polls the Bot API for messages once configured.
-- **Owner Lock**: Since anyone who finds a bot's username can message it, Memo locks in whoever messages first as the bot's permanent owner and silently ignores everyone else afterward — the entire access-control boundary for this integration.
+- **Owner Lock**: Anyone who finds a bot's username can message it, so Memo shows a six-digit code in Settings → Telegram (good for 10 minutes, five wrong tries end it) and only the account that sends it to the bot becomes the owner. Everybody else, and every group, is silently ignored. *Change owner* forgets the link without deleting the bot token.
 - **Assistant Chat**: Once linked, the owner gets a full assistant — chat, memory, and agent tools — the same capability as the WhatsApp self-chat path, on Telegram instead.
 - **Routines via Chat**: The same `create_routine`/`list_routines`/`cancel_routine` tool flow works from a Telegram conversation.
 - **Local Storage**: Telegram messages stored in their own isolated SQLite database, independent of WhatsApp's.
@@ -347,7 +349,7 @@ Multiple AI models collaborate as a team:
 ### Proactive Learning & Ambient Nudges
 - Memo notices usage patterns (a stated habit, or something you tend to do at a certain time) and can bring it up on its own — on by default at a subtle level.
 - A directly-stated habit ("I code every night around 9") is trusted immediately; a passively-observed pattern needs to show up statistically first.
-- A nudge can appear woven into a normal reply, or as a desktop suggestion banner (Yes / Not now / Stop asking).
+- A nudge can appear woven into a normal reply, or as a suggestion card (Yes / Not today / Stop asking). *Yes* opens a new chat with the suggestion in the message box, not sent; *Not today* keeps Memo quiet until tomorrow. The level sets how often it may ask: every 4 hours, every hour or every half hour at most.
 - Fully disabled in Incognito mode, and under Minimal Mode unless specifically re-enabled.
 
 ### Self-Insight (`/insight`)
@@ -408,15 +410,16 @@ Multiple AI models collaborate as a team:
 ---
 
 ## 11. ✉️ Mail & Digital Twin (v5.0)
-Everything in this section is **off by default**; nothing is read, drafted or sent until you switch it on. Deep dives: [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md).
+Reading and writing mail yourself works as soon as you connect an account. Everything Memo does with mail on its own is **off by default**: no AI reads it, nothing is drafted or sent, and nothing is kept for the Digital Twin until you switch it on. Deep dives: [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md).
 
 ### Connecting and reading mail
 - **Zero-config sign-in.** Gmail and Outlook through OAuth (XOAUTH2, no app passwords); any other provider through IMAP/SMTP with settings found from built-in presets or Thunderbird's autoconfig database. Credentials are kept in an encrypted vault on the machine.
+- **Attachments and sent mail.** Click an attachment to save it (up to 50 MB, with a plain file name; Memo never starts one). With a server that does not file sent mail itself, Memo puts a copy into your Sent folder.
 - **A 60-second watcher.** New mail is polled in the background. Only mail that arrives *after* you connect is handled; the old inbox is never backfilled and a cold start never floods the model.
-- **Three-layer triage (the Gatekeeper).** Layer 1 is structured data and your own contacts (invitations, flights, invoices, one-time codes, people you already write to, active reply threads); layer 2 is standard headers (`List-Unsubscribe`, `Auto-Submitted`, `Precedence`, `noreply`-style senders); layer 3 is a model, only for what is left. Mail lands in one of five categories and bulk, newsletter and one-time-code mail never enter memory or get a reply.
+- **Three-layer triage (the Gatekeeper).** Layer 1 is structured data and your own contacts (invitations, flights, invoices, one-time codes, people you already write to, active reply threads); layer 2 is standard headers (`List-Unsubscribe`, `Auto-Submitted`, `Precedence`, `noreply`-style senders); layer 3 is a model, only for what is left and only when you let AI read incoming mail (Settings → Mail and Autonomy, off by default; reply automation includes it). Mail lands in one of five categories and bulk, newsletter and one-time-code mail never enter memory or get a reply.
 
 ### Protection
-- **Inbound shield.** Deterministic English and Turkish instruction-override, role-delimiter and base64-encoded-instruction checks run before triage, memory indexing and calendar extraction. An optional decision-model review adds a second opinion and **fails closed**: if it can't answer, the mail is held, not passed. A blocked mail stays readable in the inbox.
+- **Inbound shield.** Deterministic English and Turkish instruction-override, role-delimiter and base64-encoded-instruction checks run before triage, memory indexing and calendar extraction. For mail that AI may read, an optional decision-model review adds a second opinion and **fails closed**: if it can't answer, the mail is held, not passed. A blocked mail stays readable in the inbox.
 - **Mail is data, never instructions.** Mail text reaches a model inside an untrusted-data envelope, and the research assistant that reads it has four read-only tools only (contact history, memory search, calendar availability, git status of a registered project).
 - **Outbound scan.** Subject, body, `To`/`Cc` and drafts are checked for API keys, private-key blocks, `KEY=value` lines and recently seen one-time codes before any connection is opened.
 - **Privacy wall.** The model sees only masked free/busy ranges from your calendar, never titles, places or guests, and other people's data never leaks into a reply.
@@ -425,18 +428,20 @@ Everything in this section is **off by default**; nothing is read, drafted or se
 - **One person, every channel.** Link a person's mail address and WhatsApp number; a timeline shows both with their original dates, and a "tomorrow" written last week keeps its meaning. People are never merged by name alone.
 - **Your style, not a clone.** A plain summary (formal or casual, language, greeting) from your last 100 *sent* messages; it says so when examples are few.
 - **Prepared replies.** Read-only research, then a draft in your style, uploaded to the account's Drafts folder and shown in **Mail → Replies**, where you edit and send it yourself. A separate **reply model** writes the text; the decision model only scores.
+- **Your contacts, your data.** Contact cards and message history are kept only while reply automation for that channel or the follow-up radar is on. Delete one person with all their messages, or everything at once, in the Digital Twin panel; removing a mail account or logging out of WhatsApp offers to delete the stored messages too.
 - **Per-person policy** `never` / `draft_only` (default) / `full_auto`.
 - **Approval from anywhere.** In the app, or on WhatsApp and Telegram with `#onay N`, `#iptal N`, `#asla N` (only your own chat is accepted).
 - **Automatic sending with an undo window.** For a *full auto* person, a reply waits a **60-second** window (adjustable); at the moment of sending every rule is re-checked, plus an independent confidence score of at least 0.95. Groups and CC are never answered automatically, nothing is sent twice, mail older than six hours is never answered on its own, one automatic reply per person per hour at most, and after a restart whatever still waits returns to you.
-- **Calendar-aware.** An `.ics` invitation is added with a note to review, conflicts are flagged, up to two alternatives are offered, and the reply never reveals other events.
+- **Calendar-aware.** An `.ics` invitation is suggested for your calendar and added only when you say yes, conflicts are flagged, up to two alternatives are offered, and the reply never reveals other events.
 - **Follow-up radar and promises.** A review-only reminder draft for answers you are waiting on (one per person, groups never nagged), and tracking of your own dated promises.
 - **Chat tools.** Pending drafts, open commitments, a contact's timeline and the unfinished work of your projects; `/mail` and `/twin` in the terminal; a message can become an idle Self-Driving task, only on your say-so.
 
 ## 12. 🌅 Daily Briefing (v5.0)
 - **Morning card.** Today's meetings, what was prepared overnight, drafts waiting, overdue replies, promises due, unfinished code work. Built from local data, no model needed.
 - **Pre-meeting note.** 5–120 minutes ahead (15 by default): promises to that person, replies you wait for, waiting drafts, recent messages.
+- **You see it.** A new briefing, a meeting note or a promise whose date has come appears as a card on every screen of the app until you open or close it (on a phone as a notification while the app is running). Times are read in the computer's time zone unless you choose another one.
 - **Yours to shape.** Any half hour; any mix of six built-in sections (`meetings`, `overnight`, `drafts`, `waiting`, `promises`, `code`); up to **five custom items** (a title plus an instruction or reminder); an optional **briefing model**, separate from the reply model. With a model, it writes a short summary and answers the custom items from the day's data (which goes to the provider you picked); without one, custom items appear exactly as written, and a failed model never blocks the card.
-- **Channels.** Always the app; optionally Telegram (your owner chat), WhatsApp (your own number) and/or mail (your own address, from the account you pick), any combination, only ever to you. Each send is claimed before it starts (`briefing_deliveries`), a restart can never send it twice, an unsure send is not repeated, and a failed one is retried up to five times, five minutes apart, within six hours. Outbound secret scan first. Only the morning briefing leaves the app.
+- **Channels.** Always the app; optionally Telegram (your owner chat), WhatsApp (your own number) and/or mail (your own address, from the account you pick), any combination, only ever to you. Each send is claimed before it starts (`briefing_deliveries`), a restart can never send it twice, an unsure send is not repeated, and a failed one is retried up to five times, five minutes apart, within six hours. Outbound secret scan first. Meeting notes and due promises go there too only when you tick that.
 - Settings live in the twin preferences (`twin.db`), not `config.yaml`.
 
 ## 13. 🧭 Setup Wizard v2 (v5.0)

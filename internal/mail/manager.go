@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"memo/internal/logx"
 )
 
 // Manager manages connected email accounts, encrypted storage, OAuth2 flows, and IMAP/SMTP operations.
@@ -283,6 +285,16 @@ func (m *Manager) FetchInbox(ctx context.Context, accountID string, limit int) (
 
 // FetchMessage fetches the full body, attachments, and structured metadata of a single message.
 func (m *Manager) FetchMessage(ctx context.Context, accountID string, seqNum uint32) (*MessageDetail, error) {
+	return m.fetchOne(ctx, accountID, func(c *IMAPClient) (*MessageDetail, error) { return c.FetchMessageDetail(seqNum) })
+}
+
+// FetchMessageByUID is FetchMessage for the number that stays with a message
+// when others are deleted. It returns ErrMessageGone when that one was.
+func (m *Manager) FetchMessageByUID(ctx context.Context, accountID string, uid uint32) (*MessageDetail, error) {
+	return m.fetchOne(ctx, accountID, func(c *IMAPClient) (*MessageDetail, error) { return c.FetchMessageByUID(uid) })
+}
+
+func (m *Manager) fetchOne(ctx context.Context, accountID string, fetch func(*IMAPClient) (*MessageDetail, error)) (*MessageDetail, error) {
 	_, client, err := m.connectAuthenticatedIMAP(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -292,7 +304,7 @@ func (m *Manager) FetchMessage(ctx context.Context, accountID string, seqNum uin
 	if _, err := client.SelectMailbox("INBOX"); err != nil {
 		return nil, err
 	}
-	return client.FetchMessageDetail(seqNum)
+	return fetch(client)
 }
 
 // FetchAttachment fetches a specific attachment from a message by sequence number and filename or part ID.
@@ -301,13 +313,34 @@ func (m *Manager) FetchAttachment(ctx context.Context, accountID string, seqNum 
 	if err != nil {
 		return nil, err
 	}
-	for _, att := range detail.Attachments {
-		if att.PartID == partOrName || strings.EqualFold(att.Filename, partOrName) {
-			cp := att
-			return &cp, nil
-		}
+	if att := findAttachment(detail, partOrName); att != nil {
+		return att, nil
 	}
 	return nil, fmt.Errorf("attachment %q not found on message #%d", partOrName, seqNum)
+}
+
+// FetchAttachmentByUID is FetchAttachment for a message UID.
+func (m *Manager) FetchAttachmentByUID(ctx context.Context, accountID string, uid uint32, partOrName string) (*AttachmentInfo, error) {
+	detail, err := m.FetchMessageByUID(ctx, accountID, uid)
+	if err != nil {
+		return nil, err
+	}
+	if att := findAttachment(detail, partOrName); att != nil {
+		return att, nil
+	}
+	return nil, fmt.Errorf("attachment %q not found", partOrName)
+}
+
+// The part id comes first: two attachments can carry the same name.
+func findAttachment(detail *MessageDetail, partOrName string) *AttachmentInfo {
+	for _, byPart := range []bool{true, false} {
+		for _, att := range detail.Attachments {
+			if (byPart && att.PartID == partOrName) || (!byPart && strings.EqualFold(att.Filename, partOrName)) {
+				return &att
+			}
+		}
+	}
+	return nil
 }
 
 // Search searches messages inside INBOX.
@@ -341,7 +374,40 @@ func (m *Manager) Send(ctx context.Context, req SendRequest) error {
 			return err
 		}
 	}
-	return SendEmail(acct, token, req)
+	raw, err := SendEmail(ctx, acct, token, req)
+	if err != nil {
+		return err
+	}
+	if acct.Server.IMAPHost != "" && !keepsSentMail(acct) {
+		// The mail is out. A missing copy is a pity, not a failed send.
+		if err := m.saveSentCopy(context.WithoutCancel(ctx), req.AccountID, raw); err != nil {
+			logx.Printf("mail: sent, but no copy in the Sent folder: %v", err)
+		}
+	}
+	return nil
+}
+
+// keepsSentMail reports whether the provider files what goes out by itself.
+func keepsSentMail(acct *Account) bool {
+	if acct.Provider == ProviderGoogle || acct.Provider == ProviderMicrosoft {
+		return true
+	}
+	host := strings.ToLower(acct.Server.SMTPHost)
+	for _, suffix := range []string{"gmail.com", "googlemail.com", "office365.com", "outlook.com"} {
+		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) saveSentCopy(ctx context.Context, accountID string, raw []byte) error {
+	_, client, err := m.connectAuthenticatedIMAP(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	return client.AppendSent(raw)
 }
 
 // SaveDraft saves a draft message directly into the remote IMAP Drafts folder.

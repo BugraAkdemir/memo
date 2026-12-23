@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
 import '../core/l10n.dart';
 import 'briefing_content_editor.dart';
+import 'timezone_picker.dart';
 
 /// Morning briefing and pre-meeting note: two opt-in switches with their own
-/// time choices, and the newest briefing cards. Cards are built locally with no
-/// model call; headings arrive as codes and are translated here.
+/// time choices, and the newest briefing cards. Cards are built locally, with a
+/// model only when one is chosen; headings arrive as codes and are translated
+/// here.
 class BriefingPanel extends StatelessWidget {
   static const _leads = [5, 10, 15, 30, 60];
 
   final Map<String, dynamic> settings;
   final String timezone;
+
+  /// How far [timezone] is ahead of UTC, null when unknown. When this device
+  /// shows another time, its own zone is offered with one tap.
+  final int? timezoneOffset;
+  final ValueChanged<String>? onTimezone;
   final List<Map<String, dynamic>> briefings;
   final bool busy;
   final ValueChanged<Map<String, dynamic>> onSettings;
@@ -23,6 +30,8 @@ class BriefingPanel extends StatelessWidget {
     super.key,
     required this.settings,
     this.timezone = '',
+    this.timezoneOffset,
+    this.onTimezone,
     required this.briefings,
     required this.busy,
     required this.onSettings,
@@ -57,6 +66,9 @@ class BriefingPanel extends StatelessWidget {
     final colors = theme.colorScheme;
     final times = briefingTimeOptions(_time);
     final leads = {..._leads, _lead}.toList()..sort();
+    final offer = onTimezone == null || timezoneOffset == null
+        ? null
+        : timezoneToOffer(timezone, timezoneOffset);
     return Material(
       color: colors.surfaceContainerHighest.withValues(alpha: .4),
       shape: RoundedRectangleBorder(
@@ -113,6 +125,13 @@ class BriefingPanel extends StatelessWidget {
                   style: theme.textTheme.bodySmall,
                 ),
               ),
+            if (offer != null)
+              TextButton.icon(
+                key: const ValueKey('briefing-use-my-zone'),
+                onPressed: busy ? null : () => onTimezone!(offer),
+                icon: const Icon(Icons.schedule, size: 16),
+                label: Text(L10n.t('briefing_use_my_zone', {'zone': offer})),
+              ),
             if (morningExtras != null) ...[
               const SizedBox(height: 12),
               morningExtras!,
@@ -159,13 +178,6 @@ class BriefingPanel extends StatelessWidget {
   Widget _card(BuildContext context, Map<String, dynamic> b) {
     final theme = Theme.of(context);
     final unread = b['read'] != true;
-    final title = b['kind'] == 'meeting'
-        ? L10n.t('briefing_meeting_title', {'title': '${b['title'] ?? ''}'})
-        : L10n.t('briefing_morning_title', {'date': '${b['title'] ?? ''}'});
-    final sections = (b['sections'] as List? ?? const [])
-        .whereType<Map>()
-        .map((s) => Map<String, dynamic>.from(s))
-        .toList();
     return ExpansionTile(
       key: PageStorageKey('briefing-${b['key']}'),
       tilePadding: EdgeInsets.zero,
@@ -177,12 +189,38 @@ class BriefingPanel extends StatelessWidget {
         color: unread ? theme.colorScheme.primary : null,
       ),
       title: Text(
-        title,
+        briefingCardTitle(b),
         style: unread ? theme.textTheme.titleSmall : theme.textTheme.bodyMedium,
       ),
       onExpansionChanged: (open) {
         if (open && unread) onRead('${b['key']}');
       },
+      children: [BriefingCardBody(briefing: b)],
+    );
+  }
+}
+
+/// "Morning briefing · date" or "Meeting note · title".
+String briefingCardTitle(Map<String, dynamic> b) => b['kind'] == 'meeting'
+    ? L10n.t('briefing_meeting_title', {'title': '${b['title'] ?? ''}'})
+    : L10n.t('briefing_morning_title', {'date': '${b['title'] ?? ''}'});
+
+/// What a briefing or a meeting note says, without its title.
+class BriefingCardBody extends StatelessWidget {
+  final Map<String, dynamic> briefing;
+  const BriefingCardBody({super.key, required this.briefing});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final b = briefing;
+    final sections = (b['sections'] is List ? b['sections'] as List : const [])
+        .whereType<Map>()
+        .map((s) => Map<String, dynamic>.from(s))
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         if ('${b['summary'] ?? ''}'.isNotEmpty) ...[
           Text('${b['summary']}'),
@@ -202,7 +240,7 @@ class BriefingPanel extends StatelessWidget {
                   .map((e) => '${L10n.t('auto_state_${e.key}')}: ${e.value}')
                   .join(' · '),
             ),
-          for (final item in (s['items'] as List? ?? const []))
+          for (final item in (s['items'] is List ? s['items'] as List : const []))
             Padding(
               padding: const EdgeInsets.only(bottom: 2),
               child: Text('$item'),

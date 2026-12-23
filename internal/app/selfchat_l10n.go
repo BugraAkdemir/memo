@@ -42,6 +42,12 @@ var scTr = map[string]string{
 	"sc_img_download_fail":  "⚠️ Gönderdiğin görseli alamadım: %s",
 	"sc_img_send_fail":      "⚠️ Görsel hazırdı ama gönderilemedi: %s",
 	"sc_img_read_fail":      "⚠️ Üretilen görsel okunamadı: %s",
+
+	"sc_paused":        "⏸️ Duraklatıldı. Memo artık kendiliğinden bir şey yapmaz: öneri, rutin, brifing, otomatik yanıt ve bildirim yok. Bana yazarsan cevap veririm. Devam için: /resume",
+	"sc_resumed":       "▶️ Devam ediyor. Duraklatmadan önce kendiliğinden gidecek olan yanıtlar artık onayını bekliyor.",
+	"sc_pause_err":     "⚠️ Ayar kaydedilemedi, hiçbir şey değişmedi.",
+	"sc_status_paused": "⏸️ Kendiliğinden yaptıkları duraklatıldı (/resume)",
+	"sc_menu_pause":    "Kendiliğinden yaptıklarını durdur",
 }
 
 var scEn = map[string]string{
@@ -70,4 +76,10 @@ var scEn = map[string]string{
 	"sc_img_download_fail":  "⚠️ I couldn't fetch the picture you sent: %s",
 	"sc_img_send_fail":      "⚠️ The picture was ready but could not be sent: %s",
 	"sc_img_read_fail":      "⚠️ The generated picture could not be read: %s",
+
+	"sc_paused":        "⏸️ Paused. Memo does nothing by itself now: no suggestions, routines, briefings, automatic replies or notifications. If you write to me, I answer. To go on: /resume",
+	"sc_resumed":       "▶️ Going on. Replies that were about to be sent by themselves before the pause wait for your approval now.",
+	"sc_pause_err":     "⚠️ The setting could not be saved, nothing changed.",
+	"sc_status_paused": "⏸️ What Memo does by itself is paused (/resume)",
+	"sc_menu_pause":    "Stop what Memo does by itself",
 }

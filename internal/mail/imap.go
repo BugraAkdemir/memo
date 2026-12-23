@@ -5,8 +5,10 @@ package mail
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -15,6 +17,7 @@ import (
 	"net"
 	"net/mail"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -228,9 +231,14 @@ type rawFetchedMessage struct {
 }
 
 func (c *IMAPClient) fetchRange(seqSet string) ([]rawFetchedMessage, error) {
+	return c.fetch("FETCH", seqSet)
+}
+
+// fetch runs command ("FETCH", or "UID FETCH" when set holds UIDs).
+func (c *IMAPClient) fetch(command, set string) ([]rawFetchedMessage, error) {
 	_ = c.conn.SetDeadline(time.Now().Add(30 * time.Second))
 	tag := c.nextTag()
-	if _, err := fmt.Fprintf(c.conn, "%s FETCH %s (UID FLAGS BODY.PEEK[])\r\n", tag, seqSet); err != nil {
+	if _, err := fmt.Fprintf(c.conn, "%s %s %s (UID FLAGS BODY.PEEK[])\r\n", tag, command, set); err != nil {
 		return nil, err
 	}
 
@@ -374,12 +382,33 @@ func (c *IMAPClient) FetchMessageDetail(seqNum uint32) (*MessageDetail, error) {
 	if len(rawList) == 0 {
 		return nil, fmt.Errorf("message #%d not found", seqNum)
 	}
-	r := rawList[0]
+	return detailFromRaw(rawList[0]), nil
+}
+
+// ErrMessageGone means that the mailbox no longer holds the message.
+var ErrMessageGone = errors.New("the message is no longer in the mailbox")
+
+// FetchMessageByUID fetches one message by the number that stays with it. A
+// sequence number points at another mail as soon as an earlier one is deleted.
+func (c *IMAPClient) FetchMessageByUID(uid uint32) (*MessageDetail, error) {
+	rawList, err := c.fetch("UID FETCH", strconv.FormatUint(uint64(uid), 10))
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rawList {
+		if r.uid == uid { // other lines can be news about other messages
+			return detailFromRaw(r), nil
+		}
+	}
+	return nil, ErrMessageGone
+}
+
+func detailFromRaw(r rawFetchedMessage) *MessageDetail {
 	d := ParseRawMIME(r.raw)
 	d.SeqNum = r.seqNum
 	d.UID = r.uid
 	d.Flags = r.flags
-	return &d, nil
+	return &d
 }
 
 // SearchMessages searches the selected mailbox for messages matching query.
@@ -450,13 +479,25 @@ var listMailboxRegex = regexp.MustCompile(`^\*\s+LIST\s+\(([^)]*)\)\s+(?:"[^"]*"
 
 // FindDraftsMailbox discovers the server's Drafts folder using RFC 6154 \Drafts attribute.
 func (c *IMAPClient) FindDraftsMailbox() string {
+	return c.findMailbox(`\drafts`, "Drafts", "taslaklar")
+}
+
+// FindSentMailbox discovers the folder for sent mail the same way.
+func (c *IMAPClient) FindSentMailbox() string {
+	return c.findMailbox(`\sent`, "Sent", "sent items", "sent messages", "sent mail", "gönderilenler", "g&apy-nderilenler")
+}
+
+// findMailbox returns the folder with the special-use attribute attr, else one
+// that has a usual name (lower case, except the first), else that first name.
+func (c *IMAPClient) findMailbox(attr, fallback string, names ...string) string {
+	names = append([]string{strings.ToLower(fallback)}, names...)
 	_ = c.conn.SetDeadline(time.Now().Add(15 * time.Second))
 	tag := c.nextTag()
 	if _, err := fmt.Fprintf(c.conn, "%s LIST \"\" \"*\"\r\n", tag); err != nil {
-		return "Drafts"
+		return fallback
 	}
 
-	found := ""
+	special, usual := "", ""
 	for {
 		line, err := c.readLine()
 		if err != nil {
@@ -468,71 +509,100 @@ func (c *IMAPClient) FindDraftsMailbox() string {
 		if m := listMailboxRegex.FindStringSubmatch(line); len(m) == 3 {
 			attrs := strings.ToLower(m[1])
 			name := strings.Trim(strings.TrimSpace(m[2]), `"`)
-			if strings.Contains(attrs, `\drafts`) {
-				found = name
-			} else if found == "" && (strings.EqualFold(name, "Drafts") ||
-				strings.HasSuffix(strings.ToLower(name), "/drafts") ||
-				strings.HasSuffix(strings.ToLower(name), "/taslaklar")) {
-				found = name
+			if slices.Contains(strings.Fields(attrs), attr) {
+				special = name
+			}
+			// "INBOX.Sent" and "[Gmail]/Taslaklar" are the same names one level down.
+			lower := strings.ToLower(name)
+			if i := strings.LastIndexAny(lower, "/."); i >= 0 {
+				lower = lower[i+1:]
+			}
+			if usual == "" && slices.Contains(names, lower) {
+				usual = name
 			}
 		}
 	}
-	if found == "" {
-		return "Drafts"
-	}
-	return found
+	return cmp.Or(special, usual, fallback)
 }
 
 // AppendDraft saves a MIME message to the account's Drafts folder using IMAP APPEND.
 func (c *IMAPClient) AppendDraft(from string, req SendRequest) (string, error) {
 	draftBox := c.FindDraftsMailbox()
-	_ = c.conn.SetDeadline(time.Now().Add(20 * time.Second))
-
-	encodedSubject := mime.QEncoding.Encode("utf-8", req.Subject)
-	var msg strings.Builder
-	msg.WriteString(fmt.Sprintf("From: %s\r\n", from))
-	if len(req.To) > 0 {
-		msg.WriteString(fmt.Sprintf("To: %s\r\n", strings.Join(req.To, ", ")))
-	}
-	if len(req.Cc) > 0 {
-		msg.WriteString(fmt.Sprintf("Cc: %s\r\n", strings.Join(req.Cc, ", ")))
-	}
-	msg.WriteString(fmt.Sprintf("Subject: %s\r\n", encodedSubject))
-	msg.WriteString(fmt.Sprintf("Date: %s\r\n", time.Now().Format(time.RFC1123Z)))
-	msg.WriteString("MIME-Version: 1.0\r\n")
-	msg.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
-	if req.InReplyTo != "" {
-		msg.WriteString(fmt.Sprintf("In-Reply-To: %s\r\n", req.InReplyTo))
-		msg.WriteString(fmt.Sprintf("References: %s\r\n", req.InReplyTo))
-	}
-	msg.WriteString("\r\n")
-	msg.WriteString(req.Body)
-	msg.WriteString("\r\n")
-	payload := []byte(msg.String())
-
-	tag := c.nextTag()
-	escapedBox := strings.ReplaceAll(draftBox, `"`, `\"`)
-	if _, err := fmt.Fprintf(c.conn, "%s APPEND \"%s\" (\\Draft \\Seen) {%d}\r\n", tag, escapedBox, len(payload)); err != nil {
+	raw := composeMIME(from, draftHeaders(req.To), draftHeaders(req.Cc), "", req)
+	if err := c.appendMessage(draftBox, `\Draft \Seen`, raw); err != nil {
 		return "", err
+	}
+	return draftBox, nil
+}
+
+// AppendSent puts a copy of a sent message into the Sent folder, unless the
+// server has done that itself.
+func (c *IMAPClient) AppendSent(raw []byte) error {
+	box := c.FindSentMailbox()
+	if _, err := c.SelectMailbox(box); err == nil && c.hasMessage(messageIDOf(raw)) {
+		return nil
+	}
+	return c.appendMessage(box, `\Seen`, raw)
+}
+
+func messageIDOf(raw []byte) string {
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		return ""
+	}
+	return msg.Header.Get("Message-ID")
+}
+
+// hasMessage reports whether the selected mailbox holds the message with this id.
+func (c *IMAPClient) hasMessage(id string) bool {
+	if id == "" || strings.ContainsAny(id, "\"\\\r\n") {
+		return false
+	}
+	_ = c.conn.SetDeadline(time.Now().Add(15 * time.Second))
+	tag := c.nextTag()
+	if _, err := fmt.Fprintf(c.conn, "%s SEARCH HEADER Message-ID \"%s\"\r\n", tag, id); err != nil {
+		return false
+	}
+	found := false
+	for {
+		line, err := c.readLine()
+		if err != nil {
+			return false
+		}
+		if rest, ok := strings.CutPrefix(line, "* SEARCH"); ok && strings.TrimSpace(rest) != "" {
+			found = true
+		}
+		if strings.HasPrefix(line, tag+" ") {
+			return found
+		}
+	}
+}
+
+func (c *IMAPClient) appendMessage(mailbox, flags string, payload []byte) error {
+	_ = c.conn.SetDeadline(time.Now().Add(20 * time.Second))
+	tag := c.nextTag()
+	escapedBox := strings.ReplaceAll(mailbox, `"`, `\"`)
+	if _, err := fmt.Fprintf(c.conn, "%s APPEND \"%s\" (%s) {%d}\r\n", tag, escapedBox, flags, len(payload)); err != nil {
+		return err
 	}
 
 	for {
 		line, err := c.readLine()
 		if err != nil {
-			return "", err
+			return err
 		}
 		if strings.HasPrefix(line, "+") {
 			if _, err := c.conn.Write(append(payload, '\r', '\n')); err != nil {
-				return "", err
+				return err
 			}
 			continue
 		}
 		if strings.HasPrefix(line, tag+" ") {
 			rest := strings.TrimPrefix(line, tag+" ")
 			if strings.HasPrefix(rest, "OK") {
-				return draftBox, nil
+				return nil
 			}
-			return "", fmt.Errorf("APPEND (%s) failed: %s", draftBox, rest)
+			return fmt.Errorf("APPEND (%s) failed: %s", mailbox, rest)
 		}
 	}
 }

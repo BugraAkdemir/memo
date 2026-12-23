@@ -38,7 +38,7 @@ func TestMailScorerWaitsLongerThanTheChatPathDecision(t *testing.T) {
 	if err = mgr.Set(provider.ProviderConfig{Name: "scorer", Type: provider.ProviderCustom, BaseURL: server.URL, Model: "score-only", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{twinStore: s, providerCfgMgr: mgr, cfg: &config.AppConfig{Learning: config.LearningConfig{DecisionEnabled: true, DecisionProvider: "scorer", DecisionModel: "score-only"}}}
+	a := &App{twinStore: s, providerCfgMgr: mgr, cfg: &config.AppConfig{Mail: config.MailConfig{ReadIncoming: true}, Learning: config.LearningConfig{DecisionEnabled: true, DecisionProvider: "scorer", DecisionModel: "score-only"}}}
 
 	v := a.inspectIncomingMail(context.Background(), mail.Account{}, &mail.MessageDetail{TextBody: "Merhaba, takvimde yarın boş bir saat var mı?"})
 	if v.Blocked {

@@ -323,6 +323,15 @@ func TestBuildSystemPrompt_OmitsUnreachableChannels(t *testing.T) {
 	}
 }
 
+// Memo takes a cancelled plan off the calendar; the model used to be told to deny
+// that while it happened.
+func TestBuildSystemPrompt_TellsTheTruthAboutCancelledPlans(t *testing.T) {
+	prompt := New("Alice", "Memo", "casual", "", false).BuildSystemPrompt(nil, false, false, false, false, false)
+	if strings.Contains(prompt, "cannot delete, edit or cancel") || !strings.Contains(prompt, "brought back there with Undo") {
+		t.Error("prompt must describe what really happens to a cancelled plan")
+	}
+}
+
 // TestBuildSystemPrompt_MentionsOnlyTheReachableChannel confirms only the
 // live channel is named, not both, when just one bridge is connected.
 func TestBuildSystemPrompt_MentionsOnlyTheReachableChannel(t *testing.T) {

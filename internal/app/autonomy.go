@@ -42,11 +42,14 @@ func (a *App) autonomyEngine(store *twin.Store, selection twin.ReplyModel) auton
 			a.emitEvent("autonomy:action_pending", string(raw))
 		}}
 	if a.calendarStore != nil {
-		engine.Calendar = a.calendarStore
+		engine.Calendar = suggestionCalendar{a}
 	}
 	return engine
 }
 func (a *App) handleAutonomyIncoming(ctx context.Context, in autonomy.IncomingEvent) error {
+	if a.EverythingPaused() {
+		return nil
+	}
 	a.twinMu.RLock()
 	defer a.twinMu.RUnlock()
 	if a.twinStore == nil {
@@ -99,6 +102,9 @@ func (a *App) autonomyMail(ctx context.Context, account mail.Account, d *mail.Me
 	for _, v := range d.Structured.CalendarInvites {
 		if strings.EqualFold(v.Method, "CANCEL") || strings.EqualFold(v.Method, "REPLY") {
 			in.NoReply = true
+			if strings.EqualFold(v.Method, "CANCEL") {
+				a.askAboutCancelledInvitation(v.Summary, v.StartTime, d.From)
+			}
 			continue
 		}
 		end := v.EndTime
@@ -202,19 +208,6 @@ func (a *App) autonomyVoiceEnabled(ctx context.Context) bool {
 	return err == nil && p.Autonomy.Voice
 }
 
-func (a *App) autonomyWhatsAppEnabled(ctx context.Context, m whatsapp.Message) bool {
-	if m.FromMe {
-		return false
-	}
-	a.twinMu.RLock()
-	defer a.twinMu.RUnlock()
-	if a.twinStore == nil {
-		return false
-	}
-	p, err := a.twinStore.Preferences(ctx)
-	return err == nil && p.Autonomy.Enabled && p.Autonomy.WhatsApp
-}
-
 // Draft generation has its own budget; the five-second classifier deadline is
 // too short for a complete reply. The selected API is used without fallback.
 func (a *App) callAutonomyReplyModel(ctx context.Context, selection twin.ReplyModel, system, user string) (string, error) {
@@ -259,17 +252,27 @@ func (a *App) autonomyReplyProvider(selection twin.ReplyModel) (provider.Provide
 	return selected, nil
 }
 
-func (a *App) callMailScorer(ctx context.Context, system, user string) (string, error) {
+// checkMailScorer says why no model can judge background mail, or nil.
+func (a *App) checkMailScorer() error {
 	cfg := a.decisionSettings()
 	if !cfg.DecisionEnabled {
-		return "", fmt.Errorf("decision model disabled")
+		return fmt.Errorf("decision model disabled")
 	}
 	selected, err := a.decisionProviderConfig(cfg.DecisionProvider, cfg.DecisionModel)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if provider.IsOptInOnly(selected.Type) {
-		return "", fmt.Errorf("web chats cannot score background mail")
+		return fmt.Errorf("web chats cannot score background mail")
+	}
+	return nil
+}
+
+func (a *App) mailScorerReady() bool { return a.checkMailScorer() == nil }
+
+func (a *App) callMailScorer(ctx context.Context, system, user string) (string, error) {
+	if err := a.checkMailScorer(); err != nil {
+		return "", err
 	}
 	return a.callDecisionModelWithin(ctx, mailScorerTimeout, system, user, 16)
 }

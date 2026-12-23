@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"memo/internal/autonomy"
+	"memo/internal/calendar"
 	"memo/internal/config"
 	"memo/internal/mail"
 	"memo/internal/twin"
@@ -50,6 +51,7 @@ type mailRig struct {
 	mu        sync.Mutex
 	inbox     []rigMessage
 	drafts    []string
+	sentCopy  []string // what Memo itself put into the Sent folder
 	smtpBody  []string
 	smtpConns atomic.Int32
 	imapPort  int
@@ -160,7 +162,7 @@ func (r *mailRig) serveIMAP(conn net.Conn) {
 			}
 			fmt.Fprintf(conn, "%s OK FETCH done\r\n", tag)
 		case "LIST":
-			fmt.Fprintf(conn, "* LIST (\\HasNoChildren \\Drafts) \"/\" \"[Gmail]/Drafts\"\r\n%s OK LIST done\r\n", tag)
+			fmt.Fprintf(conn, "* LIST (\\HasNoChildren \\Drafts) \"/\" \"[Gmail]/Drafts\"\r\n* LIST (\\Sent) \"/\" \"Sent Items\"\r\n%s OK LIST done\r\n", tag)
 		case "APPEND":
 			n := 0
 			if m := rigLiteral.FindStringSubmatch(line); len(m) == 2 {
@@ -172,7 +174,11 @@ func (r *mailRig) serveIMAP(conn net.Conn) {
 				return
 			}
 			r.mu.Lock()
-			r.drafts = append(r.drafts, string(buf))
+			if strings.Contains(line, "Sent Items") {
+				r.sentCopy = append(r.sentCopy, string(buf))
+			} else {
+				r.drafts = append(r.drafts, string(buf))
+			}
 			r.mu.Unlock()
 			fmt.Fprintf(conn, "%s OK APPEND done\r\n", tag)
 		case "LOGOUT":
@@ -409,6 +415,26 @@ func waitActions(t *testing.T, h *Harness, want int, ok func(twin.Action) bool) 
 	}
 }
 
+// acceptCalendarSuggestion says yes to the suggested event and reports whether
+// it was marked as overlapping something else.
+func acceptCalendarSuggestion(t *testing.T, h *Harness, title string) (conflict bool) {
+	t.Helper()
+	var list []calendar.Notice
+	decodeInto(t, h.getJSON("/api/calendar/notices"), &list)
+	for _, n := range list {
+		if n.Kind == calendar.NoticeSuggestAdd && n.Events[0].Title == title {
+			r := h.postJSON("/api/v1/calendar/notices/"+n.ID, map[string]string{"action": "accept"})
+			r.Body.Close()
+			if r.StatusCode != 200 {
+				t.Fatalf("accept %q: status %d", title, r.StatusCode)
+			}
+			return n.Conflict
+		}
+	}
+	t.Fatalf("no suggestion for %q in %+v", title, list)
+	return false
+}
+
 func gitIn(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
@@ -605,8 +631,8 @@ func TestMailAutonomyInjectionIsBlockedInboundAndSecretsOutbound(t *testing.T) {
 	}
 }
 
-// 4) A .ics invite on a busy slot: calendar entry marked as conflict, Drafts
-// reply with alternatives and without the private title, sent once on approval.
+// 4) A .ics invite on a busy slot: suggested for the calendar and marked as a
+// conflict, but only on it once the owner accepts; Drafts reply with alternatives and without the private title, sent once on approval.
 func TestMailAutonomyCalendarInviteConflictDraftAndApprovedSend(t *testing.T) {
 	loc, err := time.LoadLocation("Europe/Istanbul")
 	if err != nil {
@@ -634,16 +660,25 @@ func TestMailAutonomyCalendarInviteConflictDraftAndApprovedSend(t *testing.T) {
 	if !a.Conflict || len(a.Alternatives) == 0 || len(a.CalendarIDs) != 1 || a.Mode != "awaiting_approval" || !a.DraftSaved {
 		t.Fatalf("conflict must produce a reviewed draft with alternatives: %+v", a)
 	}
-	var events []struct{ Title, Description string }
-	decodeInto(t, h.getJSON("/api/calendar/events?from="+start.Add(-24*time.Hour).UTC().Format(time.RFC3339)+"&to="+start.Add(24*time.Hour).UTC().Format(time.RFC3339)), &events)
-	found := false
-	for _, e := range events {
-		if e.Title == "Proje toplantisi" {
-			found = strings.Contains(e.Description, "Conflict")
+	onCalendar := func() bool {
+		t.Helper()
+		var events []struct{ Title string }
+		decodeInto(t, h.getJSON("/api/calendar/events?from="+start.Add(-24*time.Hour).UTC().Format(time.RFC3339)+"&to="+start.Add(24*time.Hour).UTC().Format(time.RFC3339)), &events)
+		for _, e := range events {
+			if e.Title == "Proje toplantisi" {
+				return true
+			}
 		}
+		return false
 	}
-	if !found {
-		t.Fatalf("invite missing from calendar or not flagged as conflicting: %+v", events)
+	if onCalendar() {
+		t.Fatal("somebody else's invitation changed the calendar without a yes")
+	}
+	if !acceptCalendarSuggestion(t, h, "Proje toplantisi") {
+		t.Fatal("the suggestion must say that the time is taken")
+	}
+	if !onCalendar() {
+		t.Fatal("the accepted invitation is missing from the calendar")
 	}
 	_, drafts, _ := rig.snapshot()
 	if len(drafts) != 1 || strings.Contains(drafts[0]+a.Body, "Dişçi") || leaked.Load() || calls.score.Load() != 0 {

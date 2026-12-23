@@ -102,7 +102,8 @@ func TestPlainChatUpcomingCalendarContext(t *testing.T) {
 	}
 }
 
-func TestMailCalendarCounterTracksCommittedStructuredAndTextEvents(t *testing.T) {
+// A mail only suggests; the counter follows what the person put on the calendar.
+func TestMailCalendarCounterTracksAcceptedStructuredAndTextEvents(t *testing.T) {
 	cs, err := calendar.NewStore(filepath.Join(t.TempDir(), "calendar"))
 	if err != nil {
 		t.Fatal(err)
@@ -110,15 +111,30 @@ func TestMailCalendarCounterTracksCommittedStructuredAndTextEvents(t *testing.T)
 	defer cs.Close()
 	watcher := mail.NewWatcher(nil, nil, mail.WatcherConfig{})
 	now := time.Now()
-	a := &App{cfg: &config.AppConfig{}, lifecycleCtx: context.Background(), calendarStore: cs, mailWatcher: watcher}
+	a := &App{cfg: &config.AppConfig{Mail: config.MailConfig{ReadIncoming: true}}, lifecycleCtx: context.Background(), calendarStore: cs, mailWatcher: watcher}
 	a.extractMailStructuredToCalendar(context.Background(), &mail.MessageDetail{Structured: mail.StructuredExtraction{CalendarInvites: []mail.CalendarInvite{{Summary: "ICS meeting", StartTime: now.Add(time.Hour)}}}})
-	if watcher.Stats().CalendarExtracted != 1 {
+	accept := func() {
+		t.Helper()
+		list, err := a.CalendarNotices()
+		if err != nil || len(list) != 1 {
+			t.Fatalf("one suggestion expected: %+v %v", list, err)
+		}
+		if err := a.AnswerCalendarNotice(list[0].ID, "accept", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if watcher.Stats().CalendarExtracted != 0 || cs.HasEvents(context.Background()) {
+		t.Fatal("a mail changed the calendar before the person said yes")
+	}
+	accept()
+	if watcher.Stats().CalendarExtracted != 1 || !cs.HasEvents(context.Background()) {
 		t.Fatal("structured event not counted")
 	}
 	a.intentExtractor = intent.NewExtractor(func(context.Context, string, string) (string, error) {
 		return fmt.Sprintf(`{"has_intent":true,"is_calendar_event":true,"summary":"Text meeting","event_title":"Text meeting","event_time_iso":%q,"time_explicit":true}`, now.Add(2*time.Hour).Format(time.RFC3339)), nil
 	})
 	a.extractMailStructuredToCalendar(context.Background(), &mail.MessageDetail{Subject: "14:00 meeting", TextBody: "Tomorrow at 14:00", Timestamp: now})
+	accept()
 	if watcher.Stats().CalendarExtracted != 2 {
 		t.Fatal("plain-text mail event not counted")
 	}
@@ -129,7 +145,7 @@ func TestMailCalendarCounterTracksCommittedStructuredAndTextEvents(t *testing.T)
 	cs.Close()
 	a.extractMailStructuredToCalendar(context.Background(), &mail.MessageDetail{Structured: mail.StructuredExtraction{CalendarInvites: []mail.CalendarInvite{{Summary: "Failed", StartTime: now.Add(time.Hour)}}}})
 	if watcher.Stats().CalendarExtracted != 2 {
-		t.Fatal("failed insert must not increment counter")
+		t.Fatal("a failed suggestion must not increment the counter")
 	}
 }
 

@@ -170,20 +170,37 @@ func TestApprovalOwnerCommandScopeAmbiguityAndNeverRule(t *testing.T) {
 		t.Fatal(contacts)
 	}
 }
-func TestApprovalBareCommandCannotChooseBetweenDrafts(t *testing.T) {
+func TestApprovalBareCommandAnswersOnlyTheLastQuestion(t *testing.T) {
 	ctx := context.Background()
 	s, a, _ := approvalFixture(t)
-	b := ApprovalBridge{Store: s}
+	asked, clear := "", false
+	b := ApprovalBridge{Store: s, Asked: func(context.Context, string) (string, bool) { return asked, clear }}
 	s.ClaimNotification(ctx, a.ID, "pending", "telegram:owner")
-	a.ID = "second"
-	if err := s.SaveAction(ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	s.ClaimNotification(ctx, a.ID, "pending", "telegram:owner")
-	for _, text := range []string{"evet", "gönder", "iptal", "bir daha bu kişiye otomatik dönme"} {
-		if r, err := b.Control(ctx, "telegram:owner", text); err != nil || r != "choose" {
-			t.Fatal(text, r, err)
+	bare := []string{"evet", "gönder", "iptal", "bir daha bu kişiye otomatik dönme"}
+	for want, set := range map[string]func(){
+		"":       func() { asked, clear = "", false },   // Memo said something else since
+		"choose": func() { asked, clear = a.ID, false }, // two questions in a row
+	} {
+		set()
+		for _, text := range bare {
+			if r, err := b.Control(ctx, "telegram:owner", text); err != nil || r != want {
+				t.Fatalf("%q = %q %v, want %q", text, r, err, want)
+			}
 		}
+	}
+	if v, _ := s.Action(ctx, a.ID); v.State != "pending" {
+		t.Fatal(v.State)
+	}
+	asked, clear = a.ID, true
+	if r, err := b.Control(ctx, "telegram:owner", "iptal"); err != nil || r != "cancel" {
+		t.Fatal(r, err)
+	}
+	if v, _ := s.Action(ctx, a.ID); v.State != "cancelled" {
+		t.Fatal(v.State)
+	}
+	// Decided already: a second "yes" is conversation again.
+	if r, err := b.Control(ctx, "telegram:owner", "evet"); err != nil || r != "" {
+		t.Fatal(r, err)
 	}
 }
 func TestApprovalParserDoesNotAuthorizeConversation(t *testing.T) {

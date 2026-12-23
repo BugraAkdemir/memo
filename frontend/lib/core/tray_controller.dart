@@ -17,6 +17,7 @@ import '../providers/chat_provider.dart'
     show apiClientProvider, currentClientIdProvider;
 import '../providers/mascot_provider.dart';
 import '../providers/models_provider.dart';
+import '../providers/pause_provider.dart';
 import '../providers/settings_provider.dart';
 import 'l10n.dart';
 
@@ -162,6 +163,12 @@ class _TrayControllerState extends ConsumerState<TrayController>
                 ? L10n.t('tray_mascot_hide')
                 : L10n.t('tray_mascot_show'),
             onClick: (_) => ref.read(mascotWindowProvider.notifier).toggle(),
+          ),
+          MenuItem(
+            label: L10n.t(ref.read(everythingPausedProvider) ? 'tray_resume' : 'tray_pause'),
+            onClick: (_) => ref
+                .read(everythingPausedProvider.notifier)
+                .change(!ref.read(everythingPausedProvider)),
           ),
           MenuItem.separator(),
           MenuItem(label: L10n.t('tray_quit'), onClick: (_) => _quit()),
@@ -353,6 +360,7 @@ class _TrayControllerState extends ConsumerState<TrayController>
       // polling modelStatusProvider already does for the in-app engine
       // strip (see engine_strip.dart) — no separate polling loop needed.
       ref.listen(modelStatusProvider, (_, _) => _rebuildMenu());
+      ref.listen(everythingPausedProvider, (_, _) => _rebuildMenu());
       // Keeps the tray menu's "Show/Hide Desktop Mascot" label correct
       // whether it was opened/closed from here, from Settings, or by the
       // mascot's own hover close button (mascot_provider.dart's

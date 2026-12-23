@@ -41,7 +41,7 @@ func reviewApp(t *testing.T, answers ...string) (*App, *atomic.Int32) {
 	if err = mgr.Set(provider.ProviderConfig{Name: "scorer", Type: provider.ProviderCustom, BaseURL: server.URL, Model: "score-only", Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	a := &App{twinStore: s, providerCfgMgr: mgr, cfg: &config.AppConfig{Learning: config.LearningConfig{DecisionEnabled: true, DecisionProvider: "scorer", DecisionModel: "score-only"}}}
+	a := &App{twinStore: s, providerCfgMgr: mgr, cfg: &config.AppConfig{Mail: config.MailConfig{ReadIncoming: true}, Learning: config.LearningConfig{DecisionEnabled: true, DecisionProvider: "scorer", DecisionModel: "score-only"}}}
 	return a, &calls
 }
 

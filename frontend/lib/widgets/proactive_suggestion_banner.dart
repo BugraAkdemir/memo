@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../providers/chat_provider.dart';
@@ -12,7 +13,10 @@ import '../providers/learning_provider.dart';
 /// of which tab is active — mounted once in AppShell's overlay Stack, same as
 /// VersionBanner.
 class ProactiveSuggestionBanner extends ConsumerStatefulWidget {
-  const ProactiveSuggestionBanner({super.key});
+  const ProactiveSuggestionBanner({super.key, this.onOpenChat});
+
+  /// Brings the chat to the front after a "yes".
+  final VoidCallback? onOpenChat;
 
   @override
   ConsumerState<ProactiveSuggestionBanner> createState() => _ProactiveSuggestionBannerState();
@@ -24,16 +28,37 @@ class _ProactiveSuggestionBannerState extends ConsumerState<ProactiveSuggestionB
   // for the same suggestion.
   String? _responding;
 
-  Future<void> _respond(String id, String response) async {
-    if (_responding == id) return;
+  /// A "yes" opens a new chat with the suggestion in the composer. Nothing is
+  /// sent: the person says how to go on.
+  Future<void> _accept(String id, String message) async {
+    if (!await _respond(id, 'evet')) return;
+    try {
+      final chatId = await ref.read(chatListProvider.notifier).createNew();
+      if (!mounted) return;
+      await ref.read(activeChatIdProvider.notifier).switchTo(chatId);
+      if (!mounted) return;
+      widget.onOpenChat?.call();
+      ref.read(composerDraftProvider.notifier).state =
+          L10n.t('proactive_suggestion_draft', {'text': message});
+    } catch (e) {
+      if (!mounted) return;
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('proactive_suggestion_failed', {'e': FriendlyError.describeGeneric(e)});
+    }
+  }
+
+  Future<bool> _respond(String id, String response) async {
+    if (_responding == id) return false;
     setState(() => _responding = id);
     try {
       final api = ref.read(apiClientProvider);
       await api.respondToSuggestion(id, response);
+      return mounted;
     } catch (_) {
       // Best-effort — the next poll tick will reconcile either way (the
       // suggestion either cleared server-side or is still pending and the
       // user can retry).
+      return false;
     } finally {
       // Guarded together: using ref after the widget (and its element) is
       // disposed throws, and there is nothing left to refresh for anyway.
@@ -117,7 +142,7 @@ class _ProactiveSuggestionBannerState extends ConsumerState<ProactiveSuggestionB
                         ),
                       ),
                       FilledButton(
-                        onPressed: busy ? null : () => _respond(suggestion.id, 'evet'),
+                        onPressed: busy ? null : () => _accept(suggestion.id, suggestion.message),
                         style: FilledButton.styleFrom(
                           backgroundColor: MemoTheme.accent,
                           visualDensity: VisualDensity.compact,

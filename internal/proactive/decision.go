@@ -61,6 +61,20 @@ func ParseLevel(s string) Level {
 	}
 }
 
+// spacing is how many cooldowns lie between two suggestions at least. With the
+// default of 30 minutes: every four hours, every hour, every half hour. The
+// settings tell the person the same numbers.
+func (l Level) spacing() int {
+	switch l {
+	case LevelSubtle:
+		return 8
+	case LevelAssertive:
+		return 1
+	default:
+		return 2
+	}
+}
+
 // Decision is the Chief's structured output.
 type Decision struct {
 	Action    Action `json:"decision"`

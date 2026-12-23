@@ -145,6 +145,25 @@ func (s *PendingStore) Respond(id, response string) (*PendingSuggestion, error) 
 	return p, nil
 }
 
+// SnoozeToday keeps the engine quiet until the day of now is over, also after a
+// restart.
+func (s *PendingStore) SnoozeToday(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	return fileutil.AtomicWrite(s.path+".snooze", []byte(now.Format("2006-01-02")), 0o644)
+}
+
+// Snoozed reports whether the person said "not today" on the day of now.
+func (s *PendingStore) Snoozed(now time.Time) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	day, err := os.ReadFile(s.path + ".snooze")
+	return err == nil && string(day) == now.Format("2006-01-02")
+}
+
 // Clear removes any pending suggestion.
 func (s *PendingStore) Clear() error {
 	s.mu.Lock()

@@ -14,10 +14,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -96,6 +98,8 @@ type Client struct {
 	started      bool
 	reconnecting bool
 	lastError    string
+	lastCode     string
+	sent         map[int64]int // messages sent per chat, see SentTo
 	offset       int64
 	stopCh       chan struct{}
 	stopOnce     sync.Once
@@ -146,6 +150,14 @@ func (c *Client) LastError() string {
 	return c.lastError
 }
 
+// LastErrorCode returns the last poll error as one of the Code constants, for a
+// client that has to say it in the person's own language, or "" if none.
+func (c *Client) LastErrorCode() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lastCode
+}
+
 // IsReconnecting reports whether the poll loop is currently backing off
 // after an error.
 func (c *Client) IsReconnecting() bool {
@@ -168,13 +180,14 @@ func (c *Client) GetMe(ctx context.Context) (*BotInfo, error) {
 	var resp struct {
 		OK          bool    `json:"ok"`
 		Result      BotInfo `json:"result"`
+		ErrorCode   int     `json:"error_code"`
 		Description string  `json:"description"`
 	}
 	if err := c.call(ctx, "getMe", nil, &resp); err != nil {
 		return nil, err
 	}
 	if !resp.OK {
-		return nil, fmt.Errorf("telegram: %s", resp.Description)
+		return nil, &APIError{Method: "getMe", Code: resp.ErrorCode, Description: resp.Description}
 	}
 	return &resp.Result, nil
 }
@@ -199,7 +212,10 @@ func (c *Client) Start(ctx context.Context) error {
 	c.mu.Unlock()
 
 	if _, err := c.GetMe(ctx); err != nil {
-		return fmt.Errorf("invalid bot token: %w", err)
+		if ErrorCode(err) == CodeInvalidToken {
+			return fmt.Errorf("invalid bot token: %w", err)
+		}
+		return err
 	}
 
 	c.mu.Lock()
@@ -210,6 +226,7 @@ func (c *Client) Start(ctx context.Context) error {
 	c.stopCh = make(chan struct{})
 	c.stopOnce = sync.Once{}
 	c.lastError = ""
+	c.lastCode = ""
 	c.reconnecting = false
 	c.started = true
 	c.mu.Unlock()
@@ -247,6 +264,18 @@ func (c *Client) pollLoop() {
 	stopCh := c.stopCh
 	c.mu.Unlock()
 
+	// A poll waits up to 30 seconds for news. Stop has to end it, or a paused bot
+	// would still take (and answer) the next message.
+	pollCtx, stopPolling := context.WithCancel(context.Background())
+	defer stopPolling()
+	go func() {
+		select {
+		case <-stopCh:
+			stopPolling()
+		case <-pollCtx.Done():
+		}
+	}()
+
 	backoff := time.Second
 	const maxBackoff = 30 * time.Second
 	for {
@@ -256,7 +285,7 @@ func (c *Client) pollLoop() {
 		default:
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		ctx, cancel := context.WithTimeout(pollCtx, 35*time.Second)
 		updates, err := c.getUpdates(ctx)
 		cancel()
 
@@ -268,6 +297,7 @@ func (c *Client) pollLoop() {
 			}
 			c.mu.Lock()
 			c.lastError = err.Error()
+			c.lastCode = ErrorCode(err)
 			c.reconnecting = true
 			c.mu.Unlock()
 			select {
@@ -288,6 +318,8 @@ func (c *Client) pollLoop() {
 		backoff = time.Second
 		c.mu.Lock()
 		c.reconnecting = false
+		c.lastError = ""
+		c.lastCode = ""
 		c.mu.Unlock()
 
 		for _, u := range updates {
@@ -329,6 +361,24 @@ func (c *Client) pollLoop() {
 	}
 }
 
+// SentTo counts what this client has sent to a chat so far. Two equal answers
+// mean that nothing was sent in between, so what was sent then is still the last
+// thing the person read there.
+func (c *Client) SentTo(chatID int64) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sent[chatID]
+}
+
+func (c *Client) countSent(chatID int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sent == nil {
+		c.sent = map[int64]int{}
+	}
+	c.sent[chatID]++
+}
+
 // SendMessage sends text to chatID. Telegram caps a single message at 4096
 // UTF-16 code units; a longer reply is split into multiple sends (on rune
 // boundaries — Turkish/Unicode-safe) rather than silently truncated or
@@ -339,6 +389,7 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string) err
 	if len(runes) == 0 {
 		return nil
 	}
+	c.countSent(chatID)
 	for len(runes) > 0 {
 		n := len(runes)
 		if n > maxRunes {
@@ -372,6 +423,7 @@ func (c *Client) SendMessage(ctx context.Context, chatID int64, text string) err
 // file bytes, as opposed to a file_id/URL reference), so it can't reuse
 // call's plain JSON POST.
 func (c *Client) SendDocument(ctx context.Context, chatID int64, filePath, filename string) error {
+	c.countSent(chatID)
 	f, err := os.Open(filePath)
 	if err != nil {
 		return fmt.Errorf("telegram: open file: %w", err)
@@ -396,19 +448,19 @@ func (c *Client) SendDocument(ctx context.Context, chatID int64, filePath, filen
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL()+c.token+"/sendDocument", &body)
 	if err != nil {
-		return err
+		return c.transportError("sendDocument", err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return c.transportError("sendDocument", err)
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return c.transportError("sendDocument", err)
 	}
 	var out struct {
 		OK          bool   `json:"ok"`
@@ -446,11 +498,11 @@ func (c *Client) DownloadFile(ctx context.Context, fileID string) ([]byte, error
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.fileURL()+c.token+"/"+resp.Result.FilePath, nil)
 	if err != nil {
-		return nil, err
+		return nil, c.transportError("file download", err)
 	}
 	r, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, c.transportError("file download", err)
 	}
 	defer r.Body.Close()
 	if r.StatusCode != http.StatusOK {
@@ -458,7 +510,7 @@ func (c *Client) DownloadFile(ctx context.Context, fileID string) ([]byte, error
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, MaxDownloadBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, c.transportError("file download", err)
 	}
 	if len(data) > MaxDownloadBytes {
 		return nil, fmt.Errorf("telegram: file is over the %d byte limit", MaxDownloadBytes)
@@ -480,6 +532,7 @@ func (c *Client) SendDocumentBytes(ctx context.Context, chatID int64, data []byt
 }
 
 func (c *Client) sendUpload(ctx context.Context, method, field string, chatID int64, data []byte, filename, caption string) error {
+	c.countSent(chatID)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {
@@ -506,17 +559,17 @@ func (c *Client) sendUpload(ctx context.Context, method, field string, chatID in
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL()+c.token+"/"+method, &body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	var out struct {
 		OK          bool   `json:"ok"`
@@ -591,13 +644,14 @@ func (c *Client) getUpdates(ctx context.Context) ([]tgUpdate, error) {
 	var resp struct {
 		OK          bool       `json:"ok"`
 		Result      []tgUpdate `json:"result"`
+		ErrorCode   int        `json:"error_code"`
 		Description string     `json:"description"`
 	}
 	if err := c.call(ctx, "getUpdates", params, &resp); err != nil {
 		return nil, err
 	}
 	if !resp.OK {
-		return nil, fmt.Errorf("telegram getUpdates: %s", resp.Description)
+		return nil, &APIError{Method: "getUpdates", Code: resp.ErrorCode, Description: resp.Description}
 	}
 	return resp.Result, nil
 }
@@ -613,24 +667,76 @@ func (c *Client) call(ctx context.Context, method string, params map[string]any,
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiURL()+c.token+"/"+method, body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return err
+		return c.transportError(method, err)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("telegram: decode %s response: %w", method, err)
 	}
 	return nil
+}
+
+// Why the bot cannot be reached, as reported by ErrorCode.
+const (
+	CodeOffline      = "offline"       // Telegram could not be reached
+	CodeInvalidToken = "invalid_token" // Telegram does not know this token
+	CodeConflict     = "conflict"      // another program polls with the same token
+	CodeOther        = "error"
+)
+
+// APIError is a refusal Telegram itself answered with.
+type APIError struct {
+	Method      string
+	Code        int
+	Description string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("telegram %s: %s", e.Method, e.Description)
+}
+
+// ErrorCode sorts an error of this package into one of the Code constants.
+func ErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var api *APIError
+	if !errors.As(err, &api) {
+		return CodeOffline
+	}
+	switch {
+	case api.Code == http.StatusUnauthorized || api.Code == http.StatusNotFound || api.Description == "Unauthorized":
+		return CodeInvalidToken
+	case api.Code == http.StatusConflict:
+		return CodeConflict
+	}
+	return CodeOther
+}
+
+// transportError keeps the bot token out of an error. The Bot API carries the
+// token in the URL path and *url.Error prints the whole URL, so an unwrapped
+// error put the token (which is all it takes to control the bot) into Settings,
+// the log and the chat.
+func (c *Client) transportError(method string, err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	if msg := err.Error(); c.token != "" && strings.Contains(msg, c.token) {
+		return fmt.Errorf("telegram %s: %s", method, strings.ReplaceAll(msg, c.token, "<token>"))
+	}
+	return fmt.Errorf("telegram %s: %w", method, err)
 }
 
 type tgUpdate struct {

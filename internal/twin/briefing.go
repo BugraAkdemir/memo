@@ -26,6 +26,8 @@ type BriefingSettings struct {
 	// Channels are the places, besides the app itself, the morning briefing is
 	// sent to: always the owner's own account on each.
 	Channels []string `json:"channels"`
+	// NotesToChannels also sends meeting notes and due promises there.
+	NotesToChannels bool `json:"notes_to_channels"`
 	// MailAccount is the connected mail account the briefing is mailed from, and
 	// to (the account's own address). Empty means the first connected account.
 	MailAccount string `json:"mail_account"`

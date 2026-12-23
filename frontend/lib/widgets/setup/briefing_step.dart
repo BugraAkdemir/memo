@@ -8,6 +8,7 @@ import '../../providers/mail_provider.dart';
 import '../../providers/telegram_provider.dart';
 import '../../providers/whatsapp_provider.dart';
 import '../briefing_content_editor.dart';
+import '../timezone_picker.dart';
 import 'mail_model_step.dart';
 import 'setup_widgets.dart';
 
@@ -34,6 +35,7 @@ class SetupBriefingStep extends ConsumerStatefulWidget {
 
 class _SetupBriefingStepState extends ConsumerState<SetupBriefingStep> {
   Map<String, dynamic>? _prefs;
+  int? _zoneOffset;
   bool _saving = false;
   String? _error;
 
@@ -46,7 +48,12 @@ class _SetupBriefingStepState extends ConsumerState<SetupBriefingStep> {
   Future<void> _load() async {
     try {
       final state = await ref.read(apiClientProvider).getTwinState();
-      if (mounted) setState(() => _prefs = Map.of(state.preferences));
+      if (mounted) {
+        setState(() {
+          _prefs = Map.of(state.preferences);
+          _zoneOffset = state.timezoneOffset;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = L10n.t('twin_failed'));
     }
@@ -132,9 +139,13 @@ class _SetupBriefingStepState extends ConsumerState<SetupBriefingStep> {
           const SizedBox(height: 12),
           setupTimezoneCard(
             color: c,
-            current: '${_prefs?['timezone'] ?? 'UTC'}',
+            preferences: _prefs,
+            offsetMinutes: _zoneOffset,
             enabled: ready,
-            onChanged: (zone) => _save({'timezone': zone}),
+            onChanged: (zone) {
+              _zoneOffset = null; // the new zone's own offset is not known here
+              _save(timezonePreferences(zone));
+            },
           ),
           const SizedBox(height: 12),
           SetupCard(

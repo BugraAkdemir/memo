@@ -91,7 +91,7 @@ func (a *App) buildProactiveNudgeBlock(now time.Time) string {
 	}
 	// One outstanding suggestion (banner or ambient) at a time, exactly like
 	// the background engine's own tick — see Engine.tickAt's doc comment.
-	if a.proactivePending.HasPending() {
+	if a.proactivePending.HasPending() || a.proactivePending.Snoozed(now) {
 		a.clearNudgedPattern()
 		return ""
 	}

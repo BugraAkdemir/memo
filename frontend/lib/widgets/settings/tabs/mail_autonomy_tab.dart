@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/l10n.dart';
 import '../../mail_reply_model_picker.dart';
 import '../../twin_dialog.dart';
+import '../message_reading_card.dart';
 
 /// The reply writer is selected independently of the scalar decision model.
 /// The selector itself is shared with the setup wizard.
@@ -32,6 +33,8 @@ class MailAutonomyTab extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 24),
+        const MessageReadingCard.mail(),
       ],
     );
   }

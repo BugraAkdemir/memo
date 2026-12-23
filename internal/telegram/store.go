@@ -28,7 +28,7 @@ type State struct {
 	Enabled     bool   `json:"enabled"`
 	BotToken    string `json:"-"` // plaintext in memory only, never marshaled directly
 	BotUsername string `json:"bot_username"`
-	OwnerChatID int64  `json:"owner_chat_id"` // 0 = not yet linked
+	OwnerChatID int64  `json:"owner_chat_id"` // 0 = not yet linked; negative = a group, see Linked
 	OwnerName   string `json:"owner_name"`
 	// AutoApprovePermissions, when true, skips the agent's tool-call
 	// permission prompt entirely for the Telegram bot (AllowOnce on every
@@ -38,8 +38,10 @@ type State struct {
 	AutoApprovePermissions bool `json:"auto_approve_permissions"`
 }
 
-// Linked reports whether a chat has been locked in as the owner.
-func (s State) Linked() bool { return s.OwnerChatID != 0 }
+// Linked reports whether one person's chat has been locked in as the owner. An
+// earlier version let a group become the owner (its id is negative), which made
+// everybody in it the owner; such a bot has to be paired again.
+func (s State) Linked() bool { return s.OwnerChatID > 0 }
 
 // Store persists State to a single JSON file with the bot token encrypted
 // at rest — same AES-256-GCM + machine-key pattern as
@@ -119,8 +121,8 @@ func (s *Store) Set(state State) {
 	s.save()
 }
 
-// SetOwner locks in chatID/name as the owner and persists it — called once,
-// the first time an incoming message arrives with no owner linked yet.
+// SetOwner locks in chatID/name as the owner and persists it: once a message
+// with the pairing code arrived, or 0 and "" to forget the owner.
 func (s *Store) SetOwner(chatID int64, name string) {
 	s.mu.Lock()
 	s.state.OwnerChatID = chatID

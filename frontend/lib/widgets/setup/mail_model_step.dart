@@ -5,6 +5,7 @@ import '../../core/l10n.dart';
 import '../../core/theme.dart';
 import '../../providers/chat_provider.dart';
 import '../mail_reply_model_picker.dart';
+import '../timezone_picker.dart';
 import 'setup_widgets.dart';
 
 /// Required once a mail account is connected: pick the model that writes reply
@@ -27,41 +28,9 @@ class SetupMailModelStep extends ConsumerStatefulWidget {
   ConsumerState<SetupMailModelStep> createState() => _SetupMailModelStepState();
 }
 
-/// Common zones to pick from, and the zone to suggest for a given UTC offset in
-/// minutes (the device only exposes an offset, not an IANA name).
-const setupTimezones = [
-  'UTC',
-  'Europe/London',
-  'Europe/Berlin',
-  'Europe/Athens',
-  'Europe/Istanbul',
-  'Asia/Dubai',
-  'Asia/Kolkata',
-  'Asia/Tokyo',
-  'America/New_York',
-  'America/Chicago',
-  'America/Los_Angeles',
-];
-
-const _zoneByOffsetMinutes = {
-  0: 'UTC',
-  60: 'Europe/Berlin',
-  120: 'Europe/Athens',
-  180: 'Europe/Istanbul',
-  240: 'Asia/Dubai',
-  330: 'Asia/Kolkata',
-  540: 'Asia/Tokyo',
-  -300: 'America/New_York',
-  -360: 'America/Chicago',
-  -480: 'America/Los_Angeles',
-};
-
-/// The zone that matches this device's current UTC offset, if we know one.
-String? suggestedTimezone([Duration? offset]) =>
-    _zoneByOffsetMinutes[(offset ?? DateTime.now().timeZoneOffset).inMinutes];
-
 class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
   Map<String, dynamic>? _prefs;
+  int? _zoneOffset;
   bool _savingDrafts = false;
   String? _error;
 
@@ -74,7 +43,12 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
   Future<void> _loadPrefs() async {
     try {
       final state = await ref.read(apiClientProvider).getTwinState();
-      if (mounted) setState(() => _prefs = Map.of(state.preferences));
+      if (mounted) {
+        setState(() {
+          _prefs = Map.of(state.preferences);
+          _zoneOffset = state.timezoneOffset;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = L10n.t('twin_failed'));
     }
@@ -103,7 +77,9 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
   Future<void> _setTimezone(String zone) async {
     final prefs = _prefs;
     if (prefs == null) return;
-    await _savePrefs({...prefs, 'timezone': zone});
+    // The new zone's own offset is not known here.
+    _zoneOffset = null;
+    await _savePrefs({...prefs, ...timezonePreferences(zone)});
   }
 
   Future<void> _savePrefs(Map<String, dynamic> next) async {
@@ -191,7 +167,8 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
         const SizedBox(height: 12),
         setupTimezoneCard(
           color: c,
-          current: '${_prefs?['timezone'] ?? 'UTC'}',
+          preferences: _prefs,
+          offsetMinutes: _zoneOffset,
           enabled: _prefs != null && !_savingDrafts,
           onChanged: _setTimezone,
         ),
@@ -206,17 +183,15 @@ class _SetupMailModelStepState extends ConsumerState<SetupMailModelStep> {
 }
 
 /// The time zone card shared by the reply-model step and the briefing step:
-/// both read times in the owner's zone, and the device only exposes an offset,
-/// so a zone is suggested from it.
+/// both read times in the owner's zone.
 Widget setupTimezoneCard({
   required ThemeColors color,
-  required String current,
+  required Map<String, dynamic>? preferences,
+  required int? offsetMinutes,
   required bool enabled,
   required ValueChanged<String> onChanged,
 }) {
   final c = color;
-  final zones = {...setupTimezones, current}.toList();
-  final suggestion = suggestedTimezone();
   return SetupCard(
     color: c,
     child: Column(
@@ -232,28 +207,12 @@ Widget setupTimezoneCard({
           style: TextStyle(color: c.textDim, fontSize: 12, height: 1.5),
         ),
         const SizedBox(height: 10),
-        DropdownButtonFormField<String>(
-          key: ValueKey('setup_timezone_$current'),
-          initialValue: current,
-          isExpanded: true,
-          items: [
-            for (final z in zones) DropdownMenuItem(value: z, child: Text(z)),
-          ],
-          onChanged: !enabled
-              ? null
-              : (v) {
-                  if (v != null && v != current) onChanged(v);
-                },
+        TimezonePicker(
+          preferences: preferences ?? const {},
+          offsetMinutes: offsetMinutes,
+          enabled: enabled,
+          onChanged: onChanged,
         ),
-        if (suggestion != null && suggestion != current) ...[
-          const SizedBox(height: 8),
-          TextButton.icon(
-            key: const Key('setup_timezone_suggest'),
-            onPressed: !enabled ? null : () => onChanged(suggestion),
-            icon: const Icon(Icons.schedule, size: 16),
-            label: Text(L10n.t('setup_timezone_suggest', {'zone': suggestion})),
-          ),
-        ],
       ],
     ),
   );

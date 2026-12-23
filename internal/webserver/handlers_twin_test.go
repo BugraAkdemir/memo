@@ -44,6 +44,7 @@ func TestTwinHTTPMethodsLimitsAndCodes(t *testing.T) {
 		{"POST", "/api/twin/contact", strings.Repeat("x", 32769), 400, nil},
 		{"POST", "/api/twin/run_command", "{}", 404, nil},
 		{"POST", "/api/twin/contact", "{}", 409, twin.ErrAliasConflict},
+		{"POST", "/api/twin/delete_contact", "{}", 409, twin.ErrContactBusy},
 	} {
 		f.err = tc.err
 		w := httptest.NewRecorder()
@@ -58,7 +59,7 @@ func TestTwinHTTPRequiresAdminForReadsAndWrites(t *testing.T) {
 	s := New(stub)
 	for _, op := range twinOperations {
 		req := httptest.NewRequest("POST", "/api/twin/"+op, strings.NewReader(`{}`))
-		if op == "state" || op == "activity" {
+		if op == "state" || op == "activity" || op == "reminders" {
 			req.Method = "GET"
 		}
 		req.Header.Set("X-Memo-Token", "user-session")
@@ -111,7 +112,7 @@ func TestEveryTwinOperationIsServedAndTheListHasTheStepSevenOnes(t *testing.T) {
 		f := &fakeTwinBridge{}
 		s := New(f)
 		method, body := "POST", `{}`
-		if op == "state" || op == "activity" {
+		if op == "state" || op == "activity" || op == "reminders" {
 			method, body = "GET", ""
 		}
 		w := httptest.NewRecorder()

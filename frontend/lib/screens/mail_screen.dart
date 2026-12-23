@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../utils/autonomy_reasons.dart';
+import '../utils/mail_attachments.dart';
 import '../core/theme.dart';
 import '../models/mail.dart';
+import '../widgets/delete_messages_dialog.dart';
 import '../widgets/mail_connect_dialogs.dart';
 import '../widgets/mail_security_dialog.dart';
 import '../widgets/twin_dialog.dart';
@@ -314,6 +317,32 @@ class _MailScreenState extends ConsumerState<MailScreen>
   bool _syncing = false;
   String? _lastLoadedAccountId;
 
+  // Every request opens its own connection to the mail server, so answers come
+  // back in any order. Only the one to the last question counts: a late answer
+  // used to replace the open mail, and a reply went to the wrong person.
+  int _listRequest = 0;
+  int _detailRequest = 0;
+
+  void _closeMessage() {
+    _detailRequest++;
+    _selectedSeqNum = null;
+    _selectedDetail = null;
+    _loadingDetail = false;
+    _detailError = null;
+  }
+
+  void _showMessages(List<MailMessageSummary> messages) {
+    _messages = messages;
+    _loadingInbox = false;
+    // The open mail can have another place in the new list.
+    final uid = _selectedDetail?.uid ?? 0;
+    if (uid > 0) {
+      for (final m in messages) {
+        if (m.uid == uid) _selectedSeqNum = m.seqNum;
+      }
+    }
+  }
+
   @override
   void dispose() {
     _approvalChanges?.cancel();
@@ -337,6 +366,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
   }
 
   Future<void> _loadInbox(String accountId) async {
+    final request = ++_listRequest;
     setState(() {
       _loadingInbox = true;
       _inboxError = null;
@@ -346,13 +376,10 @@ class _MailScreenState extends ConsumerState<MailScreen>
       final res = await ref
           .read(apiClientProvider)
           .getMailInbox(accountId, limit: 30);
-      if (!mounted) return;
-      setState(() {
-        _messages = res.messages;
-        _loadingInbox = false;
-      });
+      if (!mounted || request != _listRequest) return;
+      setState(() => _showMessages(res.messages));
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _listRequest) return;
       setState(() {
         _loadingInbox = false;
         _inboxError = FriendlyError.describeGeneric(e);
@@ -366,6 +393,7 @@ class _MailScreenState extends ConsumerState<MailScreen>
       await _loadInbox(accountId);
       return;
     }
+    final request = ++_listRequest;
     setState(() {
       _loadingInbox = true;
       _inboxError = null;
@@ -375,13 +403,10 @@ class _MailScreenState extends ConsumerState<MailScreen>
       final list = await ref
           .read(apiClientProvider)
           .searchMail(accountId, q, limit: 30);
-      if (!mounted) return;
-      setState(() {
-        _messages = list;
-        _loadingInbox = false;
-      });
+      if (!mounted || request != _listRequest) return;
+      setState(() => _showMessages(list));
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _listRequest) return;
       setState(() {
         _loadingInbox = false;
         _inboxError = FriendlyError.describeGeneric(e);
@@ -390,26 +415,87 @@ class _MailScreenState extends ConsumerState<MailScreen>
   }
 
   Future<void> _selectMessage(String accountId, int seqNum) async {
+    final request = ++_detailRequest;
+    final uid = _messages.where((m) => m.seqNum == seqNum).firstOrNull?.uid ?? 0;
     setState(() {
       _selectedSeqNum = seqNum;
+      _selectedDetail = null;
       _loadingDetail = true;
       _detailError = null;
     });
     try {
       final detail = await ref
           .read(apiClientProvider)
-          .getMailMessage(accountId, seqNum);
-      if (!mounted) return;
+          .getMailMessage(accountId, seqNum, uid: uid);
+      if (!mounted || request != _detailRequest) return;
       setState(() {
         _selectedDetail = detail;
         _loadingDetail = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _detailRequest) return;
+      if (_errorCode(e) == 'mail_message_gone') {
+        setState(_closeMessage);
+        _toast(L10n.t('mail_message_gone'), isError: true);
+        await _loadInbox(accountId);
+        return;
+      }
       setState(() {
         _loadingDetail = false;
         _detailError = FriendlyError.describeGeneric(e);
       });
+    }
+  }
+
+  static String? _errorCode(Object e) {
+    if (e is! DioException) return null;
+    final data = e.response?.data;
+    final code = data is Map ? data['error'] : null;
+    return code is String ? code : null;
+  }
+
+  /// Saves an attachment where the person chooses. Types that are only looked at
+  /// can be opened from there; Memo never starts anything a stranger sent.
+  Future<void> _saveAttachment(
+    String accountId,
+    MailMessageDetail detail,
+    MailAttachmentInfo attachment,
+  ) async {
+    if (attachment.size > maxMailAttachmentBytes) {
+      _toast(L10n.t('mail_attachment_too_large'), isError: true);
+      return;
+    }
+    final name = safeAttachmentName(attachment.filename);
+    try {
+      final bytes = await ref.read(apiClientProvider).downloadMailAttachment(
+            accountId,
+            detail.seqNum,
+            attachment.partId.isNotEmpty ? attachment.partId : attachment.filename,
+            uid: detail.uid,
+          );
+      if (!mounted) return;
+      final saved = await ref.read(attachmentSaverProvider)(name, bytes);
+      if (saved == null || !mounted) return; // cancelled
+      final onDisk = saved.scheme == 'file';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            L10n.t('mail_attachment_saved', {'path': onDisk ? saved.toFilePath() : name}),
+          ),
+          behavior: SnackBarBehavior.floating,
+          action: onDisk && canOpenAttachment(saved.path)
+              ? SnackBarAction(
+                  label: L10n.t('mail_attachment_open'),
+                  onPressed: () => unawaited(launchUrl(saved)),
+                )
+              : null,
+        ),
+      );
+    } catch (e) {
+      _toast(
+        L10n.t('mail_attachment_failed', {'err': FriendlyError.describeGeneric(e)}),
+        isError: true,
+      );
     }
   }
 
@@ -476,34 +562,25 @@ class _MailScreenState extends ConsumerState<MailScreen>
   }
 
   Future<void> _confirmRemoveAccount(MailAccount account) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('mail_remove_confirm_title')),
-        content: Text(
-          L10n.t('mail_remove_confirm_body', {'email': account.email}),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(L10n.t('cancel')),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: MemoTheme.red),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(L10n.t('delete')),
-          ),
-        ],
-      ),
+    final deleteMessages = await confirmDisconnect(
+      context,
+      title: L10n.t('mail_remove_confirm_title'),
+      body: L10n.t('mail_remove_confirm_body', {'email': account.email}),
+      checkbox: L10n.t('mail_remove_delete_messages'),
+      action: L10n.t('delete'),
     );
-    if (confirmed != true || !mounted) return;
+    if (deleteMessages == null || !mounted) return;
     try {
-      await ref.read(mailAccountsProvider.notifier).removeAccount(account.id);
+      await ref
+          .read(mailAccountsProvider.notifier)
+          .removeAccount(account.id, deleteMessages: deleteMessages);
+      if (!mounted) return;
       setState(() {
         _lastLoadedAccountId = null;
         _messages = const [];
-        _selectedSeqNum = null;
-        _selectedDetail = null;
+        _listRequest++;
+        _loadingInbox = false;
+        _closeMessage();
       });
     } catch (e) {
       _toast(
@@ -523,8 +600,8 @@ class _MailScreenState extends ConsumerState<MailScreen>
     ref.listen<String?>(activeMailAccountIdProvider, (prev, next) {
       if (next != null && next.isNotEmpty && next != _lastLoadedAccountId) {
         _lastLoadedAccountId = next;
-        _selectedSeqNum = null;
-        _selectedDetail = null;
+        _closeMessage();
+        _messages = const []; // the other account's mails must not be clickable
         _loadInbox(next);
       }
     });
@@ -1173,12 +1250,11 @@ class _MailScreenState extends ConsumerState<MailScreen>
           onReply: () {
             if (_selectedDetail != null) reply(_selectedDetail!);
           },
-          onBack: compact
-              ? () => setState(() {
-                  _selectedSeqNum = null;
-                  _selectedDetail = null;
-                })
-              : null,
+          onAttachment: (attachment) async {
+            final detail = _selectedDetail;
+            if (detail != null) await _saveAttachment(activeAccountId, detail, attachment);
+          },
+          onBack: compact ? () => setState(_closeMessage) : null,
         );
         if (compact) return _selectedSeqNum == null ? list : reader;
         return Row(
@@ -1292,6 +1368,9 @@ class _MailComposeDialogState extends ConsumerState<_MailComposeDialog> {
   final TextEditingController _bodyCtrl = TextEditingController();
   bool _busy = false;
 
+  /// The last attempt may have gone out although no confirmation came back.
+  bool _uncertain = false;
+
   @override
   void initState() {
     super.initState();
@@ -1362,12 +1441,26 @@ class _MailComposeDialogState extends ConsumerState<_MailComposeDialog> {
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
+      final uncertain = _mayHaveBeenSent(e);
+      setState(() {
+        _busy = false;
+        _uncertain = uncertain;
+      });
+      if (uncertain) return; // said in the window, where the next step is
       widget.onToast(
         L10n.t('mail_error_prefix', {'err': describeMailError(e)}),
         isError: true,
       );
     }
+  }
+
+  static bool _mayHaveBeenSent(Object e) {
+    if (e is! DioException) return false;
+    final data = e.response?.data;
+    if (data is Map && data['error'] == 'mail_send_uncertain') return true;
+    // No answer at all, after the request had left.
+    return e.response == null &&
+        (e.type == DioExceptionType.receiveTimeout || e.type == DioExceptionType.unknown);
   }
 
   Future<void> _saveDraft() async {
@@ -1444,6 +1537,13 @@ class _MailComposeDialogState extends ConsumerState<_MailComposeDialog> {
                 maxLines: 8,
                 decoration: InputDecoration(hintText: L10n.t('mail_body_hint')),
               ),
+              if (_uncertain) ...[
+                const SizedBox(height: 10),
+                Text(
+                  L10n.t('mail_send_uncertain'),
+                  style: TextStyle(fontSize: 13, height: 1.4, color: MemoTheme.warningOrange),
+                ),
+              ],
             ],
           ),
         ),
@@ -1461,7 +1561,7 @@ class _MailComposeDialogState extends ConsumerState<_MailComposeDialog> {
         ElevatedButton.icon(
           onPressed: _busy ? null : _send,
           icon: const Icon(Icons.send, size: 16),
-          label: Text(L10n.t('mail_send')),
+          label: Text(L10n.t(_uncertain ? 'mail_send_again' : 'mail_send')),
         ),
       ],
     );

@@ -246,8 +246,8 @@ saat diliminde tetiklenir, her yeniden bağlantıda resenkronize olur.
 
 ## 8. WhatsApp ve Telegram
 
-Ayarlar → WhatsApp/Telegram'dan eşleştir (WhatsApp için QR kod, Telegram
-için bot token). Eşleştikten sonra:
+Ayarlar → WhatsApp/Telegram'dan eşleştir (WhatsApp için QR kod; Telegram
+için bot token, sonra Memo'nun gösterdiği kodu bota gönder). Eşleştikten sonra:
 - **Kendine-sohbet asistanı** — kendine mesaj at, masaüstü sohbetiyle
   aynı, tam bir asistan al.
 - **Üçüncü kişi devralma** — Memo, senin adına başka biriyle bir

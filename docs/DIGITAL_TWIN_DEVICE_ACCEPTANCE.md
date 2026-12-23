@@ -50,7 +50,7 @@ kutuları bu listenin A ve B bölümleri geçince kapanır. Ayrıntılar: `MAIL_
 | C2 | `#iptal 12` yaz | Kayıt iptal olur; mail gitmez. Uygulamada da "iptal" | ☐ |
 | C3 | Yeni bir mail gönder → `#onay 13` | **Tek** mail gider; uygulamada "gönderildi" | ☐ |
 | C4 | Aynı `#onay 13`'ü tekrar yaz | Tekrar gitmez | ☐ |
-| C5 | Yeni mail → sadece `evet` yaz (tek bekleyen varken) | Onaylanır. İki bekleyen varken `evet` **numara ister** | ☐ |
+| C5 | Yeni mail → sadece `evet` yaz (tek bekleyen varken) | Onaylanır. Art arda iki taslak sorulmuşken `evet` **numara ister**; Memo araya başka bir şey yazdıysa `evet` taslağa değil asistana gider | ☐ |
 | C6 | Başka birinin Telegram/WhatsApp'ından `#onay N` yazdır | Reddedilir; sahip dışında kimse onaylayamaz | ☐ |
 | C7 | Test kişisini **tam otomatik** yap, olgusal bir soru gönder (ör. "main branch'i birleşik dallarda mı?") | Bildirimde "60 sn içinde gönderilecek"; `#iptal N` ile durdurabiliyorsun; durdurmazsan tam **bir** mail gider | ☐ |
 

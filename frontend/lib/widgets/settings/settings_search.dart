@@ -28,7 +28,7 @@ class SettingsTopic {
 /// The search index. The tab numbers are those of SettingsDialog; every tab
 /// needs an entry (settings_search_test.dart).
 const settingsTopics = <SettingsTopic>[
-  SettingsTopic(0, 'settings_kw_general_basics', ['language', 'streaming'],
+  SettingsTopic(0, 'settings_kw_general_basics', ['language', 'streaming', 'pause_title'],
       section: GeneralSection.basics),
   SettingsTopic(0, 'settings_kw_general_desktop',
       ['minimize_to_tray_title', 'mascot_toggle_title', 'mascot_skin_title'],
@@ -111,7 +111,8 @@ const settingsTopics = <SettingsTopic>[
   SettingsTopic(20, 'settings_kw_accounts',
       ['accounts_add', 'accounts_change_password', 'accounts_sign_out']),
   SettingsTopic(21, 'settings_kw_dream', []),
-  SettingsTopic(22, 'settings_kw_whatsapp', ['whatsapp_self_chat_assistant_title']),
+  SettingsTopic(22, 'settings_kw_whatsapp',
+      ['whatsapp_self_chat_assistant_title', 'message_reading_whatsapp_title']),
   SettingsTopic(23, 'settings_kw_telegram', []),
   SettingsTopic(24, 'settings_kw_live_mode',
       ['live_mode_engine_label', 'live_mode_voice_label', 'live_mode_barge_in_label']),
@@ -119,7 +120,7 @@ const settingsTopics = <SettingsTopic>[
   SettingsTopic(26, 'settings_kw_code_prompts', []),
   SettingsTopic(27, 'settings_kw_web_chat', []),
   SettingsTopic(28, 'settings_kw_privacy', ['only_here_title', 'privacy_share_usage_title']),
-  SettingsTopic(29, 'settings_kw_mail', ['mail_reply_title']),
+  SettingsTopic(29, 'settings_kw_mail', ['mail_reply_title', 'message_reading_mail_title']),
   SettingsTopic(30, 'settings_kw_appearance', [
     'appearance_design',
     'appearance_palette',

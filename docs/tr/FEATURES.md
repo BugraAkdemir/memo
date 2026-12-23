@@ -160,15 +160,17 @@ Ayarlar › Hafıza, Memo'nun senin hakkında bildikleriyle açılır; en üstte
 - **İzinli Dosya Transferi**: Güvenilir kişiler izinli dizinlerden dosya isteyebilir.
 - **Ajan Araçları**: `SendWhatsApp`, `SearchWhatsApp`, `LatestWhatsAppChats`, `GetWhatsAppMessages`.
 - **Özel Sohbet Modu**: Sadece-WhatsApp etkileşimleri için izole executor ve tool registry.
+- **Duraklatma**: Sen Bağlan'a basana kadar WhatsApp'a hiç bağlanılmaz. *Duraklat* bağlantıyı keser ve yeniden başlatmadan sonra da kapalı tutar; yeniden eşleştirme gerekmez. Ayarlar → Genel'de (ayrıca tepsi menüsünde, Telegram'da ve WhatsApp'ta kendi sohbetinde `/pause` / `/resume` ile) Memo'nun kendiliğinden yaptığı her şey için tek anahtar vardır: öneriler, rutinler, brifingler, otomatik yanıtlar ve Telegram/WhatsApp bildirimleri.
 - **Kendine-Sohbet Asistanı**: Kendi WhatsApp numaranıza (QR girişi için eşleştirilen numara) mesaj atın ve Memo tam bir asistan olarak yanıt versin — sohbet, hafıza ve ajan araçlarının hepsi Memo'yu açmadan telefonunuzun WhatsApp uygulamasından erişilebilir.
 - **Sohbetten Rutinler**: Sade dilde isteyin ("her sabah 8'de bana hava durumunu hatırlat") ve Memo, uygulama içinde de mevcut olan aynı `create_routine`/`list_routines`/`cancel_routine` ajan araçlarını kullanarak konuşmadan doğrudan bir rutin oluşturur, listeler ya da iptal eder.
 - **`/auto-perm`**: O konuşma için tool-çağrısı izin sorularını otomatik-izne çeviren bir kendine-sohbet slash komutu, böylece sohbetten tetiklenen rutin/ajan eylemleri gelmeyecek bir masaüstü tıklamasını bekleyerek takılmaz.
 - **Yerel Depolama**: Tüm WhatsApp mesajları izole bir SQLite veritabanında saklanır.
+- **Başkalarının sana yazdıklarını yapay zekâ okumaz**, sen açmadıkça (Ayarlar → WhatsApp, varsayılan kapalı): açarsan bir model, içinde saat geçen birebir mesajları okur ve planları takvimine önerir. Gruplar hiç okunmaz. Anahtar, hangi modelin okuyacağını söyler.
 - **Modeller, görseller ve okunabilir hatalar (v4.6.0)**: kendine-sohbet, Telegram botuyla aynı `/model` değiştiriciye, fotoğraf anlama ve düzenlemeye, görsel üretmeye (`/image`) ve sade dilde hata mesajlarına sahip — aşağıya bak. Açıklamasız gönderilen görsel eskiden atlanıyordu; artık asistana ulaşır.
 
 ### Telegram Entegrasyonu
 - **Bot Eşleştirme**: Ayarlar → Telegram'da bir Telegram bot token'ı (`@BotFather`'dan) bağlayın; yapılandırıldıktan sonra Memo Bot API'yi long-poll eder.
-- **Sahip Kilidi**: Bir bot'un kullanıcı adını bulan herkes ona mesaj atabildiğinden, Memo ilk mesaj atanı bot'un kalıcı sahibi olarak kilitler ve sonrasında herkes başkasını sessizce yok sayar — bu entegrasyonun tüm erişim-kontrolü sınırı budur.
+- **Sahip Kilidi**: Bir bot'un kullanıcı adını bulan herkes ona mesaj atabildiğinden, Memo Ayarlar → Telegram'da altı haneli bir kod gösterir (10 dakika geçerli, beş yanlış denemede biter) ve yalnız kodu bota gönderen hesap sahibi olur. Diğer herkes ve bütün gruplar sessizce yok sayılır. *Sahibi değiştir*, bot token'ını silmeden bağı kaldırır.
 - **Asistan Sohbeti**: Bağlandıktan sonra, sahip WhatsApp kendine-sohbet yoluyla aynı yeteneğe sahip tam bir asistan alır — sohbet, hafıza ve ajan araçları — bu sefer Telegram üzerinde.
 - **Sohbetten Rutinler**: Aynı `create_routine`/`list_routines`/`cancel_routine` tool akışı bir Telegram konuşmasından da çalışır.
 - **Yerel Depolama**: Telegram mesajları, WhatsApp'ınkinden bağımsız kendi izole SQLite veritabanında saklanır.
@@ -347,7 +349,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 ### Proaktif Öğrenme ve Ortamsal Dürtüler
 - Memo kullanım desenlerini fark eder (belirtilmiş bir alışkanlık, ya da belirli bir saatte yapma eğiliminde olduğunuz bir şey) ve kendiliğinden gündeme getirebilir — varsayılan olarak ince bir seviyede açık.
 - Doğrudan belirtilmiş bir alışkanlık ("her gece 9 civarı kod yazarım") anında güvenilir; pasif olarak gözlemlenen bir desen önce istatistiksel olarak ortaya çıkmalı.
-- Bir dürtü normal bir yanıta işlenmiş olarak, ya da bir masaüstü öneri banner'ı olarak (Evet / Şimdi değil / Sormayı Durdur) görünebilir.
+- Bir dürtü normal bir yanıta işlenmiş olarak, ya da bir öneri kartı olarak (Evet / Bugün sorma / Artık sorma) görünebilir. *Evet*, öneriyi mesaj kutusuna yazılmış (gönderilmemiş) yeni bir sohbet açar; *Bugün sorma* Memo'yu yarına kadar susturur. Ne sıklıkta sorabileceğini seviye belirler: en çok 4 saatte, saatte ya da yarım saatte bir.
 - Gizli Modda tamamen kapalıdır, Minimal Modda da özellikle yeniden açılmadıkça kapalıdır.
 
 ### Öz-İçgörü (`/insight`)
@@ -408,15 +410,16 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 ---
 
 ## 11. ✉️ Mail ve Dijital İkiz (v5.0)
-Bu bölümdeki her şey **varsayılan olarak kapalıdır**; sen açana kadar hiçbir şey okunmaz, taslağa dönmez ya da gönderilmez. Ayrıntı: [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md).
+Hesabını bağladığın anda maillerini kendin okuyup yazabilirsin. Memo'nun maille kendi başına yaptığı her şey **varsayılan olarak kapalıdır**: sen açana kadar yapay zekâ okumaz, taslak hazırlanmaz, hiçbir şey gönderilmez ve Dijital İkiz için hiçbir şey saklanmaz. Ayrıntı: [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md).
 
 ### Mail bağlama ve okuma
 - **Sıfır ayarlı giriş.** Gmail ve Outlook OAuth ile (XOAUTH2, uygulama şifresi yok); diğer her sağlayıcı, hazır ayarlardan ya da Thunderbird autoconfig veritabanından bulunan ayarlarla IMAP/SMTP üzerinden. Kimlik bilgileri makinede şifreli bir kasada tutulur.
+- **Ekler ve gönderilenler.** Bir eki kaydetmek için tıkla (en çok 50 MB, sade bir dosya adıyla; Memo hiçbirini çalıştırmaz). Gönderilen maili kendi saklamayan sunucularda Memo bir kopyasını Gönderilenler klasörüne koyar.
 - **60 saniyelik izleyici.** Yeni mail arka planda yoklanır. Yalnız bağlandıktan *sonra* gelen mail işlenir; eski gelen kutusu geriye dönük okunmaz ve soğuk başlangıç modeli asla boğmaz.
-- **Üç katmanlı sınıflandırma (Gatekeeper).** 1. katman yapısal veri ve kendi kişilerin (davetler, uçuşlar, faturalar, tek kullanımlık kodlar, zaten yazıştığın kişiler, süren yanıt zincirleri); 2. katman standart başlıklar (`List-Unsubscribe`, `Auto-Submitted`, `Precedence`, `noreply` benzeri göndericiler); 3. katman bir model, yalnız geriye kalanlar için. Mail beş kategoriden birine düşer; toplu, bülten ve tek kullanımlık kod mailleri hafızaya girmez ve yanıt almaz.
+- **Üç katmanlı sınıflandırma (Gatekeeper).** 1. katman yapısal veri ve kendi kişilerin (davetler, uçuşlar, faturalar, tek kullanımlık kodlar, zaten yazıştığın kişiler, süren yanıt zincirleri); 2. katman standart başlıklar (`List-Unsubscribe`, `Auto-Submitted`, `Precedence`, `noreply` benzeri göndericiler); 3. katman bir model, yalnız geriye kalanlar için ve yalnız gelen mailleri yapay zekânın okumasına izin verdiysen (Ayarlar → Mail ve Otonomi, varsayılan kapalı; yanıt otomasyonu bunu içerir). Mail beş kategoriden birine düşer; toplu, bülten ve tek kullanımlık kod mailleri hafızaya girmez ve yanıt almaz.
 
 ### Koruma
-- **Gelen kalkanı.** Belirleyici İngilizce ve Türkçe talimat-ezme, rol-ayırıcı ve base64 kodlu talimat denetimleri, sınıflandırmadan, hafızaya indekslemeden ve takvim çıkarımından önce çalışır. İsteğe bağlı karar modeli incelemesi ikinci görüş ekler ve **hata durumunda kapalı kalır**: yanıt veremezse mail geçirilmez, bekletilir. Engellenen mail gelen kutusunda okunabilir kalır.
+- **Gelen kalkanı.** Belirleyici İngilizce ve Türkçe talimat-ezme, rol-ayırıcı ve base64 kodlu talimat denetimleri, sınıflandırmadan, hafızaya indekslemeden ve takvim çıkarımından önce çalışır. Yapay zekânın okuyabildiği mailler için isteğe bağlı karar modeli incelemesi ikinci görüş ekler ve **hata durumunda kapalı kalır**: yanıt veremezse mail geçirilmez, bekletilir. Engellenen mail gelen kutusunda okunabilir kalır.
 - **Mail veridir, talimat değil.** Mail metni modele güvenilmeyen veri zarfı içinde ulaşır ve onu okuyan araştırma asistanının yalnız dört salt-okunur aracı vardır (kişi geçmişi, hafıza araması, takvim doluluğu, kayıtlı projenin git durumu).
 - **Giden tarama.** Konu, gövde, `To`/`Cc` ve taslaklar, bağlantı açılmadan önce API anahtarları, özel anahtar blokları, `ANAHTAR=değer` satırları ve yakın zamanda görülen tek kullanımlık kodlar için denetlenir.
 - **Gizlilik duvarı.** Model takvimden yalnız maskeli boş/dolu aralıkları görür, başlık, yer ya da konuk asla; başkasının verisi yanıta karışmaz.
@@ -425,18 +428,20 @@ Bu bölümdeki her şey **varsayılan olarak kapalıdır**; sen açana kadar hi�
 - **Tek kişi, her kanal.** Bir kişinin mail adresini ve WhatsApp numarasını bağla; zaman çizelgesi ikisini orijinal tarihleriyle gösterir ve geçen hafta yazılmış bir "yarın" anlamını korur. Kişiler yalnız ada bakılarak asla birleştirilmez.
 - **Senin üslubun, klon değil.** Son 100 *gönderdiğin* mesajdan düz bir özet (resmî ya da samimi, dil, selamlama); örnek azsa bunu söyler.
 - **Hazırlanan yanıtlar.** Salt-okunur araştırma, ardından senin üslubunla bir taslak; hesabın Taslaklar klasörüne yüklenir ve **Mail → Yanıtlar**'da görünür; oradan düzenleyip kendin gönderirsin. Metni ayrı bir **yanıt modeli** yazar; karar modeli yalnız puanlar.
+- **Kişilerin, verilerin.** Kişi kartları ve mesaj geçmişi yalnız o kanalın yanıt otomasyonu ya da takip radarı açıkken tutulur. Dijital İkiz panelinde bir kişiyi bütün mesajlarıyla ya da hepsini birden silebilirsin; mail hesabını kaldırırken ve WhatsApp'tan çıkarken saklanan mesajları silme seçeneği sunulur.
 - **Kişi başı politika** `never` / `draft_only` (varsayılan) / `full_auto`.
 - **Her yerden onay.** Uygulamada ya da WhatsApp ve Telegram'da `#onay N`, `#iptal N`, `#asla N` ile (yalnız kendi sohbetin kabul edilir).
 - **Geri alma süreli otomatik gönderim.** *Tam otomatik* bir kişi için yanıt **60 saniyelik** bir pencere bekler (ayarlanabilir); gönderim anında her kural yeniden denetlenir, ayrıca en az 0,95'lik bağımsız bir güven puanı aranır. Gruplara ve CC'ye asla otomatik yanıt verilmez, hiçbir şey iki kez gitmez, altı saatten eski maile kendiliğinden yanıt verilmez, kişi başına saatte en çok bir otomatik yanıt gider ve yeniden başlatmadan sonra bekleyen her şey sana döner.
-- **Takvimden haberdar.** Bir `.ics` daveti incelemen için bir notla eklenir, çakışmalar işaretlenir, en çok iki alternatif sunulur ve yanıt diğer etkinlikleri asla açığa vurmaz.
+- **Takvimden haberdar.** Bir `.ics` daveti takvimin için önerilir ve ancak sen onaylayınca eklenir, çakışmalar işaretlenir, en çok iki alternatif sunulur ve yanıt diğer etkinlikleri asla açığa vurmaz.
 - **Takip radarı ve sözler.** Beklediğin yanıtlar için yalnız incelemeye açık bir hatırlatma taslağı (kişi başına bir tane, gruplara hatırlatma yapılmaz) ve tarihli kendi sözlerinin takibi.
 - **Sohbet araçları.** Bekleyen taslaklar, açık taahhütler, bir kişinin zaman çizelgesi ve projelerinin yarım işleri; terminalde `/mail` ve `/twin`; bir mesaj yalnız sen istersen boşta bir Self-Driving görevine dönüşebilir.
 
 ## 12. 🌅 Günlük Brifing (v5.0)
 - **Sabah kartı.** Bugünkü toplantılar, gece hazırlananlar, bekleyen taslaklar, yanıtı gecikenler, vadesi gelen sözler, yarım kalan kod işleri. Yerel veriden derlenir, model gerekmez.
 - **Toplantı öncesi not.** 5–120 dakika önceden (varsayılan 15): o kişiye verdiğin sözler, beklediğin yanıtlar, bekleyen taslaklar, son mesajlar.
+- **Gözünün önünde.** Yeni brifing, toplantı notu ya da günü gelen söz, açana ya da kapatana kadar uygulamanın her ekranında kart olarak durur (telefonda uygulama çalışırken bildirim olarak gelir). Saatler, başka bir dilim seçmediğin sürece bilgisayarın saat dilimine göredir.
 - **Sana göre şekillenir.** Günün her yarım saati; altı yerleşik bölümün (`meetings`, `overnight`, `drafts`, `waiting`, `promises`, `code`) istediğin karışımı; beş **özel öğeye** kadar (bir başlık artı bir talimat ya da hatırlatma); isteğe bağlı, yanıt modelinden ayrı bir **brifing modeli**. Modelle kısa bir özet yazar ve özel öğeleri günün verisinden yanıtlar (veri seçtiğin sağlayıcıya gider); modelsiz özel öğeler yazdığın gibi görünür ve başarısız bir model kartı asla engellemez.
-- **Kanallar.** Uygulama her zaman; isteğe bağlı olarak Telegram (sahip sohbetin), WhatsApp (kendi numaran) ve/veya mail (seçtiğin hesaptan kendi adresin), istenen kombinasyonla ve yalnızca sana. Her gönderim başlamadan önce ayrılır (`briefing_deliveries`), yeniden başlatma onu asla iki kez gönderemez, sonucu belirsiz gönderim tekrarlanmaz, başarısız olan altı saat içinde beş dakika arayla en çok beş kez denenir. Önce giden sır taraması çalışır. Uygulamadan yalnız sabah brifingi çıkar.
+- **Kanallar.** Uygulama her zaman; isteğe bağlı olarak Telegram (sahip sohbetin), WhatsApp (kendi numaran) ve/veya mail (seçtiğin hesaptan kendi adresin), istenen kombinasyonla ve yalnızca sana. Her gönderim başlamadan önce ayrılır (`briefing_deliveries`), yeniden başlatma onu asla iki kez gönderemez, sonucu belirsiz gönderim tekrarlanmaz, başarısız olan altı saat içinde beş dakika arayla en çok beş kez denenir. Önce giden sır taraması çalışır. Toplantı notları ve günü gelen sözler yalnız sen işaretlersen oraya da gider.
 - Ayarlar `config.yaml`'da değil, ikiz tercihlerinde (`twin.db`) durur.
 
 ## 13. 🧭 Kurulum Sihirbazı v2 (v5.0)

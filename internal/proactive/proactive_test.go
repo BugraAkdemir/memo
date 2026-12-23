@@ -5,6 +5,7 @@ package proactive
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -288,6 +289,41 @@ func TestEngineOffDoesNothing(t *testing.T) {
 	eng.tick(context.Background())
 	if len(*emitted) != 0 || pending.HasPending() {
 		t.Error("engine must stay silent when level is off")
+	}
+}
+
+// "Not today" used to be asked again half an hour later.
+func TestEngineNotTodayKeepsQuietUntilTomorrow(t *testing.T) {
+	eng, _, pending, emitted := newEngineWithPattern(t, LevelAssertive,
+		`{"decision":"suggest","message":"Kod vakti!","pattern_id":"time:coding"}`)
+	eng.tick(context.Background())
+	if len(*emitted) != 1 {
+		t.Fatalf("expected 1 emission, got %d", len(*emitted))
+	}
+	if accepted, err := eng.HandleResponse((*emitted)[0].ID, "şimdi değil"); err != nil || accepted {
+		t.Fatalf("HandleResponse = %v, %v", accepted, err)
+	}
+	time.Sleep(5 * time.Millisecond) // past the test's cooldown
+	eng.tick(context.Background())
+	if len(*emitted) != 1 {
+		t.Error("asked again on the same day")
+	}
+	now := time.Now()
+	if !pending.Snoozed(now) || pending.Snoozed(now.AddDate(0, 0, 1)) {
+		t.Error("the quiet must last for this day only")
+	}
+}
+
+// Nothing can carry out an "auto" decision, so it is a suggestion like others.
+func TestEngineAutoWithoutARunnerIsASuggestion(t *testing.T) {
+	eng, _, _, emitted := newEngineWithPattern(t, LevelAssertive,
+		`{"decision":"auto","message":"Başlatıyorum","pattern_id":"time:coding"}`)
+	eng.tick(context.Background())
+	if len(*emitted) != 1 || (*emitted)[0].Action != ActionSuggest {
+		t.Fatalf("emitted %+v, want one suggestion", *emitted)
+	}
+	if strings.Contains(ChiefSystemPrompt, `"auto"`) {
+		t.Error("the model is still offered an action that nothing carries out")
 	}
 }
 

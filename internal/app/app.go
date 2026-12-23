@@ -210,6 +210,7 @@ type App struct {
 	twinStore        *twin.Store
 	approvalCancel   context.CancelFunc
 	approvalDone     chan struct{}
+	approvalAsked    approvalQuestions
 	radarCancel      context.CancelFunc
 	radarDone        chan struct{}
 	mailMu           sync.RWMutex
@@ -436,6 +437,8 @@ type App struct {
 	waPendingPermChatJID  string
 	tgSelfChatSessionID   string     // dedicated session for the Telegram bot assistant (see runTelegramIntentLoop)
 	tgMu                  sync.Mutex // protects tgClient, tgStore initialization
+	// tgPairing is the code that links the bot's owner, guarded by tgMu.
+	tgPairing telegramPairing
 	// tgPendingPermAnswerCh/tgPendingPermChatID: Telegram's counterpart to
 	// waPendingPermAnswerCh/waPendingPermChatJID above, guarded by tgMu.
 	tgPendingPermAnswerCh chan string
@@ -791,17 +794,9 @@ func (a *App) Startup(ctx context.Context) {
 	})
 	goRecover("runAutoBackups", func() { a.runAutoBackups(a.lifecycleCtx) })
 
-	// Auto-init WhatsApp when explicitly enabled OR when a paired session
-	// already exists on disk. The latter means a previously-connected user no
-	// longer has to click "Connect" (and re-pair) after every app restart —
-	// the client reconnects with the stored session and lands straight on the
-	// chat list. A fresh install has no session, so the welcome screen still
-	// shows until the user opts in.
-	if cfg.WhatsApp.Enabled || a.whatsAppHasStoredSession() {
-		a.waMu.Lock()
-		a.initWhatsApp()
-		a.waMu.Unlock()
-	}
+	a.skipMessageReadingNotice()
+
+	a.startWhatsAppAtLaunch()
 
 	// Auto-reconnect Telegram only when the user had it explicitly enabled
 	// (unlike WhatsApp, a saved-but-paused bot token must NOT silently

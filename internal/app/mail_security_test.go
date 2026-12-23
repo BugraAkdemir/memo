@@ -54,6 +54,7 @@ func TestIncomingMailSecurityBlocksInjectionAndEnablesOptionalDecisionReview(t *
 		t.Fatal("OTP from a denied message was not observed")
 	}
 	a.cfg.Learning.DecisionEnabled = true
+	a.cfg.Mail.ReadIncoming = true
 	// No decision provider configured: a requested semantic review must fail closed.
 	v = a.inspectIncomingMail(context.Background(), mail.Account{}, &mail.MessageDetail{TextBody: "Tomorrow meeting at 14:00"})
 	if !v.Blocked || v.Code != "review_unavailable" {

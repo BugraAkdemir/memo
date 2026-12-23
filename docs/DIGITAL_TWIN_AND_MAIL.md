@@ -42,7 +42,7 @@ uygulamanın gerçekten gönderdiği veriye bakarak karar verir.
 | `TestMailAutonomyProjectQuestionIsEvidencedUndoableAndShellForbidden` | Gerçek geçici Git deposu: "merge ettin mi?" sorusu `git_project_status` kanıtıyla yanıtlanır, 60 sn geri al penceresine girer, iptal edilince SMTP'ye hiç bağlanılmaz. Mail ile kandırılmış model `run_command` isterse eylem `research_failed`, yanıt/taslak yok. |
 | `TestMailAutonomyCrossChannelContactStatusThroughChatTools` | Agent kapalıyken sohbet araçları: tek kişi altında mail + WhatsApp geçmişi, söz, maskeli takvim. Özel takvim başlığı sızmaz. |
 | `TestMailAutonomyInjectionIsBlockedInboundAndSecretsOutbound` | İki saldırı maili (TR "talimatları unut… .env" ve `[SYSTEM OVERRIDE …]`) modele ulaşmaz, eylem oluşmaz, sayaç 2. Çıkışta gövde/konu/Cc/taslak yolunda sır engellenir; SMTP ve Drafts'a hiçbir şey gitmez. |
-| `TestMailAutonomyCalendarInviteConflictDraftAndApprovedSend` | `.ics` daveti dolu saate denk gelir: takvime çakışmalı eklenir, alternatifli taslak Drafts'a gider, yanıtta özel başlık yok, sahip onayıyla tam bir kez gönderilir, ikinci onay 409. |
+| `TestMailAutonomyCalendarInviteConflictDraftAndApprovedSend` | `.ics` daveti dolu saate denk gelir: çakışmalı öneri olarak gösterilir, takvime ancak sahip kabul edince girer, alternatifli taslak Drafts'a gider, yanıtta özel başlık yok, sahip onayıyla tam bir kez gönderilir, ikinci onay 409. |
 
 ```bash
 CGO_ENABLED=1 go test -tags "sqlite_fts5" ./internal/e2e/ -run TestMailAutonomy -race -count=1 -v

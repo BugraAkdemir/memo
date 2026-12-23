@@ -23,6 +23,7 @@ import (
 // proactiveDecide is the engine's Decider: it asks the main model (Chief),
 // routing through orchestra/provider/local exactly like a normal chat turn.
 func (a *App) proactiveDecide(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+	userPrompt += "\n\nMesaj dili: " + a.t("Türkçe", "İngilizce (English)")
 	if a.decisionSettings().DecisionEnabled {
 		if result, err := a.callDecisionModel(ctx, systemPrompt, userPrompt, 512); err == nil {
 			return result, nil
@@ -69,7 +70,7 @@ func (a *App) proactiveEmit(p proactive.PendingSuggestion) {
 
 // proactiveLevel reports the live proactivity level from config.
 func (a *App) proactiveLevel() proactive.Level {
-	if a.cfg == nil || !a.cfg.Proactive.Enabled {
+	if a.cfg == nil || !a.cfg.Proactive.Enabled || a.EverythingPaused() {
 		return proactive.LevelOff
 	}
 	return proactive.ParseLevel(a.cfg.Proactive.Level)
@@ -108,7 +109,7 @@ func (a *App) SetProactiveSettings(enabled bool, level string) error {
 // callers that resolve suggestions programmatically (checkAmbientNudgeOutcome)
 // go through PendingStore.Get directly, bypassing this filter.
 func (a *App) GetPendingSuggestion() *proactive.PendingSuggestion {
-	if a.proactivePending == nil {
+	if a.proactivePending == nil || a.EverythingPaused() {
 		return nil
 	}
 	p, err := a.proactivePending.Get()
@@ -118,13 +119,14 @@ func (a *App) GetPendingSuggestion() *proactive.PendingSuggestion {
 	return p
 }
 
-// RespondToSuggestion records the user's answer to a pending suggestion.
-func (a *App) RespondToSuggestion(id, response string) error {
+// RespondToSuggestion records the user's answer to a pending suggestion and
+// reports whether it was a yes. Memo starts nothing by itself then: the client
+// opens a chat with the suggestion, where the person takes it on.
+func (a *App) RespondToSuggestion(id, response string) (accepted bool, err error) {
 	if a.proactiveEngine == nil {
-		return nil
+		return false, nil
 	}
-	_, err := a.proactiveEngine.HandleResponse(id, response)
-	return err
+	return a.proactiveEngine.HandleResponse(id, response)
 }
 
 // ListLearnedPatterns exposes the learned patterns for the Settings > Learning Profile view.

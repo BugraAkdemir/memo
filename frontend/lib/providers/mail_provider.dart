@@ -43,8 +43,8 @@ class MailAccountsNotifier extends AsyncNotifier<List<MailAccount>> {
     state = await AsyncValue.guard(() => build());
   }
 
-  Future<void> removeAccount(String id) async {
-    await ref.read(apiClientProvider).removeMailAccount(id);
+  Future<void> removeAccount(String id, {bool deleteMessages = false}) async {
+    await ref.read(apiClientProvider).removeMailAccount(id, deleteMessages: deleteMessages);
     await reload();
   }
 }

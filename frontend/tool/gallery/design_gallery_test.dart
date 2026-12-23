@@ -24,6 +24,7 @@ import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/core/theme.dart';
 import 'package:memo_flutter/models/chat.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
+import 'package:memo_flutter/providers/calendar_notice_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/learning_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
@@ -205,6 +206,7 @@ void main() {
       connectionStatusProvider.overrideWith((ref) => Stream.value(true)),
       llamaInstalledProvider.overrideWith((ref) async => true),
       pendingProactiveSuggestionProvider.overrideWith((ref) => const Stream.empty()),
+      calendarNoticesProvider.overrideWith((ref) => const Stream.empty()),
       activeChatIdProvider.overrideWith(_ActiveChat.new),
       messagesProvider.overrideWith(_Messages.new),
     ]);

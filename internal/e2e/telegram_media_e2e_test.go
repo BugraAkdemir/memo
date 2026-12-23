@@ -20,8 +20,9 @@ import (
 const ownerChat = int64(777)
 
 // telegramHarness boots the app with a fake Bot API behind a started bridge and
-// links the owner by sending a first message ("hi", answered by the scripted chat
-// model), so the tests below start from a bridge that is ready to take commands.
+// links the owner with the pairing code, then sends a first message ("hi",
+// answered by the scripted chat model), so the tests below start from a bridge
+// that is ready to take commands.
 func telegramHarness(t *testing.T) (*Harness, *FakeTelegram) {
 	h, ft, _ := telegramHarnessWithReply(t)
 	return h, ft
@@ -45,6 +46,18 @@ func telegramHarnessWithReply(t *testing.T) (*Harness, *FakeTelegram, func(strin
 		t.Fatalf("StartTelegram: %v", err)
 	}
 	t.Cleanup(h.App.StopTelegram)
+	// Writing first makes nobody the owner; the code shown in Memo does.
+	const stranger = int64(666)
+	ft.QueueText(stranger, "hi")
+	code, _, err := h.App.TelegramPairingCode()
+	if err != nil {
+		t.Fatalf("TelegramPairingCode: %v", err)
+	}
+	ft.QueueText(ownerChat, "/start "+code)
+	if got := ft.WaitTexts(t, 1, 15*time.Second); got[0].ChatID != ownerChat {
+		t.Fatalf("the bot answered %d, want only the owner %d", got[0].ChatID, ownerChat)
+	}
+	ft.ForgetTexts()
 	ft.QueueText(ownerChat, "hi")
 	ft.WaitTexts(t, 1, 15*time.Second)
 	return h, ft, func(s string) { reply.Store(&s) }

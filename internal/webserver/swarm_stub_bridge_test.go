@@ -671,7 +671,7 @@ func (b *swarmStubBridge) GetProactiveSettings() config.ProactiveConfig {
 }
 func (b *swarmStubBridge) SetProactiveSettings(enabled bool, level string) error { return nil }
 func (b *swarmStubBridge) GetPendingSuggestion() *proactive.PendingSuggestion    { return nil }
-func (b *swarmStubBridge) RespondToSuggestion(id, response string) error         { return nil }
+func (b *swarmStubBridge) RespondToSuggestion(id, response string) (bool, error) { return false, nil }
 func (b *swarmStubBridge) ListLearnedPatterns() []observer.TimePattern           { return nil }
 func (b *swarmStubBridge) ForgetPattern(id string) error                         { return nil }
 func (b *swarmStubBridge) ClearLearningData() error                              { return nil }
@@ -709,12 +709,16 @@ func (b *swarmStubBridge) SetWhatsAppChatMode(enabled bool)                     
 func (b *swarmStubBridge) WhatsAppChatStream(ctx context.Context, userMsg string) <-chan api.StreamChunk {
 	return b.SendMessageStream(ctx, userMsg)
 }
+func (b *swarmStubBridge) TelegramPairingCode() (string, time.Time, error) {
+	return "123456", time.Now().Add(time.Minute), nil
+}
 func (b *swarmStubBridge) GetWhatsAppSelfChatAssistant() bool                       { return false }
 func (b *swarmStubBridge) SetWhatsAppSelfChatAssistant(enabled bool) error          { return nil }
 func (b *swarmStubBridge) StartTelegram(ctx context.Context, botToken string) error { return nil }
 func (b *swarmStubBridge) ReconnectTelegram(ctx context.Context) error              { return nil }
 func (b *swarmStubBridge) StopTelegram()                                            {}
 func (b *swarmStubBridge) DisconnectTelegram() error                                { return nil }
+func (b *swarmStubBridge) UnlinkTelegramOwner() error                               { return nil }
 func (b *swarmStubBridge) GetTelegramStatus() map[string]interface{}                { return map[string]interface{}{} }
 func (b *swarmStubBridge) ExportData(includeModels bool) ([]byte, error)            { return nil, nil }
 func (b *swarmStubBridge) ImportData(data []byte) error                             { return nil }

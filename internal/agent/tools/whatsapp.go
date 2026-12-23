@@ -72,7 +72,7 @@ func SendWhatsApp(ctx context.Context, argsJSON json.RawMessage, basePath string
 		return "", fmt.Errorf("invalid arguments: %w", err)
 	}
 	if WhatsAppClient == nil {
-		return T("WhatsApp bağlı değil (config.yaml'de whatsapp.enabled: true olmalı)", "WhatsApp not connected (whatsapp.enabled: true required in config.yaml)"), nil
+		return T("WhatsApp bağlı değil (Ayarlar → WhatsApp'tan bağlanır)", "WhatsApp is not connected (connect it in Settings → WhatsApp)"), nil
 	}
 	jid := resolveWhatsAppJID(args.JID)
 	msgID, err := WhatsAppClient.SendMessage(ctx, jid, args.Text)

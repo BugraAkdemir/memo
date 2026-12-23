@@ -28,7 +28,15 @@ CREATE TABLE IF NOT EXISTS events (
     reminder_sent INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_events_start ON events(start_time);
+CREATE TABLE IF NOT EXISTS notices (
+    id         TEXT    PRIMARY KEY,
+    payload    TEXT    NOT NULL,
+    created_at INTEGER NOT NULL
+);
 `
+
+// deletedKept is how long a deleted event can be brought back.
+const deletedKept = 30 * 24 * time.Hour
 
 // Store persists calendar events in a dedicated SQLite database.
 type Store struct {
@@ -49,7 +57,23 @@ func NewStore(dir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("calendar: schema: %w", err)
 	}
+	if err := addDeletedAt(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("calendar: schema: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// addDeletedAt adds the column to a database from before events could be
+// brought back. Every query that reads events has to leave deleted ones out.
+func addDeletedAt(db *database.DB) error {
+	ctx := context.Background()
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = 'deleted_at'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	_, err := db.ExecContext(ctx, `ALTER TABLE events ADD COLUMN deleted_at INTEGER`)
+	return err
 }
 
 // Close releases the database connection.
@@ -93,6 +117,16 @@ func (s *Store) NotifyChanges() {
 
 // Add inserts a new event. If e.ID is empty a UUID is generated.
 func (s *Store) Add(ctx context.Context, e Event) (Event, error) {
+	// Only a deleted event gives its id away.
+	return s.insert(ctx, e, `DELETE FROM events WHERE id = ? AND deleted_at IS NOT NULL`)
+}
+
+// Put inserts e or replaces the event with the same id.
+func (s *Store) Put(ctx context.Context, e Event) (Event, error) {
+	return s.insert(ctx, e, `DELETE FROM events WHERE id = ?`)
+}
+
+func (s *Store) insert(ctx context.Context, e Event, makeRoom string) (Event, error) {
 	if e.ID == "" {
 		e.ID = uuid.NewString()
 	}
@@ -109,12 +143,18 @@ func (s *Store) Add(ctx context.Context, e Event) (Event, error) {
 		endUnix = &v
 	}
 
-	_, err := s.db.ExecContext(ctx, `
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, makeRoom, e.ID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
 		INSERT INTO events (id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-		e.ID, e.Title, e.StartTime.Unix(), endUnix,
-		e.Description, string(e.Source), e.ContactName, e.CreatedAt.Unix(),
-	)
+			e.ID, e.Title, e.StartTime.Unix(), endUnix,
+			e.Description, string(e.Source), e.ContactName, e.CreatedAt.Unix(),
+		)
+		return err
+	})
 	if err != nil {
 		return Event{}, fmt.Errorf("calendar: add: %w", err)
 	}
@@ -127,7 +167,7 @@ func (s *Store) List(ctx context.Context, from, to time.Time) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent
 		FROM events
-		WHERE start_time BETWEEN ? AND ?
+		WHERE start_time BETWEEN ? AND ? AND deleted_at IS NULL
 		ORDER BY start_time ASC`,
 		from.Unix(), to.Unix(),
 	)
@@ -138,11 +178,28 @@ func (s *Store) List(ctx context.Context, from, to time.Time) ([]Event, error) {
 	return scanEvents(rows)
 }
 
-// Delete removes the event with the given ID. No error if not found.
+// Delete takes the event with the given ID off the calendar. It can be brought
+// back with Restore for 30 days. No error if not found.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE id = ?`, id)
+	now := time.Now()
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE events SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, now.Unix(), id); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM events WHERE deleted_at < ?`, now.Add(-deletedKept).Unix())
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("calendar: delete: %w", err)
+	}
+	s.NotifyChanges()
+	return nil
+}
+
+// Restore brings a deleted event back. No error if there is nothing to restore.
+func (s *Store) Restore(ctx context.Context, id string) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE events SET deleted_at = NULL WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("calendar: restore: %w", err)
 	}
 	s.NotifyChanges()
 	return nil
@@ -155,7 +212,7 @@ func (s *Store) ListUpcoming(ctx context.Context, from time.Time, limit int) ([]
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent
 		FROM events
-		WHERE start_time > ?
+		WHERE start_time > ? AND deleted_at IS NULL
 		ORDER BY start_time ASC
 		LIMIT ?`,
 		from.Unix(), limit,
@@ -189,7 +246,7 @@ func (s *Store) ClaimPendingReminders(ctx context.Context, now time.Time, leadMi
 		rows, err := tx.QueryContext(ctx,
 			`UPDATE events
 			 SET reminder_sent = 1
-			 WHERE reminder_sent = 0 AND start_time > ? AND start_time <= ?
+			 WHERE reminder_sent = 0 AND deleted_at IS NULL AND start_time > ? AND start_time <= ?
 			 RETURNING id, title, start_time, end_time, description, source, contact_name, created_at`,
 			now.Unix(), windowEnd)
 		if err != nil {
@@ -233,6 +290,7 @@ func (s *Store) PendingReminders(ctx context.Context, now time.Time, leadMinutes
 		SELECT id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent
 		FROM events
 		WHERE reminder_sent = 0
+		  AND deleted_at IS NULL
 		  AND start_time > ?
 		  AND start_time <= ?
 		ORDER BY start_time ASC`,
@@ -278,14 +336,14 @@ func (s *Store) HasEvents(ctx context.Context) bool {
 		return false
 	}
 	var exists int
-	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM events LIMIT 1`).Scan(&exists)
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM events WHERE deleted_at IS NULL LIMIT 1`).Scan(&exists)
 	return err == nil && exists == 1
 }
 
 // ListOverlapping includes events beginning before the requested window.
 // An event without an end conservatively occupies one hour.
 func (s *Store) ListOverlapping(ctx context.Context, from, to time.Time) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,title,start_time,end_time,description,source,contact_name,created_at,reminder_sent FROM events WHERE start_time < ? AND COALESCE(end_time,start_time+3600) > ? ORDER BY start_time`, to.Unix(), from.Unix())
+	rows, err := s.db.QueryContext(ctx, `SELECT id,title,start_time,end_time,description,source,contact_name,created_at,reminder_sent FROM events WHERE start_time < ? AND COALESCE(end_time,start_time+3600) > ? AND deleted_at IS NULL ORDER BY start_time`, to.Unix(), from.Unix())
 	if err != nil {
 		return nil, err
 	}

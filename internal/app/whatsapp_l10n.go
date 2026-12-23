@@ -74,6 +74,8 @@ var waTr = map[string]string{
 	"wa_help": `📖 Komutlar
 
 /new — Yeni bir sohbet başlat (baştan)
+/pause — Memo'nun kendiliğinden yaptığı her şeyi durdur
+/resume — Yeniden başlat
 /agent on — Agent modunu aç (dosya/komut araçları)
 /agent off — Agent modunu kapat
 /agent — Agent modunun durumunu göster
@@ -129,6 +131,8 @@ var waEn = map[string]string{
 	"wa_help": `📖 Commands
 
 /new — Start a new chat (from scratch)
+/pause — Stop everything Memo does by itself
+/resume — Start it again
 /agent on — Turn agent mode on (file/command tools)
 /agent off — Turn agent mode off
 /agent — Show agent mode's status

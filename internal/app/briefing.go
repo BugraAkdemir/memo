@@ -22,7 +22,7 @@ func (a *App) runBriefings(ctx context.Context, now time.Time) (int, error) {
 		return 0, nil
 	}
 	prefs, err := store.Preferences(ctx)
-	if err != nil || (!prefs.Briefing.Morning && !prefs.Briefing.PreMeeting) {
+	if err != nil || a.EverythingPaused() || (!prefs.Briefing.Morning && !prefs.Briefing.PreMeeting) {
 		return 0, err
 	}
 	b := &autonomy.Briefer{Store: store, Now: func() time.Time { return now }}
@@ -59,14 +59,12 @@ func (a *App) runBriefings(ctx context.Context, now time.Time) (int, error) {
 	if morning != nil {
 		announce(morning.Key, morning.Kind)
 	}
-	// Every tick, not only when the card is new: a send that failed earlier is
-	// retried here, and a channel switched on later still gets today's card.
-	if prefs.Briefing.Morning {
-		a.deliverMorningBriefings(ctx, store, prefs.Briefing, now)
-	}
 	notes, err := b.MeetingNotes(ctx)
 	for _, n := range notes {
 		announce(n.Key, n.Kind)
 	}
+	// Every tick, not only when the card is new: a send that failed earlier is
+	// retried here, and a channel switched on later still gets today's card.
+	a.deliverBriefings(ctx, store, prefs.Briefing, now)
 	return count, err
 }

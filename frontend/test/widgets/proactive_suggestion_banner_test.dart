@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/models/chat.dart';
+import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/learning_provider.dart';
 import 'package:memo_flutter/widgets/proactive_suggestion_banner.dart';
 
@@ -17,7 +20,71 @@ Widget _wrap(Widget child, {required Stream<PendingProactiveSuggestion?> stream}
   );
 }
 
+class _Api extends MemoApiClient {
+  _Api() : super(baseUrl: 'http://127.0.0.1:1');
+  final answers = <String>[];
+
+  @override
+  Future<void> respondToSuggestion(String id, String response) async => answers.add('$id:$response');
+}
+
+class _Chats extends ChatListNotifier {
+  @override
+  Future<List<ChatSession>> build() async => const [];
+  @override
+  Future<String> createNew() async => 'new-chat';
+}
+
+class _Active extends ActiveChatIdNotifier {
+  @override
+  Future<String> build() async => 'old-chat';
+  @override
+  Future<void> switchTo(String id) async => state = AsyncData(id);
+}
+
 void main() {
+  // "Yes" used to close the card and do nothing else.
+  testWidgets('yes opens a new chat with the suggestion, not sent', (tester) async {
+    final api = _Api();
+    var opened = 0;
+    late WidgetRef outer;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          chatListProvider.overrideWith(_Chats.new),
+          activeChatIdProvider.overrideWith(_Active.new),
+          pendingProactiveSuggestionProvider.overrideWith(
+            (ref) => Stream.value(const PendingProactiveSuggestion(
+              id: 's1',
+              message: 'Time to write code?',
+              patternId: 'p',
+              action: 'suggest',
+            )),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) {
+                outer = ref;
+                ref.watch(activeChatIdProvider);
+                return Stack(children: [ProactiveSuggestionBanner(onOpenChat: () => opened++)]);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text(L10n.t('proactive_suggestion_accept')));
+    await tester.pumpAndSettle();
+    expect(api.answers, ['s1:evet']);
+    expect(opened, 1);
+    expect(outer.read(activeChatIdProvider).valueOrNull, 'new-chat');
+    expect(outer.read(composerDraftProvider), contains('Time to write code?'));
+  });
+
   testWidgets('renders nothing when there is no pending suggestion', (tester) async {
     await tester.pumpWidget(_wrap(
       const ProactiveSuggestionBanner(),

@@ -13,6 +13,7 @@ import '../../../models/browser_install_progress.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../core/friendly_error.dart';
 import '../../error_retry.dart';
+import '../pause_card.dart';
 import '../section_tab_bar.dart';
 import '../settings_search.dart';
 import '../voice_input_card.dart';
@@ -138,6 +139,9 @@ class _GeneralTabState extends ConsumerState<GeneralTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const PauseCard(),
+        const SizedBox(height: 32),
+
         // Language Selection
         Text(
           L10n.t('language'),

@@ -29,6 +29,7 @@ func tgLang(uiLanguage string) string {
 }
 
 var tgTr = map[string]string{
+	"tg_paired":           "✅ Bu sohbet artık Memo'ya bağlı; bot yalnız sana cevap verir. Bir şey yaz ya da komutlar için /help gönder.",
 	"tg_new_ok":           "🆕 Yeni sohbet başlatıldı, baştan başlıyoruz.",
 	"tg_new_no_sessions":  "⚠️ Sohbet yöneticisi hazır değil.",
 	"tg_agent_on":         "🤖 Agent modu açıldı.",
@@ -64,6 +65,8 @@ var tgTr = map[string]string{
 	"tg_help": `📖 Komutlar
 
 /new — Yeni bir sohbet başlat (baştan)
+/pause — Memo'nun kendiliğinden yaptığı her şeyi durdur
+/resume — Yeniden başlat
 /agent on — Agent modunu aç (dosya/komut araçları)
 /agent off — Agent modunu kapat
 /agent — Agent modunun durumunu göster
@@ -84,6 +87,7 @@ Komut değilse yazdığın her şey normal bir sohbet mesajı olarak Memo'ya gid
 }
 
 var tgEn = map[string]string{
+	"tg_paired":           "✅ This chat is linked to Memo now; the bot answers only you. Write something, or send /help for the commands.",
 	"tg_new_ok":           "🆕 Started a new chat, starting fresh.",
 	"tg_new_no_sessions":  "⚠️ Session manager isn't ready.",
 	"tg_agent_on":         "🤖 Agent mode turned on.",
@@ -119,6 +123,8 @@ var tgEn = map[string]string{
 	"tg_help": `📖 Commands
 
 /new — Start a new chat (from scratch)
+/pause — Stop everything Memo does by itself
+/resume — Start it again
 /agent on — Turn agent mode on (file/command tools)
 /agent off — Turn agent mode off
 /agent — Show agent mode's status

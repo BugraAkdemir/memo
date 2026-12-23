@@ -506,6 +506,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/telegram/reconnect", s.requirePermission(s.handleTelegramReconnect, hasTelegramPerm))
 	route("/api/telegram/stop", s.requirePermission(s.handleTelegramStop, hasTelegramPerm))
 	route("/api/telegram/disconnect", s.requirePermission(s.handleTelegramDisconnect, hasTelegramPerm))
+	route("/api/telegram/pair", s.requirePermission(s.handleTelegramPair, hasTelegramPerm))
+	route("/api/telegram/unlink", s.requirePermission(s.handleTelegramUnlink, hasTelegramPerm))
 
 	// Mail subsystem
 	route("/api/twin/events", s.adminOnly(s.handleTwinEvents))
@@ -528,6 +530,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/mail/stats", s.handleMailStats)
 	route("/api/mail/security/check", s.adminOnly(s.handleMailSecurityCheck))
 	route("/api/mail/settings", s.adminWrites(s.handleMailSettings))
+	// Whether an AI model may read what others write to the owner (WhatsApp, mail).
+	route("/api/message-reading", s.adminOnly(s.handleMessageReading))
+	// Stops everything Memo does by itself. Every client shows that it is on.
+	route("/api/pause", s.adminWrites(s.handlePause))
 
 	route("/api/export", s.adminOnly(s.handleExport))
 
@@ -553,6 +559,9 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/calendar/changes", s.requirePermissionStrict(s.handleCalendarChanges, hasCalendarPerm))
 	route("/api/calendar/events/", s.requirePermission(s.handleCalendarEvent, hasCalendarPerm))
 	route("/api/calendar/settings", s.requirePermission(s.handleCalendarSettings, hasCalendarPerm))
+	// Strict (GET too): a suggestion names who wrote what in a private message.
+	route("/api/calendar/notices", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
+	route("/api/calendar/notices/", s.requirePermissionStrict(s.handleCalendarNotices, hasCalendarPerm))
 
 	// Learning settings
 	route("/api/learning/settings", s.adminWrites(s.handleLearningSettings))

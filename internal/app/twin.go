@@ -201,7 +201,12 @@ func (a *App) CallTwin(ctx context.Context, operation string, raw json.RawMessag
 			Commitments []waitingView                `json:"commitments"`
 			Briefings   []twin.Briefing              `json:"briefings"`
 			AuditLog    []twin.AuditEntry            `json:"audit_log"`
-		}{selection, actions, contacts, p, a.twinProjects(), waitingViews(waiting), briefings, auditLog}, nil
+			// How far the owner's zone is ahead of UTC now, so a client can tell
+			// that it shows another time.
+			TimezoneOffset int `json:"timezone_offset_minutes"`
+			// Without a decision model no reply is ever sent by itself.
+			DecisionReady bool `json:"decision_ready"`
+		}{selection, actions, contacts, p, a.twinProjects(), waitingViews(waiting), briefings, auditLog, p.UTCOffsetMinutes(time.Now()), a.mailScorerReady()}, nil
 	case "twin_commitments":
 		var args struct {
 			ContactID string `json:"contact_id"`
@@ -306,6 +311,20 @@ func (a *App) CallTwin(ctx context.Context, operation string, raw json.RawMessag
 		}
 		err := s.MarkBriefingRead(ctx, args.Key)
 		return map[string]bool{"ok": err == nil}, err
+	case "reminders":
+		return a.twinReminders(ctx, s, time.Now())
+	case "reminder_seen":
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := decodeTwin(raw, &args); err != nil {
+			return nil, err
+		}
+		if args.ID == "" {
+			return nil, twin.ErrInvalid
+		}
+		err := s.ClosePromiseReminder(ctx, args.ID)
+		return map[string]bool{"ok": err == nil}, err
 	case "resolve_commitment":
 		var args struct {
 			ID string `json:"id"`
@@ -342,6 +361,24 @@ func (a *App) CallTwin(ctx context.Context, operation string, raw json.RawMessag
 		}
 		id, err := s.SaveContact(ctx, c)
 		return map[string]string{"id": id}, err
+	case "delete_contact":
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := decodeTwin(raw, &args); err != nil {
+			return nil, err
+		}
+		kept, err := s.DeleteContact(ctx, args.ID)
+		return map[string]bool{"ok": err == nil, "kept": kept}, err
+	case "delete_history":
+		var args struct {
+			Channel string `json:"channel"`
+		}
+		if err := decodeTwin(raw, &args); err != nil {
+			return nil, err
+		}
+		err := s.DeleteHistory(ctx, args.Channel, "")
+		return map[string]bool{"ok": err == nil}, err
 	case "merge":
 		var args struct {
 			Target string `json:"target_id"`
@@ -366,6 +403,34 @@ func (a *App) CallTwin(ctx context.Context, operation string, raw json.RawMessag
 		return nil, autonomy.ErrAutonomousCommandForbidden
 	}
 }
+
+// twinCollects reports whether messages on a channel are kept for the digital
+// twin: for reply automation on that channel or for the follow-up radar. While
+// both are off nothing new is stored.
+func (a *App) twinCollects(ctx context.Context, channel string) bool {
+	a.twinMu.RLock()
+	defer a.twinMu.RUnlock()
+	if a.twinStore == nil {
+		return false
+	}
+	p, err := a.twinStore.Preferences(ctx)
+	if err != nil {
+		return false
+	}
+	return p.Radar.Enabled || (p.Autonomy.Enabled && ((channel == "mail" && p.Autonomy.Mail) || (channel == "whatsapp" && p.Autonomy.WhatsApp)))
+}
+
+// deleteTwinHistory forgets what was collected on a channel, for one account or
+// (empty) for all of them.
+func (a *App) deleteTwinHistory(ctx context.Context, channel, account string) error {
+	a.twinMu.RLock()
+	defer a.twinMu.RUnlock()
+	if a.twinStore == nil {
+		return nil
+	}
+	return a.twinStore.DeleteHistory(ctx, channel, account)
+}
+
 func (a *App) recordTwinMessage(ctx context.Context, m twin.Message, name string) error {
 	a.twinMu.RLock()
 	defer a.twinMu.RUnlock()
@@ -379,6 +444,9 @@ func (a *App) recordTwinMessage(ctx context.Context, m twin.Message, name string
 	return nil
 }
 func (a *App) recordTwinMail(ctx context.Context, account mail.Account, d *mail.MessageDetail) error {
+	if !a.twinCollects(ctx, "mail") {
+		return nil
+	}
 	if d.Timestamp.IsZero() {
 		return nil
 	} // unknown source date must not become "now"
@@ -401,6 +469,9 @@ func withNoTrack(ctx context.Context) context.Context {
 func isNoTrack(ctx context.Context) bool { v, _ := ctx.Value(noTrackKey{}).(bool); return v }
 
 func (a *App) recordTwinSentMail(ctx context.Context, r mail.SendRequest) {
+	if !a.twinCollects(ctx, "mail") {
+		return
+	}
 	// Capture only after SMTP success; drafts and failed sends are not evidence
 	// of what the user actually said. Each send gets a distinct event id.
 	id := uuid.NewString()
@@ -435,7 +506,7 @@ func (a *App) recordTwinWhatsApp(ctx context.Context, c *whatsapp.Client, m what
 	if !m.FromMe && autonomy.DetectPromptInjection(ctx, m.Text, nil).Blocked {
 		return
 	}
-	if c == nil || strings.TrimSpace(m.Text) == "" {
+	if c == nil || strings.TrimSpace(m.Text) == "" || !a.twinCollects(ctx, "whatsapp") {
 		return
 	}
 	own := c.OwnJIDs()

@@ -18,6 +18,8 @@ func (s *Store) approvalActions(ctx context.Context, includeFinished bool) ([]Ac
 	query := "SELECT rowid,payload,state FROM pending_autonomous_actions"
 	if !includeFinished {
 		query += " WHERE state='pending'"
+	} else {
+		query += " WHERE state!='deleted'"
 	}
 	query += " ORDER BY rowid"
 	rows, err := s.db.QueryContext(ctx, query)
@@ -92,8 +94,9 @@ func (s *Store) ClaimNotification(ctx context.Context, id, phase, target string)
 	return claimed, err
 }
 
-// ApprovalForOwner requires a notification addressed to this owner surface.
-// Bare confirmations are accepted only when exactly one such action is pending.
+// ApprovalForOwner finds the action with this number. It requires a notification
+// addressed to this owner surface. A confirmation without a number is no business
+// of the store: see autonomy.ApprovalBridge.Asked.
 func (s *Store) ApprovalForOwner(ctx context.Context, target, code string, includeFinished ...bool) (Action, error) {
 	all := len(includeFinished) > 0 && includeFinished[0]
 	actions, err := s.approvalActions(ctx, all)
@@ -102,7 +105,7 @@ func (s *Store) ApprovalForOwner(ctx context.Context, target, code string, inclu
 	}
 	var found []Action
 	for _, a := range actions {
-		if code != "" && code != strconv.FormatInt(a.ApprovalCode, 10) {
+		if code != strconv.FormatInt(a.ApprovalCode, 10) {
 			continue
 		}
 		var exists bool

@@ -43,8 +43,10 @@ kullanıcıları ve gruplar onay veremez; Telegram üçüncü kişilere açılma
 - `#iptal 12` / `#cancel 12`: bekleyen yanıtı iptal et.
 - `#asla 12` / `#never 12`: bu kişiye yanıtı kapat; kişinin tüm bekleyenlerini iptal et.
 - `evet`, `gönder`, `iptal`, `bir daha bu kişiye otomatik dönme` (ve İngilizce
-  karşılıkları) yalnız o sahip kanalına bildirilmiş tek uygun kayıt varsa çalışır.
-  Belirsizlikte numara istenir. Gönderilmiş yanıtın numarasıyla kişi kuralı da
+  karşılıkları) yalnız Memo'nun o sohbette sorduğu **son** şeye yanıttır: araya
+  başka bir Memo mesajı girdiyse, bir saat geçtiyse ya da uygulama yeniden
+  başladıysa taslak numarasını ister ve "evet" asistana gider. Art arda iki taslak
+  sorulduysa da numara istenir. Gönderilmiş yanıtın numarasıyla kişi kuralı da
   değiştirilebilir; bu, daha önce gönderilmiş mesajı geri almaz.
 
 Komutlar modelle yorumlanmaz. Aynı gelen mesaj kimliği kalıcı olarak tüketilir;

@@ -41,6 +41,9 @@ class NotificationService {
   /// rescheduled without touching any other notification this app shows.
   static const int _reminderBase = 100000;
 
+  /// The band of [showNow], next to the one above.
+  static const int _noticeBase = 200000;
+
   static Future<void> init() async {
     if (_initialized || !notificationsSupported) return;
 
@@ -160,6 +163,18 @@ class NotificationService {
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
       payload: '$_calendarPayloadPrefix$eventId',
+    );
+  }
+
+  /// Shows a notification at once, for something that came up while the app is
+  /// running. [id] keeps the same thing from appearing twice.
+  static Future<void> showNow({required String id, required String title}) async {
+    if (!_initialized) return;
+    await _plugin.show(
+      _noticeBase + (id.hashCode & 0x7FFF),
+      title,
+      null,
+      _reminderDetails,
     );
   }
 

@@ -51,7 +51,7 @@ func (a *App) runFollowUpScan(ctx context.Context, now time.Time) (int, error) {
 	a.twinMu.RLock()
 	defer a.twinMu.RUnlock()
 	store := a.twinStore
-	if store == nil {
+	if store == nil || a.EverythingPaused() {
 		return 0, nil
 	}
 	selection, err := store.ReplyModel(ctx)
@@ -92,7 +92,7 @@ func (a *App) runPromiseScan(ctx context.Context, now time.Time) (int, error) {
 	a.twinMu.RLock()
 	store := a.twinStore
 	a.twinMu.RUnlock()
-	if store == nil {
+	if store == nil || a.EverythingPaused() {
 		return 0, nil
 	}
 	prefs, err := store.Preferences(ctx)
@@ -115,6 +115,7 @@ func (a *App) runPromiseScan(ctx context.Context, now time.Time) (int, error) {
 		// The ambient event bus never carries the promise text or the contact.
 		raw, _ := json.Marshal(map[string]string{"id": c.ID})
 		a.emitEvent("autonomy:promise_due", string(raw))
+		a.deliverPromise(ctx, prefs, c)
 		announced++
 	}
 	return announced, nil

@@ -410,7 +410,7 @@ type FullBridge interface {
 	GetProactiveSettings() config.ProactiveConfig
 	SetProactiveSettings(enabled bool, level string) error
 	GetPendingSuggestion() *proactive.PendingSuggestion
-	RespondToSuggestion(id, response string) error
+	RespondToSuggestion(id, response string) (accepted bool, err error)
 	ListLearnedPatterns() []observer.TimePattern
 	ForgetPattern(id string) error
 	ClearLearningData() error
@@ -452,6 +452,8 @@ type FullBridge interface {
 	ReconnectTelegram(ctx context.Context) error
 	StopTelegram()
 	DisconnectTelegram() error
+	TelegramPairingCode() (code string, expires time.Time, err error)
+	UnlinkTelegramOwner() error
 	GetTelegramStatus() map[string]interface{}
 
 	// Backup

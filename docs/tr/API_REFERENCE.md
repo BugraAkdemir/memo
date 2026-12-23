@@ -128,6 +128,12 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 
 **Kapılama.** Her yeni rotanın açık bir kararı olmalı: yıkıcı eylemler (dışa/içe aktarma, silme, kaldırma, kapatma) yalnızca yöneticiye açıktır; GET'i arka planda okunan, durum değiştiren yönetici ayarları yönetici-yazma + sansürlü GET olur; bir kimlik bilgisi taşıyan GET, izni olmayan çağıranlar için sansürlenir. Kimlik bilgisiz tek kullanıcılı masaüstü bundan asla etkilenmez.
 
+### 📅 Takvim bildirimleri
+| Endpoint | Metod | Açıklama |
+|---|---|---|
+| `/api/calendar/notices` | `GET` | Mesajların takvimde ne değiştirdiği ve Memo'nun önce ne sorduğu: `kind` = `added`, `removed`, `suggest_add`, `suggest_remove`; yazan kişi (`who`), çakışma (`conflict`) ve etkinliklerle (okumak da takvim izni ister) |
+| `/api/calendar/notices/{id}` | `POST` | `{action, event_id}`: `accept`, `undo` ya da `dismiss`; `event_id` birkaç etkinlikten birini seçer |
+
 ### ☁️ Senkronizasyon (Sync)
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
@@ -150,18 +156,20 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/mail/oauth/manual` | `POST` | `{state, callback_url, email}` — yönlendirme URL'sini yapıştırarak girişi tamamla (başsız ve uzak kurulumlar) |
 | `/api/mail/accounts/password` | `POST` | Parolayla herhangi bir IMAP/SMTP hesabı bağla |
 | `/api/mail/inbox` | `GET` | `?account_id=&limit=` → hesabın son mesaj özetleri |
-| `/api/mail/message` | `GET` | `?account_id=&seq_num=` → tek bir tam mesaj |
-| `/api/mail/attachment` | `GET` | `?account_id=&seq_num=&part=&filename=` → ek dosyanın baytları |
+| `/api/mail/message` | `GET` | `?account_id=&seq_num=&uid=` → tek bir tam mesaj. `uid` maille birlikte kalır, `seq_num` başka mail silinince kayar; mail artık yoksa `404 mail_message_gone` |
+| `/api/mail/attachment` | `GET` | `?account_id=&seq_num=&uid=&part=&filename=` → ek dosyanın baytları (en çok 50 MB) |
 | `/api/mail/search` | `GET` | `?account_id=&q=&limit=` → posta kutusunda ara |
-| `/api/mail/send` | `POST` | Mesaj gönder. Önce giden sır taraması çalışır; eşleşme `422` ve bir neden kodu döner, sırrı asla |
+| `/api/mail/send` | `POST` | Mesaj gönder. Önce giden sır taraması çalışır; eşleşme `422` ve bir neden kodu döner, sırrı asla. `mail_send_uncertain`: sunucu mesajı aldı ama onaylamadı, gitmiş olabilir |
 | `/api/mail/draft` | `POST` | Hesabın Taslaklar klasörüne taslak kaydet (aynı sır taraması) |
 | `/api/mail/sync` | `POST` | Sonraki 60 saniyelik yoklamayı beklemeden hesapları şimdi yokla. `{ok, stats}` döner |
 | `/api/mail/stats` | `GET` | İzleyicinin sayaçları (değerlendirilen, süzülen, güvenlik kalkanının engellediği). Yalnız neden kodları, mesaj metni asla |
 | `/api/mail/security/check` | `POST` | Yapıştırılan metin için gelen injection kalkanını ve giden taramayı kuru çalıştır. Hiçbir şey göndermez, saklamaz, saymaz |
 | `/api/mail/settings` | `GET`/`PUT` | İzleyici ve sınıflandırma ayarları |
+| `/api/pause` | `GET`/`PUT` | `{"paused": bool}` — Memo'nun kendiliğinden yaptığı her şeyi durdurur: öneriler, rutinler, brifingler, otomatik yanıtlar, Telegram/WhatsApp bildirimleri. Yalnız yönetici değiştirebilir. Telegram'da ve WhatsApp'ta kendi sohbetinde `/pause` ve `/resume` aynısını yapar |
+| `/api/message-reading` | `GET`/`PUT` | Başkalarının yazdıklarını bir yapay zekâ modeli okuyabilir mi: `whatsapp_plans`, `mail_ai`, `mail_memory`; yanıt modelleri ve tek seferlik bildirimin açık olup olmadığını da söyler (`told: true` kapatır). Yalnız yönetici |
 
 ### 🪞 Dijital İkiz (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md)
-`/api/twin/{işlem}` altında işlem başına bir rota. `state` ve `activity` `GET`'tir; diğer her işlem en çok 32 KB'lık bir JSON gövdeli `POST`'tur ve bilinmeyen alanlar reddedilir. Bilinmeyen işlem `404` döner.
+`/api/twin/{işlem}` altında işlem başına bir rota. `state`, `activity` ve `reminders` `GET`'tir; diğer her işlem en çok 32 KB'lık bir JSON gövdeli `POST`'tur ve bilinmeyen alanlar reddedilir. Bilinmeyen işlem `404` döner.
 
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
@@ -171,9 +179,12 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/twin/preferences` | `POST` | Tercihleri kaydet; `briefing` dahil: `{morning, morning_time, pre_meeting, pre_meeting_minutes, sections[], custom[{title,prompt}], channels[], mail_account, model{provider,model}}` |
 | `/api/twin/reply_model` | `POST` | `{provider, model}` — yanıt taslaklarını yazan model (karar modelinden bağımsız) |
 | `/api/twin/contact` · `/merge` · `/contact_timeline` | `POST` | Kişi oluştur ya da düzenle (mail + WhatsApp takma adları, kişi başı politika `never`/`draft_only`/`full_auto`), iki kişiyi birleştir, bir kişinin kanallar arası zaman çizelgesini oku |
+| `/api/twin/delete_contact` · `/delete_history` | `POST` | `{id}`: kişiyi saklanan bütün mesajları, yanıtları ve sözleriyle unut (`never` kuralı boş kartı tutar: `kept: true`; yanıt sürüyorsa `409 twin_contact_busy`). `{channel}`: `mail`, `whatsapp` ya da (boş) ikisinde toplanan her şey için aynısı. `DELETE /api/mail/accounts?delete_messages=1` ve `POST /api/whatsapp/logout {delete_messages: true}` tek kanal için yapar |
 | `/api/twin/approve_action` · `/send_action` · `/hold_action` · `/cancel_action` | `POST` | Hazırlanmış bir yanıt üzerinde sahip kararları. İkinci onay `409` döner |
 | `/api/twin/twin_commitments` · `/resolve_commitment` | `POST` | Açık "bekliyorum" ve "sözüm var" kayıtlarını listele; birini bitti işaretle |
 | `/api/twin/briefing_read` | `POST` | `{key}` — bir brifing kartını okundu işaretle |
+| `/api/twin/reminders` | `GET` | Sahibe şimdi gösterilecekler: `briefing` (bugünün okunmamış en yeni kartı ya da toplantı başlayana kadar toplantı notu) ve günü gelen `promises` |
+| `/api/twin/reminder_seen` | `POST` | `{id}` — bir sözün hatırlatmasını kapat; söz açık kalır |
 | `/api/twin/check_availability` · `/git_project_status` · `/dev_status` | `POST` | Salt-okunur kanıt araçları: maskeli boş/dolu, kayıtlı bir projenin git durumu, projelerdeki yarım işler |
 | `/api/twin/task_from_action` | `POST` | Bir mesajı, yalnız sahibi isterse, boşta bir Self-Driving görevine dönüştür |
 

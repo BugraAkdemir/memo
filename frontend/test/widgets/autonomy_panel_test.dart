@@ -4,6 +4,53 @@ import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/widgets/autonomy_panel.dart';
 
 void main() {
+  // One click used to let mail leave in the person's name, with a text that
+  // spoke of "candidates".
+  testWidgets('automatic replies are switched on only after a clear yes', (tester) async {
+    L10n.setLocale(MemoLocale.en);
+    tester.view.physicalSize = const Size(480, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Map<String, dynamic>? saved;
+    Widget panel(String mode) => MaterialApp(
+          home: Scaffold(
+            body: AutonomyPanel(
+              settings: {'enabled': true, 'mail': true, 'mode': mode, 'grace_seconds': 120},
+              actions: const [],
+              busy: false,
+              decisionReady: false,
+              onOpenDecisionModel: () {},
+              onSettings: (v) => saved = v,
+              onCancel: (_) {},
+            ),
+          ),
+        );
+    await tester.pumpWidget(panel('draft_only'));
+    final option = find.text(L10n.t('auto_full_auto'));
+    await tester.ensureVisible(option);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('120 seconds'), findsOneWidget);
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('auto_confirm_everyone', {'n': '120'})), findsOneWidget);
+    expect(find.text(L10n.t('auto_needs_decision')), findsOneWidget);
+    await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(L10n.t('cancel'))));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
+
+    await tester.tap(option);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(L10n.t('auto_confirm_yes')));
+    await tester.pumpAndSettle();
+    expect(saved?['mode'], 'full_auto');
+
+    // On, but without the model it needs: said in the panel, with the way there.
+    await tester.pumpWidget(panel('full_auto'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('auto-open-decision')));
+    expect(find.text(L10n.t('auto_needs_decision')), findsOneWidget);
+  });
+
   for (final locale in MemoLocale.values) {
     testWidgets('autonomy settings and cancellation are reviewable ($locale)', (
       tester,

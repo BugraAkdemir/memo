@@ -44,7 +44,7 @@ func (a *App) initMail(ctx context.Context) {
 		MaxAutonomyAge:  6 * time.Hour,
 		AutoIndexMemory: mailCfg.AutoIndexMemory,
 	})
-	watcher.SetMemoryIndexer(a.indexMailInMemory)
+	watcher.SetMemoryIndexer(a.indexIncomingMail)
 	watcher.SetReliableEventHandler(a.onIncomingMailEvent)
 	watcher.SetSecurityGuard(a.inspectIncomingMail)
 
@@ -83,7 +83,7 @@ func (a *App) ensureMailManager() *mail.Manager {
 				MaxAutonomyAge:  6 * time.Hour,
 				AutoIndexMemory: true,
 			})
-			w.SetMemoryIndexer(a.indexMailInMemory)
+			w.SetMemoryIndexer(a.indexIncomingMail)
 			w.SetReliableEventHandler(a.onIncomingMailEvent)
 			w.SetSecurityGuard(a.inspectIncomingMail)
 			a.mailWatcher = w
@@ -93,6 +93,9 @@ func (a *App) ensureMailManager() *mail.Manager {
 }
 
 func (a *App) callMailClassifierLLM(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
+	if !a.mailReadingAllowed(ctx) {
+		return "", errMailNotRead // the gatekeeper goes on with its rules
+	}
 	a.twinMu.RLock()
 	s := a.twinStore
 	if s == nil {
@@ -191,12 +194,23 @@ func (a *App) onIncomingMailEvent(ctx context.Context, account mail.Account, det
 	return ctx.Err()
 }
 
+// extractMailStructuredToCalendar turns what a mail says about dates into
+// suggestions. Somebody else wrote the mail, so nothing reaches the calendar
+// before the person says yes.
 func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.MessageDetail) {
 	if a.calendarStore == nil || detail == nil {
 		return
 	}
 
-	addedStructured := false
+	foundStructured := false
+	suggest := func(e calendar.Event) {
+		e.Source = calendar.SourceMail
+		e.ContactName = detail.From
+		foundStructured = true
+		if err := a.suggestCalendarEvent(ctx, e); err != nil {
+			logx.Printf("mail: calendar suggestion: %v", err)
+		}
+	}
 	for _, inv := range detail.Structured.CalendarInvites {
 		if inv.StartTime.IsZero() {
 			continue
@@ -204,6 +218,15 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 		title := strings.TrimSpace(inv.Summary)
 		if title == "" {
 			title = strings.TrimSpace(detail.Subject)
+		}
+		if strings.EqualFold(inv.Method, "REPLY") {
+			foundStructured = true // somebody's answer to an invitation is no new plan
+			continue
+		}
+		if strings.EqualFold(inv.Method, "CANCEL") {
+			foundStructured = true
+			a.askAboutCancelledInvitation(title, inv.StartTime, detail.From)
+			continue
 		}
 		var endPtr *time.Time
 		if !inv.EndTime.IsZero() {
@@ -217,20 +240,12 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			}
 			desc += "Konum: " + inv.Location
 		}
-		ev, err := a.calendarStore.Add(ctx, calendar.Event{
+		suggest(calendar.Event{
 			Title:       title,
 			StartTime:   inv.StartTime,
 			EndTime:     endPtr,
 			Description: desc,
-			Source:      calendar.SourceMail,
-			ContactName: detail.From,
 		})
-		if err == nil {
-			addedStructured = true
-			a.recordMailCalendarAdded()
-			p, _ := json.Marshal(calendar.AddedPayload{ID: ev.ID, Title: ev.Title})
-			a.emitEvent("calendar:added", string(p))
-		}
 	}
 
 	for _, fl := range detail.Structured.Flights {
@@ -246,20 +261,12 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			t := fl.ArrivalTime
 			endPtr = &t
 		}
-		ev, err := a.calendarStore.Add(ctx, calendar.Event{
+		suggest(calendar.Event{
 			Title:       title,
 			StartTime:   fl.DepartureTime,
 			EndTime:     endPtr,
 			Description: detail.Subject,
-			Source:      calendar.SourceMail,
-			ContactName: detail.From,
 		})
-		if err == nil {
-			addedStructured = true
-			a.recordMailCalendarAdded()
-			p, _ := json.Marshal(calendar.AddedPayload{ID: ev.ID, Title: ev.Title})
-			a.emitEvent("calendar:added", string(p))
-		}
 	}
 
 	for _, inv := range detail.Structured.Invoices {
@@ -271,22 +278,15 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			prov = detail.From
 		}
 		title := fmt.Sprintf("💳 Fatura Son Ödeme: %s (%s %s)", prov, inv.TotalAmount, inv.Currency)
-		ev, err := a.calendarStore.Add(ctx, calendar.Event{
+		suggest(calendar.Event{
 			Title:       strings.TrimSpace(title),
 			StartTime:   inv.DueDate,
 			Description: detail.Subject,
-			Source:      calendar.SourceMail,
-			ContactName: detail.From,
 		})
-		if err == nil {
-			addedStructured = true
-			a.recordMailCalendarAdded()
-			p, _ := json.Marshal(calendar.AddedPayload{ID: ev.ID, Title: ev.Title})
-			a.emitEvent("calendar:added", string(p))
-		}
 	}
 
-	if !addedStructured {
+	// Only invitations and the like are read by rules; anything else needs a model.
+	if !foundStructured && a.mailReadingAllowed(ctx) {
 		text := strings.TrimSpace(detail.Subject + "\n" + detail.TextBody)
 		ts := detail.Timestamp
 		if ts.IsZero() {
@@ -295,7 +295,7 @@ func (a *App) extractMailStructuredToCalendar(ctx context.Context, detail *mail.
 			logx.Printf("mail: skipped natural-language calendar extraction without valid Date")
 			return
 		}
-		a.processMessageIntent(text, intent.Source("mail"), detail.From, ts)
+		a.processIntent(intentMessage{Text: text, Source: intent.Source("mail"), Contact: detail.From, At: ts})
 	}
 }
 
@@ -407,6 +407,24 @@ func (a *App) MailFetchAttachment(ctx context.Context, accountID string, seqNum 
 		return nil, fmt.Errorf("mail subsystem not initialized")
 	}
 	return mgr.FetchAttachment(ctx, accountID, seqNum, partOrName)
+}
+
+// MailFetchMessageByUID and MailFetchAttachmentByUID are what the app uses: the
+// number stays with the mail when others are deleted meanwhile.
+func (a *App) MailFetchMessageByUID(ctx context.Context, accountID string, uid uint32) (*mail.MessageDetail, error) {
+	mgr := a.ensureMailManager()
+	if mgr == nil {
+		return nil, fmt.Errorf("mail subsystem not initialized")
+	}
+	return mgr.FetchMessageByUID(ctx, accountID, uid)
+}
+
+func (a *App) MailFetchAttachmentByUID(ctx context.Context, accountID string, uid uint32, partOrName string) (*mail.AttachmentInfo, error) {
+	mgr := a.ensureMailManager()
+	if mgr == nil {
+		return nil, fmt.Errorf("mail subsystem not initialized")
+	}
+	return mgr.FetchAttachmentByUID(ctx, accountID, uid, partOrName)
 }
 
 func (a *App) MailSearch(ctx context.Context, accountID, query string, limit int) ([]mail.MessageSummary, error) {

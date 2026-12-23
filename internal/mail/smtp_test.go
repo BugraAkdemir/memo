@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"mime"
@@ -81,7 +82,7 @@ func TestSendEmailSeparatesEnvelopeFromUnicodeDisplayNames(t *testing.T) {
 	host, portText, _ := net.SplitHostPort(listener.Addr().String())
 	port, _ := strconv.Atoi(portText)
 	req := SendRequest{To: []string{"Buğra Akdemir 3 <friend@example.com>"}, Cc: []string{"Özge <copy@example.com>"}, Subject: "Re: Yarın toplantı", Body: "Merhaba, yarın görüşürüz.", InReplyTo: "<original@example.com>"}
-	err = SendEmail(&Account{Email: "owner@example.com", AuthType: AuthOAuth2, Server: ServerConfig{SMTPHost: host, SMTPPort: port}}, "test-token", req)
+	_, err = SendEmail(context.Background(), &Account{Email: "owner@example.com", AuthType: AuthOAuth2, Server: ServerConfig{SMTPHost: host, SMTPPort: port}}, "test-token", req)
 	got := <-done
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +127,7 @@ func TestSendEmailRejectsMalformedRecipientsBeforeConnecting(t *testing.T) {
 		{To: []string{"friend@example.com\r\nBcc:other@example.com"}},
 		{To: []string{"friend@example.com"}, InReplyTo: "<original>\r\nBcc:other@example.com"},
 	} {
-		err := SendEmail(&Account{Email: "owner@example.com", Server: ServerConfig{SMTPHost: "invalid.localhost"}}, "", req)
+		_, err := SendEmail(context.Background(), &Account{Email: "owner@example.com", Server: ServerConfig{SMTPHost: "invalid.localhost"}}, "", req)
 		if err == nil || !strings.Contains(err.Error(), "invalid") || strings.Contains(err.Error(), "dial") {
 			t.Fatalf("expected validation before network: %v", err)
 		}

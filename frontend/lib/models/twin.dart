@@ -34,6 +34,14 @@ class TwinState {
   final List<Map<String, dynamic>> commitments;
   final List<Map<String, dynamic>> briefings;
   final List<Map<String, dynamic>> auditLog;
+
+  /// How many minutes the owner's time zone is ahead of UTC right now; null from
+  /// an older backend.
+  final int? timezoneOffset;
+
+  /// Whether a model that can judge automatic replies is set up. Without one
+  /// nothing is ever sent by itself.
+  final bool decisionReady;
   const TwinState(
     this.contacts,
     this.preferences,
@@ -43,6 +51,8 @@ class TwinState {
     this.commitments = const [],
     this.briefings = const [],
     this.auditLog = const [],
+    this.timezoneOffset,
+    this.decisionReady = true,
   ]);
   factory TwinState.fromJson(Map<String, dynamic> j) => TwinState(
     (j['contacts'] as List)
@@ -79,5 +89,7 @@ class TwinState {
               .map((e) => Map<String, dynamic>.from(e))
               .toList()
         : [],
+    j['timezone_offset_minutes'] is int ? j['timezone_offset_minutes'] as int : null,
+    j['decision_ready'] != false,
   );
 }

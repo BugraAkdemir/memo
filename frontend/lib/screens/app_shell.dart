@@ -22,9 +22,11 @@ import '../providers/data_notice_provider.dart';
 import '../providers/gate_guard.dart';
 import '../providers/image_config_provider.dart';
 import '../providers/learning_provider.dart';
+import '../providers/message_reading_provider.dart';
 import '../providers/models_provider.dart';
 import '../providers/new_chat_provider.dart';
 import '../providers/orchestra_provider.dart';
+import '../providers/pause_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/skill_provider.dart';
 import '../providers/tasklist_provider.dart';
@@ -37,6 +39,8 @@ import '../utils/tool_names.dart';
 import '../widgets/command_palette.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/memo_mascot.dart';
+import '../widgets/pause_strip.dart';
+import '../widgets/twin_reminder_card.dart';
 import '../widgets/llama_installer_view.dart';
 import '../widgets/backend_unreachable_view.dart';
 import '../widgets/data_notice_card.dart';
@@ -46,6 +50,8 @@ import '../widgets/setup_wizard_view.dart';
 import '../widgets/update_prompt.dart';
 import '../widgets/version_banner.dart';
 import '../providers/update_provider.dart';
+import '../widgets/calendar_notice_card.dart';
+import '../widgets/message_reading_notice.dart';
 import '../widgets/proactive_suggestion_banner.dart';
 import '../widgets/engine_strip.dart';
 import '../widgets/launchpad_view.dart';
@@ -397,6 +403,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         // here silently hands that decision to the local mirror pref.
         ref.invalidate(remoteAccessProvider);
         ref.invalidate(whatsAppSelfChatAssistantProvider);
+        ref.invalidate(messageReadingProvider);
+        // The poll skipped its first turn while the gate was closed; without this
+        // Memo looks as if it were running for 20 seconds although it is paused.
+        ref.invalidate(pausePollProvider);
         // BUG-ONB13: Live Mode providers were missing from the invalidation list.
         // When the app starts, auth gate is briefly blocked (even on localhost),
         // these providers run, return default config (enabled=false, local engine),
@@ -533,6 +543,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                               ),
                             ),
                           ),
+                          const PauseStrip(),
                           // Hidden on mobile — the model/memory status strip
                           // reads as clutter at phone width and its info is
                           // secondary to the actual conversation there.
@@ -564,7 +575,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                 const AuthGateOverlay(),
                 const UpdatePrompt(),
                 const VersionBanner(),
-                const ProactiveSuggestionBanner(),
+                ProactiveSuggestionBanner(onOpenChat: () => _handleTabChange(0)),
+                const CalendarNoticeCard(),
+                const TwinReminderCard(),
+                const MessageReadingNotice(),
                 // Phone-only first screen; renders nothing on desktop/web and
                 // once an address has been saved. Last so it covers everything.
                 const MobileConnectOverlay(),

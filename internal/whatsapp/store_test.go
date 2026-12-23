@@ -560,3 +560,22 @@ func TestNewStore_DBFileCreated(t *testing.T) {
 		t.Error("database file was not created")
 	}
 }
+
+func TestClearForgetsMessagesAndNames(t *testing.T) {
+	s := newTestStore(t)
+	if err := s.SaveMessage(Message{ID: "1", ChatJID: "a@s.whatsapp.net", SenderJID: "a@s.whatsapp.net", Text: "secret", Timestamp: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveContact("a@s.whatsapp.net", "Ali"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := s.SearchMessages("secret", 10); err != nil || len(found) != 0 {
+		t.Fatalf("messages left: %v %v", found, err)
+	}
+	if name := s.GetContactName("a@s.whatsapp.net"); name != "" {
+		t.Fatalf("name left: %q", name)
+	}
+}

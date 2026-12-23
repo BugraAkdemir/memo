@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/l10n.dart';
 import '../utils/autonomy_reasons.dart';
+import 'auto_reply_confirm.dart';
 import 'briefing_panel.dart';
 import 'follow_up_radar_card.dart';
 import 'mail_reply_draft.dart';
@@ -20,7 +21,14 @@ class AutonomyPanel extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>>? onRadar;
   final ValueChanged<String>? onResolve;
   final Map<String, dynamic> briefing;
+
+  /// Whether a decision model is set up. Automatic replies need one: it judges
+  /// each of them, and without its answer everything waits for the person.
+  final bool decisionReady;
+  final VoidCallback? onOpenDecisionModel;
   final String timezone;
+  final int? timezoneOffset;
+  final ValueChanged<String>? onTimezone;
   final List<Map<String, dynamic>> briefings;
   final List<Map<String, dynamic>> auditLog;
   final ValueChanged<Map<String, dynamic>>? onBriefing;
@@ -44,7 +52,11 @@ class AutonomyPanel extends StatelessWidget {
     this.onRadar,
     this.onResolve,
     this.briefing = const {},
+    this.decisionReady = true,
+    this.onOpenDecisionModel,
     this.timezone = '',
+    this.timezoneOffset,
+    this.onTimezone,
     this.briefings = const [],
     this.auditLog = const [],
     this.onBriefing,
@@ -54,6 +66,21 @@ class AutonomyPanel extends StatelessWidget {
   });
 
   bool get _mailOn => settings['enabled'] == true && settings['mail'] == true;
+
+  /// How long an automatic reply can still be cancelled.
+  int get _grace {
+    final s = settings['grace_seconds'];
+    return s is int && s >= 10 ? s : 60;
+  }
+
+  Future<void> _setMode(BuildContext context, String mode, String option) async {
+    if (option == 'full_auto' &&
+        mode != option &&
+        !await confirmAutomaticReplies(context, seconds: _grace, decisionReady: decisionReady)) {
+      return;
+    }
+    onSettings({...settings, 'mode': option});
+  }
 
   void _channel(String channel, bool enabled) =>
       onSettings({...settings, channel: enabled, if (enabled) 'enabled': true});
@@ -196,7 +223,7 @@ class AutonomyPanel extends StatelessWidget {
                         ),
                         onPressed: busy
                             ? null
-                            : () => onSettings({...settings, 'mode': option}),
+                            : () => _setMode(context, mode, option),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -220,7 +247,7 @@ class AutonomyPanel extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 5),
                                   Text(
-                                    L10n.t('reply_policy_${option}_help'),
+                                    L10n.t('reply_policy_${option}_help', {'n': '$_grace'}),
                                     style: theme.textTheme.bodySmall,
                                   ),
                                 ],
@@ -240,6 +267,30 @@ class AutonomyPanel extends StatelessWidget {
             );
           },
         ),
+        if (mode == 'full_auto' && !decisionReady) ...[
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 18, color: colors.error),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(L10n.t('auto_needs_decision')),
+                    if (onOpenDecisionModel != null)
+                      TextButton(
+                        key: const ValueKey('auto-open-decision'),
+                        onPressed: onOpenDecisionModel,
+                        child: Text(L10n.t('auto_open_decision')),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
         Text(
           L10n.t('reply_contact_override_help'),
@@ -317,6 +368,8 @@ class AutonomyPanel extends StatelessWidget {
           BriefingPanel(
             settings: briefing,
             timezone: timezone,
+            timezoneOffset: timezoneOffset,
+            onTimezone: onTimezone,
             briefings: briefings,
             busy: busy,
             onSettings: onBriefing!,

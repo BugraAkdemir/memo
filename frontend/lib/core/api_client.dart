@@ -3243,14 +3243,26 @@ class MemoApiClient {
     return _guard<Map<String, dynamic>>(res.data);
   }
 
+  /// Which messages of other people an AI model may read (owner only).
+  Future<Map<String, dynamic>> getMessageReading() async {
+    final res = await _dio.get('/api/message-reading');
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
+  }
+
+  Future<Map<String, dynamic>> updateMessageReading(Map<String, dynamic> patch) async {
+    final res = await _dio.put('/api/message-reading', data: patch);
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
+  }
+
   /// Stop/disconnect WhatsApp (keeps session).
   Future<void> stopWhatsApp() async {
     await _dio.post('/api/whatsapp/stop');
   }
 
   /// Logout WhatsApp (removes session — next connect will show QR again).
-  Future<void> logoutWhatsApp() async {
-    await _dio.post('/api/whatsapp/logout');
+  /// [deleteMessages] also deletes the messages Memo stored on its computer.
+  Future<void> logoutWhatsApp({bool deleteMessages = false}) async {
+    await _dio.post('/api/whatsapp/logout', data: {'delete_messages': deleteMessages});
   }
 
   /// Send a WhatsApp message.
@@ -3514,6 +3526,19 @@ class MemoApiClient {
     await _dio.post('/api/telegram/stop');
   }
 
+  /// The code that makes its sender the bot's owner: `code` and
+  /// `expires_in_seconds`.
+  Future<Map<String, dynamic>> telegramPairingCode() async {
+    final res = await _dio.post('/api/telegram/pair');
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
+  /// Forget the bot's owner but keep the bot; returns the new status.
+  Future<Map<String, dynamic>> unlinkTelegramOwner() async {
+    final res = await _dio.post('/api/telegram/unlink');
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
   /// Disconnect the Telegram bot entirely (wipes the token and owner link).
   Future<void> disconnectTelegram() async {
     await _dio.post('/api/telegram/disconnect');
@@ -3727,6 +3752,33 @@ class MemoApiClient {
   /// Delete a calendar event.
   Future<void> deleteCalendarEvent(String id) async {
     await _dio.delete('/api/calendar/events/$id');
+  }
+
+  /// Whether everything Memo does by itself is paused.
+  Future<bool> getEverythingPaused() async {
+    final res = await _dio.get('/api/pause');
+    return res.data is Map && (res.data as Map)['paused'] == true;
+  }
+
+  /// Pauses or resumes it; returns what is in force now.
+  Future<bool> setEverythingPaused(bool paused) async {
+    final res = await _dio.put('/api/pause', data: {'paused': paused});
+    return res.data is Map && (res.data as Map)['paused'] == true;
+  }
+
+  /// What messages changed on the calendar, and what Memo asks first.
+  Future<List<Map<String, dynamic>>> getCalendarNotices() async {
+    final res = await _dio.get('/api/calendar/notices');
+    if (res.data is! List) return [];
+    return _guardList<Map<String, dynamic>>(res.data);
+  }
+
+  /// [action]: accept, undo or dismiss. [eventId] picks one of several events.
+  Future<void> answerCalendarNotice(String id, String action, {String eventId = ''}) async {
+    await _dio.post(
+      '/api/calendar/notices/$id',
+      data: {'action': action, 'event_id': eventId},
+    );
   }
 
   /// Get calendar settings (reminder lead minutes).
@@ -4048,10 +4100,11 @@ class MemoApiClient {
     return const [];
   }
 
-  Future<void> removeMailAccount(String id) async {
+  /// [deleteMessages] also deletes what the digital twin stored from it.
+  Future<void> removeMailAccount(String id, {bool deleteMessages = false}) async {
     await _dio.delete(
       '/api/mail/accounts',
-      queryParameters: {'id': id},
+      queryParameters: {'id': id, if (deleteMessages) 'delete_messages': '1'},
     );
   }
 
@@ -4155,14 +4208,36 @@ class MemoApiClient {
     return (total: total, messages: list);
   }
 
-  Future<MailMessageDetail> getMailMessage(String accountId, int seqNum) async {
+  /// [uid] is the number that stays with a mail; [seqNum] can point at another
+  /// one as soon as a mail is deleted somewhere else.
+  Future<MailMessageDetail> getMailMessage(String accountId, int seqNum, {int uid = 0}) async {
     final res = await _dio.get(
       '/api/mail/message',
-      queryParameters: {'account_id': accountId, 'seq_num': seqNum},
+      queryParameters: {'account_id': accountId, 'seq_num': seqNum, if (uid > 0) 'uid': uid},
     );
     return MailMessageDetail.fromJson(
       Map<String, dynamic>.from(_guard<Map>(res.data)),
     );
+  }
+
+  /// The bytes of one attachment. Send its part id: names can repeat.
+  Future<Uint8List> downloadMailAttachment(
+    String accountId,
+    int seqNum,
+    String part, {
+    int uid = 0,
+  }) async {
+    final res = await _dio.get(
+      '/api/mail/attachment',
+      queryParameters: {
+        'account_id': accountId,
+        'seq_num': seqNum,
+        if (uid > 0) 'uid': uid,
+        'part': part,
+      },
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(_guard<List<int>>(res.data));
   }
 
   Future<List<MailMessageSummary>> searchMail(
@@ -4206,6 +4281,9 @@ class MemoApiClient {
         'body': body,
         'in_reply_to': inReplyTo,
       },
+      // Delivery and the copy in the Sent folder can take a while. Giving up here
+      // would leave the person not knowing whether the mail went out.
+      options: Options(receiveTimeout: const Duration(minutes: 4)),
     );
   }
 
@@ -4265,6 +4343,12 @@ class MemoApiClient {
   Future<TwinState> getTwinState() async {
     final res = await _dio.get('/api/twin/state');
     return TwinState.fromJson(Map<String, dynamic>.from(_guard<Map>(res.data)));
+  }
+
+  /// The unread briefing or meeting note and the promises that are due.
+  Future<Map<String, dynamic>> getTwinReminders() async {
+    final res = await _dio.get('/api/twin/reminders');
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
   }
 
   Future<dynamic> callTwin(String operation, Map<String, dynamic> args) async {

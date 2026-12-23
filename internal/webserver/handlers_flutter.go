@@ -3165,9 +3165,27 @@ func (s *Server) handleWhatsAppLogout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
+	// Older clients send no body.
+	var req struct {
+		DeleteMessages bool `json:"delete_messages"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
 	if err := s.fullBridge.LogoutWhatsApp(); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if req.DeleteMessages {
+		b, ok := s.fullBridge.(interface {
+			DeleteWhatsAppHistory(ctx context.Context) error
+		})
+		if !ok {
+			http.Error(w, "not available", http.StatusNotImplemented)
+			return
+		}
+		if err := b.DeleteWhatsAppHistory(r.Context()); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -3326,6 +3344,38 @@ func (s *Server) handleTelegramDisconnect(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleTelegramPair returns the code that makes its sender the bot's owner. It
+// is a POST with the Telegram permission, unlike the status: whoever reads the
+// code can become the owner.
+func (s *Server) handleTelegramPair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	code, expires, err := s.fullBridge.TelegramPairingCode()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{
+		"code":               code,
+		"expires_in_seconds": max(int(time.Until(expires).Seconds()), 0),
+	})
+}
+
+func (s *Server) handleTelegramUnlink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := s.fullBridge.UnlinkTelegramOwner(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, s.fullBridge.GetTelegramStatus())
 }
 
 func (s *Server) handleWebSearchSettings(w http.ResponseWriter, r *http.Request) {

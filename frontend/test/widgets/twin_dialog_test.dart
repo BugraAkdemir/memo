@@ -121,6 +121,10 @@ class _TwinAdapter implements HttpClientAdapter {
         if (source['autonomy_policy'] == 'never')
           target['autonomy_policy'] = 'never';
         contacts.remove(source);
+      case '/api/twin/delete_contact':
+        contacts.removeWhere((c) => c['id'] == (o.data as Map)['id']);
+      case '/api/twin/delete_history':
+        contacts.clear();
       case '/api/twin/preferences':
         preferences = Map<String, dynamic>.from(o.data as Map);
       case '/api/twin/contact_timeline':
@@ -660,6 +664,72 @@ void main() {
       },
     );
   }
+
+  testWidgets('a contact is deleted only after a question that names it', (
+    tester,
+  ) async {
+    final adapter = _TwinAdapter();
+    for (final id in ['ali', 'veli']) {
+      adapter.contacts.add({
+        'id': id,
+        'name': id,
+        'autonomy_policy': 'default',
+        'aliases': [
+          {'channel': 'mail', 'address': '$id@example.com'},
+        ],
+        'style': {
+          'samples': 0,
+          'tone': 'unknown',
+          'language': 'unknown',
+          'sufficient': false,
+        },
+      });
+    }
+    bool sent(String path) => adapter.calls.any((c) => c.path == path);
+    await _mount(
+      tester,
+      MemoLocale.en,
+      initialContactId: 'ali',
+      initialAdapter: adapter,
+    );
+    Future<void> tapButton(String key) async {
+      final button = find.text(L10n.t(key));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await tapButton('twin_delete_contact');
+    expect(
+      find.text(L10n.t('twin_delete_contact_confirm', {'name': 'ali'})),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(L10n.t('cancel')));
+    await tester.pumpAndSettle();
+    expect(sent('/api/twin/delete_contact'), isFalse);
+
+    await tapButton('twin_delete_contact');
+    await tester.tap(find.text(L10n.t('delete')));
+    await tester.pumpAndSettle();
+    expect(
+      adapter.calls
+          .lastWhere((c) => c.path == '/api/twin/delete_contact')
+          .data,
+      {'id': 'ali'},
+    );
+    expect(find.text('ali'), findsNothing);
+    expect(find.text('veli'), findsOneWidget);
+
+    // With nobody selected: everything at once, asked first as well.
+    await tapButton('twin_delete_all');
+    expect(sent('/api/twin/delete_history'), isFalse);
+    await tester.tap(find.text(L10n.t('delete')));
+    await tester.pumpAndSettle();
+    expect(sent('/api/twin/delete_history'), isTrue);
+    expect(find.text('veli'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('contact editor remains usable in a narrow window', (
     tester,

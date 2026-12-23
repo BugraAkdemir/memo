@@ -22,10 +22,12 @@ type TwinBridge interface {
 // operation present in the app but missing from either answered 404.
 var twinOperations = []string{
 	"state", "activity", "contact", "merge", "preferences", "reply_model",
+	"delete_contact", "delete_history",
 	"cancel_action", "hold_action", "send_action", "approve_action",
 	"contact_timeline", "check_availability", "git_project_status",
 	"twin_commitments", "dev_status",
 	"resolve_commitment", "task_from_action", "briefing_read",
+	"reminders", "reminder_seen",
 }
 
 func isTwinOperation(op string) bool {
@@ -54,7 +56,7 @@ func (s *Server) handleTwin(w http.ResponseWriter, r *http.Request) {
 		op = strings.TrimPrefix(r.URL.Path, "/api/v1/twin/")
 	}
 	raw := json.RawMessage(`{}`)
-	if op == "state" || op == "activity" {
+	if op == "state" || op == "activity" || op == "reminders" {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(405)
 			return
@@ -94,6 +96,8 @@ func (s *Server) handleTwin(w http.ResponseWriter, r *http.Request) {
 			status, code = 400, "twin_invalid"
 		case errors.Is(err, twin.ErrAliasConflict):
 			status, code = 409, "twin_alias_conflict"
+		case errors.Is(err, twin.ErrContactBusy):
+			status, code = 409, "twin_contact_busy"
 		case errors.Is(err, twin.ErrNotFound):
 			status, code = 404, "twin_not_found"
 		case errors.Is(err, autonomy.ErrAutonomousCommandForbidden), errors.Is(err, autonomy.ErrContactScope):

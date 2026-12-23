@@ -14,7 +14,7 @@ Memo can connect to a Telegram bot as a second chat surface, alongside WhatsApp.
 
 ## Owner Lock
 
-Since anyone who finds a bot's username can message it, Memo needs its own access-control boundary — there's no QR-pairing step like WhatsApp has. `shouldReplyToTelegram` (`internal/app/telegram.go`) locks in whoever sends the **first** message as the bot's permanent owner (`tgStore.SetOwner`), then silently ignores every other sender from then on. This is the entire authorization model for the integration — there is no shared/multi-user Telegram bot mode.
+Since anyone who finds a bot's username can message it, Memo needs its own access-control boundary — there's no QR-pairing step like WhatsApp has. Settings → Telegram shows a six-digit code (`internal/app/telegram_pairing.go`; 10 minutes, five wrong tries), and the account that sends it to the bot in a private chat becomes the owner (`tgStore.SetOwner`). `shouldReplyToTelegram` silently ignores every other sender and every group. This is the entire authorization model for the integration — there is no shared/multi-user Telegram bot mode.
 
 ## Self-Chat Assistant
 

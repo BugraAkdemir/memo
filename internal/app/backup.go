@@ -379,7 +379,7 @@ func (a *App) closeStoresForRestore() {
 			logx.Printf("restore: store close: %v", err)
 		}
 	}
-	a.StopWhatsApp()
+	a.closeWhatsApp()
 	a.waMu.Lock()
 	if a.waMsgStore != nil {
 		if err := a.waMsgStore.Close(); err != nil {
@@ -663,7 +663,7 @@ func (a *App) WipeAllData() error {
 	// synchronization for a factory-reset action that's rare and
 	// user-initiated wasn't judged worth a locking pass across every read
 	// site in learning.go/routine.go/llm.go/settings.go.
-	a.StopWhatsApp() // also resets whatsAppSessionID, appropriate for a full wipe
+	a.closeWhatsApp() // also resets whatsAppSessionID, appropriate for a full wipe
 	a.waMu.Lock()
 	if a.waMsgStore != nil {
 		if err := a.waMsgStore.Close(); err != nil {

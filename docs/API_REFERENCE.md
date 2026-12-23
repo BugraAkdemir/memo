@@ -146,7 +146,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/whatsapp/status` | Pairing/connection status |
 | `POST` | `/api/whatsapp/start` | Start the client, generate a QR pairing code |
-| `POST` | `/api/whatsapp/stop` | Stop the client |
+| `POST` | `/api/whatsapp/stop` | Pause: disconnect and stay disconnected, also after a restart; the session is kept. `start` resumes |
 | `POST` | `/api/whatsapp/logout` | Log out and clear the paired session |
 | `POST` | `/api/whatsapp/send` | Send a message |
 | `GET` | `/api/whatsapp/search` | Search WhatsApp message history |
@@ -163,7 +163,9 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/telegram/status` | Bot connection/owner-link status |
 | `POST` | `/api/telegram/connect` | Connect with a bot token, start long-polling |
-| `POST` | `/api/telegram/stop` | Stop the client without clearing the token |
+| `POST` | `/api/telegram/pair` | `{"code","expires_in_seconds"}` — the code that makes the account sending it to the bot its owner. Needs the Telegram permission |
+| `POST` | `/api/telegram/unlink` | Forget the owner, keep the bot token |
+| `POST` | `/api/telegram/stop` | Stop the client without clearing the token; a paused bot sends nothing either |
 | `POST` | `/api/telegram/disconnect` | Disconnect and clear the stored token/owner link |
 
 ### 🎨 Image generation
@@ -225,6 +227,15 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/models/embedding/start` | Start embedding server |
 | `POST` | `/api/models/embedding/stop` | Stop embedding server |
 
+### 📅 Calendar
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET`/`POST` | `/api/calendar/events` | List events in `from`..`to` / add one |
+| `DELETE` | `/api/calendar/events/{id}` | Take an event off the calendar (kept for 30 days, see notices) |
+| `GET`/`PUT` | `/api/calendar/settings` | Reminder lead time, time guessing |
+| `GET` | `/api/calendar/notices` | What messages did to the calendar and what Memo asks first: `kind` is `added`, `removed`, `suggest_add` or `suggest_remove`, with `who` wrote it, `conflict` and the `events` (calendar permission also for reading) |
+| `POST` | `/api/calendar/notices/{id}` | `{action, event_id}` with `accept`, `undo` or `dismiss`; `event_id` picks one of several events |
+
 ### ⏰ Routines
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -238,7 +249,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET`/`PUT` | `/api/proactive/settings` | Get/update proactive learning level |
 | `GET` | `/api/proactive/pending` | Poll for a pending suggestion |
-| `POST` | `/api/proactive/respond` | Accept/dismiss/suppress a suggestion |
+| `POST` | `/api/proactive/respond` | Accept/dismiss/suppress a suggestion; answers `accepted`, and starts nothing by itself |
 | `GET` | `/api/proactive/patterns` | List learned patterns |
 | `POST` | `/api/proactive/patterns/forget` | Forget one pattern |
 | `POST` | `/api/proactive/clear` | Clear all patterns |
@@ -358,18 +369,20 @@ Every mail route needs an admin session except `stats`; `settings` is readable b
 | `POST` | `/api/mail/oauth/manual` | `{state, callback_url, email}` — finish a sign-in by pasting the redirect URL (headless and remote setups) |
 | `POST` | `/api/mail/accounts/password` | Connect any IMAP/SMTP account with a password |
 | `GET` | `/api/mail/inbox` | `?account_id=&limit=` → the account's recent message summaries |
-| `GET` | `/api/mail/message` | `?account_id=&seq_num=` → one full message |
-| `GET` | `/api/mail/attachment` | `?account_id=&seq_num=&part=&filename=` → the attachment bytes |
+| `GET` | `/api/mail/message` | `?account_id=&seq_num=&uid=` → one full message. `uid` stays with the mail, `seq_num` moves when others are deleted; `404 mail_message_gone` when it is no longer there |
+| `GET` | `/api/mail/attachment` | `?account_id=&seq_num=&uid=&part=&filename=` → the attachment bytes (50 MB at most) |
 | `GET` | `/api/mail/search` | `?account_id=&q=&limit=` → search the mailbox |
-| `POST` | `/api/mail/send` | Send a message. The outgoing secret scan runs first; a match answers `422` with a reason code, never the secret |
+| `POST` | `/api/mail/send` | Send a message. The outgoing secret scan runs first; a match answers `422` with a reason code, never the secret. `mail_send_uncertain`: the server took it but did not confirm, so it may have been delivered |
 | `POST` | `/api/mail/draft` | Save a draft in the account's Drafts folder (same secret scan) |
 | `POST` | `/api/mail/sync` | Poll the connected accounts now instead of waiting for the next 60-second poll. Returns `{ok, stats}` |
 | `GET` | `/api/mail/stats` | The watcher's counters (messages evaluated, filtered, blocked by the security shield). Reason codes only, never message text |
 | `POST` | `/api/mail/security/check` | Dry-run the inbound injection shield and the outbound scan on pasted text. Sends nothing, stores nothing, counts nothing |
 | `GET`/`PUT` | `/api/mail/settings` | Watcher and triage settings |
+| `GET`/`PUT` | `/api/pause` | `{"paused": bool}` — stops everything Memo does by itself: suggestions, routines, briefings, automatic replies, Telegram/WhatsApp notifications. Changing it is admin only. `/pause` and `/resume` in the Telegram and WhatsApp self-chat do the same |
+| `GET`/`PUT` | `/api/message-reading` | Whether an AI model may read what others write: `whatsapp_plans`, `mail_ai`, `mail_memory`; the answer also names the models and says whether the one-time notice is open (`told: true` closes it). Admin only |
 
 ### 🪞 Digital Twin (admin only) — see [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md)
-One route per operation under `/api/twin/{operation}`. `state` and `activity` are `GET`; every other operation is a `POST` with a JSON body of at most 32 KB and unknown fields are rejected. An unknown operation answers `404`.
+One route per operation under `/api/twin/{operation}`. `state`, `activity` and `reminders` are `GET`; every other operation is a `POST` with a JSON body of at most 32 KB and unknown fields are rejected. An unknown operation answers `404`.
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
@@ -379,9 +392,12 @@ One route per operation under `/api/twin/{operation}`. `state` and `activity` ar
 | `POST` | `/api/twin/preferences` | Save preferences, including `briefing`: `{morning, morning_time, pre_meeting, pre_meeting_minutes, sections[], custom[{title,prompt}], channels[], mail_account, model{provider,model}}` |
 | `POST` | `/api/twin/reply_model` | `{provider, model}` — the model that writes reply drafts (independent of the decision model) |
 | `POST` | `/api/twin/contact` · `/merge` · `/contact_timeline` | Create or edit a contact (mail + WhatsApp aliases, per-person policy `never`/`draft_only`/`full_auto`), merge two contacts, read one person's timeline across channels |
+| `POST` | `/api/twin/delete_contact` · `/delete_history` | `{id}`: forget a person with all stored messages, replies and promises (a `never` rule keeps the empty card: `kept: true`; `409 twin_contact_busy` while a reply is in progress). `{channel}`: the same for everything collected on `mail`, `whatsapp` or (empty) both. `DELETE /api/mail/accounts?delete_messages=1` and `POST /api/whatsapp/logout {delete_messages: true}` do it for one channel |
 | `POST` | `/api/twin/approve_action` · `/send_action` · `/hold_action` · `/cancel_action` | Owner decisions on a prepared reply. A second approval answers `409` |
 | `POST` | `/api/twin/twin_commitments` · `/resolve_commitment` | List open "waiting on" and "my promise" records; mark one done |
 | `POST` | `/api/twin/briefing_read` | `{key}` — mark a briefing card as read |
+| `GET` | `/api/twin/reminders` | What to show the owner now: `briefing` (the newest unread card of today, or a meeting note until the meeting begins) and `promises` whose date has come |
+| `POST` | `/api/twin/reminder_seen` | `{id}` — close a promise's reminder; the promise stays open |
 | `POST` | `/api/twin/check_availability` · `/git_project_status` · `/dev_status` | Read-only evidence tools: masked free/busy, a registered project's git state, unfinished work across projects |
 | `POST` | `/api/twin/task_from_action` | Turn a message into an idle Self-Driving task, only on the owner's request |
 

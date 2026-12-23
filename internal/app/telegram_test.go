@@ -32,13 +32,12 @@ func TestIsTelegramOwnerMessage(t *testing.T) {
 	}
 }
 
-// TestShouldReplyToTelegram_LinksFirstSenderThenGuards is the Telegram
-// equivalent of TestShouldAutoReplyToWhatsApp_Guards — but where WhatsApp's
-// self-chat identity is implicit (only the account owner can write to their
-// own "Message Yourself" chat), a Telegram bot token is reachable by
-// anyone, so the very first message is what establishes ownership, and
-// every message after that is checked against it.
-func TestShouldReplyToTelegram_LinksFirstSenderThenGuards(t *testing.T) {
+// TestShouldReplyToTelegram_OnlyTheLinkedOwner is the Telegram equivalent of
+// TestShouldAutoReplyToWhatsApp_Guards — but where WhatsApp's self-chat identity
+// is implicit (only the account owner can write to their own "Message Yourself"
+// chat), a Telegram bot token is reachable by anyone. Writing first used to be
+// enough to own Memo; now only the pairing code does that.
+func TestShouldReplyToTelegram_OnlyTheLinkedOwner(t *testing.T) {
 	t.Run("no_store_never_replies", func(t *testing.T) {
 		a := &App{}
 		if a.shouldReplyToTelegram(telegram.Message{ChatID: 1}) {
@@ -46,17 +45,30 @@ func TestShouldReplyToTelegram_LinksFirstSenderThenGuards(t *testing.T) {
 		}
 	})
 
-	t.Run("first_message_links_owner", func(t *testing.T) {
+	t.Run("first_message_links_nobody", func(t *testing.T) {
 		store := telegram.NewStore(filepath.Join(t.TempDir(), "telegram.json"), testMasterKey)
 		a := &App{tgStore: store}
-		msg := telegram.Message{ChatID: 555, FromName: "Bugra", Text: "selam"}
+		msg := telegram.Message{ChatID: 555, FromID: 555, FromName: "Bugra", Text: "selam"}
 
-		if !a.shouldReplyToTelegram(msg) {
-			t.Fatal("expected the first-ever message to link its sender as owner and reply")
+		if a.shouldReplyToTelegram(msg) {
+			t.Fatal("whoever writes first must not get an answer")
 		}
-		st := store.Get()
-		if st.OwnerChatID != 555 || st.OwnerName != "Bugra" {
-			t.Errorf("owner not linked correctly: %+v", st)
+		if st := store.Get(); st.Linked() {
+			t.Errorf("whoever writes first became the owner: %+v", st)
+		}
+	})
+
+	t.Run("a_group_is_refused", func(t *testing.T) {
+		store := telegram.NewStore(filepath.Join(t.TempDir(), "telegram.json"), testMasterKey)
+		a := &App{tgStore: store}
+		store.SetOwner(555, "Bugra")
+		if a.shouldReplyToTelegram(telegram.Message{ChatID: -100, FromID: 555, Text: "merhaba"}) {
+			t.Error("the owner writing in a group must not be answered there")
+		}
+		// An earlier version could link a whole group.
+		store.SetOwner(-100, "Group")
+		if a.shouldReplyToTelegram(telegram.Message{ChatID: -100, FromID: 7, Text: "merhaba"}) {
+			t.Error("everybody in a linked group must not speak as the owner")
 		}
 	})
 
@@ -65,12 +77,12 @@ func TestShouldReplyToTelegram_LinksFirstSenderThenGuards(t *testing.T) {
 		store.SetOwner(555, "Bugra")
 		a := &App{tgStore: store}
 
-		stranger := telegram.Message{ChatID: 111, FromName: "Someone Else", Text: "merhaba"}
+		stranger := telegram.Message{ChatID: 111, FromID: 111, FromName: "Someone Else", Text: "merhaba"}
 		if a.shouldReplyToTelegram(stranger) {
 			t.Error("expected a message from a chat ID other than the linked owner to be rejected")
 		}
 
-		owner := telegram.Message{ChatID: 555, FromName: "Bugra", Text: "merhaba"}
+		owner := telegram.Message{ChatID: 555, FromID: 555, FromName: "Bugra", Text: "merhaba"}
 		if !a.shouldReplyToTelegram(owner) {
 			t.Error("expected a message from the already-linked owner to still be accepted")
 		}

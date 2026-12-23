@@ -63,6 +63,9 @@ class WhatsAppChatSummary {
 
 class WhatsAppStatus {
   final bool initialized;
+
+  /// The person paused WhatsApp: the session is kept, Memo stays disconnected.
+  final bool paused;
   final bool connected;
   final bool loggedIn;
   final bool reconnecting;
@@ -71,6 +74,7 @@ class WhatsAppStatus {
 
   const WhatsAppStatus({
     required this.initialized,
+    this.paused = false,
     required this.connected,
     required this.loggedIn,
     required this.reconnecting,
@@ -83,6 +87,7 @@ class WhatsAppStatus {
     final codes = rawCodes is List ? rawCodes.cast<String>() : <String>[];
     return WhatsAppStatus(
       initialized: json['initialized'] as bool? ?? false,
+      paused: json['paused'] == true,
       connected: json['connected'] as bool? ?? false,
       loggedIn: json['logged_in'] as bool? ?? false,
       reconnecting: json['reconnecting'] as bool? ?? false,

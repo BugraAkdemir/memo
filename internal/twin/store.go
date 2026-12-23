@@ -54,6 +54,7 @@ type Contact struct {
 type Preferences struct {
 	Autonomy               AutonomySettings `json:"autonomy"`
 	Timezone               string           `json:"timezone"`
+	TimezoneSet            bool             `json:"timezone_set"` // chosen by the owner; else Timezone is the computer's
 	WorkStart              string           `json:"work_start"`
 	WorkEnd                string           `json:"work_end"`
 	AllowProjectInspection bool             `json:"allow_project_inspection"`
@@ -146,7 +147,7 @@ func (s *Store) AuditLog(ctx context.Context, limit int) ([]AuditEntry, error) {
 	return out, rows.Err()
 }
 func (s *Store) Preferences(ctx context.Context) (Preferences, error) {
-	p := Preferences{Timezone: "UTC", WorkStart: "09:00", WorkEnd: "18:00"}
+	p := Preferences{Timezone: ComputerTimezone(), WorkStart: "09:00", WorkEnd: "18:00"}
 	var raw string
 	err := s.db.QueryRowContext(ctx, "SELECT value FROM twin_preferences WHERE id=1").Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -156,11 +157,25 @@ func (s *Store) Preferences(ctx context.Context) (Preferences, error) {
 		return p, err
 	}
 	err = json.Unmarshal([]byte(raw), &p)
+	// "UTC" was written for everybody who never chose a zone, so a briefing for
+	// 09:00 came at noon in Türkiye.
+	if !p.TimezoneSet && (p.Timezone == "" || p.Timezone == "UTC") {
+		p.Timezone = ComputerTimezone()
+	} else {
+		p.TimezoneSet = true
+	}
 	return p, err
 }
 func (s *Store) SavePreferences(ctx context.Context, p Preferences) error {
 	if _, err := time.LoadLocation(p.Timezone); err != nil {
 		return fmt.Errorf("%w: timezone", ErrInvalid)
+	}
+	switch {
+	case p.TimezoneSet && p.Timezone != "":
+	case p.Timezone == "" || p.Timezone == ComputerTimezone():
+		p.Timezone, p.TimezoneSet = "", false // follow the computer
+	default:
+		p.TimezoneSet = true // a client that does not know the flag chose one
 	}
 	start, e1 := time.Parse("15:04", p.WorkStart)
 	end, e2 := time.Parse("15:04", p.WorkEnd)

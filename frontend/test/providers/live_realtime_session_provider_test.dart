@@ -1,7 +1,91 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:memo_flutter/core/api_client.dart';
+import 'package:memo_flutter/providers/auth_gate_provider.dart';
+import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/live_realtime_session_provider.dart';
+import 'package:memo_flutter/providers/settings_provider.dart';
+
+/// Chat c1 is open; records what is saved into which chat.
+class _Backend implements HttpClientAdapter {
+  _Backend({this.incognito = false});
+  final bool incognito;
+  final saved = <Map<Object?, Object?>>[];
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions o, Stream<Uint8List>? r, Future<void>? c) async {
+    if (o.path == '/api/messages/append') saved.add(o.data as Map);
+    final body = switch (o.path) {
+      '/api/chats/active' => {'id': 'c1'},
+      '/api/incognito' => {'enabled': incognito},
+      '/api/messages' => <Object>[],
+      _ => {'ok': 'true'},
+    };
+    return ResponseBody.fromString(jsonEncode(body), 200,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]});
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+Future<ProviderContainer> _container(_Backend backend) async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
+  final client = MemoApiClient(baseUrl: 'http://memo.test');
+  client.dio.httpClientAdapter = backend;
+  final container = ProviderContainer(overrides: [
+    apiClientProvider.overrideWithValue(client),
+    prefsProvider.overrideWithValue(prefs),
+    authGateProvider.overrideWith((ref) => Stream.value(const AuthGateInfo(AuthGateState.ok))),
+  ]);
+  addTearDown(container.dispose);
+  await container.read(authGateProvider.future);
+  container.listen(messagesProvider, (_, _) {});
+  await container.read(messagesProvider.future);
+  container.read(incognitoProvider);
+  await Future<void>.delayed(const Duration(milliseconds: 50));
+  return container;
+}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('live conversation transcript', () {
+    test('stays in the chat it was started in', () async {
+      final backend = _Backend();
+      final container = await _container(backend);
+      final live = container.read(liveRealtimeSessionProvider.notifier)..beginTranscript();
+      live.recordLine('user', 'first');
+      expect(container.read(messagesProvider).valueOrNull!.single.content, 'first');
+
+      await container.read(activeChatIdProvider.notifier).switchTo('c2');
+      await container.read(messagesProvider.future);
+      live.recordLine('assistant', 'second');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(backend.saved.map((m) => m['chat_id']), ['c1', 'c1']);
+      expect(container.read(messagesProvider).valueOrNull, isEmpty,
+          reason: 'the line belongs to the other chat');
+    });
+
+    test('is not saved when it was started in Incognito', () async {
+      final backend = _Backend(incognito: true);
+      final container = await _container(backend);
+      container.read(liveRealtimeSessionProvider.notifier)
+        ..beginTranscript()
+        ..recordLine('user', 'secret');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(backend.saved, isEmpty);
+      expect(container.read(messagesProvider).valueOrNull!.single.content, 'secret');
+    });
+  });
+
   group('buildLiveModeSessionWsUrl', () {
     test('http -> ws, same host/port', () {
       expect(

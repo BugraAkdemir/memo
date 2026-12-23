@@ -60,11 +60,11 @@ func TestAppendMessage_LiveModeTurn_FeedsMemory(t *testing.T) {
 	}
 }
 
-// TestAppendMessage_Incognito_DoesNotFeedMemory guards Incognito Mode's
-// "nothing persisted, nothing recalled" contract for the Live Mode path —
-// the transcript still lands in the (ephemeral) session, but no RAG write
-// is enqueued.
-func TestAppendMessage_Incognito_DoesNotFeedMemory(t *testing.T) {
+// TestAppendMessage_Incognito_StoresNothing guards Incognito Mode's "nothing
+// persisted, nothing recalled" contract for the Live Mode path. Only the memory
+// write used to be left out: everything said in a private voice conversation was
+// stored as text in an ordinary chat file.
+func TestAppendMessage_Incognito_StoresNothing(t *testing.T) {
 	a, ch := appendMessageTestApp(t)
 	a.ToggleIncognito(true)
 
@@ -79,5 +79,28 @@ func TestAppendMessage_Incognito_DoesNotFeedMemory(t *testing.T) {
 	case task := <-ch:
 		t.Fatalf("incognito AppendMessage enqueued a memory save: %+v", task)
 	case <-time.After(100 * time.Millisecond):
+	}
+	if msgs := a.sessions.GetActiveMessages(); len(msgs) != 0 {
+		t.Fatalf("the private conversation was stored in the chat: %+v", msgs)
+	}
+}
+
+// A live conversation stays in the chat it was started in when another chat is
+// opened meanwhile, here or on another device.
+func TestAppendMessageInChat_StaysInItsChat(t *testing.T) {
+	a, _ := appendMessageTestApp(t)
+	started := a.sessions.GetActiveID()
+	opened := a.sessions.NewChat() // now the active one
+	if err := a.AppendMessageInChat(started, "user", "said out loud"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.sessions.GetActiveMessagesForSession(started); len(got) != 1 || got[0].Content != "said out loud" {
+		t.Errorf("the line is missing from its chat: %+v", got)
+	}
+	if got := a.sessions.GetActiveMessagesForSession(opened); len(got) != 0 {
+		t.Errorf("the line landed in the chat that was opened later: %+v", got)
+	}
+	if err := a.AppendMessageInChat("gone", "user", "x"); err == nil {
+		t.Error("a deleted chat must be reported")
 	}
 }

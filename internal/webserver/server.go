@@ -926,6 +926,7 @@ type chatScopedMessages interface {
 	GetMessagesForChat(chatID string) ([]sessions.ChatMessage, bool)
 	UpdateMessageInChat(chatID string, index int, content string) error
 	DeleteMessageInChat(chatID string, index int) error
+	AppendMessageInChat(chatID, role, content string) error
 }
 
 // handleMessages implements GET /api/messages[?chat_id=…].
@@ -1007,8 +1008,8 @@ func (s *Server) handleUpdateMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"ok": "true"})
 }
 
-// handleAppendMessage persists a message into the active session's history
-// with no LLM turn involved — see App.AppendMessage's doc comment. Its one
+// handleAppendMessage persists a message into chat_id's history (without one,
+// the active session's) with no LLM turn involved — see App.AppendMessage's doc comment. Its one
 // caller today is Live Mode's transcript display (POST /api/messages/
 // append), added alongside messagesProvider.addMessage() so a live
 // conversation's bubbles actually survive a chat switch or app restart,
@@ -1019,6 +1020,7 @@ func (s *Server) handleAppendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		ChatID  string `json:"chat_id"`
 		Role    string `json:"role"`
 		Content string `json:"content"`
 	}
@@ -1030,7 +1032,18 @@ func (s *Server) handleAppendMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "role must be \"user\" or \"assistant\"", http.StatusBadRequest)
 		return
 	}
-	if err := s.bridge.AppendMessage(req.Role, req.Content); err != nil {
+	var err error
+	if req.ChatID != "" {
+		cs, ok := s.bridge.(chatScopedMessages)
+		if !ok {
+			http.Error(w, "chat_id not supported", http.StatusNotImplemented)
+			return
+		}
+		err = cs.AppendMessageInChat(req.ChatID, req.Role, req.Content)
+	} else {
+		err = s.bridge.AppendMessage(req.Role, req.Content)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

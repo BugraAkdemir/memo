@@ -210,7 +210,25 @@ func (a *App) AppendMessage(role, content string) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
-	sm.AddMessage(role, content, "", "")
+	return a.AppendMessageInChat(sm.GetActiveID(), role, content)
+}
+
+// AppendMessageInChat is AppendMessage for an explicit chat: a live conversation
+// belongs to the chat it was started in, whatever another device opens
+// meanwhile. In Incognito nothing is stored; the transcript used to be written
+// to the open chat although only the memory save was meant to be left out.
+func (a *App) AppendMessageInChat(chatID, role, content string) error {
+	if a.GetIncognito() {
+		return nil
+	}
+	sm := a.getSessionManager()
+	if sm == nil {
+		return fmt.Errorf("no session manager")
+	}
+	if !sm.SessionExists(chatID) {
+		return fmt.Errorf("chat not found: %s", chatID)
+	}
+	sm.AddMessageToSession(chatID, role, content, "", "")
 
 	// A Live Mode conversation is a real conversation — it should feed
 	// long-term (RAG) memory the same way a typed chat turn does, not just
@@ -219,11 +237,10 @@ func (a *App) AppendMessage(role, content string) error {
 	// the most recent user utterance and hand the turn to saveMemoryAsync.
 	// That path already drops empty/error replies, respects MemoryEnabled,
 	// filters pure acks/greetings (BUG-L1 IsLowValueTurn), and skips
-	// near-duplicates — so no extra gating is needed here beyond Incognito,
-	// whose whole contract is "nothing persisted, nothing recalled".
-	if role == "assistant" && content != "" && !a.GetIncognito() {
-		if userMsg := lastUserMessage(sm.GetActiveMessages()); userMsg != "" {
-			if sc, ok := a.memoryScopeForChat(sm.GetActiveID()); ok {
+	// near-duplicates — so no extra gating is needed here.
+	if role == "assistant" && content != "" {
+		if userMsg := lastUserMessage(sm.GetActiveMessagesForSession(chatID)); userMsg != "" {
+			if sc, ok := a.memoryScopeForChat(chatID); ok {
 				a.saveMemoryAsync(sc, userMsg, content)
 			}
 		}

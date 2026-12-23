@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -761,22 +760,12 @@ class _ChatInputState extends ConsumerState<ChatInput> {
 
   /// Routes typed [text] into an open native Live Mode session
   /// (liveRealtimeSessionProvider.injectText) instead of the normal
-  /// sendMessage() path — see _send()'s branch above. Mirrors a spoken
-  /// utterance's own display+persistence exactly (ChatMessage via
-  /// messagesProvider.addMessage(), then apiClientProvider.appendMessage()
-  /// to actually survive a chat switch/app restart — see
-  /// live_realtime_session_provider.dart's _handleControlFrame, the same
-  /// two calls in the same order) so a typed aside looks and behaves
-  /// identically to something the user said out loud.
+  /// sendMessage() path — see _send()'s branch above. A typed aside is shown
+  /// and saved exactly like something the user said out loud (recordLine).
   void _sendToLiveMode(String text) {
-    final timestamp = DateTime.now().toIso8601String();
-    ref.read(messagesProvider.notifier).addMessage(ChatMessage(role: 'user', content: text, timestamp: timestamp));
-    unawaited(
-      ref.read(apiClientProvider).appendMessage('user', text).catchError((Object e) {
-        debugPrint('live mode text: failed to persist message: $e');
-      }),
-    );
-    ref.read(liveRealtimeSessionProvider.notifier).injectText(text);
+    ref.read(liveRealtimeSessionProvider.notifier)
+      ..recordLine('user', text)
+      ..injectText(text);
   }
 
   Future<void> _sendWhatsApp(String text) async {

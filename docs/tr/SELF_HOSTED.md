@@ -210,6 +210,11 @@ gerçek doğrulamayı yapıyor.
 - **Tailscale yalnızca Ayarlar'dan açılır.** ngrok tünelini terminal
   sohbetinden `/remote` ile açabilirsin; hepsini Ayarlar › Uzaktan erişim'deki
   tek düğme kapatır.
+- **Agent ve model izinleri adlarından fazlasını verir.** Agent izni olan bir
+  hesap, Memo'nun çalıştığı bilgisayarda komut çalıştırabilir; bir komut da orada
+  duran her şeye ulaşır, takvime ve hafızaya da. Model izni olan bir hesap, bütün
+  hesapların sohbetlerinin hangi servise gideceğini seçer. Bu ikisini yalnızca
+  her şeyini emanet edebileceğin kişilere ver.
 
 ---
 

@@ -337,6 +337,16 @@ func (s *session) promptLine(prompt string) (string, bool) {
 	return s.scanner.Text(), true
 }
 
+// promptSecret is promptLine for a key or password: dots on the screen.
+func (s *session) promptSecret(prompt string) (string, bool) {
+	if s.ed == nil {
+		return s.promptLine(prompt)
+	}
+	s.ed.masked = true
+	defer func() { s.ed.masked = false }()
+	return s.ed.readLinePlain(prompt)
+}
+
 // startInterruptWatch resumes the Esc/Ctrl+C watcher for the in-flight turn,
 // if one is in flight and the keyboard is ours to watch.
 func (s *session) startInterruptWatch() {

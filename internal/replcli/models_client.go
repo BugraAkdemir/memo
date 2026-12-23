@@ -229,6 +229,14 @@ func (c *Client) DownloadModel(ctx context.Context, repoID, filename string, exp
 	}, nil)
 }
 
+// CancelDownload stops a running download and drops what has arrived of it.
+func (c *Client) CancelDownload(ctx context.Context, repoID, filename string) error {
+	return c.doJSON(ctx, http.MethodPost, "/api/models/download/cancel", map[string]string{
+		"repo_id":  repoID,
+		"filename": filename,
+	}, nil)
+}
+
 // ModelDownloadProgress mirrors modelstore.DownloadProgress.
 type ModelDownloadProgress struct {
 	Active     bool    `json:"active"`

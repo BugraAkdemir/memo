@@ -803,11 +803,9 @@ func TestHandleCommand_Remote_PromptsForMissingToken(t *testing.T) {
 	}
 }
 
-// TestHandleCommand_ModelDownload_RedirectsToGui checks that /model-download
-// no longer runs any in-terminal search — it just points the user at the GUI
-// (which reports its own "not found" here, same as TestHandleCommand_Gui_MissingBinary,
-// since no memo_flutter binary sits next to the test binary).
-func TestHandleCommand_ModelDownload_RedirectsToGui(t *testing.T) {
+// Without a terminal to pick from, /model-download names the commands that do
+// it. It used to send a server to a desktop app that is not installed there.
+func TestHandleCommand_ModelDownload_WithoutATerminalNamesTheCommands(t *testing.T) {
 	srv, _ := newModelsTestServer(t)
 	defer srv.Close()
 	s, out := newTestSession(t, srv)
@@ -815,11 +813,13 @@ func TestHandleCommand_ModelDownload_RedirectsToGui(t *testing.T) {
 	s.handleCommand("/model-download nonexistent-model-xyz")
 
 	got := out.String()
-	if !strings.Contains(got, "masaüstü uygulamasından") {
-		t.Errorf("expected redirect-to-GUI message, got:\n%s", got)
+	for _, want := range []string{"memo model search", "memo model files", "memo model download", srv.URL} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
 	}
-	if !strings.Contains(got, "GUI bulunamadı") {
-		t.Errorf("expected cmdGui's own not-found message, got:\n%s", got)
+	if strings.Contains(got, "GUI") {
+		t.Errorf("a server has no desktop app to open:\n%s", got)
 	}
 }
 

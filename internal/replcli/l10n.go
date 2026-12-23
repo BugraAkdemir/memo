@@ -135,7 +135,7 @@ var tr = map[string]string{
 	"cmd_models_hint":           "modelleri ve sağlayıcıları listele",
 	"cmd_model_hint":            "bir sohbet modeli seç ve başlat",
 	"cmd_embedding_hint":        "bir embedding modeli seç ve başlat",
-	"cmd_model_download_hint":   "model indirmek için masaüstü uygulamasını aç",
+	"cmd_model_download_hint":   "Hugging Face'te model ara ve indir",
 	"cmd_connect_hint":          "harici bir API sağlayıcısına bağlan",
 	"cmd_disconnect_hint":       "aktif harici/CLI sağlayıcıyı bırak, yerel modele dön",
 	"cmd_web_hint":              "web araçlarını bu oturum için aç/kapat/durumunu göster",
@@ -208,6 +208,9 @@ var tr = map[string]string{
 	"unknown_command":                "Bilinmeyen komut: %s (yardım için /help yaz)",
 	"menu_title_commands":            "Komutlar ve skiller",
 	"connect_usage":                  "Kullanım: /connect <base_url> <api_key> <model>",
+	"connect_ask_url":                "API adresi (ör. https://api.openai.com/v1): ",
+	"connect_ask_key":                "API anahtarı (gizli; yerel sunucuda boş bırak): ",
+	"connect_ask_model":              "Model adı: ",
 	"remote_status_failed":           "Uzak erişim durumu alınamadı: %v",
 	"ngrok_already_running":          "✓ ngrok zaten çalışıyor: %s",
 	"ngrok_token_needed":             "ngrok authtoken gerekiyor (dashboard.ngrok.com hesabından alabilirsin).",
@@ -282,7 +285,21 @@ var tr = map[string]string{
 	"gui_not_found":                  "GUI bulunamadı (%s) — bu kurulum GUI içermiyor olabilir.",
 	"gui_start_failed":               "GUI başlatılamadı: %v",
 	"gui_started":                    "✓ GUI başlatıldı (arka planda çalışıyor).",
-	"model_download_moved":           "Model indirme artık masaüstü uygulamasından (Modeller sekmesi) yapılıyor — CLI sadece zaten indirilmiş modelleri başlatır.",
+	"download_guide":                 "Modeli kabuktan indirebilirsin:\n  memo model search <ad>\n  memo model files <depo>\n  memo model download <depo> <dosya>\nYa da tarayıcıda Modeller sayfasından: %s",
+	"download_search_prompt":         "Hangi model aransın? ",
+	"download_nothing_found":         "%q için model bulunamadı.",
+	"menu_title_pick_repo":           "Depo seç",
+	"menu_title_pick_file":           "Dosya seç (küçük dosya: daha hızlı, biraz daha az doğru)",
+	"download_no_files":              "%s içinde indirilebilir model dosyası yok.",
+	"download_more_files":            "%d dosya daha var, hepsi için: memo model files %s",
+	"download_started":               "İndiriliyor. Beklemeyi bırakmak için Esc.",
+	"download_keep_prompt":           "İndirme arka planda sürsün mü? [y = evet, n = iptal et ve sil] ",
+	"download_goes_on":               "İndirme Memo açık kaldıkça sürer. Bitince /model ile başlatabilirsin.",
+	"download_cancelled":             "İndirme iptal edildi.",
+	"download_failed":                "İndirilemedi: %s",
+	"download_done":                  "✓ İndirildi: %s",
+	"download_start_prompt":          "Şimdi başlatılsın mı? [y/n] ",
+	"download_not_there":             "İndirme durdu ama %s model klasöründe yok. Bir kez daha dene.",
 	"model_query_not_found":          "%q ile eşleşen bir %s modeli bulunamadı (/models ile listele)",
 	"kind_chat":                      "sohbet",
 	"kind_embedding":                 "embedding",
@@ -344,8 +361,8 @@ var tr = map[string]string{
   /models                                 yüklü modelleri ve sağlayıcıları listeler
   /model [isim]                           bir sohbet modeli başlatır (isim boşsa listeden seçtirir)
   /embedding [isim]                       embedding modelini başlatır (isim boşsa ilk bulunanı kullanır)
-  /model-download                         model indirmek için masaüstü uygulamasını (GUI) açar
-  /connect <base_url> <api_key> <model>   harici bir API sağlayıcısına bağlanır
+  /model-download [ad]                    Hugging Face'te model arar ve indirir
+  /connect [<base_url> <api_key> <model>] harici bir API sağlayıcısına bağlanır (boşsa tek tek sorar)
   /disconnect                             aktif harici/CLI sağlayıcıyı bırakır, yerel modele döner
   /web [on|off]                           web araçlarını bu oturum için açar/kapatır (varsayılan: açık)
   /skill [on|off <isim>]                  skilleri listeler; bu oturum (sohbet) için açar/kapatır
@@ -399,7 +416,7 @@ var en = map[string]string{
 	"cmd_models_hint":           "list installed models and providers",
 	"cmd_model_hint":            "pick and start a chat model",
 	"cmd_embedding_hint":        "pick and start an embedding model",
-	"cmd_model_download_hint":   "open the desktop app to download a model",
+	"cmd_model_download_hint":   "find and download a model from Hugging Face",
 	"cmd_connect_hint":          "connect to an external API provider",
 	"cmd_disconnect_hint":       "drop the active external/CLI provider, go back to the local model",
 	"cmd_web_hint":              "turn web tools on/off for this session, or show the state",
@@ -469,6 +486,9 @@ var en = map[string]string{
 	"unknown_command":                "Unknown command: %s (type /help for help)",
 	"menu_title_commands":            "Commands and skills",
 	"connect_usage":                  "Usage: /connect <base_url> <api_key> <model>",
+	"connect_ask_url":                "API address (e.g. https://api.openai.com/v1): ",
+	"connect_ask_key":                "API key (hidden; leave empty for a local server): ",
+	"connect_ask_model":              "Model name: ",
 	"remote_status_failed":           "Could not get remote access status: %v",
 	"ngrok_already_running":          "✓ ngrok already running: %s",
 	"ngrok_token_needed":             "An ngrok authtoken is needed (get one from your dashboard.ngrok.com account).",
@@ -543,7 +563,21 @@ var en = map[string]string{
 	"gui_not_found":                  "GUI not found (%s) — this install may not include the GUI.",
 	"gui_start_failed":               "Could not start the GUI: %v",
 	"gui_started":                    "✓ GUI started (running in the background).",
-	"model_download_moved":           "Model downloads now happen from the desktop app (Models tab) — the CLI only starts models already downloaded.",
+	"download_guide":                 "You can download a model from the shell:\n  memo model search <name>\n  memo model files <repo>\n  memo model download <repo> <file>\nOr in a browser, on the Models page: %s",
+	"download_search_prompt":         "Which model are you looking for? ",
+	"download_nothing_found":         "No model found for %q.",
+	"menu_title_pick_repo":           "Pick a repository",
+	"menu_title_pick_file":           "Pick a file (smaller: faster, a little less accurate)",
+	"download_no_files":              "%s has no model file to download.",
+	"download_more_files":            "%d more files, all of them with: memo model files %s",
+	"download_started":               "Downloading. Esc stops waiting.",
+	"download_keep_prompt":           "Keep downloading in the background? [y = yes, n = cancel and delete] ",
+	"download_goes_on":               "The download goes on as long as Memo runs. Start the model with /model when it is there.",
+	"download_cancelled":             "Download cancelled.",
+	"download_failed":                "Download failed: %s",
+	"download_done":                  "✓ Downloaded: %s",
+	"download_start_prompt":          "Start it now? [y/n] ",
+	"download_not_there":             "The download ended but %s is not in the models folder. Please try again.",
 	"model_query_not_found":          "%q didn't match any %s model (list with /models)",
 	"kind_chat":                      "chat",
 	"kind_embedding":                 "embedding",
@@ -605,8 +639,8 @@ var en = map[string]string{
   /models                                 lists installed models and providers
   /model [name]                           starts a chat model (prompts you to pick one if no name given)
   /embedding [name]                       starts the embedding model (uses the first one found if no name given)
-  /model-download                         opens the desktop app (GUI) to download a model
-  /connect <base_url> <api_key> <model>   connects to an external API provider
+  /model-download [name]                  finds a model on Hugging Face and downloads it
+  /connect [<base_url> <api_key> <model>] connects to an external API provider (asks when empty)
   /disconnect                             drops the active external/CLI provider, back to the local model
   /web [on|off]                           turns web tools on/off for this session (default: on)
   /skill [on|off <name>]                  lists skills; turns one on/off for this session (chat)

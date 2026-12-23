@@ -102,6 +102,7 @@ type editor struct {
 	pendingCtrlC  bool   // first Ctrl+C on an empty line arms quit-on-repeat
 	historyEnable bool
 	menuEnable    bool
+	masked        bool // draw dots instead of what is typed (a key, a password)
 
 	// autoPermission mirrors the backend's Shift+Tab auto-permission flag
 	// (internal/agent/pipeline.go's autoPermission — every tool call
@@ -452,7 +453,7 @@ func (e *editor) render(prompt string) {
 		start = e.cursor - maxVis
 	}
 	end := min(start+maxVis, len(e.buf))
-	visible := string(e.buf[start:end])
+	visible := string(e.shown()[start:end])
 	curCol := promptW + (e.cursor - start)
 
 	var b strings.Builder
@@ -507,13 +508,21 @@ func (e *editor) render(prompt string) {
 	fmt.Fprint(e.out, b.String())
 }
 
+// shown is the buffer as it appears on the screen.
+func (e *editor) shown() []rune {
+	if !e.masked {
+		return e.buf
+	}
+	return []rune(strings.Repeat("•", len(e.buf)))
+}
+
 // finish clears anything under the input line, redraws the final state of
 // the line and moves to the next row — the reply (or the next prompt) starts
 // on a clean line with no dropdown leftovers above it.
 func (e *editor) finish(prompt string) {
 	line := prompt
 	if len(e.buf) > 0 {
-		line += userInputStart + string(e.buf) + colorReset
+		line += userInputStart + string(e.shown()) + colorReset
 	}
 	fmt.Fprint(e.out, "\r\033[J"+line+"\n")
 	e.rowsBelow = 0

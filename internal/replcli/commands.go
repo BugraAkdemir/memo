@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"memo/internal/twin"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -37,7 +38,7 @@ func (s *session) handleCommand(line string) bool {
 	case "/embedding":
 		s.cmdEmbedding(args)
 	case "/model-download":
-		s.cmdModelDownload()
+		s.cmdModelDownload(args)
 	case "/connect":
 		s.cmdConnect(args)
 	case "/disconnect":
@@ -109,9 +110,9 @@ func (s *session) showCommandMenu() bool {
 	case "/embedding":
 		s.pickAndStartModel(true)
 	case "/model-download":
-		s.cmdModelDownload()
+		s.cmdModelDownload(nil)
 	case "/connect":
-		fmt.Fprintln(s.out, yellow(t("connect_usage")))
+		s.cmdConnect(nil)
 	case "/disconnect":
 		s.cmdDisconnect()
 	case "/web":
@@ -743,7 +744,18 @@ func (s *session) startAndReport(model *LocalModel, wantEmbedding bool) {
 	}
 }
 
+// cmdConnect connects an external provider. Typed in full it takes the three
+// values as arguments; bare on a real terminal it asks for them one by one, so
+// that nobody has to know the order and the key is neither shown nor kept in
+// the input history.
 func (s *session) cmdConnect(args []string) {
+	if len(args) == 0 && s.keys != nil {
+		var ok bool
+		if args, ok = s.askConnection(); !ok {
+			fmt.Fprintln(s.out, dim(t("cancelled_dot")))
+			return
+		}
+	}
 	if len(args) < 3 {
 		fmt.Fprintln(s.out, yellow(t("connect_usage")))
 		return
@@ -766,6 +778,37 @@ func (s *session) cmdConnect(args []string) {
 	}
 	fmt.Fprintln(s.out, green(fmt.Sprintf(t("connected_to"), cfg.BaseURL, cfg.Model)))
 	s.refreshLiveStatus()
+}
+
+// askConnection asks for the address, the key (may stay empty: a local server
+// such as Ollama has none) and the model of a provider.
+func (s *session) askConnection() (args []string, ok bool) {
+	address, ok := s.promptLine(t("connect_ask_url"))
+	address = strings.TrimSpace(address)
+	if !ok || address == "" {
+		return nil, false
+	}
+	if !strings.Contains(address, "://") {
+		scheme := "https://"
+		host := address
+		if i := strings.IndexAny(host, ":/"); i >= 0 {
+			host = host[:i]
+		}
+		if host == "localhost" || net.ParseIP(host) != nil {
+			scheme = "http://" // a server at home seldom has a certificate
+		}
+		address = scheme + address
+	}
+	key, ok := s.promptSecret(t("connect_ask_key"))
+	if !ok {
+		return nil, false
+	}
+	model, ok := s.promptLine(t("connect_ask_model"))
+	model = strings.TrimSpace(model)
+	if !ok || model == "" {
+		return nil, false
+	}
+	return []string{address, strings.TrimSpace(key), model}, true
 }
 
 // cmdDisconnect clears the backend's active external/CLI provider so this
@@ -894,19 +937,6 @@ func guiBinaryName() string {
 	default:
 		return "memo_flutter"
 	}
-}
-
-// cmdModelDownload used to run an in-terminal Hugging Face search-and-download
-// flow, but its progress loop only ever read from a ticker — never from the
-// keyboard — so once a download started there was no way to cancel it (not
-// even Esc/Ctrl+C, which raw mode turns into a plain keypress instead of a
-// signal) and a stalled connection left the whole REPL stuck until the
-// backend itself gave up. Model downloads are long-running and better shown
-// with real progress bars that don't block anything else, so this now just
-// opens the desktop app's Model Store instead of running the download here.
-func (s *session) cmdModelDownload() {
-	fmt.Fprintln(s.out, dim(t("model_download_moved")))
-	s.cmdGui()
 }
 
 // findModel looks up a model by case-insensitive substring match on its

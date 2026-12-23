@@ -145,10 +145,10 @@ class _ChatSidebarState extends ConsumerState<ChatSidebar> {
         ],
       ];
     }
-    final needle = foldText(query);
+    final needle = foldLetters(query);
     final byTitle = [
       for (final chat in chats)
-        if (foldText(chat.title).contains(needle)) chat,
+        if (foldLetters(chat.title).contains(needle)) chat,
     ];
     final shown = {for (final chat in byTitle) chat.id};
     final listed = {for (final chat in chats) chat.id: chat};
@@ -463,8 +463,8 @@ class _SearchField extends StatelessWidget {
 
 /// [text] with the part that matches [query] in bold.
 TextSpan _highlighted(String text, String query, TextStyle style) {
-  final needle = foldText(query);
-  final at = needle.isEmpty ? -1 : foldText(text).indexOf(needle);
+  final needle = foldLetters(query);
+  final at = needle.isEmpty ? -1 : foldLetters(text).indexOf(needle);
   if (at < 0) return TextSpan(text: text, style: style);
   final end = at + needle.length;
   return TextSpan(style: style, children: [

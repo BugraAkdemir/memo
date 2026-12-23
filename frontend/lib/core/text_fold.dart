@@ -11,7 +11,7 @@ const _foldedLetters = {
 /// matter, so "sifre" finds "Şifre". Every character stays one character, so a
 /// position in the result is the same position in [text]. The server searches
 /// messages the same way (internal/sessions/find.go).
-String foldText(String text) {
+String foldLetters(String text) {
   final out = StringBuffer();
   for (var i = 0; i < text.length; i++) {
     final char = text[i];

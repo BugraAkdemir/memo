@@ -169,15 +169,15 @@ List<PaletteItem> paletteItems(
 /// the title does, the title contains it, the kind of thing helps ("settings
 /// memory"). The same rank keeps the order of [items].
 List<PaletteItem> filterPalette(List<PaletteItem> items, String query) {
-  final words = foldText(query.trim()).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final words = foldLetters(query.trim()).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty) return [for (final i in items) if (!i.onlyInSearch) i];
   final whole = words.join(' ');
   int? rank(PaletteItem item) {
-    final title = foldText(item.title);
+    final title = foldLetters(item.title);
     if (title.startsWith(whole)) return 0;
     if (title.contains(' $whole')) return 1;
     if (title.contains(whole)) return 2;
-    final all = '$title ${foldText(item.kind)}';
+    final all = '$title ${foldLetters(item.kind)}';
     return words.every(all.contains) ? 3 : null;
   }
 

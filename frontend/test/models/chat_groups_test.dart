@@ -53,7 +53,7 @@ void main() {
   });
 
   test('a search does not care about capitals and Turkish letters', () {
-    expect(foldText('ŞİFRE Iğdır'), 'sifre igdir');
-    expect(foldText('Çok ÖNEMLİ').length, 'Çok ÖNEMLİ'.length);
+    expect(foldLetters('ŞİFRE Iğdır'), 'sifre igdir');
+    expect(foldLetters('Çok ÖNEMLİ').length, 'Çok ÖNEMLİ'.length);
   });
 }

@@ -500,6 +500,10 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/calendar/changes", s.requirePermissionStrict(s.handleCalendarChanges, hasCalendarPerm))
 	route("/api/calendar/events/", s.requirePermission(s.handleCalendarEvent, hasCalendarPerm))
 	route("/api/calendar/settings", s.requirePermission(s.handleCalendarSettings, hasCalendarPerm))
+	route("/api/calendar/draft", s.requirePermission(s.handleCalendarDraft, hasCalendarPerm))
+	// Strict (GET too): the file is the whole calendar.
+	route("/api/calendar/export.ics", s.requirePermissionStrict(s.handleCalendarExport, hasCalendarPerm))
+	route("/api/calendar/import", s.requirePermission(s.handleCalendarImport, hasCalendarPerm))
 
 	// Learning settings
 	route("/api/learning/settings", s.adminWrites(s.handleLearningSettings))

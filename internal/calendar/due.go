@@ -26,10 +26,15 @@ CREATE TABLE IF NOT EXISTS reminder_answers (
 // began: long enough for a computer that slept through it.
 const reminderKept = 12 * time.Hour
 
+// allDayReminder is when an all-day event reminds: in the morning of its day,
+// not at midnight. It stays up until the day is over.
+const allDayReminder = 9 * time.Hour
+
 // DueReminder is a reminder the person should see now.
 type DueReminder struct {
 	Event
-	// MinutesLeft until the event starts; negative once it has begun.
+	// MinutesLeft until the event starts; negative once it has begun. It says
+	// nothing about an all-day event.
 	MinutesLeft int `json:"minutes_left"`
 }
 
@@ -46,7 +51,7 @@ type reminderKey struct {
 // computer slept, the window was closed) is still there afterwards.
 func (s *Store) DueReminders(ctx context.Context, now time.Time, leadMinutes int) ([]DueReminder, error) {
 	lead := time.Duration(max(leadMinutes, 0)) * time.Minute
-	since := now.Add(-reminderKept)
+	since := now.Add(-24 * time.Hour) // an all-day event began at midnight
 	events, err := s.List(ctx, since, now.Add(lead))
 	if err != nil {
 		return nil, err
@@ -58,14 +63,21 @@ func (s *Store) DueReminders(ctx context.Context, now time.Time, leadMinutes int
 
 	out := []DueReminder{}
 	for _, e := range events {
-		if e.CreatedAt.After(e.StartTime) {
+		starts, kept, lead := e.StartTime, reminderKept, lead
+		if e.AllDay {
+			starts, kept, lead = starts.Add(allDayReminder), 24*time.Hour-allDayReminder, 0
+		}
+		if starts.Add(kept).Before(now) {
+			continue
+		}
+		if e.CreatedAt.After(starts) {
 			continue // written down afterwards: nothing to remind of
 		}
-		at := e.StartTime.Add(-lead)
+		at := starts.Add(-lead)
 		if e.CreatedAt.After(at) {
 			// "Call mum in 20 minutes" with a lead of 30: the person has just
 			// said so, what they need is the reminder at the time itself.
-			at = e.StartTime
+			at = starts
 		}
 		if until, answered := answers[reminderKey{e.ID, e.StartTime.Unix()}]; answered {
 			if until == 0 {

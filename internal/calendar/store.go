@@ -5,14 +5,19 @@ package calendar
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"memo/internal/database"
+	"memo/internal/logx"
 )
 
 const schema = `
@@ -49,7 +54,37 @@ func NewStore(dir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("calendar: schema: %w", err)
 	}
+	if err := addColumns(context.Background(), db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("calendar: schema: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+// addColumns brings the events table of an older version up to date. An older
+// version opening the file again still finds everything it knows.
+func addColumns(ctx context.Context, db *database.DB) error {
+	for _, c := range []struct{ name, def string }{
+		{"all_day", "INTEGER NOT NULL DEFAULT 0"},
+		{"repeat_rule", "TEXT NOT NULL DEFAULT ''"},  // Repeat as JSON; '' happens once
+		{"skipped_days", "TEXT NOT NULL DEFAULT ''"}, // comma separated
+		{"time_zone", "TEXT NOT NULL DEFAULT ''"},
+		{"uid", "TEXT NOT NULL DEFAULT ''"},
+		{"reminded_until", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		var n int
+		if err := db.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM pragma_table_info('events') WHERE name = ?", c.name).Scan(&n); err != nil {
+			return fmt.Errorf("probe column %s: %w", c.name, err)
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, "ALTER TABLE events ADD COLUMN "+c.name+" "+c.def); err != nil {
+			return fmt.Errorf("add column %s: %w", c.name, err)
+		}
+	}
+	return nil
 }
 
 // Close releases the database connection.
@@ -91,6 +126,68 @@ func (s *Store) NotifyChanges() {
 	}
 }
 
+// eventColumns are the columns scanEvents reads.
+const eventColumns = "id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent, " +
+	"all_day, repeat_rule, skipped_days, time_zone, uid, reminded_until"
+
+// querier is the database or a transaction on it.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func queryEvents(ctx context.Context, q querier, query string, args ...any) ([]Event, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanEvents(rows)
+}
+
+// eventValues are the values of eventColumns for e.
+func eventValues(e Event) ([]any, error) {
+	var end any
+	if e.EndTime != nil {
+		end = e.EndTime.Unix()
+	}
+	rule := ""
+	if e.Repeat != nil {
+		data, err := json.Marshal(e.Repeat)
+		if err != nil {
+			return nil, err
+		}
+		rule = string(data)
+	}
+	return []any{
+		e.ID, e.Title, e.StartTime.Unix(), end, e.Description, string(e.Source), e.ContactName, e.CreatedAt.Unix(), e.ReminderSent,
+		e.AllDay, rule, strings.Join(e.Skipped, ","), e.TimeZone, e.UID, e.remindedUntil,
+	}, nil
+}
+
+func insertEvent(ctx context.Context, x execer, e Event) error {
+	values, err := eventValues(e)
+	if err != nil {
+		return err
+	}
+	_, err = x.ExecContext(ctx, "INSERT INTO events ("+eventColumns+") VALUES (?"+strings.Repeat(", ?", len(values)-1)+")", values...)
+	return err
+}
+
+// updateEvent writes every column of the event with e.ID.
+func updateEvent(ctx context.Context, x execer, e Event) error {
+	values, err := eventValues(e)
+	if err != nil {
+		return err
+	}
+	set := strings.ReplaceAll(eventColumns, ", ", " = ?, ") + " = ?"
+	_, err = x.ExecContext(ctx, "UPDATE events SET "+set+" WHERE id = ?", append(values, e.ID)...)
+	return err
+}
+
 // Add inserts a new event. If e.ID is empty a UUID is generated.
 func (s *Store) Add(ctx context.Context, e Event) (Event, error) {
 	if e.ID == "" {
@@ -102,45 +199,204 @@ func (s *Store) Add(ctx context.Context, e Event) (Event, error) {
 	if e.Source == "" {
 		e.Source = SourceManual
 	}
-
-	var endUnix *int64
-	if e.EndTime != nil {
-		v := e.EndTime.Unix()
-		endUnix = &v
+	e.SeriesID, e.ReminderSent = "", false
+	if err := e.normalize(); err != nil {
+		return Event{}, err
 	}
-
-	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO events (id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-		e.ID, e.Title, e.StartTime.Unix(), endUnix,
-		e.Description, string(e.Source), e.ContactName, e.CreatedAt.Unix(),
-	)
-	if err != nil {
+	if err := insertEvent(ctx, s.db, e); err != nil {
 		return Event{}, fmt.Errorf("calendar: add: %w", err)
 	}
 	s.NotifyChanges()
 	return e, nil
 }
 
-// List returns events whose StartTime falls within [from, to].
+// Import adds events read from another calendar in one step and returns how
+// many were new. One that is here already (the same id over there, or the same
+// title at the same time) is left as it is.
+func (s *Store) Import(ctx context.Context, events []Event) (added int, err error) {
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		added = 0
+		for _, e := range events {
+			e.ID, e.CreatedAt = uuid.NewString(), time.Now()
+			if err := e.normalize(); err != nil {
+				continue // ends before it begins: it never happens
+			}
+			var n int
+			if err := tx.QueryRowContext(ctx, `
+				SELECT COUNT(*) FROM events
+				WHERE (? <> '' AND uid = ?) OR id = ? OR (title = ? AND start_time = ?)`,
+				e.UID, e.UID, strings.TrimSuffix(e.UID, uidSuffix), e.Title, e.StartTime.Unix()).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				continue
+			}
+			if err := insertEvent(ctx, tx, e); err != nil {
+				return err
+			}
+			added++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("calendar: import: %w", err)
+	}
+	s.NotifyChanges()
+	return added, nil
+}
+
+// All returns what is stored: a series is one event here.
+func (s *Store) All(ctx context.Context) ([]Event, error) {
+	events, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+" FROM events ORDER BY start_time")
+	if err != nil {
+		return nil, fmt.Errorf("calendar: all: %w", err)
+	}
+	return events, nil
+}
+
+// List returns events whose StartTime falls within [from, to]. A series is
+// there once for every time it happens, see Event.SeriesID.
 func (s *Store) List(ctx context.Context, from, to time.Time) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent
-		FROM events
-		WHERE start_time BETWEEN ? AND ?
+	stored, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+` FROM events
+		WHERE start_time <= ? AND (start_time >= ? OR repeat_rule <> '')
 		ORDER BY start_time ASC`,
-		from.Unix(), to.Unix(),
+		to.Unix(), from.Unix(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("calendar: list: %w", err)
 	}
-	defer rows.Close()
-	return scanEvents(rows)
+	return expand(stored, from, to), nil
 }
 
-// Delete removes the event with the given ID. No error if not found.
+// find returns the stored event id belongs to; at is when, if id means one
+// event of a series.
+func find(ctx context.Context, q querier, id string) (stored Event, at time.Time, err error) {
+	const query = "SELECT " + eventColumns + " FROM events WHERE id = ?"
+	found, err := queryEvents(ctx, q, query, id)
+	if err != nil {
+		return Event{}, time.Time{}, err
+	}
+	if len(found) == 1 {
+		return found[0], time.Time{}, nil
+	}
+	series, at, ok := splitID(id)
+	if !ok {
+		return Event{}, time.Time{}, ErrNotFound
+	}
+	if found, err = queryEvents(ctx, q, query, series); err != nil {
+		return Event{}, time.Time{}, err
+	}
+	if len(found) != 1 || found[0].Repeat == nil || len(found[0].occurrences(at, at, 1)) == 0 {
+		return Event{}, time.Time{}, ErrNotFound
+	}
+	return found[0], at, nil
+}
+
+// skip takes the event at at out of a series.
+func (e *Event) skip(at time.Time) {
+	e.Skipped = append(slices.Clone(e.Skipped), at.In(zone(e.TimeZone)).Format(dayLayout))
+}
+
+// Update gives the event with this id the title, times, description and repeat
+// of e. When id means one event of a series, all decides whether the rest of the
+// series changes with it; if not, that one becomes an event of its own.
+func (s *Store) Update(ctx context.Context, id string, e Event, all bool) (Event, error) {
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		old, at, err := find(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		e.Source, e.ContactName, e.SeriesID = old.Source, old.ContactName, ""
+		e.TimeZone = ZoneFor(e.StartTime, old.TimeZone, e.TimeZone)
+
+		if !at.IsZero() && !all {
+			e.ID, e.UID, e.Repeat, e.Skipped = uuid.NewString(), "", nil, nil
+			e.CreatedAt, e.ReminderSent = old.CreatedAt, false
+			if !e.StartTime.Equal(at) {
+				e.CreatedAt = time.Now()
+			}
+			if err := e.normalize(); err != nil {
+				return err
+			}
+			old.skip(at)
+			if err := updateEvent(ctx, tx, old); err != nil {
+				return err
+			}
+			return insertEvent(ctx, tx, e)
+		}
+
+		if !at.IsZero() {
+			loc := zone(old.TimeZone)
+			begun := daysBetween(civil(old.StartTime.In(loc)), civil(at.In(loc)))
+			if begun > 0 && (e.Repeat == nil || e.Repeat.Freq != old.Repeat.Freq) {
+				// A weekly lesson that becomes a monthly one was still weekly
+				// until now: the old series ends, a new one begins here.
+				e.ID, e.UID, e.Skipped, e.CreatedAt = uuid.NewString(), "", nil, time.Now()
+				if err := e.normalize(); err != nil {
+					return err
+				}
+				rule := *old.Repeat
+				rule.Until = at.In(loc).AddDate(0, 0, -1).Format(dayLayout)
+				old.Repeat = &rule
+				if err := updateEvent(ctx, tx, old); err != nil {
+					return err
+				}
+				return insertEvent(ctx, tx, e)
+			}
+			e.moveDays(-begun, zone(e.TimeZone))
+		}
+		e.ID, e.UID, e.CreatedAt = old.ID, old.UID, old.CreatedAt
+		e.ReminderSent, e.remindedUntil = old.ReminderSent, old.remindedUntil
+		if err := e.normalize(); err != nil {
+			return err
+		}
+		if e.Repeat != nil {
+			moved := daysBetween(civil(old.StartTime.In(zone(old.TimeZone))), civil(e.StartTime.In(zone(e.TimeZone))))
+			e.Skipped = moveSkipped(old.Skipped, moved)
+		}
+		if !e.StartTime.Equal(old.StartTime) {
+			e.CreatedAt, e.ReminderSent, e.remindedUntil = time.Now(), false, 0
+		}
+		return updateEvent(ctx, tx, e)
+	})
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalid) {
+		return Event{}, err
+	}
+	if err != nil {
+		return Event{}, fmt.Errorf("calendar: update: %w", err)
+	}
+	s.NotifyChanges()
+	return e, nil
+}
+
+func moveSkipped(days []string, by int) []string {
+	out := make([]string, 0, len(days))
+	for _, d := range days {
+		if day, err := time.Parse(dayLayout, d); err == nil {
+			out = append(out, day.AddDate(0, 0, by).Format(dayLayout))
+		}
+	}
+	return out
+}
+
+// Delete removes the event with the given ID: one event of a series, or the
+// whole series with the id of the series. No error if not found.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM events WHERE id = ?`, id)
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		stored, at, err := find(ctx, tx, id)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !at.IsZero() {
+			stored.skip(at)
+			return updateEvent(ctx, tx, stored)
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM events WHERE id = ?`, stored.ID)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("calendar: delete: %w", err)
 	}
@@ -149,22 +405,30 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 }
 
 // ListUpcoming returns all events whose StartTime is after `from`, ordered by
-// start time ascending. Used for title-based cancellation lookup when the
-// intent did not include a time reference.
+// start time ascending, a series only with the next one. Used for title-based
+// cancellation lookup when the intent did not include a time reference.
 func (s *Store) ListUpcoming(ctx context.Context, from time.Time, limit int) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent
-		FROM events
-		WHERE start_time > ?
-		ORDER BY start_time ASC
-		LIMIT ?`,
-		from.Unix(), limit,
+	stored, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+` FROM events
+		WHERE start_time > ? OR repeat_rule <> ''
+		ORDER BY start_time ASC`,
+		from.Unix(),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("calendar: list upcoming: %w", err)
 	}
-	defer rows.Close()
-	return scanEvents(rows)
+	var out []Event
+	for _, e := range stored {
+		if e.Repeat != nil {
+			out = append(out, e.occurrences(from.Add(time.Second), from.AddDate(5, 0, 0), 1)...)
+		} else if e.StartTime.After(from) {
+			out = append(out, e)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Event) int { return a.StartTime.Compare(b.StartTime) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }
 
 // MarkReminderSent sets reminder_sent=1 for the given event ID.
@@ -180,44 +444,51 @@ func (s *Store) MarkReminderSent(ctx context.Context, id string) error {
 // window. A single UPDATE ... RETURNING statement marks reminder_sent=1 and
 // returns the rows in one operation, eliminating the SELECT+UPDATE race where
 // two concurrent callers could both read reminder_sent=0 before either commits.
+// A series remembers how far it was claimed instead (reminded_until). An all-day
+// event has no moment to count down to and is left out.
 //
 // Lower bound (start_time > now) prevents past events from firing on restart.
 func (s *Store) ClaimPendingReminders(ctx context.Context, now time.Time, leadMinutes int) ([]Event, error) {
-	windowEnd := now.Add(time.Duration(leadMinutes) * time.Minute).Unix()
+	windowEnd := now.Add(time.Duration(leadMinutes) * time.Minute)
 	var events []Event
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx,
+		claimed, err := queryEvents(ctx, tx,
 			`UPDATE events
 			 SET reminder_sent = 1
-			 WHERE reminder_sent = 0 AND start_time > ? AND start_time <= ?
-			 RETURNING id, title, start_time, end_time, description, source, contact_name, created_at`,
-			now.Unix(), windowEnd)
+			 WHERE reminder_sent = 0 AND repeat_rule = '' AND all_day = 0 AND start_time > ? AND start_time <= ?
+			 RETURNING `+eventColumns,
+			now.Unix(), windowEnd.Unix())
 		if err != nil {
-			return fmt.Errorf("calendar: claim reminders: %w", err)
+			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var e Event
-			var startUnix, endUnix sql.NullInt64
-			var createdUnix int64
-			var src string
-			if err := rows.Scan(&e.ID, &e.Title, &startUnix, &endUnix,
-				&e.Description, &src, &e.ContactName, &createdUnix,
-			); err != nil {
-				return fmt.Errorf("calendar: scan: %w", err)
-			}
-			if startUnix.Valid {
-				e.StartTime = time.Unix(startUnix.Int64, 0)
-			}
-			if endUnix.Valid {
-				t := time.Unix(endUnix.Int64, 0)
-				e.EndTime = &t
-			}
-			e.Source = Source(src)
-			e.ReminderSent = true
-			events = append(events, e)
+		series, err := queryEvents(ctx, tx,
+			"SELECT "+eventColumns+" FROM events WHERE repeat_rule <> '' AND all_day = 0 AND start_time <= ?",
+			windowEnd.Unix())
+		if err != nil {
+			return err
 		}
-		return rows.Err()
+		for _, e := range series {
+			if e.Repeat == nil {
+				continue
+			}
+			last := e.remindedUntil
+			for _, one := range e.occurrences(now.Add(time.Second), windowEnd, occurrencesWhenOpen) {
+				if one.StartTime.Unix() <= last {
+					continue
+				}
+				last = one.StartTime.Unix()
+				one.ReminderSent = true
+				claimed = append(claimed, one)
+			}
+			if last == e.remindedUntil {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE events SET reminded_until = ? WHERE id = ?", last, e.ID); err != nil {
+				return err
+			}
+		}
+		events = claimed
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("calendar: claim reminders: %w", err)
@@ -228,21 +499,11 @@ func (s *Store) ClaimPendingReminders(ctx context.Context, now time.Time, leadMi
 // PendingReminders returns unsent events whose StartTime is within the next
 // leadMinutes minutes (i.e. reminder should fire now).
 func (s *Store) PendingReminders(ctx context.Context, now time.Time, leadMinutes int) ([]Event, error) {
-	deadline := now.Add(time.Duration(leadMinutes) * time.Minute).Unix()
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, title, start_time, end_time, description, source, contact_name, created_at, reminder_sent
-		FROM events
-		WHERE reminder_sent = 0
-		  AND start_time > ?
-		  AND start_time <= ?
-		ORDER BY start_time ASC`,
-		now.Unix(), deadline,
-	)
+	events, err := s.List(ctx, now.Add(time.Second), now.Add(time.Duration(leadMinutes)*time.Minute))
 	if err != nil {
 		return nil, fmt.Errorf("calendar: pending reminders: %w", err)
 	}
-	defer rows.Close()
-	return scanEvents(rows)
+	return slices.DeleteFunc(events, func(e Event) bool { return e.ReminderSent || e.AllDay }), nil
 }
 
 func scanEvents(rows *sql.Rows) ([]Event, error) {
@@ -251,21 +512,37 @@ func scanEvents(rows *sql.Rows) ([]Event, error) {
 		var e Event
 		var startUnix, createdUnix int64
 		var endUnix sql.NullInt64
-		var src string
-		var reminderSent int
+		var src, rule, skipped string
 		if err := rows.Scan(
 			&e.ID, &e.Title, &startUnix, &endUnix,
-			&e.Description, &src, &e.ContactName, &createdUnix, &reminderSent,
+			&e.Description, &src, &e.ContactName, &createdUnix, &e.ReminderSent,
+			&e.AllDay, &rule, &skipped, &e.TimeZone, &e.UID, &e.remindedUntil,
 		); err != nil {
 			return nil, fmt.Errorf("calendar: scan: %w", err)
 		}
-		e.StartTime = time.Unix(startUnix, 0)
+		loc := time.Local
+		if e.AllDay {
+			loc = zone(e.TimeZone) // its midnight is where the person is
+		}
+		e.StartTime = time.Unix(startUnix, 0).In(loc)
 		e.CreatedAt = time.Unix(createdUnix, 0)
 		e.Source = Source(src)
-		e.ReminderSent = reminderSent != 0
 		if endUnix.Valid {
-			t := time.Unix(endUnix.Int64, 0)
+			t := time.Unix(endUnix.Int64, 0).In(loc)
 			e.EndTime = &t
+		}
+		if skipped != "" {
+			e.Skipped = strings.Split(skipped, ",")
+		}
+		if rule != "" {
+			var r Repeat
+			if err := json.Unmarshal([]byte(rule), &r); err != nil {
+				logx.Printf("calendar: event %s: repeat rule: %v", e.ID, err)
+			} else if err := r.check(civil(e.StartTime.In(zone(e.TimeZone)))); err != nil {
+				logx.Printf("calendar: event %s: %v", e.ID, err)
+			} else {
+				e.Repeat = &r
+			}
 		}
 		events = append(events, e)
 	}
@@ -285,10 +562,30 @@ func (s *Store) HasEvents(ctx context.Context) bool {
 // ListOverlapping includes events beginning before the requested window.
 // An event without an end conservatively occupies one hour.
 func (s *Store) ListOverlapping(ctx context.Context, from, to time.Time) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,title,start_time,end_time,description,source,contact_name,created_at,reminder_sent FROM events WHERE start_time < ? AND COALESCE(end_time,start_time+3600) > ? ORDER BY start_time`, to.Unix(), from.Unix())
+	stored, err := queryEvents(ctx, s.db, "SELECT "+eventColumns+` FROM events
+		WHERE start_time < ? AND (COALESCE(end_time, start_time+3600) > ? OR repeat_rule <> '')
+		ORDER BY start_time`, to.Unix(), from.Unix())
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	return scanEvents(rows)
+	var out []Event
+	for _, e := range stored {
+		length := time.Hour
+		if e.EndTime != nil {
+			length = e.EndTime.Sub(e.StartTime)
+		}
+		if e.Repeat == nil {
+			if e.StartTime.Add(length).After(from) {
+				out = append(out, e)
+			}
+			continue
+		}
+		for _, one := range e.occurrences(from.Add(-length), to, occurrencesInOneWindow) {
+			if one.StartTime.Before(to) && one.StartTime.Add(length).After(from) {
+				out = append(out, one)
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Event) int { return a.StartTime.Compare(b.StartTime) })
+	return out, nil
 }

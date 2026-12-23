@@ -13,6 +13,7 @@ type Source string
 const (
 	SourceChat     Source = "chat"
 	SourceWhatsApp Source = "whatsapp"
+	SourceManual   Source = "manual"
 )
 
 // IntentResult holds the structured output of an extraction run.

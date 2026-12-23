@@ -54,6 +54,25 @@ func (e *Extractor) Extract(ctx context.Context, text string, source Source, con
 	return res, nil
 }
 
+// ExtractEvent reads what a person typed into the calendar to add it. The keyword
+// filter of Extract is left out: "dentist fri 3" is meant as a plan here, whatever
+// its words are. An error means nothing usable came back.
+func (e *Extractor) ExtractEvent(ctx context.Context, text string, now time.Time) (IntentResult, error) {
+	raw, err := e.decide(ctx, extractorSystemPrompt, buildUserPrompt(text, now)+quickAddNote)
+	if err != nil {
+		return IntentResult{}, fmt.Errorf("intent: llm decide: %w", err)
+	}
+	res, err := parseResponse(raw, SourceManual, "", now)
+	if err != nil {
+		return IntentResult{}, fmt.Errorf("intent: parse response: %w", err)
+	}
+	return res, nil
+}
+
+const quickAddNote = `
+
+The person typed this into the "add event" field of their calendar, so it is a plan to write down even if it is only a few words: has_intent is true. Something that happens again and again is a habit (is_habit, habit_time_hhmm, habit_days). event_title is short, in the language of the message, without the date and time.`
+
 // extractorSystemPrompt is the Chief prompt for intent extraction.
 // Written in English so LLMs produce the most reliable structured output;
 // the user message may be in any language.

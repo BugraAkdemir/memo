@@ -119,9 +119,16 @@ Hepsi rutin izni ister, okumak da.
 | `/api/routines/{id}/run` | `POST` | Şimdi çalıştırır (202; zaten çalışıyorsa 409) |
 | `/api/routines/{id}/seen` | `POST` | Haberlerden çıkarır |
 
-### ⏲️ Takvim hatırlatmaları
+### ⏲️ Takvim
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
+| `/api/calendar/events?from=&to=` | `GET` | O sürede başlayan etkinlikler. Tekrarlanan bir etkinlik her tarihi için bir kez gelir; her birinin kendi id'si (`<series_id>@<unix başlangıç>`) ve dizinin `repeat` bilgisi vardır |
+| `/api/calendar/events` | `POST` | `{title, start_time, end_time, all_day, description, repeat}`; `start_time` kişinin UTC farkıyla yazılır. `repeat`: `{freq: daily\|weekly\|monthly\|yearly, interval, days: [0=Pazar..6], until: "2027-06-30"}` |
+| `/api/calendar/events/{id}` | `PUT` | Aynı gövde. Tek bir tarihin id'siyle yalnız o tarih değişir; `?scope=all` bütün diziyi değiştirir |
+| `/api/calendar/events/{id}` | `DELETE` | Tek bir tarih; `series_id` ile bütün dizi |
+| `/api/calendar/draft` | `POST` | `{text, now}`: bir cümlenin etkinlik olarak karşılığı (`title`, `start_time`, `time_guessed`, `repeat`). Hiçbir şey kaydedilmez |
+| `/api/calendar/export.ics` | `GET` | Bütün takvim, iCalendar dosyası olarak (okumak da takvim izni ister) |
+| `/api/calendar/import` | `POST` | `{ics}`: olmayanları ekler, `{added, known, simplified}` döner; `simplified` olanlar Memo'nun bilmediği biçimde tekrarlanır ve yalnız ilk tarihleriyle eklenmiştir |
 | `/api/calendar/reminders` | `GET` | Şimdi hatırlatılacak etkinlikler: etkinliğin bütün alanları ve `minutes_left` (başladıysa eksi). Biri kapatılana ya da etkinlik başlayalı 12 saat olana kadar listede kalır (okumak da takvim izni ister) |
 | `/api/calendar/reminders/{etkinlik id}` | `POST` | `{action, start_time, minutes}`: `dismiss` ya da `minutes` dakikalık `snooze` (varsayılan 10); `start_time` listede geldiği gibi |
 

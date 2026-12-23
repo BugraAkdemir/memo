@@ -201,9 +201,16 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/routines/{id}/seen` | Take it off the notices |
 | `POST` | `/api/routines/sync-offset` | Resync a device's timezone offset for its routines |
 
-### ⏲️ Calendar reminders
+### ⏲️ Calendar
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
+| `GET` | `/api/calendar/events?from=&to=` | The events that start in that time. A repeating one is listed once per date, each with an id of its own (`<series_id>@<unix start>`) and the `repeat` of the series |
+| `POST` | `/api/calendar/events` | `{title, start_time, end_time, all_day, description, repeat}`; write `start_time` with the person's UTC offset. `repeat`: `{freq: daily\|weekly\|monthly\|yearly, interval, days: [0=Sunday..6], until: "2027-06-30"}` |
+| `PUT` | `/api/calendar/events/{id}` | The same body. With the id of one date only that one changes; `?scope=all` changes the whole series |
+| `DELETE` | `/api/calendar/events/{id}` | One date, or the whole series with `series_id` |
+| `POST` | `/api/calendar/draft` | `{text, now}`: what a sentence means as an event (`title`, `start_time`, `time_guessed`, `repeat`). Nothing is saved |
+| `GET` | `/api/calendar/export.ics` | The whole calendar as an iCalendar file (calendar permission also for reading) |
+| `POST` | `/api/calendar/import` | `{ics}`: adds what is not there yet and returns `{added, known, simplified}`; `simplified` events repeat in a way Memo cannot and were added with their first date only |
 | `GET` | `/api/calendar/reminders` | The events to remind of now: every event field plus `minutes_left` (negative once it began). One stays listed until it is dismissed or 12 hours have passed since the event began (calendar permission also for reading) |
 | `POST` | `/api/calendar/reminders/{event id}` | `{action, start_time, minutes}`: `dismiss`, or `snooze` for `minutes` (default 10); `start_time` as the list gave it |
 

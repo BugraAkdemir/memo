@@ -5,6 +5,7 @@ package calendar
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"memo/internal/intent"
@@ -41,4 +42,35 @@ func AddFromIntent(ctx context.Context, store *Store, r intent.IntentResult) (Ev
 	}
 
 	return store.Add(ctx, e)
+}
+
+// DraftFromIntent turns what was understood of text into an event to confirm. A
+// plan that comes again and again starts with its next time after now.
+func DraftFromIntent(text string, r intent.IntentResult, now time.Time) Draft {
+	d := Draft{Title: strings.TrimSpace(r.EventTitle)}
+	if d.Title == "" {
+		d.Title = text
+	}
+	if r.IsHabit && r.HabitTime != nil {
+		rule := &Repeat{Freq: RepeatDaily}
+		if n := len(r.HabitDays); n > 0 && n < 7 {
+			rule.Freq = RepeatWeekly
+			for _, day := range r.HabitDays {
+				rule.Days = append(rule.Days, int(day))
+			}
+		}
+		start := *r.HabitTime
+		if !start.After(now) {
+			start = start.AddDate(0, 0, 1)
+		}
+		e := Event{StartTime: start, Repeat: rule, TimeZone: ZoneFor(start, "")}
+		if err := e.normalize(); err == nil {
+			d.StartTime, d.Repeat = &e.StartTime, e.Repeat
+			return d
+		}
+	}
+	if r.EventTime != nil {
+		d.StartTime, d.TimeGuessed = r.EventTime, !r.TimeExplicit
+	}
+	return d
 }

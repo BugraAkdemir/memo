@@ -109,30 +109,19 @@ func (s *Server) handleCalendarEvents(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(events)
 
 	case http.MethodPost:
-		var body struct {
-			Title       string `json:"title"`
-			StartTime   string `json:"start_time"`
-			Description string `json:"description"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			jsonError(w, "invalid request body", http.StatusBadRequest)
+		e, ok := readCalendarEvent(w, r)
+		if !ok {
 			return
 		}
-		body.Title = strings.TrimSpace(body.Title)
-		if body.Title == "" {
-			// Whitespace-only used to pass and create an event with an
-			// invisible title (found live).
-			jsonError(w, "title is required", http.StatusBadRequest)
-			return
+		var event calendar.Event
+		var err error
+		if editor, ok := s.bridge.(CalendarEditBridge); ok {
+			event, err = editor.CreateCalendarEvent(e)
+		} else {
+			event, err = bridge.AddCalendarEvent(e.Title, e.StartTime, e.Description)
 		}
-		startTime, err := time.Parse(time.RFC3339, body.StartTime)
 		if err != nil {
-			jsonError(w, "invalid start_time: use RFC3339", http.StatusBadRequest)
-			return
-		}
-		event, err := bridge.AddCalendarEvent(body.Title, startTime, body.Description)
-		if err != nil {
-			jsonError(w, err.Error(), http.StatusInternalServerError)
+			calendarError(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -144,7 +133,8 @@ func (s *Server) handleCalendarEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleCalendarEvent handles DELETE /api/calendar/events/{id}.
+// handleCalendarEvent handles PUT and DELETE /api/calendar/events/{id}. The id of
+// one event of a series deletes that one, the series' own id all of them.
 func (s *Server) handleCalendarEvent(w http.ResponseWriter, r *http.Request) {
 	bridge, ok := s.bridge.(CalendarBridge)
 	if !ok {
@@ -152,14 +142,19 @@ func (s *Server) handleCalendarEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method != http.MethodDelete {
+	if r.Method != http.MethodDelete && r.Method != http.MethodPut {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	id := strings.TrimPrefix(r.URL.Path, "/api/calendar/events/")
+	path := strings.Replace(r.URL.Path, "/api/v1/", "/api/", 1)
+	id := strings.TrimPrefix(path, "/api/calendar/events/")
 	if id == "" {
 		jsonError(w, "event id required", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodPut {
+		s.handleCalendarEventUpdate(w, r, id)
 		return
 	}
 

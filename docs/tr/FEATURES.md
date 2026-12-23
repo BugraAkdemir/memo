@@ -154,7 +154,7 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 
 ### Telegram Entegrasyonu
 - **Bot Eşleştirme**: Ayarlar → Telegram'da bir Telegram bot token'ı (`@BotFather`'dan) bağlayın; yapılandırıldıktan sonra Memo Bot API'yi long-poll eder.
-- **Sahip Kilidi**: Bir bot'un kullanıcı adını bulan herkes ona mesaj atabildiğinden, Memo ilk mesaj atanı bot'un kalıcı sahibi olarak kilitler ve sonrasında herkes başkasını sessizce yok sayar — bu entegrasyonun tüm erişim-kontrolü sınırı budur.
+- **Sahip Kilidi**: Bir bot'un kullanıcı adını bulan herkes ona mesaj atabildiğinden, Memo Ayarlar → Telegram'da altı haneli bir kod gösterir (10 dakika geçerli, beş yanlış denemede biter) ve yalnız kodu bota gönderen hesap sahibi olur. Diğer herkes ve bütün gruplar sessizce yok sayılır. *Sahibi değiştir*, bot token'ını silmeden bağı kaldırır.
 - **Asistan Sohbeti**: Bağlandıktan sonra, sahip WhatsApp kendine-sohbet yoluyla aynı yeteneğe sahip tam bir asistan alır — sohbet, hafıza ve ajan araçları — bu sefer Telegram üzerinde.
 - **Sohbetten Rutinler**: Aynı `create_routine`/`list_routines`/`cancel_routine` tool akışı bir Telegram konuşmasından da çalışır.
 - **Yerel Depolama**: Telegram mesajları, WhatsApp'ınkinden bağımsız kendi izole SQLite veritabanında saklanır.

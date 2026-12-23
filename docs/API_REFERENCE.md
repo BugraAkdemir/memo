@@ -130,7 +130,9 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/telegram/status` | Bot connection/owner-link status |
 | `POST` | `/api/telegram/connect` | Connect with a bot token, start long-polling |
-| `POST` | `/api/telegram/stop` | Stop the client without clearing the token |
+| `POST` | `/api/telegram/pair` | `{"code","expires_in_seconds"}` — the code that makes the account sending it to the bot its owner. Needs the Telegram permission |
+| `POST` | `/api/telegram/unlink` | Forget the owner, keep the bot token |
+| `POST` | `/api/telegram/stop` | Stop the client without clearing the token; a paused bot sends nothing either |
 | `POST` | `/api/telegram/disconnect` | Disconnect and clear the stored token/owner link |
 
 ### 🎨 Image generation

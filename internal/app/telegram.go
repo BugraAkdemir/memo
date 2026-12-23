@@ -92,12 +92,9 @@ func (a *App) initTelegram() {
 	logx.Info("Telegram client initializing (retrying until connected)...")
 }
 
-// runTelegramIntentLoop drains the Telegram message channel, locking in the
-// first sender as the bot's permanent owner if none is linked yet, and
-// otherwise ignoring anyone who isn't that owner — see
-// shouldReplyToTelegram's doc comment for why this lock exists at all
-// (unlike WhatsApp self-chat, a Telegram bot token can be messaged by
-// anyone who finds the bot).
+// runTelegramIntentLoop drains the Telegram message channel, ignoring anyone
+// who isn't the linked owner. While no owner is linked, only a message with the
+// pairing code shown in Memo gets anywhere (pairTelegramOwner).
 func (a *App) runTelegramIntentLoop(ctx context.Context) {
 	if a.tgClient == nil {
 		return
@@ -115,6 +112,10 @@ func (a *App) runTelegramIntentLoop(ctx context.Context) {
 				continue
 			}
 			if a.routeTelegramPermissionAnswer(msg) {
+				continue
+			}
+			if a.pairTelegramOwner(msg) {
+				goRecover("telegramWelcome", func() { a.welcomeTelegramOwner(ctx, msg.ChatID) })
 				continue
 			}
 			if !a.shouldReplyToTelegram(msg) {
@@ -152,23 +153,17 @@ func (a *App) runTelegramIntentLoop(ctx context.Context) {
 	}
 }
 
-// shouldReplyToTelegram links the very first incoming message's sender as
-// the permanent owner (if no owner is linked yet) and otherwise reports
-// whether msg came from that already-linked owner. This is the entire
-// access-control boundary for the bot: since Telegram bots are reachable by
-// anyone who knows the username or link, without this check a stranger
-// could talk to Memo through the user's own bot.
+// shouldReplyToTelegram reports whether msg came from the linked owner, in
+// their own chat with the bot. This is the entire access-control boundary for
+// the bot: since Telegram bots are reachable by anyone who knows the username
+// or link, without this check a stranger could talk to Memo through the user's
+// own bot. Nobody becomes the owner here — see pairTelegramOwner.
 func (a *App) shouldReplyToTelegram(msg telegram.Message) bool {
 	if a.tgStore == nil {
 		return false
 	}
 	st := a.tgStore.Get()
-	if !st.Linked() {
-		a.tgStore.SetOwner(msg.ChatID, msg.FromName)
-		logx.Printf("Telegram: owner linked (chat_id=%d, name=%q)", msg.ChatID, msg.FromName)
-		return true
-	}
-	return isTelegramOwnerMessage(msg.ChatID, st.OwnerChatID)
+	return st.Linked() && isPrivateTelegramChat(msg) && isTelegramOwnerMessage(msg.ChatID, st.OwnerChatID)
 }
 
 // isTelegramOwnerMessage is shouldReplyToTelegram's pure matching logic,
@@ -407,7 +402,8 @@ func (a *App) handleTelegramCommand(text string) (reply string, handled bool) {
 	case "/status":
 		return a.telegramStatusText(lang), true
 
-	case "/help":
+	// "/start" is what Telegram sends when the chat with the bot is opened.
+	case "/help", "/start":
 		return tgT(lang, "tg_help"), true
 
 	default:
@@ -609,8 +605,8 @@ func (a *App) StopTelegram() {
 
 // DisconnectTelegram stops polling and wipes the stored bot token and owner
 // link entirely — the Telegram equivalent of LogoutWhatsApp. A future
-// reconnect (even with the same token) re-links whoever messages the bot
-// first, exactly like a fresh setup.
+// reconnect (even with the same token) needs a new pairing code, exactly like a
+// fresh setup.
 func (a *App) DisconnectTelegram() error {
 	a.tgMu.Lock()
 	defer a.tgMu.Unlock()
@@ -621,6 +617,7 @@ func (a *App) DisconnectTelegram() error {
 	if a.tgStore != nil {
 		a.tgStore.Clear()
 	}
+	a.tgPairing = telegramPairing{}
 	a.tgSelfChatSessionID = ""
 	return nil
 }
@@ -631,11 +628,13 @@ func (a *App) GetTelegramStatus() map[string]interface{} {
 	a.tgMu.Lock()
 	client := a.tgClient
 	store := a.tgStore
+	pairing := a.tgPairing.valid(time.Now())
 	a.tgMu.Unlock()
 
 	if store == nil {
 		return map[string]interface{}{
 			"configured":   false,
+			"paused":       false,
 			"connected":    false,
 			"reconnecting": false,
 			"last_error":   "",
@@ -653,6 +652,7 @@ func (a *App) GetTelegramStatus() map[string]interface{} {
 	}
 	return map[string]interface{}{
 		"configured":      st.BotToken != "",
+		"paused":          st.BotToken != "" && !st.Enabled,
 		"connected":       connected,
 		"reconnecting":    reconnecting,
 		"last_error":      lastErr,
@@ -660,16 +660,23 @@ func (a *App) GetTelegramStatus() map[string]interface{} {
 		"bot_username":    st.BotUsername,
 		"owner_linked":    st.Linked(),
 		"owner_name":      st.OwnerName,
+		// Only whether a code is waiting: anybody who may see the status can read
+		// this, the code itself has its own gated route.
+		"pairing_active": pairing && !st.Linked(),
 	}
 }
 
 // TelegramSend sends a text message via the Telegram bot.
 func (a *App) TelegramSend(ctx context.Context, chatID int64, text string) error {
 	a.tgMu.Lock()
-	client := a.tgClient
+	client, store := a.tgClient, a.tgStore
 	a.tgMu.Unlock()
 	if client == nil {
 		return fmt.Errorf("Telegram not initialized")
+	}
+	// A paused bot keeps its client, but must not write to anybody.
+	if store != nil && !store.Get().Enabled {
+		return fmt.Errorf("%s", a.t("Telegram botu duraklatıldı", "the Telegram bot is paused"))
 	}
 	return client.SendMessage(ctx, chatID, text)
 }

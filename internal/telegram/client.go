@@ -264,6 +264,18 @@ func (c *Client) pollLoop() {
 	stopCh := c.stopCh
 	c.mu.Unlock()
 
+	// A poll waits up to 30 seconds for news. Stop has to end it, or a paused bot
+	// would still take (and answer) the next message.
+	pollCtx, stopPolling := context.WithCancel(context.Background())
+	defer stopPolling()
+	go func() {
+		select {
+		case <-stopCh:
+			stopPolling()
+		case <-pollCtx.Done():
+		}
+	}()
+
 	backoff := time.Second
 	const maxBackoff = 30 * time.Second
 	for {
@@ -273,7 +285,7 @@ func (c *Client) pollLoop() {
 		default:
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		ctx, cancel := context.WithTimeout(pollCtx, 35*time.Second)
 		updates, err := c.getUpdates(ctx)
 		cancel()
 

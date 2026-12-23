@@ -395,6 +395,8 @@ type App struct {
 	waPendingPermChatJID  string
 	tgSelfChatSessionID   string     // dedicated session for the Telegram bot assistant (see runTelegramIntentLoop)
 	tgMu                  sync.Mutex // protects tgClient, tgStore initialization
+	// tgPairing is the code that links the bot's owner, guarded by tgMu.
+	tgPairing telegramPairing
 	// tgPendingPermAnswerCh/tgPendingPermChatID: Telegram's counterpart to
 	// waPendingPermAnswerCh/waPendingPermChatJID above, guarded by tgMu.
 	tgPendingPermAnswerCh chan string

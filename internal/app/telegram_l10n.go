@@ -29,6 +29,7 @@ func tgLang(uiLanguage string) string {
 }
 
 var tgTr = map[string]string{
+	"tg_paired":           "✅ Bu sohbet artık Memo'ya bağlı; bot yalnız sana cevap verir. Bir şey yaz ya da komutlar için /help gönder.",
 	"tg_new_ok":           "🆕 Yeni sohbet başlatıldı, baştan başlıyoruz.",
 	"tg_new_no_sessions":  "⚠️ Sohbet yöneticisi hazır değil.",
 	"tg_agent_on":         "🤖 Agent modu açıldı.",
@@ -82,6 +83,7 @@ Komut değilse yazdığın her şey normal bir sohbet mesajı olarak Memo'ya gid
 }
 
 var tgEn = map[string]string{
+	"tg_paired":           "✅ This chat is linked to Memo now; the bot answers only you. Write something, or send /help for the commands.",
 	"tg_new_ok":           "🆕 Started a new chat, starting fresh.",
 	"tg_new_no_sessions":  "⚠️ Session manager isn't ready.",
 	"tg_agent_on":         "🤖 Agent mode turned on.",

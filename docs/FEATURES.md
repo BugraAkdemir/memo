@@ -154,7 +154,7 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 
 ### Telegram Integration
 - **Bot Pairing**: Connect a Telegram bot token (from `@BotFather`) in Settings → Telegram; Memo long-polls the Bot API for messages once configured.
-- **Owner Lock**: Since anyone who finds a bot's username can message it, Memo locks in whoever messages first as the bot's permanent owner and silently ignores everyone else afterward — the entire access-control boundary for this integration.
+- **Owner Lock**: Anyone who finds a bot's username can message it, so Memo shows a six-digit code in Settings → Telegram (good for 10 minutes, five wrong tries end it) and only the account that sends it to the bot becomes the owner. Everybody else, and every group, is silently ignored. *Change owner* forgets the link without deleting the bot token.
 - **Assistant Chat**: Once linked, the owner gets a full assistant — chat, memory, and agent tools — the same capability as the WhatsApp self-chat path, on Telegram instead.
 - **Routines via Chat**: The same `create_routine`/`list_routines`/`cancel_routine` tool flow works from a Telegram conversation.
 - **Local Storage**: Telegram messages stored in their own isolated SQLite database, independent of WhatsApp's.

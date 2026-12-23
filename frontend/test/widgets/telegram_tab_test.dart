@@ -22,6 +22,14 @@ class _Api extends MemoApiClient {
         'owner_name': 'Owner',
         ...extra,
       };
+
+  int codes = 0;
+
+  @override
+  Future<Map<String, dynamic>> telegramPairingCode() async {
+    codes++;
+    return {'code': '01234$codes', 'expires_in_seconds': 600};
+  }
 }
 
 Future<void> _pump(WidgetTester tester, Map<String, dynamic> extra) async {
@@ -43,6 +51,31 @@ Future<void> _pump(WidgetTester tester, Map<String, dynamic> extra) async {
 }
 
 void main() {
+  testWidgets('without an owner the code to send is shown, and a new one on request', (tester) async {
+    await _pump(tester, {'reconnecting': false, 'owner_linked': false, 'owner_name': ''});
+    expect(find.text('012341'), findsOneWidget);
+    expect(find.text(L10n.t('telegram_pair_open')), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 601));
+    await tester.pump();
+    expect(find.text('012341'), findsNothing);
+    await tester.tap(find.text(L10n.t('telegram_pair_new_code')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('012342'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets('a paused bot offers to resume, not to pause again', (tester) async {
+    await _pump(tester, {'paused': true, 'connected': false, 'reconnecting': false});
+    expect(find.text(L10n.t('channel_resume')), findsOneWidget);
+    expect(find.text(L10n.t('telegram_pause')), findsNothing);
+    expect(find.text(L10n.t('telegram_paused_desc')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
   testWidgets('a lost connection is said in plain words, not as a raw error', (tester) async {
     await _pump(tester, {'last_error': 'telegram getUpdates: dial tcp: no such host', 'last_error_code': 'offline'});
     expect(find.text(L10n.t('telegram_error_offline')), findsOneWidget);

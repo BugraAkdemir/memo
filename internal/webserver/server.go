@@ -453,6 +453,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/telegram/reconnect", s.requirePermission(s.handleTelegramReconnect, hasTelegramPerm))
 	route("/api/telegram/stop", s.requirePermission(s.handleTelegramStop, hasTelegramPerm))
 	route("/api/telegram/disconnect", s.requirePermission(s.handleTelegramDisconnect, hasTelegramPerm))
+	route("/api/telegram/pair", s.requirePermission(s.handleTelegramPair, hasTelegramPerm))
+	route("/api/telegram/unlink", s.requirePermission(s.handleTelegramUnlink, hasTelegramPerm))
 
 	// Mail subsystem
 	route("/api/twin/events", s.adminOnly(s.handleTwinEvents))

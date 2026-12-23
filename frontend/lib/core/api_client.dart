@@ -3047,6 +3047,19 @@ class MemoApiClient {
     await _dio.post('/api/telegram/stop');
   }
 
+  /// The code that makes its sender the bot's owner: `code` and
+  /// `expires_in_seconds`.
+  Future<Map<String, dynamic>> telegramPairingCode() async {
+    final res = await _dio.post('/api/telegram/pair');
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
+  /// Forget the bot's owner but keep the bot; returns the new status.
+  Future<Map<String, dynamic>> unlinkTelegramOwner() async {
+    final res = await _dio.post('/api/telegram/unlink');
+    return _guard<Map<String, dynamic>>(res.data);
+  }
+
   /// Disconnect the Telegram bot entirely (wipes the token and owner link).
   Future<void> disconnectTelegram() async {
     await _dio.post('/api/telegram/disconnect');

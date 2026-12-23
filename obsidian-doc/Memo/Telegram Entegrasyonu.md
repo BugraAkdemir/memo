@@ -14,7 +14,7 @@ Memo, WhatsApp'ın yanında ikinci bir sohbet yüzeyi olarak bir Telegram bot'un
 
 ## Sahip Kilidi
 
-Bir bot'un kullanıcı adını bulan herkes ona mesaj atabildiği için, Memo'nun kendi erişim-kontrol sınırına ihtiyacı var — WhatsApp'taki gibi bir QR-eşleştirme adımı yok burada. `shouldReplyToTelegram` (`internal/app/telegram.go`) **ilk** mesajı atan kişiyi bot'un kalıcı sahibi olarak kilitler (`tgStore.SetOwner`), sonrasında diğer tüm gönderenleri sessizce yok sayar. Bu, entegrasyonun tüm yetkilendirme modelidir — paylaşımlı/çoklu-kullanıcı bir Telegram bot modu yoktur.
+Bir bot'un kullanıcı adını bulan herkes ona mesaj atabildiği için, Memo'nun kendi erişim-kontrol sınırına ihtiyacı var — WhatsApp'taki gibi bir QR-eşleştirme adımı yok burada. Ayarlar → Telegram altı haneli bir kod gösterir (`internal/app/telegram_pairing.go`; 10 dakika, beş yanlış deneme) ve kodu bota özel sohbette gönderen hesap sahibi olur (`tgStore.SetOwner`). `shouldReplyToTelegram` diğer tüm gönderenleri ve bütün grupları sessizce yok sayar. Bu, entegrasyonun tüm yetkilendirme modelidir — paylaşımlı/çoklu-kullanıcı bir Telegram bot modu yoktur.
 
 ## Kendine-Sohbet Asistanı
 

@@ -43,8 +43,8 @@ class TelegramStatusNotifier extends StateNotifier<AsyncValue<TelegramStatus>> {
 
   Future<void> refresh() => _fetch();
 
-  /// Start adaptive polling: faster while waiting for the owner's first
-  /// message to link, slow heartbeat once fully connected.
+  /// Start adaptive polling: faster while waiting for the pairing code to
+  /// arrive, slow heartbeat once fully connected.
   void startPolling() {
     _pollTimer?.cancel();
     _schedule();
@@ -118,6 +118,20 @@ class TelegramStatusNotifier extends StateNotifier<AsyncValue<TelegramStatus>> {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);
       _ref.read(errorMessageProvider.notifier).state =
           '${L10n.t('error')}: ${L10n.t('telegram_stop_failed')} (${FriendlyError.describeGeneric(e)})';
+    }
+  }
+
+  /// Forget who owns the bot; a new pairing code links the next one.
+  Future<void> unlinkOwner() async {
+    try {
+      final data = await _api.unlinkTelegramOwner();
+      if (mounted) {
+        state = AsyncValue.data(TelegramStatus.fromJson(data));
+        startPolling();
+      }
+    } catch (e) {
+      _ref.read(errorMessageProvider.notifier).state =
+          '${L10n.t('error')}: ${L10n.t('telegram_unlink_failed')} (${FriendlyError.describeGeneric(e)})';
     }
   }
 

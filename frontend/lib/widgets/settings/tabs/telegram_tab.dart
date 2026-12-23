@@ -6,15 +6,15 @@ import '../../../core/l10n.dart';
 import '../../../core/theme.dart';
 import '../../../models/telegram.dart';
 import '../../../providers/telegram_provider.dart';
+import '../telegram_pairing.dart';
 
 /// Settings → Telegram. A bot token from @BotFather stands in for
 /// WhatsApp's QR pairing step — there's no multi-device session to log
 /// into, just a token to validate and start long-polling with. Once
-/// connected, the bot replies only to whichever Telegram chat messages it
-/// first (see internal/app/telegram.go's shouldReplyToTelegram) — unlike a
-/// personal WhatsApp account, a bot token is reachable by anyone who finds
-/// it, so that owner lock is shown here as its own explicit state rather
-/// than assumed.
+/// connected, the bot replies only to the account that sent it the pairing code
+/// shown here (see internal/app/telegram_pairing.go) — unlike a personal
+/// WhatsApp account, a bot is reachable by anyone who finds it, so that owner
+/// lock is shown here as its own explicit state rather than assumed.
 class TelegramTab extends ConsumerStatefulWidget {
   const TelegramTab({super.key});
 
@@ -223,11 +223,13 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
                 height: 8,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: status.reconnecting
-                      ? MemoTheme.warningOrange
-                      : status.connected
-                          ? MemoTheme.green
-                          : theme.textDim,
+                  color: status.paused
+                      ? theme.textDim
+                      : status.reconnecting
+                          ? MemoTheme.warningOrange
+                          : status.connected
+                              ? MemoTheme.green
+                              : theme.textDim,
                 ),
               ),
               const SizedBox(width: 10),
@@ -237,17 +239,30 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textMain),
                 ),
               ),
-              if (!status.connected && !status.reconnecting)
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 4,
+            children: [
+              if (status.paused)
+                TextButton.icon(
+                  onPressed: () => ref.read(telegramStatusProvider.notifier).reconnect(),
+                  icon: const Icon(Icons.play_circle_outline, size: 16),
+                  label: Text(L10n.t('channel_resume')),
+                )
+              else if (!status.connected && !status.reconnecting)
                 TextButton.icon(
                   onPressed: () => ref.read(telegramStatusProvider.notifier).reconnect(),
                   icon: const Icon(Icons.refresh, size: 16),
                   label: Text(L10n.t('reconnect')),
                 ),
-              TextButton.icon(
-                onPressed: () => ref.read(telegramStatusProvider.notifier).stop(),
-                icon: Icon(Icons.pause_circle_outline, size: 16, color: theme.textDim),
-                label: Text(L10n.t('telegram_pause'), style: TextStyle(color: theme.textDim)),
-              ),
+              if (!status.paused)
+                TextButton.icon(
+                  onPressed: () => ref.read(telegramStatusProvider.notifier).stop(),
+                  icon: Icon(Icons.pause_circle_outline, size: 16, color: theme.textDim),
+                  label: Text(L10n.t('telegram_pause'), style: TextStyle(color: theme.textDim)),
+                ),
               TextButton.icon(
                 onPressed: _confirmDisconnect,
                 icon: Icon(Icons.logout, size: 16, color: MemoTheme.red),
@@ -255,7 +270,9 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
               ),
             ],
           ),
-          if (status.lastError.isNotEmpty) ...[
+          if (status.paused)
+            Text(L10n.t('telegram_paused_desc'), style: TextStyle(color: theme.textDim, fontSize: 12))
+          else if (status.lastError.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(_errorText(status), style: TextStyle(color: MemoTheme.warningOrange, fontSize: 12)),
           ],
@@ -280,12 +297,15 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
               ),
             ],
           ),
-          if (!status.ownerLinked) ...[
+          if (status.ownerLinked)
+            TextButton.icon(
+              onPressed: _confirmUnlink,
+              icon: Icon(Icons.person_remove_outlined, size: 16, color: theme.textDim),
+              label: Text(L10n.t('telegram_unlink'), style: TextStyle(color: theme.textDim)),
+            )
+          else if (!status.paused) ...[
             const SizedBox(height: 6),
-            Text(
-              L10n.t('telegram_owner_waiting_desc'),
-              style: TextStyle(fontSize: 12, color: theme.textDim),
-            ),
+            TelegramPairing(botUsername: status.botUsername, active: status.pairingActive),
           ],
         ]),
       ],
@@ -323,6 +343,25 @@ class _TelegramTabState extends ConsumerState<TelegramTab> {
       setState(() => _connecting = false);
       _tokenController.clear();
     }
+  }
+
+  Future<void> _confirmUnlink() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(L10n.t('telegram_unlink')),
+        content: Text(L10n.t('telegram_unlink_desc')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(L10n.t('cancel'))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(L10n.t('telegram_unlink'), style: TextStyle(color: MemoTheme.red)),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    await ref.read(telegramStatusProvider.notifier).unlinkOwner();
   }
 
   void _confirmDisconnect() {

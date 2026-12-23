@@ -2963,6 +2963,38 @@ func (s *Server) handleTelegramDisconnect(w http.ResponseWriter, r *http.Request
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+// handleTelegramPair returns the code that makes its sender the bot's owner. It
+// is a POST with the Telegram permission, unlike the status: whoever reads the
+// code can become the owner.
+func (s *Server) handleTelegramPair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	code, expires, err := s.fullBridge.TelegramPairingCode()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{
+		"code":               code,
+		"expires_in_seconds": max(int(time.Until(expires).Seconds()), 0),
+	})
+}
+
+func (s *Server) handleTelegramUnlink(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := s.fullBridge.UnlinkTelegramOwner(); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, s.fullBridge.GetTelegramStatus())
+}
+
 func (s *Server) handleWebSearchSettings(w http.ResponseWriter, r *http.Request) {
 	if s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusServiceUnavailable)

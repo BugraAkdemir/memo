@@ -142,6 +142,13 @@ func (f *FakeTelegram) Menu() []string {
 	return append([]string(nil), f.menu...)
 }
 
+// ForgetTexts drops the text messages sent so far, so a test can count from here.
+func (f *FakeTelegram) ForgetTexts() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.texts = nil
+}
+
 // Texts returns the text messages sent so far.
 func (f *FakeTelegram) Texts() []TGText {
 	f.mu.Lock()

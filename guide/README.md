@@ -237,8 +237,8 @@ Fires in your device's own timezone, resynced on every reconnect.
 
 ## 8. WhatsApp & Telegram
 
-Settings → WhatsApp/Telegram to pair (QR code for WhatsApp, bot token for
-Telegram). Once paired:
+Settings → WhatsApp/Telegram to pair (QR code for WhatsApp; bot token for
+Telegram, then send the bot the code Memo shows). Once paired:
 - **Self-chat assistant** — message yourself and get a full assistant
   back, same as the desktop chat.
 - **Third-party takeover** — Memo can step into a conversation with

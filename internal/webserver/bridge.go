@@ -416,6 +416,8 @@ type FullBridge interface {
 	ReconnectTelegram(ctx context.Context) error
 	StopTelegram()
 	DisconnectTelegram() error
+	TelegramPairingCode() (code string, expires time.Time, err error)
+	UnlinkTelegramOwner() error
 	GetTelegramStatus() map[string]interface{}
 
 	// Backup

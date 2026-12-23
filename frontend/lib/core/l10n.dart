@@ -751,7 +751,7 @@ class L10n {
     'message_reading_failed': 'Ayar değiştirilemedi: \${e}',
     'tab_telegram': 'Telegram',
     'telegram_tab_desc':
-        'Bir Telegram botu bağla, botuna attığın ilk mesaj seni sahibi olarak kilitler — ondan sonra bota yazdığın her şey Memo\'ya gider.',
+        'Bir Telegram botu bağla ve buradaki kodla sana ait olduğunu göster. Ondan sonra bota yazdığın her şey Memo\'ya gider; bot başka kimseye cevap vermez.',
     'telegram_empty_title': 'Telegram',
     'telegram_empty_desc':
         '@BotFather üzerinden bir bot oluştur, aldığın token\'ı buraya yapıştır.',
@@ -760,7 +760,7 @@ class L10n {
     'telegram_setup_step_2':
         'BotFather\'ın sana verdiği token\'ı aşağıya yapıştır ve Bağlan\'a tıkla.',
     'telegram_setup_step_3':
-        'Telegram\'da botunu bul ve ona ilk mesajı sen at — bu mesaj seni kalıcı sahibi yapar, başkası bulup yazsa bile cevap alamaz.',
+        'Bağlanınca burada bir kod görürsün. Kodu botuna gönderince bot yalnız sana cevap verir.',
     'telegram_open_botfather': '@BotFather\'ı Telegram\'da aç',
     'telegram_token_hint': 'Bot token (ör. 123456789:AAExample-Token)',
     'telegram_connect_failed': 'Telegram botu bağlanamadı',
@@ -773,7 +773,19 @@ class L10n {
     'telegram_owner_linked': 'Bağlı sahip',
     'telegram_owner_waiting': 'Sahip bekleniyor',
     'telegram_owner_waiting_desc':
-        'Botuna Telegram\'dan bir mesaj gönder — ilk mesajı atan kişi kalıcı olarak sahibi olur, başka kimse cevap alamaz.',
+        'Bu kodu botuna gönder. Bot yalnız kodu gönderen hesaba cevap verir.',
+    'telegram_pair_open': 'Telegram\'da aç',
+    'telegram_pair_hint':
+        'Açılan sohbette Başlat\'a dokun, kod kendiliğinden gider. Kod 10 dakika geçerli. Grup sohbetleri bağlanamaz.',
+    'telegram_pair_expired': 'Kodun süresi doldu ya da yanlış kodlar denendi.',
+    'telegram_pair_failed': 'Kod alınamadı.',
+    'telegram_pair_new_code': 'Yeni kod al',
+    'telegram_unlink': 'Sahibi değiştir',
+    'telegram_unlink_desc':
+        'Bot şu anki sahibine cevap vermeyi bırakır ve burada yeni bir kod çıkar. Bot token\'ı silinmez.',
+    'telegram_unlink_failed': 'Sahip değiştirilemedi',
+    'telegram_paused_desc': 'Bot duraklatıldı: mesajlarına cevap vermez, bildirim göndermez.',
+    'channel_resume': 'Devam ettir',
     'telegram_disconnect_title': 'Telegram bağlantısını kes',
     'telegram_disconnect_desc':
         'Bot token\'ı ve bağlı sahip bilgisi silinir. Yeniden bağlanmak için token\'ı tekrar girmen gerekir.',
@@ -4057,7 +4069,7 @@ class L10n {
     'message_reading_failed': 'The setting could not be changed: \${e}',
     'tab_telegram': 'Telegram',
     'telegram_tab_desc':
-        'Connect a Telegram bot — the first message you send it locks you in as its owner, and everything you send after that goes straight to Memo.',
+        'Connect a Telegram bot and show with the code here that it is yours. After that everything you write to it goes to Memo; the bot answers nobody else.',
     'telegram_empty_title': 'Telegram',
     'telegram_empty_desc':
         'Create a bot via @BotFather, then paste the token you get back here.',
@@ -4066,7 +4078,7 @@ class L10n {
     'telegram_setup_step_2':
         'Paste the token BotFather gives you below and hit Connect.',
     'telegram_setup_step_3':
-        'Find your bot in Telegram and send it the first message yourself — that message locks you in as its permanent owner; no one else who finds it gets a reply.',
+        'Once connected you see a code here. Send it to your bot, and the bot answers only you.',
     'telegram_open_botfather': 'Open @BotFather in Telegram',
     'telegram_token_hint': 'Bot token (e.g. 123456789:AAExample-Token)',
     'telegram_connect_failed': 'Could not connect the Telegram bot',
@@ -4079,7 +4091,19 @@ class L10n {
     'telegram_owner_linked': 'Linked owner',
     'telegram_owner_waiting': 'Waiting for an owner',
     'telegram_owner_waiting_desc':
-        'Send your bot a message on Telegram — whoever messages it first becomes its permanent owner, and no one else gets a reply.',
+        'Send this code to your bot. The bot answers only the account that sent it.',
+    'telegram_pair_open': 'Open in Telegram',
+    'telegram_pair_hint':
+        'Tap Start in the chat that opens and the code is sent for you. It is good for 10 minutes. Group chats cannot be linked.',
+    'telegram_pair_expired': 'The code ran out, or wrong codes were tried.',
+    'telegram_pair_failed': 'No code could be fetched.',
+    'telegram_pair_new_code': 'Get a new code',
+    'telegram_unlink': 'Change owner',
+    'telegram_unlink_desc':
+        'The bot stops answering its current owner and a new code appears here. The bot token is kept.',
+    'telegram_unlink_failed': 'The owner could not be changed',
+    'telegram_paused_desc': 'The bot is paused: it answers no messages and sends no notifications.',
+    'channel_resume': 'Resume',
     'telegram_disconnect_title': 'Disconnect Telegram',
     'telegram_disconnect_desc':
         'This removes the bot token and the linked owner. You\'ll need to paste the token again to reconnect.',

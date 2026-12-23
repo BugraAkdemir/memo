@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"memo/internal/fileutil"
 )
 
 const importRegistryFileName = "skills_imported.json"
@@ -232,6 +234,9 @@ func saveImportRegistry(path string, registry map[string]importRecord) error {
 	data, err := json.MarshalIndent(registry, "", "  ")
 	if err != nil {
 		return err
+	}
+	if fileutil.Held(path) {
+		return nil
 	}
 	return os.WriteFile(path, data, 0644)
 }

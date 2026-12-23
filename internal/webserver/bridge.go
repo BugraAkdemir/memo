@@ -389,9 +389,10 @@ type FullBridge interface {
 	GetSyncAccount() interface{}
 	GetSyncSettings() interface{}
 	UpdateSyncSettings(enabled bool, clientID, clientSecret, passphrase, tokenPath string, intervalMessages int) error
-	TriggerSync()
-	PullSync()
+	TriggerSync() error
+	PullSync(withoutCopy bool) error
 	SyncNow()
+	SyncStatus() models.SyncStatus
 	DisconnectSync() error
 
 	// WhatsApp
@@ -421,6 +422,9 @@ type FullBridge interface {
 	// Backup
 	ExportData(includeModels bool) ([]byte, error)
 	ImportData(data []byte) error
+	RestoreBackup(data []byte, password string, withoutCopy bool) error
+	ListBackupCopies() []models.BackupCopy
+	RestoreBackupCopy(name string, withoutCopy bool) error
 	WipeAllData() error
 
 	// CLI / uninstall

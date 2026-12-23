@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"memo/internal/logx"
 
+	"memo/internal/apierr"
 	"memo/internal/config"
 	"memo/internal/ngrok"
 	"memo/internal/webserver"
@@ -288,10 +289,10 @@ func (a *App) requireLoginForTunnel() error {
 	if a.GetRemoteAuthMode() != "none" {
 		return nil
 	}
-	return errors.New(a.t(
+	return apierr.New(apierr.LoginRequiredForTunnel, errors.New(a.t(
 		"Memo internete şifresiz açılmaz. Önce Uzaktan Erişim'de giriş yöntemi olarak cihaz anahtarı veya şifre seç.",
 		"Memo is not opened to the internet without a login. First choose device token or password as the sign-in method in Remote Access.",
-	))
+	)))
 }
 
 // networkClosed reports whether the web server can only be reached from this

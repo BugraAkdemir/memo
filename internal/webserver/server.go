@@ -304,6 +304,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/sync/pull", s.adminOnly(s.handleSyncPull))
 	route("/api/sync/now", s.adminOnly(s.handleSyncNow))
 	route("/api/sync/disconnect", s.adminOnly(s.handleSyncDisconnect))
+	route("/api/sync/status", s.adminOnly(s.handleSyncStatus))
 	route("/api/events", s.handleEvents)
 
 	// Shutdown via HTTP
@@ -486,6 +487,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/skills/active", s.handleSetActiveSkills)
 	route("/api/skills/active-list", s.handleGetActiveSkills)
 	route("/api/import", s.adminOnly(s.handleImport))
+	route("/api/backups", s.adminOnly(s.handleBackups))
+	route("/api/backups/restore", s.adminOnly(s.handleBackupRestore))
 	route("/api/wipe", s.adminOnly(s.handleWipe))
 	route("/api/cli/remove", s.adminOnly(s.handleCLIRemove))
 	route("/api/cli/reinstall", s.adminOnly(s.handleCLIReinstall))

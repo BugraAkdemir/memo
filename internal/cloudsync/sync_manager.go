@@ -8,7 +8,7 @@
 //  4. Prunes old backups, keeping only the 3 most recent.
 //
 // The entire pipeline runs in a goroutine so it never blocks the UI.
-// Progress is reported to the Wails frontend via `sync:status` and `sync:error` events.
+// Progress, the last success and the last failure are kept in Status.
 package cloudsync
 
 import (
@@ -18,8 +18,10 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"memo/internal/apierr"
 	"memo/internal/backupdata"
 	"memo/internal/logx"
+	"memo/internal/models"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,7 +60,9 @@ type Manager struct {
 	// hold the files being overwritten by a pull (notably the live SQLite memory
 	// store). Restoring memory.db while it is still open corrupts the database, so
 	// the store must be closed before restoreZip and re-opened afterwards.
-	BeforeRestore func()
+	// It is told which files will be replaced; an error stops the restore
+	// before anything was touched.
+	BeforeRestore func(files []string) error
 	AfterRestore  func()
 
 	// CheckpointMemoryDB/CheckpointMoodDB let the owner route archive()'s
@@ -75,6 +79,9 @@ type Manager struct {
 	CheckpointMemoryDB func(ctx context.Context) error
 	CheckpointMoodDB   func(ctx context.Context) error
 	CheckpointTwinDB   func(ctx context.Context) error
+
+	statusMu sync.Mutex // guards status; never held while taking mu
+	status   models.SyncStatus
 }
 
 // SetBackupPaths is called before scheduling starts, so a custom memory
@@ -84,6 +91,7 @@ func (m *Manager) SetBackupPaths(dataDir, configFile string) {
 	defer m.mu.Unlock()
 	m.dataDir = dataDir
 	m.configFile = configFile
+	m.loadStatus(dataDir)
 }
 
 // AccountInfo describes the connected Google account.
@@ -186,9 +194,11 @@ func (m *Manager) Increment() {
 	m.mu.Unlock()
 	m.scheduleMu.Unlock()
 
+	m.begin(opBackup) // before returning, so a caller that asks right away sees it running
 	go func() {
 		defer logx.Recover("cloudsync.Manager/runPipeline")
 		defer func() {
+			m.idle()
 			m.mu.Lock()
 			m.inFlight = false
 			m.mu.Unlock()
@@ -211,16 +221,18 @@ func (m *Manager) TriggerNow() {
 	if m.inFlight {
 		m.mu.Unlock()
 		m.scheduleMu.Unlock()
-		m.emit("sync:status", "busy")
+		logx.Info("cloudsync: another run is in flight, skipping")
 		return
 	}
 	m.inFlight = true
 	m.mu.Unlock()
 	m.scheduleMu.Unlock()
 
+	m.begin(opBackup) // before returning, so a caller that asks right away sees it running
 	go func() {
 		defer logx.Recover("cloudsync.Manager.TriggerNow/runPipeline")
 		defer func() {
+			m.idle()
 			m.mu.Lock()
 			m.inFlight = false
 			m.mu.Unlock()
@@ -240,15 +252,17 @@ func (m *Manager) TriggerPullNow() {
 	m.mu.Lock()
 	if m.inFlight {
 		m.mu.Unlock()
-		m.emit("sync:status", "busy")
+		logx.Info("cloudsync: another run is in flight, skipping")
 		return
 	}
 	m.inFlight = true
 	m.mu.Unlock()
 
+	m.begin(opRestore) // before returning, so a caller that asks right away sees it running
 	go func() {
 		defer logx.Recover("cloudsync.Manager.TriggerPullNow/runPullPipeline")
 		defer func() {
+			m.idle()
 			m.mu.Lock()
 			m.inFlight = false
 			m.mu.Unlock()
@@ -268,20 +282,21 @@ func (m *Manager) TriggerFullSyncNow() {
 	m.mu.Lock()
 	if m.inFlight {
 		m.mu.Unlock()
-		m.emit("sync:status", "busy")
+		logx.Info("cloudsync: another run is in flight, skipping")
 		return
 	}
 	m.inFlight = true
 	m.mu.Unlock()
 
+	m.begin(opBackup) // before returning, so a caller that asks right away sees it running
 	go func() {
 		defer logx.Recover("cloudsync.Manager.TriggerFullSyncNow")
 		defer func() {
+			m.idle()
 			m.mu.Lock()
 			m.inFlight = false
 			m.mu.Unlock()
 		}()
-		m.emit("sync:status", "syncing")
 		if !m.runPipeline() {
 			return
 		}
@@ -332,40 +347,41 @@ func (m *Manager) runPipeline() bool {
 		return false
 	}
 	logx.Info("cloudsync: starting backup pipeline")
+	m.begin(opBackup)
 
 	// 1. Archive
-	m.emit("sync:status", "archiving")
+	m.setPhase("archiving")
 	zipBuf, err := m.archive()
 	if err != nil {
-		m.emitError(fmt.Sprintf("Archive failed: %v", err))
+		m.fail(opBackup, fmt.Errorf("archive failed: %w", err))
 		return false
 	}
 	logx.Printf("cloudsync: archive ready (%d bytes)", len(zipBuf))
 
 	// 2. Encrypt (local, before any network I/O)
-	m.emit("sync:status", "encrypting")
+	m.setPhase("encrypting")
 	blob, err := encrypt(m.passphrase, zipBuf)
 	if err != nil {
-		m.emitError(fmt.Sprintf("Encryption failed: %v", err))
+		m.fail(opBackup, fmt.Errorf("encryption failed: %w", err))
 		return false
 	}
 	logx.Printf("cloudsync: encrypted blob (%d bytes)", len(blob))
 
 	// 3. Upload
-	m.emit("sync:status", "uploading")
+	m.setPhase("uploading")
 	if _, err := m.drive.UploadBackup(blob); err != nil {
-		m.emitError(fmt.Sprintf("Upload failed: %v", err))
+		m.fail(opBackup, fmt.Errorf("upload failed: %w", err))
 		return false
 	}
 
 	// 4. Prune old backups (rolling window)
-	m.emit("sync:status", "pruning")
+	m.setPhase("pruning")
 	if err := m.drive.PruneOldBackups(RollingBackupCount); err != nil {
 		// Non-fatal: log and continue.
 		logx.Printf("cloudsync: prune warning: %v", err)
 	}
 
-	m.emit("sync:status", "done")
+	m.succeed(opBackup, int64(len(blob)))
 	logx.Info("cloudsync: backup pipeline complete")
 	return true
 }
@@ -375,23 +391,24 @@ func (m *Manager) runPullPipeline() bool {
 		return false
 	}
 	logx.Info("cloudsync: starting pull pipeline")
+	m.begin(opRestore)
 
-	m.emit("sync:status", "pulling")
+	m.setPhase("pulling")
 	name, blob, err := m.drive.DownloadLatestBackup()
 	if err != nil {
-		m.emitError(fmt.Sprintf("Pull failed: %v", err))
+		m.fail(opRestore, fmt.Errorf("download failed: %w", err))
 		return false
 	}
 	logx.Printf("cloudsync: pulled backup %s (%d bytes)", name, len(blob))
 
-	m.emit("sync:status", "decrypting")
+	m.setPhase("decrypting")
 	zipBuf, err := decrypt(m.passphrase, blob)
 	if err != nil {
-		m.emitError(fmt.Sprintf("Decrypt failed: %v", err))
+		m.fail(opRestore, apierr.Newf(apierr.BackupPasswordWrong, "decrypt failed: %w", err))
 		return false
 	}
 
-	m.emit("sync:status", "restoring")
+	m.setPhase("restoring")
 	// Close any open handles to the files we're about to overwrite (the live
 	// memory.db), then always re-open afterwards — even on failure — so the app
 	// is never left without its memory store.
@@ -400,11 +417,11 @@ func (m *Manager) runPullPipeline() bool {
 		m.AfterRestore()
 	}
 	if restoreErr != nil {
-		m.emitError(fmt.Sprintf("Restore failed: %v", restoreErr))
+		m.fail(opRestore, fmt.Errorf("restore failed: %w", restoreErr))
 		return false
 	}
 
-	m.emit("sync:status", "done")
+	m.succeed(opRestore, 0)
 	logx.Info("cloudsync: pull pipeline complete")
 	return true
 }
@@ -479,7 +496,7 @@ func (m *Manager) archive() ([]byte, error) {
 func (m *Manager) restoreZip(zipData []byte) error {
 	zr, err := zip.NewReader(bytes.NewReader(zipData), int64(len(zipData)))
 	if err != nil {
-		return fmt.Errorf("cloudsync: restore open zip: %w", err)
+		return apierr.Newf(apierr.BackupInvalid, "cloudsync: restore open zip: %w", err)
 	}
 
 	const maxTotalBytes = 500 << 20 // 500 MB guard
@@ -608,7 +625,13 @@ func (m *Manager) restoreZip(zipData []byte) error {
 	}
 	// Validate and stage every file before replacing any live destination.
 	if m.BeforeRestore != nil {
-		m.BeforeRestore()
+		files := make([]string, 0, len(pending))
+		for _, p := range pending {
+			files = append(files, p.dest)
+		}
+		if err := m.BeforeRestore(files); err != nil {
+			return err
+		}
 	}
 	for _, p := range pending {
 		tmpDest, dest := p.temp, p.dest
@@ -628,8 +651,6 @@ func (m *Manager) restoreZip(zipData []byte) error {
 	return nil
 }
 
-// ─── Event helpers ────────────────────────────────────────────────────────────
-
 // copyRestoreFile copies src to dst byte-for-byte (cross-platform rename fallback).
 func copyRestoreFile(src, dst string) error {
 	in, err := os.Open(src)
@@ -646,14 +667,4 @@ func copyRestoreFile(src, dst string) error {
 		return err
 	}
 	return out.Close()
-}
-
-func (m *Manager) emit(event string, payload any) {
-	// Headless modunda (Flutter client) Wails events emit fonksiyonu panik yarattığı için kaldırıldı.
-	logx.Printf("SYNC EVENT: %s - %v", event, payload)
-}
-
-func (m *Manager) emitError(msg string) {
-	logx.Printf("cloudsync ERROR: %s", msg)
-	m.emit("sync:error", msg)
 }

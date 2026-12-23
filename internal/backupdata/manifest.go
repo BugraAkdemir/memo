@@ -7,8 +7,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"memo/internal/apierr"
 	"memo/internal/imgvault"
 	"os"
 	"path/filepath"
@@ -19,6 +21,9 @@ type Source struct{ Entry, Path string }
 
 const MaxFileBytes int64 = 200 << 20
 const MaxTotalBytes int64 = 500 << 20
+
+// ErrTooLarge means the data does not fit into one backup.
+var ErrTooLarge = errors.New("backup: archive exceeds restore size limit")
 
 var RootFiles = []string{"providers.json", "orchestra.json", "permissions.json", "machine.key", "session.key", "telegram.json", "active_skills.json", "skills_imported.json", "livemode_engines.json", "stt_providers.json", "tts_providers.json"}
 var DataDirectories = []string{"twin", "memory", "whatsapp", "mood", "calendar", "profile", "routines", "tasklists", "stats", "agent-backups", "skills"}
@@ -83,7 +88,7 @@ func writeSource(zw *zip.Writer, s Source, read func(string, string) ([]byte, er
 			return fmt.Errorf("backup: not a regular file: %s", path)
 		}
 		if total != nil && (info.Size() > MaxFileBytes || *total+info.Size() > MaxTotalBytes) {
-			return fmt.Errorf("backup: archive exceeds restore size limit: %s", path)
+			return fmt.Errorf("%w: %s", ErrTooLarge, path)
 		}
 		f, err := os.Open(path)
 		if err != nil {
@@ -105,7 +110,7 @@ func writeSource(zw *zip.Writer, s Source, read func(string, string) ([]byte, er
 			blob, err = read(path, entry)
 			if err == nil {
 				if total != nil && (int64(len(blob)) > MaxFileBytes || *total+int64(len(blob)) > MaxTotalBytes) {
-					return fmt.Errorf("backup: archive exceeds restore size limit: %s", path)
+					return fmt.Errorf("%w: %s", ErrTooLarge, path)
 				}
 				_, err = w.Write(blob)
 				if total != nil {
@@ -201,7 +206,7 @@ func RestoreContent(name string, blob []byte, dataDir string) ([]byte, error) {
 		}
 		plain, err := v.OpenData(blob)
 		if err != nil {
-			return nil, fmt.Errorf("restore image: use a password-protected portable backup: %w", err)
+			return nil, apierr.Newf(apierr.BackupOtherComputer, "restore image: use a password-protected portable backup: %w", err)
 		}
 		return v.SealData(plain)
 	}

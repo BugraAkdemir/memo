@@ -365,6 +365,10 @@ type App struct {
 	providerMu sync.RWMutex // protects providerRouter, providerCfgMgr, activeProviderName
 	sessionsMu sync.RWMutex // protects sessions
 
+	// restoreWithoutCopy lets the next cloud restore go on without a copy of
+	// the current data (PullSync).
+	restoreWithoutCopy atomic.Bool
+
 	remoteAccessEnabled bool
 	ngrokServer         *ngrok.Manager
 	tailscaleTunnel     remoteTunnel

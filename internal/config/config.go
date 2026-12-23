@@ -81,6 +81,8 @@ func ResetForTests() {
 	dataDirCached = false
 	dataDirVal = ""
 	dataDirMu.Unlock()
+
+	fileutil.ReleaseForTests()
 }
 
 // DataPath joins one or more elements onto the resolved data directory.

@@ -9,6 +9,7 @@ import (
 	"memo/internal/agent"
 	"memo/internal/agentcli"
 	"memo/internal/api"
+	"memo/internal/apierr"
 	"memo/internal/browserengine"
 	"memo/internal/config"
 	"memo/internal/livemode"
@@ -366,7 +367,6 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 
 type encryptedBackupBridge interface {
 	ExportEncryptedData(bool, string) ([]byte, error)
-	ImportEncryptedData([]byte, string) error
 }
 
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
@@ -395,44 +395,74 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		data, err = s.fullBridge.ExportData(r.URL.Query().Get("include_models") == "true")
 	}
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", "attachment; filename=memo_backup.memo")
 	w.Write(data)
 }
+
+// handleImport replaces the person's data with a .memo file. ?without_copy=1
+// goes on although no copy of the current data can be made (the first try
+// answered safety_copy_failed and the person decided to go on).
 func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || s.fullBridge == nil {
 		http.Error(w, "POST only", 405)
 		return
 	}
 	defer r.Body.Close()
+	var req struct {
+		Data     []byte `json:"data"`
+		Password string `json:"password"`
+	}
 	var err error
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		var req struct {
-			Data     []byte `json:"data"`
-			Password string `json:"password"`
-		}
-		if json.NewDecoder(r.Body).Decode(&req) != nil {
-			http.Error(w, "invalid backup request", 400)
-			return
-		}
-		bridge, ok := s.fullBridge.(encryptedBackupBridge)
-		if !ok {
-			http.Error(w, "encrypted backup unavailable", 501)
-			return
-		}
-		err = bridge.ImportEncryptedData(req.Data, req.Password)
+		err = json.NewDecoder(r.Body).Decode(&req)
 	} else {
-		var data []byte
-		data, err = io.ReadAll(r.Body)
-		if err == nil {
-			err = s.fullBridge.ImportData(data)
-		}
+		req.Data, err = io.ReadAll(r.Body)
 	}
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, apierr.New(apierr.BackupTooLarge, err))
+			return
+		}
+		http.Error(w, "invalid backup request", 400)
+		return
+	}
+	if err := s.fullBridge.RestoreBackup(req.Data, req.Password, r.URL.Query().Get("without_copy") == "1"); err != nil {
+		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "ok"})
+}
+
+// handleBackups lists the copies Memo keeps in its data folder.
+func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || s.fullBridge == nil {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, map[string]any{"backups": s.fullBridge.ListBackupCopies()})
+}
+
+// handleBackupRestore puts one of those copies back.
+func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.fullBridge == nil {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name        string `json:"name"`
+		WithoutCopy bool   `json:"without_copy"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	if err := s.fullBridge.RestoreBackupCopy(req.Name, req.WithoutCopy); err != nil {
+		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 		return
 	}
 	writeJSON(w, map[string]string{"status": "ok"})
@@ -444,7 +474,7 @@ func (s *Server) handleWipe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.WipeAllData(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 		return
 	}
 	writeJSON(w, map[string]string{"status": "ok"})
@@ -489,7 +519,7 @@ func (s *Server) handleUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.UninstallMemo(req.KeepMemory); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 		return
 	}
 	writeJSON(w, map[string]string{"status": "ok"})
@@ -1575,7 +1605,7 @@ func (s *Server) handleRemoteAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.AuthMode != "" {
 			if err := s.fullBridge.SetRemoteAuthConfig(req.AuthMode, req.Username, req.Password); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
+				writeAPIError(w, http.StatusBadRequest, err)
 				return
 			}
 		}
@@ -1591,18 +1621,18 @@ func (s *Server) handleRemoteAccess(w http.ResponseWriter, r *http.Request) {
 		if req.TunnelMode == "tailscale" {
 			enabled := req.Enabled == nil || *req.Enabled
 			if err := s.fullBridge.SetTailscaleMode(enabled, req.TailscaleKey, req.TailscaleHostname, req.TailscaleFunnel, req.Port); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 				return
 			}
 		} else if req.Enabled != nil {
 			if req.NgrokMode {
 				if err := s.fullBridge.SetNgrokMode(*req.Enabled, req.Port, req.NgrokToken); err != nil {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
+					writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 					return
 				}
 			} else {
 				if err := s.fullBridge.SetRemoteAccess(*req.Enabled, req.Port); err != nil {
-					http.Error(w, err.Error(), http.StatusInternalServerError)
+					writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 					return
 				}
 			}
@@ -1632,7 +1662,7 @@ func (s *Server) handleSyncAuth(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		url, err := s.fullBridge.StartSyncAuth()
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 			return
 		}
 		writeJSON(w, map[string]string{"url": url})
@@ -1675,7 +1705,7 @@ func (s *Server) handleSyncSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.UpdateSyncSettings(req.Enabled, req.ClientID, req.ClientSecret, req.Passphrase, req.TokenPath, req.IntervalMessages); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
 			return
 		}
 		writeJSON(w, map[string]string{"ok": "true"})
@@ -1689,7 +1719,10 @@ func (s *Server) handleSyncTrigger(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	s.fullBridge.TriggerSync()
+	if err := s.fullBridge.TriggerSync(); err != nil {
+		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
+		return
+	}
 	writeJSON(w, map[string]string{"ok": "true"})
 }
 
@@ -1698,8 +1731,22 @@ func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	s.fullBridge.PullSync()
+	if err := s.fullBridge.PullSync(r.URL.Query().Get("without_copy") == "1"); err != nil {
+		writeAPIError(w, apiErrorStatus(err, http.StatusInternalServerError), err)
+		return
+	}
 	writeJSON(w, map[string]string{"ok": "true"})
+}
+
+// handleSyncStatus reports the cloud backup's progress and how it went last
+// time. The backup itself runs in the background, so this is the only place a
+// failure is ever told.
+func (s *Server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || s.fullBridge == nil {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, s.fullBridge.SyncStatus())
 }
 
 func (s *Server) handleSyncNow(w http.ResponseWriter, r *http.Request) {
@@ -1717,7 +1764,7 @@ func (s *Server) handleSyncDisconnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.DisconnectSync(); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})

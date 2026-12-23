@@ -38,6 +38,12 @@ type swarmStubBridge struct {
 	authMode   string // "" = "token"
 	tunnelUp   bool
 
+	syncErr      error
+	syncStatus   models.SyncStatus
+	restoreErr   error
+	restoredCopy string
+	backupCopies []models.BackupCopy
+
 	// quota awareness for the chat stream
 	quotaForError func(errText string) *models.QuotaSignal
 	friendly      func(raw string) string
@@ -615,9 +621,10 @@ func (b *swarmStubBridge) GetSyncSettings() interface{}                         
 func (b *swarmStubBridge) UpdateSyncSettings(enabled bool, clientID, clientSecret, passphrase, tokenPath string, intervalMessages int) error {
 	return nil
 }
-func (b *swarmStubBridge) TriggerSync()                            {}
-func (b *swarmStubBridge) PullSync()                               {}
+func (b *swarmStubBridge) TriggerSync() error                      { return b.syncErr }
+func (b *swarmStubBridge) PullSync(withoutCopy bool) error         { return b.syncErr }
 func (b *swarmStubBridge) SyncNow()                                {}
+func (b *swarmStubBridge) SyncStatus() models.SyncStatus           { return b.syncStatus }
 func (b *swarmStubBridge) DisconnectSync() error                   { return nil }
 func (b *swarmStubBridge) StartWhatsApp(ctx context.Context) error { return nil }
 func (b *swarmStubBridge) StopWhatsApp()                           {}
@@ -749,4 +756,18 @@ func (b *swarmStubBridge) configuredAuthMode() string {
 		return b.authMode
 	}
 	return "token"
+}
+
+func (b *swarmStubBridge) RestoreBackup(data []byte, password string, withoutCopy bool) error {
+	if withoutCopy {
+		return nil
+	}
+	return b.restoreErr
+}
+
+func (b *swarmStubBridge) ListBackupCopies() []models.BackupCopy { return b.backupCopies }
+
+func (b *swarmStubBridge) RestoreBackupCopy(name string, withoutCopy bool) error {
+	b.restoredCopy = name
+	return b.restoreErr
 }

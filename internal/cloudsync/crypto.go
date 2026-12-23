@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"memo/internal/apierr"
 	"os"
 	"os/exec"
 	"runtime"
@@ -153,7 +154,7 @@ var backupMagic = []byte("MEMOBACKUP1\x00")
 func IsEncryptedBackup(data []byte) bool { return bytes.HasPrefix(data, backupMagic) }
 func EncryptBackup(password string, data []byte) ([]byte, error) {
 	if len([]rune(password)) < 8 {
-		return nil, fmt.Errorf("backup password must contain at least 8 characters")
+		return nil, apierr.Newf(apierr.BackupPasswordShort, "backup password must contain at least 8 characters")
 	}
 	blob, err := encrypt(password, data)
 	if err != nil {
@@ -163,7 +164,7 @@ func EncryptBackup(password string, data []byte) ([]byte, error) {
 }
 func DecryptBackup(password string, data []byte) ([]byte, error) {
 	if !IsEncryptedBackup(data) {
-		return nil, fmt.Errorf("not an encrypted Memo backup")
+		return nil, apierr.Newf(apierr.BackupInvalid, "not an encrypted Memo backup")
 	}
 	return decrypt(password, data[len(backupMagic):])
 }

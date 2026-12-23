@@ -4,19 +4,23 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"memo/internal/logx"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"memo/internal/apierr"
 	"memo/internal/backupdata"
 	"memo/internal/cloudsync"
 	"memo/internal/config"
 	"memo/internal/fileutil"
+	"memo/internal/models"
 	"memo/internal/sessions"
 )
 
@@ -29,7 +33,7 @@ func (a *App) ExportData(includeModels bool) ([]byte, error) {
 }
 func (a *App) ExportEncryptedData(includeModels bool, password string) ([]byte, error) {
 	if len([]rune(password)) < 8 {
-		return nil, fmt.Errorf("backup password must contain at least 8 characters")
+		return nil, apierr.Newf(apierr.BackupPasswordShort, "backup password must contain at least 8 characters")
 	}
 	blob, err := a.exportData(includeModels, true)
 	if err != nil {
@@ -38,11 +42,26 @@ func (a *App) ExportEncryptedData(includeModels bool, password string) ([]byte, 
 	return cloudsync.EncryptBackup(password, blob)
 }
 func (a *App) ImportEncryptedData(data []byte, password string) error {
-	blob, err := cloudsync.DecryptBackup(password, data)
-	if err != nil {
-		return fmt.Errorf("backup password incorrect or archive damaged: %w", err)
+	return a.RestoreBackup(data, password, false)
+}
+
+// RestoreBackup replaces the person's data with the content of a .memo file;
+// password is empty for a file that was exported without one. A copy of the
+// current data is made first. When that copy cannot be made nothing is
+// touched and the error has the code apierr.SafetyCopyFailed: only the person
+// can decide to go on without one, which is what withoutCopy says.
+func (a *App) RestoreBackup(data []byte, password string, withoutCopy bool) error {
+	if password != "" || cloudsync.IsEncryptedBackup(data) {
+		blob, err := cloudsync.DecryptBackup(password, data)
+		if apierr.Code(err) == apierr.BackupInvalid {
+			return err
+		}
+		if err != nil {
+			return apierr.Newf(apierr.BackupPasswordWrong, "backup password incorrect or archive damaged: %w", err)
+		}
+		data = blob
 	}
-	return a.ImportData(blob)
+	return a.importData(data, withoutCopy)
 }
 func (a *App) exportData(includeModels, portable bool) ([]byte, error) {
 	a.storeMu.RLock()
@@ -66,6 +85,9 @@ func (a *App) exportData(includeModels, portable bool) ([]byte, error) {
 	}
 	a.cfgMu.RUnlock()
 	data, _, err := backupdata.ArchiveImages(backupdata.Sources(config.DataDir(), memoryDir, config.ConfigFilePath(), false, includeModels), config.DataDir(), portable)
+	if errors.Is(err, backupdata.ErrTooLarge) {
+		err = apierr.New(apierr.BackupTooLarge, err)
+	}
 	return data, err
 }
 
@@ -113,15 +135,21 @@ func resolveImportTarget(name, dataDir, configDir string) (target, root string, 
 
 // ImportData restores user data from a .memo zip archive.
 func (a *App) ImportData(data []byte) error {
+	return a.importData(data, false)
+}
+
+func (a *App) importData(data []byte, withoutCopy bool) error {
 	// Validate the archive first — before touching anything on disk.
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return fmt.Errorf("import: invalid zip: %w", err)
+		return apierr.Newf(apierr.BackupInvalid, "import: invalid zip: %w", err)
 	}
 
-	// Snapshot existing data into the dedicated backups subdirectory.
-	// Non-fatal: a failed snapshot logs a warning but does not block the import.
-	a.snapshotPreImport()
+	if !withoutCopy {
+		if err := a.snapshotPreImport(); err != nil {
+			return err
+		}
+	}
 
 	// Two-phase import for atomicity. All archive entries are first extracted
 	// into a private staging directory; only once EVERY entry has been staged
@@ -161,7 +189,7 @@ func (a *App) ImportData(data []byte) error {
 		}
 
 		if f.UncompressedSize64 > 200<<20 || total+int64(f.UncompressedSize64) > 500<<20 {
-			return fmt.Errorf("import: archive exceeds size limit")
+			return apierr.Newf(apierr.BackupTooLarge, "import: archive exceeds size limit")
 		}
 		total += int64(f.UncompressedSize64)
 
@@ -209,7 +237,15 @@ func (a *App) ImportData(data []byte) error {
 
 		pending = append(pending, pendingMove{staged: staged, target: target})
 	}
+	if len(pending) == 0 {
+		return apierr.Newf(apierr.BackupInvalid, "import: the archive holds no Memo data")
+	}
 
+	targets := make([]string, 0, len(pending))
+	for _, m := range pending {
+		targets = append(targets, m.target)
+	}
+	holdRestored(targets)
 	a.closeStoresForRestore()
 
 	// Phase 2: every entry is safely staged. Move each staged file into its live
@@ -265,6 +301,23 @@ func (a *App) ImportData(data []byte) error {
 	a.reinitProviderAndOrchestra()
 
 	return nil
+}
+
+// holdRestored keeps the running app from writing its old settings over the
+// files a restore is about to put in place; only the restart loads them. Chats
+// and the provider settings are the exception: they are reloaded right after
+// the restore, so what is in memory is the restored content already.
+func holdRestored(files []string) {
+	reloaded := []string{config.DataPath("providers.json"), config.DataPath("orchestra.json")}
+	sessionsDir := config.DataPath("sessions") + string(filepath.Separator)
+	var hold []string
+	for _, f := range files {
+		if slices.Contains(reloaded, f) || strings.HasPrefix(f, sessionsDir) {
+			continue
+		}
+		hold = append(hold, f)
+	}
+	fileutil.HoldWrites(hold...)
 }
 
 // Close live SQLite handles before replacing files. Auxiliary stores stay
@@ -325,31 +378,78 @@ func (a *App) closeStoresForRestore() {
 
 // snapshotPreImport creates a timestamped backup of the current data in the
 // dedicated backups/ subdirectory, then prunes old backups keeping the most
-// recent maxImportBackups copies.
-func (a *App) snapshotPreImport() {
+// recent maxImportBackups copies. An error means there is no copy.
+func (a *App) snapshotPreImport() error {
 	const maxImportBackups = 3
 
 	dir := backupsDir()
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		logx.Printf("import: snapshot: mkdir %s: %v", dir, err)
-		return
+		return apierr.Newf(apierr.SafetyCopyFailed, "import: safety copy: %w", err)
 	}
 
 	existing, err := a.ExportData(false)
 	if err != nil {
-		logx.Printf("import: snapshot: export failed (proceeding anyway): %v", err)
-		return
+		return apierr.Newf(apierr.SafetyCopyFailed, "import: safety copy: %w", err)
 	}
 
-	name := fmt.Sprintf("pre_import_%s.zip", time.Now().Format("20060102_150405"))
-	path := filepath.Join(dir, name)
+	path := ""
+	for stamp := time.Now(); ; stamp = stamp.Add(time.Second) { // never over an earlier copy
+		path = filepath.Join(dir, importBackupPrefix+stamp.Format(importBackupTime)+importBackupSuffix)
+		if _, err := os.Lstat(path); err != nil {
+			break
+		}
+	}
 	if err := fileutil.AtomicWrite(path, existing, 0600); err != nil {
-		logx.Printf("import: snapshot: write failed (proceeding anyway): %v", err)
-		return
+		return apierr.Newf(apierr.SafetyCopyFailed, "import: safety copy: %w", err)
 	}
 	logx.Printf("import: snapshot saved → %s", path)
 
 	pruneImportBackups(dir, maxImportBackups)
+	return nil
+}
+
+// A safety copy is named pre_import_<local time>.zip.
+const (
+	importBackupPrefix = "pre_import_"
+	importBackupTime   = "20060102_150405"
+	importBackupSuffix = ".zip"
+)
+
+// ListBackupCopies returns the copies Memo made before each restore, newest
+// first, so that a restore can be undone.
+func (a *App) ListBackupCopies() []models.BackupCopy {
+	copies := []models.BackupCopy{}
+	entries, err := os.ReadDir(backupsDir())
+	if err != nil {
+		return copies // no folder: no restore yet
+	}
+	for _, e := range entries {
+		stamp, ok := strings.CutPrefix(strings.TrimSuffix(e.Name(), importBackupSuffix), importBackupPrefix)
+		created, terr := time.ParseInLocation(importBackupTime, stamp, time.Local)
+		info, ierr := e.Info()
+		if !ok || terr != nil || ierr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		copies = append(copies, models.BackupCopy{Name: e.Name(), Kind: "before_restore", CreatedAt: created, Size: info.Size()})
+	}
+	slices.SortFunc(copies, func(x, y models.BackupCopy) int { return y.CreatedAt.Compare(x.CreatedAt) })
+	return copies
+}
+
+// RestoreBackupCopy puts one of those copies back. The state it replaces is
+// copied first too, so this can be undone in the same way.
+func (a *App) RestoreBackupCopy(name string, withoutCopy bool) error {
+	for _, c := range a.ListBackupCopies() { // only names from the list, never a path
+		if c.Name != name {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(backupsDir(), c.Name))
+		if err != nil {
+			return fmt.Errorf("restore copy: %w", err)
+		}
+		return a.importData(data, withoutCopy)
+	}
+	return apierr.Newf(apierr.BackupNotFound, "restore copy: no copy named %q", name)
 }
 
 // pruneImportBackups removes the oldest pre_import_*.zip files, keeping only

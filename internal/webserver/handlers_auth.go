@@ -493,10 +493,10 @@ func (s *Server) refuseSetupViaTunnel(w http.ResponseWriter, r *http.Request) bo
 	if !s.viaMemoTunnel(r) {
 		return false
 	}
-	http.Error(w, s.t(
+	writeAPIError(w, http.StatusForbidden, errors.New(s.t(
 		"İlk hesabı Memo'nun çalıştığı bilgisayarda oluştur: Ayarlar > Hesaplar.",
 		"Create the first account on the computer that runs Memo: Settings > Accounts.",
-	), http.StatusForbidden)
+	)))
 	return true
 }
 
@@ -530,7 +530,7 @@ func (s *Server) handleSetupCreateAdmin(w http.ResponseWriter, r *http.Request) 
 		if !s.fullBridge.NeedsSetup() {
 			status = http.StatusForbidden
 		}
-		http.Error(w, err.Error(), status)
+		writeAPIError(w, status, err)
 		return
 	}
 	writeJSON(w, map[string]string{"session_token": token, "role": "admin"})
@@ -567,7 +567,7 @@ func (s *Server) handleSetupCreateDevice(w http.ResponseWriter, r *http.Request)
 		if !s.fullBridge.NeedsSetup() {
 			status = http.StatusForbidden
 		}
-		http.Error(w, err.Error(), status)
+		writeAPIError(w, status, err)
 		return
 	}
 	writeJSON(w, map[string]string{"token": token})
@@ -625,7 +625,7 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.CreateAccount(req.Username, req.Password, req.Role, req.Permissions); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})
@@ -654,7 +654,7 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.DeleteAccount(id); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})
@@ -668,7 +668,7 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.ChangeAccountPassword(remoteCredential(r), id, req.CurrentPassword, req.NewPassword); err != nil {
-			http.Error(w, err.Error(), changePasswordStatus(err))
+			writeAPIError(w, changePasswordStatus(err), err)
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": true})

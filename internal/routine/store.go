@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"memo/internal/fileutil"
 )
 
 // Store is a JSON-file-per-routine persistence layer, mirroring
@@ -76,6 +78,9 @@ func (s *Store) saveLocked(r *Routine) error {
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return fmt.Errorf("routine: marshal: %w", err)
+	}
+	if fileutil.Held(s.path(r.ID)) {
+		return nil
 	}
 	return os.WriteFile(s.path(r.ID), data, 0644)
 }

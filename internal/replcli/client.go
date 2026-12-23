@@ -77,13 +77,25 @@ func (c *Client) doJSONWith(ctx context.Context, httpClient *http.Client, method
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("%s %s: %s (%s)", method, path, resp.Status, strings.TrimSpace(string(body)))
+		return fmt.Errorf("%s %s: %s (%s)", method, path, resp.Status, errorText(body))
 	}
 
 	if respBody != nil {
 		return json.NewDecoder(resp.Body).Decode(respBody)
 	}
 	return nil
+}
+
+// errorText is the readable part of an error answer: the "error" field of a
+// JSON one, the trimmed text of a plain one.
+func errorText(body []byte) string {
+	var parsed struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &parsed); err == nil && parsed.Error != "" {
+		return parsed.Error
+	}
+	return strings.TrimSpace(string(body))
 }
 
 // Status checks whether a Memo backend is reachable at baseURL.

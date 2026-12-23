@@ -104,7 +104,11 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
 | `/api/sync/settings` | `GET` | Google Drive senkronizasyon durumunu al. |
-| `/api/sync/start` | `POST` | Manuel bir E2E şifreli senkronizasyon tetikle. |
+| `/api/sync/trigger`, `/api/sync/pull` | `POST` | Google Drive yedeğini ya da geri yüklemeyi arka planda başlat. |
+| `/api/sync/status` | `GET` | Şu an ne çalışıyor, son başarılı yedek ve son hata. |
+| `/api/import` | `POST` | `.memo` yedeğini geri yükle. Önce şu anki verinin kopyası `data/backups` içine alınır; alınamazsa 409 `safety_copy_failed` döner ve hiçbir şey değişmez, `?without_copy=1` yine de devam eder. Sonrasında Memo'yu yeniden başlat. |
+| `/api/backups` | `GET` | Geri yüklemelerden önce alınan kopyalar. |
+| `/api/backups/restore` | `POST` | Bunlardan birini geri koy: `{"name": "..."}`. |
 
 ### ✉️ Mail (yalnız yönetici) — bkz. [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md)
 `stats` dışındaki her mail rotası yönetici oturumu ister; `settings` herkese okunur ama yalnız yönetici yazar. Bir hesap bağlanana kadar mail kapalıdır.

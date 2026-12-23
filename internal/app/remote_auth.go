@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"memo/internal/apierr"
 	"memo/internal/config"
 	"memo/internal/logx"
 	"memo/internal/remoteauth"
@@ -131,13 +132,13 @@ func (a *App) SetRemoteAuthConfig(mode, username, password string) error {
 	needsPassword := mode == "password" || mode == "token_password"
 	if needsPassword {
 		if username == "" {
-			return fmt.Errorf("username is required for %q mode", mode)
+			return apierr.Newf(apierr.UsernameRequired, "username is required for %q mode", mode)
 		}
 		a.cfgMu.RLock()
 		havePassword := a.cfg.RemoteAccess.PasswordHash != ""
 		a.cfgMu.RUnlock()
 		if password == "" && !havePassword {
-			return fmt.Errorf("password is required to enable %q mode", mode)
+			return apierr.Newf(apierr.PasswordRequired, "password is required to enable %q mode", mode)
 		}
 	}
 	var hash string
@@ -509,13 +510,13 @@ func (a *App) NeedsSetup() bool {
 // token).
 func (a *App) CreateAdminAccount(username, password string) (string, error) {
 	if !a.NeedsSetup() {
-		return "", fmt.Errorf("setup already completed")
+		return "", apierr.Newf(apierr.SetupDone, "setup already completed")
 	}
 	if username == "" {
-		return "", fmt.Errorf("username is required")
+		return "", apierr.Newf(apierr.UsernameRequired, "username is required")
 	}
 	if password == "" {
-		return "", fmt.Errorf("password is required")
+		return "", apierr.Newf(apierr.PasswordRequired, "password is required")
 	}
 	hash, err := remoteauth.HashPassword(password)
 	if err != nil {
@@ -530,7 +531,7 @@ func (a *App) CreateAdminAccount(username, password string) (string, error) {
 	if len(a.cfg.RemoteAccess.Accounts) > 0 || a.cfg.RemoteAccess.Username != "" ||
 		a.cfg.RemoteAccess.SetupBootstrapped {
 		a.remoteAccountsMu.Unlock()
-		return "", fmt.Errorf("setup already completed")
+		return "", apierr.Newf(apierr.SetupDone, "setup already completed")
 	}
 	err = a.updateConfig(func(cfg *config.AppConfig) {
 		cfg.RemoteAccess.Accounts = append(cfg.RemoteAccess.Accounts, config.Account{
@@ -586,7 +587,7 @@ func (a *App) BootstrapTokenAuth(deviceName string) (string, error) {
 	if len(a.cfg.RemoteAccess.Accounts) > 0 || a.cfg.RemoteAccess.Username != "" ||
 		a.cfg.RemoteAccess.SetupBootstrapped {
 		a.remoteAccountsMu.Unlock()
-		return "", fmt.Errorf("setup already completed")
+		return "", apierr.Newf(apierr.SetupDone, "setup already completed")
 	}
 	err := a.updateConfig(func(cfg *config.AppConfig) {
 		cfg.RemoteAccess.AuthMode = "token"
@@ -637,10 +638,10 @@ func (a *App) ListAccounts() interface{} {
 // AccountPermissions' own doc comment for why it's a "user"-only concept.
 func (a *App) CreateAccount(username, password, role string, perms config.AccountPermissions) error {
 	if username == "" {
-		return fmt.Errorf("username is required")
+		return apierr.Newf(apierr.UsernameRequired, "username is required")
 	}
 	if password == "" {
-		return fmt.Errorf("password is required")
+		return apierr.Newf(apierr.PasswordRequired, "password is required")
 	}
 	if !validAccountRoles[role] {
 		return fmt.Errorf("invalid role: %q", role)
@@ -656,7 +657,7 @@ func (a *App) CreateAccount(username, password, role string, perms config.Accoun
 	a.remoteAccountsMu.Lock()
 	if a.findAccount(username) != nil {
 		a.remoteAccountsMu.Unlock()
-		return fmt.Errorf("an account named %q already exists", username)
+		return apierr.Newf(apierr.AccountExists, "an account named %q already exists", username)
 	}
 	err = a.updateConfig(func(cfg *config.AppConfig) {
 		cfg.RemoteAccess.Accounts = append(cfg.RemoteAccess.Accounts, config.Account{
@@ -695,7 +696,7 @@ func (a *App) UpdateAccountPermissions(id string, perms config.AccountPermission
 	}
 	if acc == nil {
 		a.remoteAccountsMu.Unlock()
-		return fmt.Errorf("account not found: %s", id)
+		return apierr.Newf(apierr.AccountNotFound, "account not found: %s", id)
 	}
 	name := acc.Username
 	err := a.updateConfig(func(*config.AppConfig) {
@@ -730,7 +731,7 @@ func (a *App) DeleteAccount(id string) error {
 	}
 	if idx == -1 {
 		a.remoteAccountsMu.Unlock()
-		return fmt.Errorf("account not found: %s", id)
+		return apierr.Newf(apierr.AccountNotFound, "account not found: %s", id)
 	}
 	if accounts[idx].Role == "admin" {
 		adminCount := 0
@@ -741,7 +742,7 @@ func (a *App) DeleteAccount(id string) error {
 		}
 		if adminCount <= 1 {
 			a.remoteAccountsMu.Unlock()
-			return fmt.Errorf("cannot remove the last admin account")
+			return apierr.Newf(apierr.LastAdmin, "cannot remove the last admin account")
 		}
 	}
 	name := accounts[idx].Username
@@ -774,7 +775,7 @@ func (a *App) SessionSubject(token string) (string, bool) {
 // ValidateRemoteSession's documented limitation).
 func (a *App) ChangeAccountPassword(sessionToken, id, currentPassword, newPassword string) error {
 	if newPassword == "" {
-		return fmt.Errorf("new password is required")
+		return apierr.Newf(apierr.PasswordRequired, "new password is required")
 	}
 	subject, subjectRole, ok := a.sessionSubjectRole(sessionToken)
 	if !ok {
@@ -794,7 +795,7 @@ func (a *App) ChangeAccountPassword(sessionToken, id, currentPassword, newPasswo
 		}
 	}
 	if acc == nil {
-		return fmt.Errorf("account not found: %s", id)
+		return apierr.Newf(apierr.AccountNotFound, "account not found: %s", id)
 	}
 	// Self-service (the caller changing their OWN account's password —
 	// matched by username, since id is the target account's ID and subject
@@ -807,10 +808,10 @@ func (a *App) ChangeAccountPassword(sessionToken, id, currentPassword, newPasswo
 	if acc.Username == subject {
 		ok, err := remoteauth.VerifyPassword(acc.PasswordHash, currentPassword)
 		if err != nil || !ok {
-			return fmt.Errorf("current password is incorrect")
+			return apierr.Newf(apierr.PasswordWrong, "current password is incorrect")
 		}
 	} else if subjectRole != "admin" {
-		return fmt.Errorf("only admins can change another account's password")
+		return apierr.Newf(apierr.NotAdmin, "only admins can change another account's password")
 	}
 	hash, err := remoteauth.HashPassword(newPassword)
 	if err != nil {

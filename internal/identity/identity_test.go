@@ -280,11 +280,6 @@ func TestBuildSystemPrompt_MentionsPassiveReminderFeature(t *testing.T) {
 	if !strings.Contains(prompt, "calendar-worthy plans") {
 		t.Error("prompt should mention the always-on passive calendar/reminder feature")
 	}
-	// Memo takes a cancelled plan off the calendar; the model used to be told to
-	// deny that while it happened.
-	if strings.Contains(prompt, "cannot delete, edit or cancel") || !strings.Contains(prompt, "brought back there with Undo") {
-		t.Error("prompt must describe what really happens to a cancelled plan")
-	}
 }
 
 // TestBuildSystemPrompt_MinimalMode_OmitsPassiveFeaturesBlock confirms this
@@ -322,6 +317,15 @@ func TestBuildSystemPrompt_OmitsUnreachableChannels(t *testing.T) {
 	prompt := id.BuildSystemPrompt(nil, false, false, false, false, false)
 	if strings.Contains(prompt, "WhatsApp") || strings.Contains(prompt, "Telegram") {
 		t.Error("prompt should not mention WhatsApp/Telegram when neither is reachable")
+	}
+}
+
+// Memo takes a cancelled plan off the calendar; the model used to be told to deny
+// that while it happened.
+func TestBuildSystemPrompt_TellsTheTruthAboutCancelledPlans(t *testing.T) {
+	prompt := New("Alice", "Memo", "casual", "", false).BuildSystemPrompt(nil, false, false, false, false, false)
+	if strings.Contains(prompt, "cannot delete, edit or cancel") || !strings.Contains(prompt, "brought back there with Undo") {
+		t.Error("prompt must describe what really happens to a cancelled plan")
 	}
 }
 

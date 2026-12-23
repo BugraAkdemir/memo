@@ -162,3 +162,6 @@ promt.txt
 # Memo memory notes linked into the Obsidian vault (personal, links to data/)
 obsidian-doc/Memo/Memo memory/
 obsidian-doc/Memo/Memo hafızası/
+
+# Rendered design pictures (flutter test tool/gallery --update-goldens)
+frontend/tool/gallery/goldens/

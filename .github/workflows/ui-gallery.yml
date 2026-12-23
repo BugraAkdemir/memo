@@ -1,0 +1,35 @@
+# Pictures of the real app shell in every design (Settings > Appearance), as a
+# downloadable artifact: the way to look at a UI change without a device.
+# Nothing is compared, so it never fails because a pixel moved.
+name: UI Gallery
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feat/ui-*']
+    paths:
+      - 'frontend/lib/**'
+      - 'frontend/tool/gallery/**'
+      - '.github/workflows/ui-gallery.yml'
+
+jobs:
+  gallery:
+    name: Render designs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Get dependencies
+        run: flutter pub get
+        working-directory: frontend
+      - name: Render
+        run: flutter test tool/gallery --update-goldens
+        working-directory: frontend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-gallery
+          path: frontend/tool/gallery/goldens
+          retention-days: 14

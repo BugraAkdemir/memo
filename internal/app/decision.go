@@ -69,7 +69,7 @@ func (a *App) callDecisionModelWithin(ctx context.Context, timeout time.Duration
 		return "", fmt.Errorf("invalid decision response")
 	}
 	if resp.Usage != nil {
-		a.recordCallLLMUsage(start, cfg.DecisionProvider, cfg.DecisionModel, categoryLearning, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, usageCacheTokens(resp.Usage))
+		a.recordCallLLMUsage(ctx, start, cfg.DecisionProvider, cfg.DecisionModel, categoryLearning, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, usageCacheTokens(resp.Usage))
 	}
 	return strings.TrimSpace(resp.Content), nil
 }

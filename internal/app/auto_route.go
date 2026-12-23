@@ -269,14 +269,13 @@ func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision,
 			need += truncate.EstimateTokens(m.Content)
 		}
 	}
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	if incog {
+	if isPrivateTurn(ctx) {
+		a.incognitoMu.RLock()
 		for _, m := range a.incognitoMessages {
 			need += truncate.EstimateTokens(m.GetTextContent())
 		}
+		a.incognitoMu.RUnlock()
 	}
-	a.incognitoMu.RUnlock()
 	code := codeModeActive(ctx) || codingRequest(user)
 	needsTools := forceAgent || codeModeActive(ctx) || a.GetAgentEnabled() || a.GetWebSearchEnabled()
 	all := a.autoRouteCandidates(ctx)

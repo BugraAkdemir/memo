@@ -604,7 +604,7 @@ func TestCallLLM_Incognito_DoesNotRecordUsage(t *testing.T) {
 
 	a := &App{providerRouter: router, activeProviderName: "test", cfg: &config.AppConfig{}, statsStore: store, isIncognito: true}
 
-	reply := a.callLLM(context.Background(), []api.Message{api.NewTextMessage("user", "hi")}, categoryChat)
+	reply := a.callLLM(a.withPrivacyDecided(context.Background()), []api.Message{api.NewTextMessage("user", "hi")}, categoryChat)
 	if reply != "a reply" {
 		t.Fatalf("reply = %q, want %q", reply, "a reply")
 	}

@@ -296,7 +296,7 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 					sm.AddMessageToSession(chatID, "assistant", fullReply.String()+"\n\n"+a.stopMarker(), "", "")
 					a.generateCLIChatTitleIfNew(chatID, sm)
 				} else {
-					a.recordStreamError(userMsg, a.stopMarker(), chatID)
+					a.recordStreamError(cliCtx, userMsg, a.stopMarker(), chatID)
 				}
 				trySend(cliCtx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
 				return
@@ -313,7 +313,7 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 
 			if chunk.Error != "" {
 				errMsg := "⚠️ " + chunk.Error
-				a.recordStreamError(userMsg, errMsg, chatID)
+				a.recordStreamError(cliCtx, userMsg, errMsg, chatID)
 				trySend(cliCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 				return
 			}

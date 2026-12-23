@@ -386,7 +386,7 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 			modelName, effortLevel = trc.model, trc.effortLevel
 			if agentRouter == nil || !agentRouter.HasActiveProvider() {
 				msg := a.t("Görev için yapılandırılmış bir sağlayıcı yok.", "No provider configured for this task.")
-				a.recordStreamError(userMsg, "⚠️ "+msg, sessionID)
+				a.recordStreamError(ctx, userMsg, "⚠️ "+msg, sessionID)
 				trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + msg, Done: true})
 				return
 			}
@@ -394,7 +394,7 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 			var err error
 			agentRouter, modelName, effortLevel, err = a.resolveAgentProviderForContext(ctx)
 			if err != nil {
-				a.recordStreamError(userMsg, "⚠️ "+err.Error(), sessionID)
+				a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID)
 				trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 				return
 			}
@@ -544,7 +544,7 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 		if err != nil {
 			logx.Printf("Agent error: %v", err)
 			a.noteProviderFailure(usageMetaVal.Provider, usageMetaVal.Model, err.Error())
-			a.recordStreamError(userMsg, "⚠️ "+err.Error(), sessionID)
+			a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID)
 			trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 			return
 		}
@@ -628,7 +628,7 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 		if err != nil {
 			logx.Printf("Agent error (build continuation): %v", err)
 			a.noteProviderFailure(usageMetaVal.Provider, usageMetaVal.Model, err.Error())
-			a.recordStreamError(userMsg, "⚠️ "+err.Error(), sessionID)
+			a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID)
 			trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 			return
 		}
@@ -831,7 +831,7 @@ func (a *App) drainAgentStream(ctx context.Context, streamCh <-chan provider.Str
 			if strings.TrimSpace(partial) == "" {
 				partial, _ = agentEvents.stopState()
 			}
-			a.recordFailedTurn(userMsg, partial, "⚠️ "+chunk.Error, sessionID)
+			a.recordFailedTurn(ctx, userMsg, partial, "⚠️ "+chunk.Error, sessionID)
 			trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + chunk.Error, Done: true})
 			return "", false, nil
 		}
@@ -854,7 +854,7 @@ func (a *App) drainAgentStream(ctx context.Context, streamCh <-chan provider.Str
 		st := a.finishStream(withEvalStart(withThinking(ctx, fullThinking.String()), firstGenAt), start, completionTokens, "stop", fullReply.String(), userMsg, sessionID, usageMetaVal, agentEvents.snapshot())
 		return "stop", true, st
 	}
-	a.recordStreamError(userMsg, a.t("⚠️ Agent boş yanıt döndürdü", "⚠️ Agent returned an empty response"), sessionID)
+	a.recordStreamError(ctx, userMsg, a.t("⚠️ Agent boş yanıt döndürdü", "⚠️ Agent returned an empty response"), sessionID)
 	trySend(ctx, outCh, api.StreamChunk{Error: a.t("⚠️ Agent boş yanıt döndürdü", "⚠️ Agent returned an empty response"), Done: true})
 	return "", false, nil
 }
@@ -896,7 +896,7 @@ func (a *App) callWebSearchAgentStream(ctx context.Context, messages []api.Messa
 
 		agentRouter, modelName, effortLevel, err := a.resolveAgentProviderForContext(ctx)
 		if err != nil {
-			a.recordStreamError(userMsg, "⚠️ "+err.Error(), sessionID)
+			a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID)
 			trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 			return
 		}
@@ -932,7 +932,7 @@ func (a *App) callWebSearchAgentStream(ctx context.Context, messages []api.Messa
 		if err != nil {
 			logx.Printf("Web search agent error: %v", err)
 			a.noteProviderFailure(usageMetaVal.Provider, usageMetaVal.Model, err.Error())
-			a.recordStreamError(userMsg, "⚠️ "+err.Error(), sessionID)
+			a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID)
 			trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 			return
 		}
@@ -1047,7 +1047,7 @@ func (a *App) callAgentWithOrchestra(ctx context.Context, messages []api.Message
 			if r, m, el, ferr := a.agentRouterFromProviderName(ocfg.ChiefType, ocfg.ChiefModel); ferr == nil {
 				agentRouter, modelName, effortLevel = r, m, el
 			} else {
-				a.recordStreamError(userMsg, "⚠️ "+err.Error(), sessionID)
+				a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID)
 				trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 				return
 			}
@@ -1173,7 +1173,7 @@ func (a *App) callAgentWithOrchestra(ctx context.Context, messages []api.Message
 			}
 		}, agentRunner)
 		if err != nil {
-			a.recordStreamError(userMsg, a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ")+err.Error(), sessionID)
+			a.recordStreamError(ctx, userMsg, a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ")+err.Error(), sessionID)
 			trySend(ctx, outCh, api.StreamChunk{Error: a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ") + err.Error(), Done: true})
 			return
 		}
@@ -1326,7 +1326,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 				if fullBufStr != "" {
 					saved = fullBufStr + "\n\n" + errMsg
 				}
-				a.recordStreamError(userPrompt, saved, sessionID)
+				a.recordStreamError(ctx, userPrompt, saved, sessionID)
 				trySend(ctx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 				return
 			}
@@ -1409,7 +1409,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 						errMsg += "\n\n" + hint
 					}
 				}
-				a.recordStreamError(userMsg, errMsg, sessionID)
+				a.recordStreamError(ctx, userMsg, errMsg, sessionID)
 				trySend(providerCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 				return
 			}
@@ -1457,7 +1457,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 				chunk, ok, ctxDone := recvChunk(providerCtx, ch)
 				if ctxDone {
 					if tm := a.streamTimeoutMsg(ctx, providerCtx); tm != "" {
-						a.recordFailedTurn(userMsg, fullReply.String(), tm, sessionID)
+						a.recordFailedTurn(ctx, userMsg, fullReply.String(), tm, sessionID)
 						trySend(ctx, outCh, api.StreamChunk{Error: tm, Done: true})
 						return
 					}
@@ -1488,7 +1488,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 							errMsg += "\n\n" + hint
 						}
 					}
-					a.recordFailedTurn(userMsg, fullReply.String(), errMsg, sessionID)
+					a.recordFailedTurn(ctx, userMsg, fullReply.String(), errMsg, sessionID)
 					trySend(providerCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 					return
 				}
@@ -1528,7 +1528,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 					// (found live). Same notice the stream-closed-empty branch
 					// below already gives.
 					if fullReply.Len() == 0 && fullThinking.Len() == 0 {
-						a.recordStreamError(userMsg, a.emptyReplyMsg(), sessionID)
+						a.recordStreamError(ctx, userMsg, a.emptyReplyMsg(), sessionID)
 						trySend(providerCtx, outCh, api.StreamChunk{Error: a.emptyReplyMsg(), Done: true})
 						return
 					}
@@ -1542,7 +1542,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			// closing it (no error chunk) — never let that pass as a complete
 			// reply.
 			if tm := a.streamTimeoutMsg(ctx, providerCtx); tm != "" {
-				a.recordFailedTurn(userMsg, fullReply.String(), tm, sessionID)
+				a.recordFailedTurn(ctx, userMsg, fullReply.String(), tm, sessionID)
 				trySend(ctx, outCh, api.StreamChunk{Error: tm, Done: true})
 				return
 			}
@@ -1554,7 +1554,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 				if hint := a.localModelHint(); hint != "" {
 					errMsg += "\n\n" + hint
 				}
-				a.recordStreamError(userMsg, errMsg, sessionID)
+				a.recordStreamError(ctx, userMsg, errMsg, sessionID)
 				trySend(providerCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 			}
 		}()
@@ -1567,6 +1567,9 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 	a.clientMu.RUnlock()
 
 	if streamClient == nil {
+		if isPrivateTurn(ctx) {
+			a.endIncognitoTurn(ctx, "")
+		}
 		// Use direct send (not trySend) so the error is guaranteed to reach
 		// the wrapper goroutine even if the parent ctx is already cancelled.
 		// Must close outCh here — the wrapper goroutine in sendMessageStreamInner
@@ -1605,7 +1608,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			if a.clientSwapped(streamClient) {
 				errMsg = a.modelSwappedMidStreamMsg()
 			}
-			a.recordStreamError(userMsg, errMsg, sessionID)
+			a.recordStreamError(ctx, userMsg, errMsg, sessionID)
 			trySend(streamCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 			return
 		}
@@ -1623,7 +1626,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			chunk, ok, ctxDone := recvChunk(streamCtx, ch)
 			if ctxDone {
 				if tm := a.streamTimeoutMsg(ctx, streamCtx); tm != "" {
-					a.recordFailedTurn(userMsg, fullReply.String(), tm, sessionID)
+					a.recordFailedTurn(ctx, userMsg, fullReply.String(), tm, sessionID)
 					trySend(ctx, outCh, api.StreamChunk{Error: tm, Done: true})
 					return
 				}
@@ -1645,7 +1648,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 				} else if a.clientSwapped(streamClient) {
 					errMsg = a.modelSwappedMidStreamMsg()
 				}
-				a.recordFailedTurn(userMsg, fullReply.String(), errMsg, sessionID)
+				a.recordFailedTurn(ctx, userMsg, fullReply.String(), errMsg, sessionID)
 				trySend(streamCtx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 				return
 			}
@@ -1684,7 +1687,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			if chunk.Done {
 				logx.Printf("LATENCY llm.stream_done total_ms=%d generation_ms=%d tokens=%d finish=%s", time.Since(requestStart).Milliseconds(), time.Since(start).Milliseconds(), tokenCount, chunk.FinishReason)
 				if fullReply.Len() == 0 && fullThinking.Len() == 0 {
-					a.recordStreamError(userMsg, a.emptyReplyMsg(), sessionID)
+					a.recordStreamError(ctx, userMsg, a.emptyReplyMsg(), sessionID)
 					trySend(streamCtx, outCh, api.StreamChunk{Error: a.emptyReplyMsg(), Done: true})
 					return
 				}
@@ -1696,7 +1699,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 		}
 
 		if tm := a.streamTimeoutMsg(ctx, streamCtx); tm != "" {
-			a.recordFailedTurn(userMsg, fullReply.String(), tm, sessionID)
+			a.recordFailedTurn(ctx, userMsg, fullReply.String(), tm, sessionID)
 			trySend(ctx, outCh, api.StreamChunk{Error: tm, Done: true})
 			return
 		}
@@ -1706,7 +1709,7 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			trySend(streamCtx, outCh, api.StreamChunk{Done: true, FinishReason: "stop", Stats: st})
 		} else {
 			logx.Printf("LATENCY llm.stream_empty total_ms=%d generation_ms=%d", time.Since(requestStart).Milliseconds(), time.Since(start).Milliseconds())
-			a.recordStreamError(userMsg, a.emptyReplyMsg(), sessionID)
+			a.recordStreamError(ctx, userMsg, a.emptyReplyMsg(), sessionID)
 			trySend(streamCtx, outCh, api.StreamChunk{Error: a.emptyReplyMsg(), Done: true})
 		}
 	}()
@@ -1824,28 +1827,24 @@ func recoverStreamPanic(ctx context.Context, outCh chan<- api.StreamChunk, label
 
 // recordStreamError saves an error reply to the session to prevent dangling user
 // messages. Called on all stream error paths where finishStream is not invoked.
-func (a *App) recordStreamError(userMsg, errReply, sessionID string) {
+func (a *App) recordStreamError(ctx context.Context, userMsg, errReply, sessionID string) {
+	if isPrivateTurn(ctx) {
+		a.endIncognitoTurn(ctx, "")
+		return
+	}
 	// A provider failure is saved in words the user can act on (see
 	// FriendlyError); a reply that starts with partial answer text is not one.
 	if strings.HasPrefix(errReply, "⚠️") {
 		errReply = a.FriendlyError(errReply)
 	}
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if !incog {
-		sm := a.getSessionManager()
-		if sm != nil {
-			if sessionID != "" {
-				sm.AddMessageToSession(sessionID, "assistant", errReply, "", "")
-			} else {
-				sm.AddMessage("assistant", errReply, "", "")
-			}
-		}
+	sm := a.getSessionManager()
+	if sm == nil {
+		return
+	}
+	if sessionID != "" {
+		sm.AddMessageToSession(sessionID, "assistant", errReply, "", "")
 	} else {
-		a.incognitoMu.Lock()
-		a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("assistant", errReply))
-		a.incognitoMu.Unlock()
+		sm.AddMessage("assistant", errReply, "", "")
 	}
 }
 
@@ -1860,12 +1859,16 @@ func (a *App) recordStreamError(userMsg, errReply, sessionID string) {
 //
 // Deliberately not finishStream: a failed turn should not feed memory/fact
 // extraction or mood with a truncated answer plus an error line.
-func (a *App) recordFailedTurn(userMsg, partial, errMsg, sessionID string) {
+func (a *App) recordFailedTurn(ctx context.Context, userMsg, partial, errMsg, sessionID string) {
+	if isPrivateTurn(ctx) {
+		a.endIncognitoTurn(ctx, partial)
+		return
+	}
 	errMsg = a.FriendlyError(errMsg)
 	if strings.TrimSpace(partial) != "" {
 		errMsg = partial + "\n\n" + errMsg
 	}
-	a.recordStreamError(userMsg, errMsg, sessionID)
+	a.recordStreamError(ctx, userMsg, errMsg, sessionID)
 }
 
 // emptyReplyMsg is the notice recorded when a provider finished a turn
@@ -1909,12 +1912,9 @@ func (a *App) recordStoppedTurn(ctx context.Context, userMsg, sessionID string, 
 	if merged := withSkillEvents(ctx, [][]interface{}{events}); len(merged) == 1 {
 		events = merged[0]
 	}
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
 	sm := a.getSessionManager()
-	if (len(events) == 0 && thinking == "") || incog || sm == nil {
-		a.recordStreamError(userMsg, a.stopMarker(), sessionID)
+	if (len(events) == 0 && thinking == "") || isPrivateTurn(ctx) || sm == nil {
+		a.recordStreamError(ctx, userMsg, a.stopMarker(), sessionID)
 		return
 	}
 	if sessionID != "" {
@@ -2064,9 +2064,7 @@ func (a *App) finishStream(ctx context.Context, start time.Time, tokenCount int,
 	}
 	a.noteTurnUsage(gaugeChat, meta, gaugeCompletion)
 
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
+	incog := isPrivateTurn(ctx)
 	// Code Mode and Minimal Mode both suppress every Memo-initiated follow-up
 	// LLM call: title generation, mood update, personal-memory save + fact
 	// extraction (already gated on memory enabled / !code), and ambient-nudge
@@ -2130,9 +2128,10 @@ func (a *App) finishStream(ctx context.Context, start time.Time, tokenCount int,
 			goRecover("checkAmbientNudgeSurfaced", func() { a.checkAmbientNudgeSurfaced(nudged, reply) })
 		}
 	} else {
-		a.incognitoMu.Lock()
-		a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("assistant", reply))
-		a.incognitoMu.Unlock()
+		if reply == "" && genImage != "" {
+			reply = "[a picture was drawn here]"
+		}
+		a.endIncognitoTurn(ctx, reply)
 	}
 	return stats
 }
@@ -2191,7 +2190,7 @@ func (a *App) callLLM(ctx context.Context, messages []api.Message, category stri
 		// the same way the orchestra branch of callLLMStream already does.
 		// Orchestra's own multi-model fan-out reports no per-call usage at
 		// this layer, so there is nothing to split — estimate only.
-		a.recordCallLLMUsage(start, "orchestra", "", category, estimateContentTokens(systemPrompt+" "+userPrompt), estimateContentTokens(finalResponse), cacheTokens{})
+		a.recordCallLLMUsage(ctx, start, "orchestra", "", category, estimateContentTokens(systemPrompt+" "+userPrompt), estimateContentTokens(finalResponse), cacheTokens{})
 		return finalResponse
 	}
 
@@ -2276,7 +2275,7 @@ func (a *App) callLLM(ctx context.Context, messages []api.Message, category stri
 		if resp.Usage != nil {
 			promptTokens, completionTokens = resp.Usage.PromptTokens, resp.Usage.CompletionTokens
 		}
-		a.recordCallLLMUsage(start, activeName, model, category, promptTokens, completionTokens, usageCacheTokens(resp.Usage))
+		a.recordCallLLMUsage(ctx, start, activeName, model, category, promptTokens, completionTokens, usageCacheTokens(resp.Usage))
 		return resp.Content
 	}
 
@@ -2319,7 +2318,7 @@ func (a *App) callLLM(ctx context.Context, messages []api.Message, category stri
 	// The local llama-server reuses its KV cache aggressively (see
 	// internal/llama/llama.go's --cache-reuse) but reports nothing about it in
 	// the OpenAI usage shape, so there is no split to record here.
-	a.recordCallLLMUsage(start, "local", a.localModelName(), category, promptTokens, completionTokens, cacheTokens{})
+	a.recordCallLLMUsage(ctx, start, "local", a.localModelName(), category, promptTokens, completionTokens, cacheTokens{})
 	return reply
 }
 
@@ -2330,11 +2329,8 @@ func (a *App) callLLM(ctx context.Context, messages []api.Message, category stri
 // entirely, same privacy invariant finishStream applies to the streaming
 // path — token *counts* are still session content in aggregate, not just
 // message text.
-func (a *App) recordCallLLMUsage(start time.Time, provider, model, category string, promptTokens, completionTokens int, cache cacheTokens) {
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
+func (a *App) recordCallLLMUsage(ctx context.Context, start time.Time, provider, model, category string, promptTokens, completionTokens int, cache cacheTokens) {
+	if isPrivateTurn(ctx) {
 		return
 	}
 	duration := time.Since(start).Seconds()

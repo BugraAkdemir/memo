@@ -84,6 +84,7 @@ func (a *App) ToggleIncognito(enabled bool) {
 	a.incognitoMu.Lock()
 	a.isIncognito = enabled
 	a.incognitoMessages = nil
+	a.incognitoSession++
 	a.incognitoMu.Unlock()
 	if enabled {
 		logx.Info("Entered Incognito Mode")
@@ -92,26 +93,28 @@ func (a *App) ToggleIncognito(enabled bool) {
 	}
 }
 
-func (a *App) handleIncognito(userMsg string, b64 string) string {
+// handleIncognito answers one private message. ctx carries the privacy decision
+// (withPrivacyDecided).
+func (a *App) handleIncognito(ctx context.Context, userMsg string, b64 string) string {
 	if a.GetActiveProvider() == AutoRouteProvider {
-		return drainToReplyWith(a.handleIncognitoStream(context.Background(), userMsg, b64), a.FriendlyError)
+		return drainToReplyWith(a.handleIncognitoStream(ctx, userMsg, b64), a.FriendlyError)
 	}
-	a.incognitoMu.Lock()
-	if b64 != "" {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewMultimodalMessage("user", userMsg, b64))
+	msgs := a.beginIncognitoTurn(ctx, incognitoUserMessage(userMsg, b64))
+
+	reply := a.callLLM(ctx, msgs, categoryChat)
+	if isLLMErrorReply(reply) {
+		a.endIncognitoTurn(ctx, "")
 	} else {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("user", userMsg))
+		a.endIncognitoTurn(ctx, reply)
 	}
-	msgs := []api.Message{api.NewTextMessage("system", a.cfg.Identity.IncognitoPrompt)}
-	msgs = append(msgs, a.incognitoMessages...)
-	a.incognitoMu.Unlock()
-
-	reply := a.callLLM(context.Background(), msgs, categoryChat)
-
-	a.incognitoMu.Lock()
-	a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("assistant", reply))
-	a.incognitoMu.Unlock()
 	return reply
+}
+
+func incognitoUserMessage(userMsg, b64 string) api.Message {
+	if b64 != "" {
+		return api.NewMultimodalMessage("user", userMsg, b64)
+	}
+	return api.NewTextMessage("user", userMsg)
 }
 
 // drainToReply collapses a stream started via a.streamMu-guarded routing
@@ -186,11 +189,9 @@ func drainToReplyWith(ch <-chan api.StreamChunk, friendly func(string) string) s
 // gone, not just moved.
 func (a *App) SendMessage(userMsg string) string {
 	logx.Printf(">> SendMessage: %q", userMsg)
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		return a.handleIncognito(userMsg, "")
+	ctx := a.withPrivacyDecided(context.Background())
+	if isPrivateTurn(ctx) {
+		return a.handleIncognito(ctx, userMsg, "")
 	}
 
 	sm := a.getSessionManager()
@@ -213,7 +214,7 @@ func (a *App) SendMessage(userMsg string) string {
 	// Flutter agent screen does not force on when you switch back into an
 	// existing agent chat.
 	forceAgent := sm != nil && sm.IsAgentChat(chatID)
-	ch := a.sendMessageStreamCore(context.Background(), chatID, userMsg, forceAgent)
+	ch := a.sendMessageStreamCore(ctx, chatID, userMsg, forceAgent)
 	return drainToReplyWith(ch, a.FriendlyError)
 }
 
@@ -231,10 +232,8 @@ func (a *App) SendMessageStream(ctx context.Context, userMsg string) <-chan api.
 		return ch
 	}
 
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
+	ctx = a.withPrivacyDecided(ctx)
+	if isPrivateTurn(ctx) {
 		if !a.streamMu.TryLock() {
 			errCh := make(chan api.StreamChunk, 1)
 			errCh <- api.StreamChunk{Error: a.busyNotice(), Done: true}
@@ -295,9 +294,7 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 	// persisted state, and checkAmbientNudgeOutcome would persist a
 	// confidence adjustment back to it — both are exactly the kind of
 	// cross-session leakage Incognito Mode promises not to have.
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
+	incog := isPrivateTurn(ctx)
 
 	// Code Mode suppresses every Memo-initiated side call and injection, the
 	// proactive nudge (and its LLM call) included.
@@ -721,10 +718,8 @@ func (a *App) SendMessageWithImageDataStream(ctx context.Context, userMsg string
 	mime := detectMime(imagePath, imgData)
 	b64 := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(imgData)
 
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
+	ctx = a.withPrivacyDecided(ctx)
+	if isPrivateTurn(ctx) {
 		if !a.streamMu.TryLock() {
 			return busyStreamChan(a.busyNotice())
 		}
@@ -812,10 +807,8 @@ func (a *App) SendMessageWithFileStream(ctx context.Context, userMsg string, fil
 
 	combined := fmt.Sprintf("%s\n\n--- File: %s ---\n%s", userMsg, fileName, fileContent)
 
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
+	ctx = a.withPrivacyDecided(ctx)
+	if isPrivateTurn(ctx) {
 		if !a.streamMu.TryLock() {
 			return busyStreamChan(a.busyNotice())
 		}
@@ -875,21 +868,14 @@ func (a *App) SendMessageWithFileStream(ctx context.Context, userMsg string, fil
 	return start(ctx)
 }
 
+// handleIncognitoStream is handleIncognito as a stream.
 func (a *App) handleIncognitoStream(ctx context.Context, userMsg string, b64 string) <-chan api.StreamChunk {
 	var routeErr error
 	ctx, routeErr = a.prepareAutoRoute(ctx, "", userMsg, b64 != "", false)
 	if routeErr != nil {
 		return a.subscriptionTextRouteError(ctx, routeErr, userMsg, "")
 	}
-	a.incognitoMu.Lock()
-	if b64 != "" {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewMultimodalMessage("user", userMsg, b64))
-	} else {
-		a.incognitoMessages = append(a.incognitoMessages, api.NewTextMessage("user", userMsg))
-	}
-	msgs := []api.Message{api.NewTextMessage("system", a.cfg.Identity.IncognitoPrompt)}
-	msgs = append(msgs, a.incognitoMessages...)
-	a.incognitoMu.Unlock()
+	msgs := a.beginIncognitoTurn(ctx, incognitoUserMessage(userMsg, b64))
 
 	return a.relayModelRoute(ctx, activityRelay(a.callLLMStream(ctx, msgs, userMsg, "", "", "")))
 }
@@ -915,11 +901,9 @@ func (a *App) SendMessageWithImageData(userMsg string, name string, imgData []by
 	mime := detectMime(imagePath, imgData)
 	b64 := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(imgData)
 
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		return a.handleIncognito(userMsg, b64)
+	ctx := a.withPrivacyDecided(context.Background())
+	if isPrivateTurn(ctx) {
+		return a.handleIncognito(ctx, userMsg, b64)
 	}
 
 	sm := a.getSessionManager()
@@ -934,7 +918,7 @@ func (a *App) SendMessageWithImageData(userMsg string, name string, imgData []by
 	}
 	defer release()
 
-	ctx, routeErr := a.prepareAutoRoute(context.Background(), chatID, userMsg, true, false)
+	ctx, routeErr := a.prepareAutoRoute(ctx, chatID, userMsg, true, false)
 	if routeErr != nil {
 		return "⚠️ " + routeErr.Error()
 	}
@@ -978,11 +962,9 @@ func (a *App) SendMessageWithFile(userMsg string, filePath string) string {
 
 	combined := fmt.Sprintf("%s\n\n--- File: %s ---\n%s", userMsg, fileName, fileContent)
 
-	a.incognitoMu.RLock()
-	incog := a.isIncognito
-	a.incognitoMu.RUnlock()
-	if incog {
-		return a.handleIncognito(combined, "")
+	ctx := a.withPrivacyDecided(context.Background())
+	if isPrivateTurn(ctx) {
+		return a.handleIncognito(ctx, combined, "")
 	}
 
 	sm := a.getSessionManager()
@@ -997,7 +979,7 @@ func (a *App) SendMessageWithFile(userMsg string, filePath string) string {
 	}
 	defer release()
 
-	ctx, routeErr := a.prepareAutoRoute(context.Background(), chatID, combined, false, false)
+	ctx, routeErr := a.prepareAutoRoute(ctx, chatID, combined, false, false)
 	if routeErr != nil {
 		return "⚠️ " + routeErr.Error()
 	}

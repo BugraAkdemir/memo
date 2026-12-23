@@ -94,7 +94,7 @@ func (s *Server) startLocked(binaryPath, modelPath, language string, port int) e
 		model = resolveModel("")
 	}
 	if model == "" {
-		return fmt.Errorf("whisper: ggml model file not found — place ggml-small.bin in binaries/{os}/cpu/")
+		return fmt.Errorf("whisper: ggml model file not found — switch voice input on in Settings to download it")
 	}
 
 	lang := language
@@ -515,9 +515,22 @@ func resolveModel(configured string) string {
 			}
 		}
 	}
+	// The downloaded one: the data folder is not always "data" beside the program.
+	for _, name := range modelNames {
+		p := config.DataPath("models", name)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
 
 	return ""
 }
+
+// FindBinary returns the whisper-server that Start would run.
+func FindBinary(configured string) (string, error) { return resolveBinary(configured) }
+
+// FindModel returns the speech model that Start would load, "" when there is none.
+func FindModel(configured string) string { return resolveModel(configured) }
 
 // EngineFlavor reports which bundled engine folder whisper-server would run
 // from, or "" when it comes from elsewhere (a custom path, PATH).

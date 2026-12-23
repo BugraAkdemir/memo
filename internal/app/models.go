@@ -83,6 +83,11 @@ func (a *App) autoStartEmbeddingAfterDownload(repoID, filename string) {
 	if err := a.modelStore.WaitDownload(a.lifecycle(), repoID, filename); err != nil {
 		return
 	}
+	if modelstore.IsEmbeddingModel(filename, repoID) {
+		// Again: leaving the setup while its store window is still downloading one
+		// looks like "no memory model" to the setup.
+		a.wantMemoryModel()
+	}
 	if !a.GetMemoryEnabled() || a.llamaEmbedServer == nil || a.llamaEmbedServer.IsRunning() {
 		return
 	}

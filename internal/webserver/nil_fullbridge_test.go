@@ -43,6 +43,7 @@ func TestHandlers_NoFullBridge(t *testing.T) {
 		{"MemoryDebugSearch", http.MethodGet, "/api/memory/debug-search?q=x", s.handleMemoryDebugSearch, http.StatusMethodNotAllowed},
 		{"MemoryDreamSettings", http.MethodPut, "/api/memory/dream/settings", s.handleMemoryDreamSettings, http.StatusMethodNotAllowed},
 		{"MemoryDreamRun", http.MethodPost, "/api/memory/dream/run", s.handleMemoryDreamRun, http.StatusMethodNotAllowed},
+		{"WhisperStatus", http.MethodGet, "/api/whisper/status", s.handleWhisperStatus, http.StatusNotImplemented},
 		{"ModelSearch", http.MethodPost, "/api/models/search", s.handleModelSearch, http.StatusMethodNotAllowed},
 		{"ModelFiles", http.MethodGet, "/api/models/files", s.handleModelFiles, http.StatusNotImplemented},
 		{"LlamaConfigGet", http.MethodGet, "/api/models/config", s.handleLlamaConfigGet, http.StatusNotImplemented},

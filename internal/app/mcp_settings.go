@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"memo/internal/mcpserver"
@@ -38,7 +39,14 @@ var mcpFeatures = []mcpFeature{
 	{"web_search", "web search and page reading for Memo's own chats",
 		(*App).GetWebSearchEnabled, (*App).UpdateWebSearchConfig},
 	{"speech_to_text", "local speech-to-text (Whisper server)",
-		(*App).GetWhisperEnabled, (*App).SetWhisperEnabled},
+		(*App).GetWhisperEnabled,
+		func(a *App, on bool) error {
+			err := a.SetWhisperEnabled(on)
+			if err == nil && on && !a.GetWhisperEnabled() {
+				return errors.New("not yet: its speech model (488 MB) is being downloaded now, and it switches itself on when that is done")
+			}
+			return err
+		}},
 	{"mood", "Memo's mood engine, which colours its tone",
 		(*App).GetMoodEnabled, (*App).UpdateMoodConfig},
 	{"proactive", "proactive suggestions from Memo to the user (keeps the configured level)",

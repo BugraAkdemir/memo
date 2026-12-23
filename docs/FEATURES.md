@@ -304,7 +304,7 @@ Multiple AI models collaborate as a team:
 
 ### Local STT (Speech-to-Text)
 - **Offline Transcription**: Record voice messages directly in the app.
-- **Bundled Engine**: Uses a localized environment (Vosk/Whisper equivalent) for zero-latency, private transcription.
+- **Local Engine**: whisper.cpp transcribes on your computer. The first time you switch voice input on (Settings → General → Features) its speech model (488 MB) is downloaded once, with visible progress; it stays off when it cannot work. Where there is no engine (Docker, macOS), add a speech-to-text provider in Live Mode instead.
 
 ---
 

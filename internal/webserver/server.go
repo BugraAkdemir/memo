@@ -144,6 +144,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/onboarding", s.handleOnboarding)
 	route("/api/transcribe", s.handleTranscribe)
 	route("/api/whisper/enabled", s.handleWhisperEnabled)
+	// Read-only and without secrets: shown next to the switch.
+	route("/api/whisper/status", s.handleWhisperStatus)
 	route("/api/send_file", s.handleSendFile)
 	route("/api/send_file/stream", s.handleSendFileStream)
 

@@ -855,13 +855,27 @@ func (s *Server) handleWhisperEnabled(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.fullBridge.SetWhisperEnabled(req.Enabled); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeWordedError(w, err)
 			return
 		}
 		writeJSON(w, map[string]string{"ok": "true"})
 	default:
 		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleWhisperStatus says what voice input is doing: the first time it is
+// switched on, its speech model is downloaded before it is on.
+func (s *Server) handleWhisperStatus(w http.ResponseWriter, r *http.Request) {
+	if s.fullBridge == nil {
+		http.Error(w, "not available", http.StatusNotImplemented)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, s.fullBridge.VoiceInputStatus())
 }
 
 func (s *Server) handleMemoryEnabled(w http.ResponseWriter, r *http.Request) {

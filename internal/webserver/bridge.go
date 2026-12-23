@@ -110,6 +110,7 @@ type FullBridge interface {
 	GetTTSFillerSound() ([]byte, error)
 	GetWhisperEnabled() bool
 	SetWhisperEnabled(enabled bool) error
+	VoiceInputStatus() models.VoiceInputStatus
 	GenerateSelfInsight(ctx context.Context, windowDays int, lang string) (string, error)
 	ExportMemories() ([]byte, error)
 	ImportMemories(data []byte) (int, error)

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"memo/internal/config"
 	"memo/internal/livemode"
 	"memo/internal/logx"
 	"net/http"
@@ -17,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"memo/internal/whisper"
 )
 
 var (
@@ -27,80 +24,6 @@ var (
 	recFile  string
 	recMu    sync.Mutex
 )
-
-// startSTTServer starts the whisper-server binary for speech-to-text.
-func (a *App) startSTTServer() {
-	cfg := a.cfg.Whisper
-	if !cfg.Enabled {
-		logx.Info("STT: disabled by config")
-		return
-	}
-	port := cfg.Port
-	if port <= 0 {
-		port = 9877
-	}
-
-	ws := whisper.NewServer(port)
-	lang := cfg.Language
-	if lang == "" {
-		lang = "auto"
-	}
-
-	if err := ws.Start(cfg.BinaryPath, cfg.ModelPath, lang, port); err != nil {
-		logx.Printf("STT: whisper server start failed: %v", err)
-		return
-	}
-
-	if err := ws.WaitReady(30 * time.Second); err != nil {
-		logx.Printf("STT: whisper server not ready: %v", err)
-		ws.Stop()
-		return
-	}
-
-	a.whisperMu.Lock()
-	a.whisperServer = ws
-	a.whisperMu.Unlock()
-	logx.Printf("STT: whisper server ready on :%d", port)
-}
-
-// GetWhisperEnabled reports whether speech-to-text is enabled.
-func (a *App) GetWhisperEnabled() bool {
-	a.cfgMu.RLock()
-	defer a.cfgMu.RUnlock()
-	return a.cfg.Whisper.Enabled
-}
-
-// SetWhisperEnabled turns speech-to-text on or off. whisper-server ships
-// with every install (see WhisperConfig.Enabled's doc comment) but its
-// ~500MB model sits idle in RAM once started, so — unlike SetMemoryEnabled,
-// which only flips a flag downstream code checks — this must actually start
-// or stop the process to make the toggle worth having.
-func (a *App) SetWhisperEnabled(enabled bool) error {
-	a.cfgMu.Lock()
-	a.cfg.Whisper.Enabled = enabled
-	err := config.Save(a.cfg)
-	a.cfgMu.Unlock()
-	if err != nil {
-		return err
-	}
-	if enabled {
-		a.whisperMu.RLock()
-		running := a.whisperServer != nil && a.whisperServer.IsRunning()
-		a.whisperMu.RUnlock()
-		if !running {
-			goRecover("startSTTServer", a.startSTTServer)
-		}
-	} else {
-		a.whisperMu.Lock()
-		ws := a.whisperServer
-		a.whisperServer = nil
-		a.whisperMu.Unlock()
-		if ws != nil {
-			ws.Stop()
-		}
-	}
-	return nil
-}
 
 // stopRecordingProcess kills an in-flight microphone recording (arecord/sox/ffmpeg)
 // so it doesn't outlive the app and keep writing to the temp WAV forever.

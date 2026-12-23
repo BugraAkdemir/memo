@@ -451,7 +451,7 @@ type WhisperConfig struct {
 	ModelPath  string `yaml:"model_path" json:"model_path"`
 	Language   string `yaml:"language" json:"language"` // "auto", "tr", "en"
 	Port       int    `yaml:"port" json:"port"`         // default 9877
-	Enabled    bool   `yaml:"enabled" json:"enabled"`   // default false — whisper-server + its ~500MB model ship with every install but sit idle until a user opts in from Settings
+	Enabled    bool   `yaml:"enabled" json:"enabled"`   // default false; the first time it is switched on, the ~500MB model is downloaded (internal/app/voice_input.go)
 }
 
 // TTSConfig holds text-to-speech settings for Piper (internal/tts). Unlike

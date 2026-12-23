@@ -36,6 +36,7 @@ import '../models/tts_provider_config.dart';
 import '../models/stt_provider_config.dart';
 import '../models/tts_voice.dart';
 import '../models/usage_stats.dart';
+import '../models/voice_input.dart';
 import '../models/mail.dart';
 
 /// Result of GET /api/setup/status — the unauthenticated first-run probe.
@@ -1028,6 +1029,20 @@ class MemoApiClient {
     final res = await _dio.get('/api/whisper/enabled');
     final data = res.data;
     return data is Map && data['provider'] == true;
+  }
+
+  /// What voice input on this computer is doing: the first time it is switched
+  /// on its speech model is downloaded before it is on.
+  Future<VoiceInputStatus> getVoiceInputStatus() async {
+    try {
+      final res = await _dio.get('/api/whisper/status');
+      return VoiceInputStatus.fromJson(_guard<Map<String, dynamic>>(res.data));
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) rethrow;
+      // A server older than this app only knows on and off.
+      final enabled = await getWhisperEnabled();
+      return VoiceInputStatus(state: enabled ? 'ready' : 'off', enabled: enabled);
+    }
   }
 
   Future<void> setWhisperEnabled(bool enabled) async {

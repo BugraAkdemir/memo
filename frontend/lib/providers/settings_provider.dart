@@ -18,6 +18,7 @@ import '../models/live_mode_engine_config.dart';
 import '../models/minimal_mode_overrides.dart';
 import '../models/subscriptions.dart';
 import '../models/usage_stats.dart';
+import '../models/voice_input.dart';
 import 'auth_gate_provider.dart';
 import 'chat_provider.dart';
 import 'gate_guard.dart';
@@ -998,10 +999,13 @@ class BrowserKeepAliveNotifier extends AsyncNotifier<bool> {
 
 // ─── Whisper (STT) Enabled ─────────────────────────────────────
 //
-// whisper-server ships with every install but defaults off (see
-// WhisperConfig.Enabled's doc comment on the Go side) — this toggle is the
-// only way to turn it on, so unlike most Settings toggles it directly
-// starts/stops a ~500MB-RAM process rather than just flipping a flag.
+// Off by default: it keeps a ~500MB model in memory, and the first time that model
+// is downloaded. Unlike most toggles this one does not take effect at once, so the
+// notifier follows the backend until voice input is on or has failed.
+
+/// What voice input on this computer is doing, null while that is not known.
+/// Written by [WhisperEnabledNotifier].
+final voiceInputStatusProvider = StateProvider<VoiceInputStatus?>((ref) => null);
 
 final whisperEnabledProvider =
     AsyncNotifierProvider<WhisperEnabledNotifier, bool>(
@@ -1011,28 +1015,66 @@ final whisperEnabledProvider =
 class WhisperEnabledNotifier extends AsyncNotifier<bool> {
   // See MemoryEnabledNotifier._toggling above — same fast-double-tap race.
   bool _toggling = false;
+  bool _following = false;
+  bool _alive = true;
 
   @override
   Future<bool> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     // BUG-ONB6: see LlamaSettingsNotifier's comment above.
     if (authGateBlocked(ref.read(authGateProvider).valueOrNull)) return false;
-    return ref.read(apiClientProvider).getWhisperEnabled();
+    final status = await ref.read(apiClientProvider).getVoiceInputStatus();
+    if (!_alive) return status.enabled;
+    ref.read(voiceInputStatusProvider.notifier).state = status;
+    if (status.busy) Future.microtask(follow);
+    return status.enabled;
   }
 
+  /// Switches voice input on or off; while its model is being downloaded, off
+  /// means stopping that.
   Future<void> toggle() async {
     if (_toggling) return;
     _toggling = true;
     final current = state.valueOrNull ?? false;
-    final next = !current;
-    state = AsyncData(next);
+    final busy = ref.read(voiceInputStatusProvider)?.busy ?? false;
     try {
-      await ref.read(apiClientProvider).setWhisperEnabled(next);
+      await ref.read(apiClientProvider).setWhisperEnabled(!(current || busy));
+      if (_alive) await _refresh();
     } catch (e) {
-      state = AsyncData(current);
-      ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Sesli komut durumu değiştirilemedi (${FriendlyError.describeGeneric(e)})';
+      if (!_alive) return;
+      ref.read(errorMessageProvider.notifier).state = L10n.t('switch_failed', {
+        'e': FriendlyError.describeGeneric(e),
+      });
     } finally {
       _toggling = false;
+    }
+    if (_alive) unawaited(follow());
+  }
+
+  Future<VoiceInputStatus> _refresh() async {
+    final status = await ref.read(apiClientProvider).getVoiceInputStatus();
+    if (_alive) {
+      ref.read(voiceInputStatusProvider.notifier).state = status;
+      state = AsyncData(status.enabled);
+    }
+    return status;
+  }
+
+  /// Keeps the status fresh while a download or a start is going on, also when
+  /// the settings are closed: the microphone appears when it is done.
+  Future<void> follow() async {
+    if (_following) return;
+    _following = true;
+    try {
+      while (_alive && (ref.read(voiceInputStatusProvider)?.busy ?? false)) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (_alive) await _refresh();
+      }
+    } catch (e) {
+      debugPrint('settings: voice input: ${FriendlyError.describeGeneric(e)}');
+    } finally {
+      _following = false;
     }
   }
 }

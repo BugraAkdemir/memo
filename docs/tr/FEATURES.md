@@ -304,7 +304,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 
 ### Yerel STT (Konuşma-Metin)
 - **Çevrimdışı Transkripsiyon**: Uygulama içinde doğrudan sesli mesaj kaydedin.
-- **Gömülü Motor**: Sıfır-gecikmeli, özel transkripsiyon için yerelleştirilmiş bir ortam (whisper.cpp) kullanır.
+- **Yerel Motor**: whisper.cpp sesi bilgisayarında metne çevirir. Sesli komutu ilk açışında (Ayarlar → Genel → Özellikler) konuşma modeli (488 MB) bir kez, ilerlemesi görünerek iner; çalışamıyorsa kapalı kalır. Motorun olmadığı yerde (Docker, macOS) Sesli Mod'dan bir konuşma tanıma sağlayıcısı ekle.
 
 ---
 

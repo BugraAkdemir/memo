@@ -168,6 +168,8 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### 🎙️ Live Mode v2 (native audio-to-audio)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
+| `GET`/`PUT` | `/api/whisper/enabled` | Voice input on this computer. Switching it on for the first time starts the download of its speech model and returns; it is on once that is done |
+| `GET` | `/api/whisper/status` | `state` (`off`, `engine_missing`, `downloading`, `starting`, `ready`, `error`), progress, and `to_download`: bytes that switching on would fetch |
 | `GET`/`PUT` | `/api/livemode/engines` | List/select the configured voice engine (Google Live, OpenAI Realtime, local fallback) |
 | `GET` | `/api/livemode/engines/models` | Live model list for the selected engine |
 | `POST` | `/api/livemode/session` | Start/manage a Live Mode v2 session |

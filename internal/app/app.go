@@ -160,6 +160,7 @@ type App struct {
 	incognitoMessages    []api.Message
 	whisperServer        *whisper.Server
 	whisperMu            sync.RWMutex
+	voiceInput           voiceInputState // speech model download and engine start (voice_input.go)
 	ttsSynthesizer       *tts.Synthesizer
 	ttsFillerCache       *tts.FillerCache
 	ttsMu                sync.RWMutex

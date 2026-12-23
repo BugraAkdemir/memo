@@ -1349,6 +1349,12 @@ class L10n {
     'whisper_disabled': 'Sesli Komut Kapalı',
     'whisper_toggle_desc':
         'Mikrofon düğmesiyle konuşarak yazma özelliğini açar/kapatır. Açıkken whisper-server arka planda ~500MB RAM kullanır.',
+    'whisper_needs_download':
+        'İlk açışta konuşma modeli bir kez iner (\${size}). Sesin bu bilgisayardan çıkmaz.',
+    'whisper_downloading': 'Konuşma modeli iniyor: %\${percent}',
+    'whisper_starting': 'Sesli komut başlıyor…',
+    'whisper_engine_missing':
+        'Bu bilgisayar için ses tanıma motoru yok. Ayarlar › Sesli Mod’dan bir konuşma tanıma sağlayıcısı ekleyerek mikrofonu yine de kullanabilirsin.',
     'refresh': 'Yenile',
     'skills_title': 'Skills',
     'skill_management_btn': 'Skill Yönetimi',
@@ -4647,6 +4653,12 @@ class L10n {
     'whisper_disabled': 'Voice Input Disabled',
     'whisper_toggle_desc':
         'Turns speech-to-text on the microphone button on/off. When on, whisper-server uses ~500MB RAM in the background.',
+    'whisper_needs_download':
+        'The first time, the speech model is downloaded once (\${size}). Your voice stays on this computer.',
+    'whisper_downloading': 'Downloading the speech model: \${percent}%',
+    'whisper_starting': 'Voice input is starting…',
+    'whisper_engine_missing':
+        'There is no speech engine for this computer. You can still use the microphone: add a speech-to-text provider in Settings › Live Mode.',
     'refresh': 'Refresh',
     'skills_title': 'Skills',
     'skill_management_btn': 'Skill Management',

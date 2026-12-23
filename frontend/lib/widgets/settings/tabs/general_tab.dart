@@ -14,6 +14,7 @@ import '../../../providers/settings_provider.dart';
 import '../../../core/friendly_error.dart';
 import '../../error_retry.dart';
 import '../section_tab_bar.dart';
+import '../voice_input_card.dart';
 import '../../../core/app_restart.dart';
 
 class _GeneralSection {
@@ -393,7 +394,6 @@ class _GeneralTabState extends ConsumerState<GeneralTab> {
   Widget _buildFeaturesSection(BuildContext context) {
     final memoryEnabledAsync = ref.watch(memoryEnabledProvider);
     final embeddingStatus = ref.watch(embeddingStatusProvider);
-    final whisperEnabledAsync = ref.watch(whisperEnabledProvider);
     final minimalModeAsync = ref.watch(minimalModeProvider);
 
     return Column(
@@ -508,69 +508,7 @@ class _GeneralTabState extends ConsumerState<GeneralTab> {
           ),
         ),
         SizedBox(height: 12),
-        Container(
-          padding: EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: MemoTheme.of(context).bgPanel,
-            borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-            border: Border.all(color: MemoTheme.of(context).borderSoft),
-          ),
-          child: whisperEnabledAsync.when(
-            loading: () => SizedBox(
-              height: 24,
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            ),
-            error: (e, _) => ErrorRetryLine(
-              error: e,
-              onRetry: () => ref.invalidate(whisperEnabledProvider),
-            ),
-            data: (enabled) => Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        enabled ? L10n.t('whisper_active') : L10n.t('whisper_disabled'),
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: MemoTheme.of(context).textMain,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        L10n.t('whisper_toggle_desc'),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: MemoTheme.of(context).textDim,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Switch(
-                  value: enabled,
-                  activeThumbColor: MemoTheme.accent,
-                  inactiveThumbColor: MemoTheme.of(context).textDim,
-                  inactiveTrackColor: MemoTheme.of(context).bgHover,
-                  trackOutlineColor: WidgetStateProperty.all(MemoTheme.of(context).borderHover),
-                  onChanged: (_) async {
-                    try {
-                      await ref.read(whisperEnabledProvider.notifier).toggle();
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}')),
-                        );
-                      }
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
+        const VoiceInputCard(),
 
         SizedBox(height: 32),
 

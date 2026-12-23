@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart' show debugPrint, defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -244,6 +245,12 @@ class SetupCompleteNotifier extends StateNotifier<bool> {
     await _prefs.setBool('memo_setup_complete', true);
     // A finished re-run is no longer a re-run.
     await _prefs.remove('memo_setup_rerun');
+    if (_prefs.getString('memo_locale') == null) {
+      // The whole setup was read in this language, so it is the chosen one. Saved
+      // like a choice, it also reaches the backend, which writes in it too.
+      final read = L10n.locale;
+      await _ref.read(localeProvider.notifier).setLocale(read);
+    }
     state = true;
     try {
       await _ref.read(apiClientProvider).setOnboardingComplete(true);
@@ -1405,13 +1412,30 @@ class LocaleNotifier extends StateNotifier<MemoLocale> {
 
   static MemoLocale _initLocale(SharedPreferences prefs) {
     final saved = prefs.getString('memo_locale');
-    // Only an explicit 'tr' selects Turkish — an unset key falls through
-    // to English, matching L10n's own default (flipped 2026-08-13; see
-    // the doc comment there). A user who already chose Turkish keeps it.
+    if (saved == null) {
+      // Nobody has chosen yet: speak the language of the device (Turkish or
+      // English). Not on an installation that was set up before this existed —
+      // its owner is used to English, the default until then. Remembered in a
+      // key of its own, because "memo_locale" means "the person chose this".
+      final follow =
+          (prefs.getBool(_followDeviceKey) ?? false) ||
+          !(prefs.getBool('memo_setup_complete') ?? false);
+      if (follow) {
+        unawaited(prefs.setBool(_followDeviceKey, true));
+        final locale = localeForDevice(PlatformDispatcher.instance.locale);
+        L10n.setLocale(locale);
+        return locale;
+      }
+    }
     final locale = saved == 'tr' ? MemoLocale.tr : MemoLocale.en;
     L10n.setLocale(locale);
     return locale;
   }
+
+  static const _followDeviceKey = 'memo_locale_follows_device';
+
+  static MemoLocale localeForDevice(Locale device) =>
+      device.languageCode == 'tr' ? MemoLocale.tr : MemoLocale.en;
 
   Future<void> setLocale(MemoLocale locale) async {
     await _prefs.setString('memo_locale', locale == MemoLocale.en ? 'en' : 'tr');

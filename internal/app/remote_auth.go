@@ -667,6 +667,12 @@ func (a *App) CreateAccount(username, password, role string, perms config.Accoun
 			CreatedAt:    time.Now(),
 			Permissions:  perms,
 		})
+		// Settings can create the very first account, when the setup on the
+		// computer itself asked for none. Under "token" its password would never
+		// be checked: let both sign in. "none" is a deliberate choice and stays.
+		if len(cfg.RemoteAccess.Accounts) == 1 && (cfg.RemoteAccess.AuthMode == "token" || cfg.RemoteAccess.AuthMode == "") {
+			cfg.RemoteAccess.AuthMode = "token_password"
+		}
 	})
 	a.remoteAccountsMu.Unlock()
 	if err != nil {

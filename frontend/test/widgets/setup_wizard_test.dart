@@ -46,6 +46,11 @@ class _Api extends MemoApiClient {
     active = name;
   }
 
+  /// What the backend was told to write in.
+  String uiLanguage = '';
+  @override
+  Future<void> setUILanguage(String lang) async => uiLanguage = lang;
+
   @override
   Future<bool> getOnboardingComplete() async => completed;
   @override
@@ -640,6 +645,9 @@ void main() {
           expect(api.memoryDeclined, true);
           expect(api.prompt, contains('Ada'));
           expect(prefs.getBool('memo_setup_complete'), true);
+          // Never touched the language cards: what was on screen is the choice.
+          expect(prefs.getString('memo_locale'), locale.name);
+          expect(api.uiLanguage, locale.name);
           expect(find.byKey(const Key('setup_next')), findsNothing);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());

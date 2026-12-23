@@ -16,6 +16,7 @@ import '../providers/mail_provider.dart';
 import '../providers/models_provider.dart';
 import '../providers/provider_provider.dart';
 import '../providers/settings_provider.dart';
+import 'backend_unreachable_view.dart';
 import 'persona_picker.dart';
 import 'provider_config_dialog.dart';
 import 'setup/briefing_step.dart';
@@ -568,18 +569,40 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                     ),
                   );
 
-                  if (narrow) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [languageCard, SizedBox(height: 12), themeCard],
-                    );
-                  }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: languageCard),
-                      SizedBox(width: 12),
-                      Expanded(child: themeCard),
+                      if (narrow) ...[
+                        languageCard,
+                        SizedBox(height: 12),
+                        themeCard,
+                      ] else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: languageCard),
+                            SizedBox(width: 12),
+                            Expanded(child: themeCard),
+                          ],
+                        ),
+                      // A phone and a browser already are at the right Memo.
+                      if (!isMobilePlatform && !kIsWeb) ...[
+                        const SizedBox(height: 16),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            key: const Key('setup_other_server'),
+                            onPressed: () => showDialog<void>(
+                              context: context,
+                              builder: (_) => ChangeServerDialog(
+                                title: L10n.t('auth_gate_join_remote'),
+                              ),
+                            ),
+                            icon: const Icon(Icons.lan_outlined, size: 18),
+                            label: Text(L10n.t('setup_other_server')),
+                          ),
+                        ),
+                      ],
                     ],
                   );
                 },

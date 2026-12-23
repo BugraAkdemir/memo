@@ -5,8 +5,8 @@ import 'package:flutter/widgets.dart';
 /// The default flipped to English on 2026-08-13: Memo ships self-hosted
 /// now (Raspberry Pi, LAN, browser), so first contact is no longer
 /// reliably a Turkish desktop user. Turkish remains fully supported and
-/// one switch away in Settings; an explicit choice always wins, since
-/// only an unset memo_locale falls through to this default.
+/// one switch away in Settings; an explicit choice always wins. A new
+/// installation starts in the language of the device (LocaleNotifier).
 ///
 /// Known and accepted for now: the backend still emits some user-facing
 /// strings in Turkish regardless of this setting (see AGENTS.md's Code
@@ -1535,6 +1535,8 @@ class L10n {
     'setup_step_channels': 'Kanallar',
     'setup_step_channels_desc': 'WhatsApp ve Telegram üzerinden Memo’ya yazmak ve onay vermek için. İsteğe bağlı.',
     'setup_channels_tip': 'Eşleştirme için telefonunun yanında olması gerekir. Şimdi yapmak zorunda değilsin.',
+    'setup_channels_phone': 'Memo\'yu telefonunda da kullanmak istersen: kurulumdan sonra Ayarlar › Uzaktan Erişim.',
+    'setup_other_server': 'Memo zaten başka bir bilgisayarımda çalışıyor',
     'setup_channels_whatsapp': 'WhatsApp',
     'setup_channels_telegram': 'Telegram',
     'setup_step_permissions': 'Gizlilik ve yedekleme',
@@ -4846,6 +4848,8 @@ class L10n {
     'setup_step_channels': 'Channels',
     'setup_step_channels_desc': 'To write to Memo and approve things from WhatsApp and Telegram. Optional.',
     'setup_channels_tip': 'Pairing needs your phone at hand. You do not have to do it now.',
+    'setup_channels_phone': 'To use Memo on your phone as well: after the setup, Settings › Remote Access.',
+    'setup_other_server': 'Memo already runs on another computer of mine',
     'setup_channels_whatsapp': 'WhatsApp',
     'setup_channels_telegram': 'Telegram',
     'setup_step_permissions': 'Privacy & backup',

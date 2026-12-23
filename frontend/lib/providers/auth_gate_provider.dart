@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api_client.dart';
 import '../core/local_session_state.dart';
+import '../core/platform_capabilities.dart';
 import 'chat_provider.dart';
 import 'settings_provider.dart';
 
@@ -25,6 +27,9 @@ class AuthGateInfo {
 /// Drives the AuthGateOverlay. Polls the unauthenticated setup/status
 /// endpoint and, once setup is done, the version probe, to decide which
 /// gate (if any) the user must pass before the app is usable:
+///   - needs_setup, loopback source  -> nothing (see [_startLocally]): the first
+///     screen on one's own computer is the setup wizard, not a question about
+///     other devices
 ///   - needs_setup && !declined flag  -> setup gate (first-run choice)
 ///   - needs_setup && declined flag, but a non-loopback probe 401s
 ///                                    -> setup gate (that flag was recorded
@@ -73,7 +78,10 @@ final authGateProvider = StreamProvider.autoDispose<AuthGateInfo>((ref) async* {
           declined = false;
         }
       }
-      if (ss.needsSetup && !declined) {
+      if (ss.needsSetup && ss.loopback) {
+        await _startLocally(api);
+        yield const AuthGateInfo(AuthGateState.ok);
+      } else if (ss.needsSetup && !declined) {
         yield AuthGateInfo(AuthGateState.setupNeeded, authMode: ss.authMode);
       } else if (!ss.needsSetup) {
         if (ss.loopback || ss.authMode == 'none') {
@@ -109,6 +117,21 @@ final authGateProvider = StreamProvider.autoDispose<AuthGateInfo>((ref) async* {
     await pause.future;
   }
 });
+
+/// First start on the computer Memo itself runs on. The desktop app is the
+/// owner's own, so it settles "only this computer" for them: from then on nobody
+/// on the network can be the first to create an account, and phone access is
+/// switched on in Settings when it is wanted. A browser on the same computer is
+/// let in as well but settles nothing, because there it may be a server (or an SSH
+/// tunnel to one) whose owner still wants to create the account from elsewhere.
+Future<void> _startLocally(MemoApiClient api) async {
+  if (kIsWeb || isMobilePlatform) return;
+  try {
+    await api.setupDecline();
+  } catch (_) {
+    // An older backend; the next poll tries again.
+  }
+}
 
 /// Drops this client's server-coupled state when [installId] shows the
 /// backend is not the one that state was recorded against.

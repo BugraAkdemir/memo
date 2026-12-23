@@ -112,9 +112,9 @@ Settings › Memory is five focused sections switched with a pill bar (each pill
 - **Images in chat** are stored on the server and loaded through it, so they show up in the web build and on phones too, not only in the desktop app next to the server.
 
 ### Live Mode v2 — Native Audio-to-Audio Voice
-- A small voice icon next to the chat input box — not a separate sidebar tab. Real native audio-to-audio conversation via **Google Live** or **OpenAI Realtime**, not a transcribe-then-TTS round trip.
+- A small voice icon next to the chat input box — not a separate sidebar tab. Real native audio-to-audio conversation via **Google Live** or **OpenAI Realtime**, not a transcribe-then-TTS round trip. These two need the desktop app on **Linux** for now; on Windows, macOS, phones and in the browser Memo says so and uses speech to text and read-aloud instead.
 - **Delegate or standalone modes**: run Live Mode as its own conversation, or delegate it into an existing chat so the two share memory/context.
-- **One-directional barge-in**: speak again while Memo is talking and it stops to listen instead of talking over you.
+- **One-directional barge-in**: speak again while Memo is talking and it stops to listen instead of talking over you. Switching voice chat off is silence at once.
 - **Mid-session memory refresh**: memory context is re-pulled during a long conversation, not just once at the start, so Memo can recall something you mentioned partway through.
 - **Clearer failures**: a session that can't start a real voice engine now says why (no engine selected, incomplete engine config, background chat session failing to open) instead of silently falling back to hearing your own voice echoed back.
 - **Local fallback path**: when no native engine is configured, on-device whisper.cpp transcription + local **Piper** TTS still works end-to-end, with an offline voice picker (Turkish/English) and ElevenLabs/custom engines also selectable.

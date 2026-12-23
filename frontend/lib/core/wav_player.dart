@@ -92,10 +92,13 @@ class WavPlayer {
 
   Process? _activeProcess;
   NativeClipPlayer? _clipPlayer;
-  // Set by stop() so an intentionally-killed process's non-zero/negative
-  // exit code isn't reported as a playback failure — killing a process is
-  // success from stop()'s point of view, not an error to surface.
-  bool _stopRequested = false;
+
+  // Counted up by stop(). A play() that sees another number than the one it
+  // began with was stopped: its killed process's exit code is not a playback
+  // failure, and it must not start a player any more. That last part matters
+  // because stop() can come while the clip is still being written or the
+  // process is starting, when there is nothing to kill yet.
+  int _stops = 0;
 
   /// Plays [wavBytes] at [volume] (0.0 silent .. 1.0 full, clamped).
   ///
@@ -119,23 +122,25 @@ class WavPlayer {
       throw UnsupportedError('Audio playback is not yet supported on web.');
     }
     final clampedVolume = volume.clamp(0.0, 1.0);
-    _stopRequested = false;
+    final stops = _stops;
+    bool stopped() => _stops != stops;
     final tempFile = File(
       '${Directory.systemTemp.path}/memo-tts-${DateTime.now().microsecondsSinceEpoch}.wav',
     );
     await tempFile.writeAsBytes(wavBytes);
     try {
+      if (stopped()) return;
       if (resolvedBackend == WavPlayerBackend.plugin) {
         final player = _clipPlayer ??= clipPlayerFactory();
         await player.playFile(tempFile.path, clampedVolume);
       } else if (Platform.isLinux) {
-        await _runWithFallback(linuxPlayerCommands, tempFile.path, clampedVolume);
+        await _runWithFallback(linuxPlayerCommands, tempFile.path, clampedVolume, stopped);
       } else if (Platform.isMacOS) {
         await _runOrThrow('afplay', [
           '-v',
           clampedVolume.toString(),
           tempFile.path,
-        ]);
+        ], stopped);
       } else if (Platform.isWindows) {
         // .NET's SoundPlayer — built into every Windows install. No volume
         // parameter exists on this API; see the doc comment above.
@@ -143,7 +148,7 @@ class WavPlayer {
           '-NoProfile',
           '-Command',
           '(New-Object System.Media.SoundPlayer \'${tempFile.path}\').PlaySync()',
-        ]);
+        ], stopped);
       } else {
         throw UnsupportedError('Unsupported platform: ${Platform.operatingSystem}');
       }
@@ -169,7 +174,7 @@ class WavPlayer {
   /// early instead of waiting for natural playback completion. A no-op if
   /// nothing is currently playing.
   void stop() {
-    _stopRequested = true;
+    _stops++;
     _activeProcess?.kill();
     // Deliberately not awaited: stop() is synchronous by contract (called
     // from barge-in detection, which must not wait on anything), and the
@@ -182,6 +187,7 @@ class WavPlayer {
     List<String> candidates,
     String path,
     double volume,
+    bool Function() stopped,
   ) async {
     Object? lastError;
     for (final cmd in candidates) {
@@ -194,14 +200,14 @@ class WavPlayer {
         final args = p.basename(cmd) == 'paplay'
             ? [paplayVolumeArg(volume), path]
             : [path];
-        final result = await _startAndWait(cmd, args);
-        if (result.exitCode == 0 || _stopRequested) return;
+        final result = await _startAndWait(cmd, args, stopped);
+        if (result.exitCode == 0 || stopped()) return;
         lastError = '$cmd exited ${result.exitCode}: ${result.stderr}';
       } on ProcessException catch (e) {
         lastError = e; // command not found -- try the next one
       }
     }
-    if (_stopRequested) return;
+    if (stopped()) return;
     throw Exception(
       'No working audio player found (tried ${candidates.join(", ")}) '
       '— install PulseAudio/PipeWire-pulse or ALSA utilities. Last error: $lastError',
@@ -209,10 +215,10 @@ class WavPlayer {
   }
 
   /// Run a single command; throw if it fails.
-  Future<void> _runOrThrow(String cmd, List<String> args) async {
+  Future<void> _runOrThrow(String cmd, List<String> args, bool Function() stopped) async {
     try {
-      final result = await _startAndWait(cmd, args);
-      if (result.exitCode != 0 && !_stopRequested) {
+      final result = await _startAndWait(cmd, args, stopped);
+      if (result.exitCode != 0 && !stopped()) {
         throw Exception('$cmd exited ${result.exitCode}: ${result.stderr}');
       }
     } on ProcessException catch (e) {
@@ -226,9 +232,14 @@ class WavPlayer {
   /// discarded; stderr is buffered (bounded by whatever a CLI audio player
   /// actually writes, always small) so a real failure's message is still
   /// available to the caller.
-  Future<_ProcResult> _startAndWait(String cmd, List<String> args) async {
+  Future<_ProcResult> _startAndWait(
+    String cmd,
+    List<String> args,
+    bool Function() stopped,
+  ) async {
     final process = await Process.start(cmd, args);
     _activeProcess = process;
+    if (stopped()) process.kill();
     final stderrBuffer = StringBuffer();
     final stdoutDone = process.stdout.drain<void>();
     final stderrDone = process.stderr

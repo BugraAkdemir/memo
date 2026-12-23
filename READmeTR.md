@@ -358,7 +358,7 @@ flowchart TD
 - **Tek arayüzde 18 sağlayıcı türü:** OpenAI, Claude, Gemini, Grok, Groq, OpenRouter, Ollama, gömülü `llama.cpp`, OpenAI ve Anthropic uyumlu özel uç noktalar, OpenCode Zen ve Go, Kilo Code, Cline ve **Abonelikler**: bir Antigravity, Claude ya da Codex hesabıyla bir kez giriş yap; sunduğu her model seçicide, `/model`'de ve yerel `/v1` ağ geçidinde görünür, API anahtarı gerekmez. Otomatik yedekleme, 3 hatada otomatik devre dışı, sohbet ortasında canlı geçiş, anahtarlar AES-256-GCM ile şifreli.
 - **🖥 Sağlayıcı olarak kodlama ajanları (Beta):** bir sohbeti kurulu **Claude Code** ya da **Codex CLI**'na yönelt. **ChatGPT ve claude.ai (Beta)** API kotası harcamak yerine gerçek bir tarayıcı penceresiyle sürülebilir.
 - **🎵 Orchestra:** bir Şef model karmaşık bir görevi uzman rollere (planlayıcı, frontend, backend, hata düzeltici, gözden geçirici, güvenlik, DevOps, genelci) böler ve sağlayıcıları serbestçe karıştırır.
-- **🎤 Live Mode v2:** Google Live ya da OpenAI Realtime ile yerel sesten sese konuşma, araya girme ve hafıza hatırlatma; cihaz üstü whisper.cpp ile yerel Piper TTS'e düşebilir.
+- **🎤 Live Mode v2:** Google Live ya da OpenAI Realtime ile yerel sesten sese konuşma, araya girme ve hafıza hatırlatma (şimdilik Linux'taki masaüstü uygulamasında); diğer yerlerde cihaz üstü whisper.cpp ve yerel Piper TTS.
 
 ---
 

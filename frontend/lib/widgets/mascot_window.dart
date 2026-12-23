@@ -105,6 +105,8 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
     final prefs = await SharedPreferences.getInstance();
     _baseUrl = normalizeBackendUrl(prefs.getString('memo_api_base_url') ?? '');
     final skin = MascotSkinPrefValue.fromPrefValue(prefs.getString('memo_mascot_skin'));
+    // This window has an engine of its own: what the app has chosen is not known here.
+    L10n.setLocale(mascotLocale(prefs.getString('memo_locale')));
     if (!mounted) return;
     _skin = skin;
     final controller = await WindowController.fromCurrentEngine();
@@ -131,6 +133,8 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
           await _hideWindow(notifyOwner: false);
         case 'skin':
           setState(() => _skin = MascotSkinPrefValue.fromPrefValue(call.arguments as String?));
+        case 'locale':
+          setState(() => L10n.setLocale(mascotLocale(call.arguments as String?)));
         case 'remind':
           setState(() => _reminder = call.arguments as String?);
       }

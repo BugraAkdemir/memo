@@ -84,6 +84,15 @@ bool liveRealtimePlaybackSupportedFor({
 }) =>
     !isWeb && platform == TargetPlatform.linux;
 
+/// The voice engines that stream speech both ways, and so need
+/// [liveRealtimePlaybackSupported].
+const nativeVoiceEngines = {'google_live', 'openai_realtime'};
+
+/// Whether the chosen voice engine works on this device. Where it does not, voice
+/// chat uses speech to text and read-aloud instead, and has to say so.
+bool voiceEngineRunsHere(String? engine) =>
+    liveRealtimePlaybackSupported || !nativeVoiceEngines.contains(engine);
+
 /// Whether OS-scheduled local notifications are used on this platform.
 ///
 /// Android and iOS only, deliberately: flutter_local_notifications also

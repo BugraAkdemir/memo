@@ -362,6 +362,10 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
   Future<void> disconnect() async {
     _generation++;
     _micMuted = false;
+    // Silence first: closing the session can take a while on a bad network.
+    final player = _player;
+    _player = null;
+    if (player != null) unawaited(player.stop());
     await _sub?.cancel();
     _sub = null;
     await _channel?.sink.close();

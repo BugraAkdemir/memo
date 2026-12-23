@@ -1802,6 +1802,9 @@ class L10n {
     'live_mode_enabled_desc':
         'Kapalıyken sohbet ekranındaki mikrofon ikonu görünmez.',
     'live_mode_engine_label': 'Motor',
+    'live_mode_linux_only': "\${engine} (şimdilik yalnız Linux'ta)",
+    'live_mode_not_here':
+        "\${engine} şimdilik yalnız Linux'taki masaüstü uygulamasında çalışıyor. Bu cihazda Memo, sesli konuşmak için konuşmayı yazıya çevirme ve sesli okuma ayarlarını kullanıyor.",
     'live_mode_engine_local': 'Yerel (Whisper + Piper)',
     'live_mode_engine_google_live': 'Google Live',
     'live_mode_engine_openai_realtime': 'OpenAI Realtime',
@@ -5163,6 +5166,9 @@ class L10n {
     'live_mode_enabled_desc':
         'When off, the microphone icon next to the chat input is hidden.',
     'live_mode_engine_label': 'Engine',
+    'live_mode_linux_only': '\${engine} (Linux only for now)',
+    'live_mode_not_here':
+        '\${engine} only works in the desktop app on Linux for now. On this device Memo uses the speech-to-text and read-aloud settings for voice chat.',
     'live_mode_engine_local': 'Local (Whisper + Piper)',
     'live_mode_engine_google_live': 'Google Live',
     'live_mode_engine_openai_realtime': 'OpenAI Realtime',

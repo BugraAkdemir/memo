@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/friendly_error.dart';
 import '../../../core/l10n.dart';
+import '../../../core/platform_capabilities.dart';
 import '../../../core/theme.dart';
 import '../../../core/tts_playback_error.dart';
 import '../../../core/wav_player.dart';
@@ -136,6 +137,7 @@ class _LiveModeTabState extends ConsumerState<LiveModeTab> {
       data: (cfg) {
         final isLocal = cfg.activeEngine == 'local';
         final isNativeReasoning = _nativeReasoningEngines.contains(cfg.activeEngine);
+        final runsHere = voiceEngineRunsHere(cfg.activeEngine);
         return ListView(
           padding: const EdgeInsets.all(32),
           children: [
@@ -195,16 +197,45 @@ class _LiveModeTabState extends ConsumerState<LiveModeTab> {
                 ]
                     .map((e) => DropdownMenuItem(
                           value: e,
-                          child: Text(_engineLabel(e)),
+                          enabled: voiceEngineRunsHere(e),
+                          child: Text(
+                            voiceEngineRunsHere(e)
+                                ? _engineLabel(e)
+                                : L10n.t('live_mode_linux_only', {'engine': _engineLabel(e)}),
+                            overflow: TextOverflow.ellipsis,
+                            style: voiceEngineRunsHere(e)
+                                ? null
+                                : TextStyle(color: theme.textDim),
+                          ),
                         ))
                     .toList(),
+                isExpanded: true,
                 onChanged: _busy
                     ? null
                     : (v) {
                         if (v != null) _setActiveEngine(cfg, v);
                       },
               ),
-              if (isLocal) ...[
+              if (!runsHere) ...[
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline, size: 16, color: MemoTheme.warningOrange),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        L10n.t('live_mode_not_here', {'engine': _engineLabel(cfg.activeEngine)}),
+                        style: TextStyle(
+                            fontSize: 12.5, height: 1.4, color: MemoTheme.warningOrange),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              // What speaks here is set up here, also when another engine is chosen
+              // for the computer it runs on.
+              if (isLocal || !runsHere) ...[
                 const SizedBox(height: 16),
                 const _LiveModeVoiceTest(),
                 const SizedBox(height: 16),
@@ -213,7 +244,8 @@ class _LiveModeTabState extends ConsumerState<LiveModeTab> {
                 const TTSProviderSection(),
                 const SizedBox(height: 16),
                 const STTProviderSection(),
-              ] else ...[
+              ],
+              if (!isLocal) ...[
                 const SizedBox(height: 16),
                 _EngineConfigForm(
                   key: ValueKey(cfg.activeEngine),

@@ -1603,8 +1603,9 @@ class _ChatInputState extends ConsumerState<ChatInput> {
                 // platform and lost a working native session, while this one
                 // only fires where the native session cannot produce sound at
                 // all, and the discrete loop's playback (WavPlayer) does work.
+                // The person is told once, see _sayOtherVoiceEngine.
                 if (liveRealtimePlaybackSupported &&
-                    const {'google_live', 'openai_realtime'}
+                    nativeVoiceEngines
                         .contains(ref.watch(liveModeConfigProvider).valueOrNull?.activeEngine))
                   ..._buildRealtimeVoiceControls(ref)
                 else
@@ -1912,6 +1913,22 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     );
   }
 
+  /// Told already since the app started.
+  static bool _saidOtherVoiceEngine = false;
+
+  /// The chosen engine cannot run on this device: say what is used instead.
+  void _sayOtherVoiceEngine(WidgetRef ref) {
+    final engine = ref.read(liveModeConfigProvider).valueOrNull?.activeEngine;
+    if (_saidOtherVoiceEngine || voiceEngineRunsHere(engine)) return;
+    _saidOtherVoiceEngine = true;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(L10n.t('live_mode_not_here', {'engine': L10n.t('live_mode_engine_$engine')})),
+        duration: const Duration(seconds: 8),
+      ),
+    );
+  }
+
   /// Local/ElevenLabs/Custom's discrete VAD -> transcribe -> chat ->
   /// synthesize loop — unchanged behavior, just extracted out of build() so
   /// it sits alongside its native-engine sibling below.
@@ -1929,7 +1946,10 @@ class _ChatInputState extends ConsumerState<ChatInput> {
           VoiceModeState.thinking => MemoTheme.warningOrange,
           VoiceModeState.speaking => MemoTheme.accent,
         },
-        onTap: () => ref.read(voiceModeProvider.notifier).toggle(),
+        onTap: () {
+          if (!active) _sayOtherVoiceEngine(ref);
+          ref.read(voiceModeProvider.notifier).toggle();
+        },
       ),
       if (voiceState != VoiceModeState.idle)
         Padding(

@@ -27,19 +27,27 @@ abstract class NativeClipPlayer {
 class JustAudioClipPlayer implements NativeClipPlayer {
   final AudioPlayer _player = AudioPlayer();
 
+  /// Counted up by [stop], which can come while the file is still being loaded.
+  int _stops = 0;
+
   @override
   Future<void> playFile(String path, double volume) async {
+    final stops = _stops;
     await _player.setFilePath(path);
     // Unlike the desktop fallbacks (`aplay` has no volume flag, PowerShell's
     // SoundPlayer exposes no gain), volume is genuinely honored here.
     await _player.setVolume(volume);
+    if (_stops != stops) return;
     // just_audio's play() completes when playback completes, is paused, or
     // is stopped — which is what makes stop() work as barge-in.
     await _player.play();
   }
 
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() {
+    _stops++;
+    return _player.stop();
+  }
 
   @override
   void dispose() {

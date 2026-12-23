@@ -112,9 +112,9 @@ Ayarlar › Hafıza, bir pill çubuğuyla değiştirilen beş odaklı bölümdü
 - **Sohbetteki görseller** sunucuda saklanır ve sunucu üzerinden yüklenir; yalnızca sunucunun yanındaki masaüstü uygulamada değil, web sürümünde ve telefonlarda da görünür.
 
 ### Live Mode v2 — Native Sesten-Sese Konuşma
-- Sohbet giriş kutusunun yanında küçük bir ses ikonu — ayrı bir kenar çubuğu sekmesi değil. **Google Live** ya da **OpenAI Realtime** üzerinden gerçek native sesten-sese konuşma — transkribe-sonra-TTS akışı değil.
+- Sohbet giriş kutusunun yanında küçük bir ses ikonu — ayrı bir kenar çubuğu sekmesi değil. **Google Live** ya da **OpenAI Realtime** üzerinden gerçek native sesten-sese konuşma — transkribe-sonra-TTS akışı değil. Bu ikisi şimdilik yalnız **Linux**'taki masaüstü uygulamasında çalışır; Windows, macOS, telefon ve tarayıcıda Memo bunu söyler ve yerine konuşmayı yazıya çevirme ile sesli okumayı kullanır.
 - **Devretme (delegate) ya da bağımsız modlar**: Live Mode'u kendi başına bir konuşma olarak çalıştırın, ya da mevcut bir sohbete devredin ki ikisi hafıza/bağlamı paylaşsın.
-- **Tek yönlü barge-in**: Memo konuşurken tekrar konuşmaya başlayın, üstünüze konuşmak yerine dinlemek için durur.
+- **Tek yönlü barge-in**: Memo konuşurken tekrar konuşmaya başlayın, üstünüze konuşmak yerine dinlemek için durur. Sesli sohbeti kapattığınız an ses kesilir.
 - **Oturum-ortası hafıza yenileme**: Hafıza bağlamı uzun bir konuşma sırasında yeniden çekilir, sadece başta değil — böylece Memo, konuşmanın ortasında bahsettiğiniz bir şeyi hatırlayabilir.
 - **Daha net hatalar**: Gerçek bir ses motoru başlatamayan bir oturum artık neden başlatamadığını söylüyor (motor seçilmemiş, motor yapılandırması eksik, arkaplan sohbet oturumu açılamıyor) — sessizce kendi sesini yankı olarak duymaya düşmek yerine.
 - **Yerel yedek yol**: Hiçbir native motor yapılandırılmadığında, cihaz-üstü whisper.cpp transkripsiyonu + yerel **Piper** TTS uçtan uca çalışmaya devam ediyor, çevrimdışı bir ses seçici (Türkçe/İngilizce) ve seçilebilir ElevenLabs/özel motorlarla birlikte.

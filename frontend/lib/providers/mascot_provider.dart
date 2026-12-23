@@ -4,6 +4,7 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/l10n.dart';
 import '../core/mascot_channel.dart';
 import 'settings_provider.dart';
 
@@ -101,6 +102,15 @@ class MascotWindowNotifier extends StateNotifier<WindowController?> {
     }
   });
 
+  /// The pet speaks the language of the app, also while it is hidden.
+  Future<void> updateLocale(MemoLocale locale) => _enqueue(() async {
+    if (_window == null) return;
+    await _ready?.future.timeout(const Duration(seconds: 15));
+    if (mounted) {
+      await mascotLifecycleChannel.invokeMethod<void>('locale', locale.name);
+    }
+  });
+
   /// Lets the pet say [text] until this is called with null. Returns false when
   /// no pet is on the screen to say it.
   Future<bool> remind(String? text) async {
@@ -126,6 +136,9 @@ final mascotWindowProvider =
       );
       ref.listen<String>(mascotSkinProvider, (_, skin) {
         unawaited(notifier.updateSkin(skin));
+      });
+      ref.listen<MemoLocale>(localeProvider, (_, locale) {
+        unawaited(notifier.updateLocale(locale));
       });
       return notifier;
     });

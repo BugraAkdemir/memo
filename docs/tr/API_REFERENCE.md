@@ -62,6 +62,11 @@ Bir akış parçası, `finish_reason`'ı aşağıdaki işaretçilerden birini s�
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |
 | `/api/models/local` | `GET` | İndirilen .gguf dosyalarını listele. |
+| `/api/models/import` | `POST` | `{path}`: sunucunun diskindeki bir GGUF dosyasını, diğer parçaları ve görme eklentisiyle ekle. Hemen döner; süren kopya `download/progress` içinde `kind: "import"` ile görünür. |
+| `/api/models/files?repo=` | `GET` | Bir deponun model dosyaları. Birkaç dosyalık model tek satırdır (`parts`). Hugging Face'e ulaşılamazsa sebebiyle birlikte `502`. |
+| `/api/models/download` | `POST` | İndirmeyi başlat ya da yarım kalanı sürdür. |
+| `/api/models/download/progress` | `GET` | Süren ve başarısız indirmeler; `error` sebebi arayüz dilinde verir. |
+| `/api/models/download/cancel` | `POST` | İndirmeyi durdur ya da başarısız olanı kaldır; o ana kadar inen silinir. |
 | `/api/models/start` | `POST` | Bir modeli, çalışanın yerine başlat. `ctx_size`: `0` bu model için seçilen boyutu kullanır (yoksa boş belleğe göre seçer), `-1` otomatiğe döner. Hata, sebebi metin olarak ve kodunu `X-Memo-Error-Code` başlığında verir. |
 | `/api/models/stop` | `POST` | Aktif model sürecini sonlandır; bir sonraki açılışta kendiliğinden başlatılmaz. |
 | `/api/gpu` | `GET` | CUDA/ROCm ve VRAM istatistiklerini algıla. |

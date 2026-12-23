@@ -156,7 +156,7 @@ func (a *App) autoRouteCandidates(ctx context.Context) []routeCandidate {
 	}
 	if a.modelStore != nil {
 		for _, m := range a.modelStore.ListLocalModels() {
-			if m.IsEmbedding {
+			if m.IsEmbedding || m.MissingParts > 0 {
 				continue
 			}
 			if m.Path == loaded {

@@ -1793,7 +1793,7 @@ func (s *Server) handleModelImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.ImportLocalModel(req.Path); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})
@@ -1827,12 +1827,16 @@ func (s *Server) handleModelStart(w http.ResponseWriter, r *http.Request) {
 const wordedErrorHeader = "X-Memo-Error-Code"
 
 func writeWordedError(w http.ResponseWriter, err error) {
+	writeWordedErrorStatus(w, err, http.StatusInternalServerError)
+}
+
+func writeWordedErrorStatus(w http.ResponseWriter, err error, status int) {
 	var worded interface{ ErrorCode() string }
 	if errors.As(err, &worded) {
 		w.Header().Set("Access-Control-Expose-Headers", wordedErrorHeader)
 		w.Header().Set(wordedErrorHeader, worded.ErrorCode())
 	}
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	http.Error(w, err.Error(), status)
 }
 
 func (s *Server) handleModelStop(w http.ResponseWriter, r *http.Request) {
@@ -1917,7 +1921,7 @@ func (s *Server) handleModelSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	results, err := s.fullBridge.SearchModels(req.Query)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedErrorStatus(w, err, http.StatusBadGateway)
 		return
 	}
 	writeJSON(w, results)
@@ -1933,7 +1937,11 @@ func (s *Server) handleModelFiles(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing repo param", http.StatusBadRequest)
 		return
 	}
-	files := s.fullBridge.GetModelFiles(repoID)
+	files, err := s.fullBridge.GetModelFiles(repoID)
+	if err != nil {
+		writeWordedErrorStatus(w, err, http.StatusBadGateway)
+		return
+	}
 	if files == nil {
 		writeJSON(w, []struct{}{})
 		return
@@ -1956,7 +1964,7 @@ func (s *Server) handleModelDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.DownloadModel(req.RepoID, req.Filename, req.ExpectedSize); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeWordedError(w, err)
 		return
 	}
 	writeJSON(w, map[string]string{"ok": "true"})

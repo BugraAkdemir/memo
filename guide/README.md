@@ -69,7 +69,8 @@ memory embeddings, cloud for chat, for example):
 - Search Hugging Face for a GGUF model right inside the app.
 - Memo shows a compatibility badge based on your detected RAM/VRAM before
   you download.
-- Background download manager with real progress, pause/resume.
+- Background download manager with real progress. A broken connection or a
+  restart costs nothing: the download continues where it stopped.
 - Once it is downloaded, just write: Memo starts the model with your first
   message, no data leaves your machine. "Start Model" switches to another one
   and sets its context size.

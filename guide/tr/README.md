@@ -69,8 +69,8 @@ hafıza embedding'i için yerel, sohbet için bulut):
 - Uygulama içinden doğrudan Hugging Face'te GGUF model ara.
 - Memo indirmeden önce algılanan RAM/VRAM'ine göre uyumluluk rozeti
   gösterir.
-- Gerçek ilerlemeli, duraklat/devam ettir destekli arka plan indirme
-  yöneticisi.
+- Gerçek ilerlemeli arka plan indirme yöneticisi. Bağlantı kopsa ya da Memo
+  kapansa bile indirme kaldığı yerden devam eder.
 - İnince yazman yeterli: Memo modeli ilk mesajında kendisi başlatır, hiçbir
   veri makinenden çıkmaz. "Modeli Başlat" başka bir modele geçirir ve bağlam
   boyutunu ayarlatır.

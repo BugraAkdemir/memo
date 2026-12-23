@@ -2,11 +2,10 @@ package modelstore
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"memo/internal/download"
 	"memo/internal/gguf"
 	"memo/internal/logx"
 	"net/http"
@@ -64,10 +63,12 @@ type modelMeta struct {
 	GGUFMetaChecked bool `json:"gguf_meta_checked,omitempty"`
 }
 
-// GGUFFile represents a single .gguf file within a HF repo.
+// GGUFFile represents a model file within a HF repo. A model published in
+// several files is one entry: the name of the first part, the size of all.
 type GGUFFile struct {
 	Filename string `json:"filename"`
 	Size     int64  `json:"size"`
+	Parts    int    `json:"parts,omitempty"` // number of files when there are several
 }
 
 // tagCapability maps known HuggingFace tags to a capability name.
@@ -103,7 +104,13 @@ type DownloadProgress struct {
 	Downloaded int64   `json:"downloaded"`
 	Percent    float64 `json:"percent"`
 	Speed      string  `json:"speed"`
-	Error      string  `json:"error,omitempty"`
+	// Error is why it stopped; Active stays true so a client keeps showing it.
+	Error string `json:"error,omitempty"`
+	// Kind is "import" for a file of this computer that is being copied, "" for a
+	// download.
+	Kind string `json:"kind,omitempty"`
+	// Err is Error as a value, for a caller that puts it into words.
+	Err error `json:"-"`
 }
 
 // LocalModel represents a downloaded .gguf file on disk.
@@ -129,12 +136,19 @@ type LocalModel struct {
 	// CtxSize is the context window the person chose for this model, 0 when Memo
 	// picks one at start (filled in by App.ListLocalModels).
 	CtxSize int `json:"ctx_size,omitempty"`
+	// MissingParts is how many files of a model in several parts are not here; such
+	// a model cannot start.
+	MissingParts int `json:"missing_parts,omitempty"`
 }
 
 // findMmproj looks for a multimodal projector file next to the model.
 func findMmproj(modelPath string) string {
 	return gguf.FindMmproj(modelPath)
 }
+
+// IsEmbeddingModel reports whether a file is a memory (embedding) model, judged by
+// its name like in ListLocalModels.
+func IsEmbeddingModel(filename, repoID string) bool { return isEmbeddingModel(filename, repoID) }
 
 // isEmbeddingModel checks if a model filename/repo suggests it's an embedding model.
 func isEmbeddingModel(filename, repoID string) bool {
@@ -172,14 +186,15 @@ type hfModelInfo struct {
 
 // ─── Store ───────────────────────────────────────────────────────
 
-// downloadEntry tracks one in-flight (or errored, not-yet-dismissed) download.
+// downloadEntry tracks one download or import: running, or failed and not yet
+// dismissed. Fields are guarded by Store.mu; result is set before done closes.
 type downloadEntry struct {
-	progress *DownloadProgress
-	cancelFn context.CancelFunc
-	// Worker-owned offsets keep model + projector in one cancellable progress row.
-	progressOffset    int64
-	progressRemaining int64
-	progressPending   bool
+	progress  *DownloadProgress
+	cancelFn  context.CancelFunc // nil once the worker has ended
+	modelPath string             // where the model goes, "" until that is known
+	fetched   []string           // files this job has finished
+	done      chan struct{}
+	result    error // nil = complete, context.Canceled = the person cancelled it
 }
 
 type Store struct {
@@ -191,6 +206,8 @@ type Store struct {
 	// instead of the real huggingface.co. nil in production, meaning the
 	// normal DefaultTransport-based dialing.
 	transport http.RoundTripper
+	// retryDelay overrides the pause between download attempts in tests.
+	retryDelay time.Duration
 
 	mu        sync.RWMutex
 	downloads map[string]*downloadEntry // key: downloadKey(repoID, filename)
@@ -208,38 +225,14 @@ func New(modelsDir string) *Store {
 		},
 		downloads: make(map[string]*downloadEntry),
 	}
-	s.cleanupOrphanedDownloads()
+	s.restoreInterrupted()
 	return s
 }
 
-// cleanupOrphanedDownloads removes any leftover ".downloading" temp file at
-// startup — doDownload's own deferred cleanup only runs if the process is
-// still alive to execute it, so a crash or force-kill mid-transfer leaves
-// the temp file behind. ListLocalModels explicitly skips ".downloading"
-// names, so without this an orphaned temp file was permanently invisible
-// in the UI yet permanently occupying disk (multi-GB for a large model)
-// with no way for the user to even see, let alone remove, it. Safe to run
-// unconditionally: s.downloads always starts empty on a fresh process, so
-// no in-flight download can be using any of these files when this runs —
-// nothing here can ever race a real download.
-func (s *Store) cleanupOrphanedDownloads() {
-	walkErr := filepath.Walk(s.modelsDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if !strings.HasSuffix(info.Name(), ".downloading") {
-			return nil
-		}
-		if rmErr := os.Remove(path); rmErr != nil {
-			logx.Printf("modelstore: could not remove orphaned download temp file %s: %v", path, rmErr)
-		} else {
-			logx.Printf("modelstore: removed orphaned download temp file %s (%d bytes)", path, info.Size())
-		}
-		return nil
-	})
-	if walkErr != nil {
-		logx.Printf("modelstore: cleanupOrphanedDownloads walk error: %v", walkErr)
-	}
+// SetTransport replaces the connection to Hugging Face, for tests of the packages
+// that use a Store.
+func (s *Store) SetTransport(rt http.RoundTripper) {
+	s.transport, s.client.Transport, s.retryDelay = rt, rt, time.Millisecond
 }
 
 // downloadKey uniquely identifies a download by repo + file, since the same
@@ -259,13 +252,12 @@ func (s *Store) SearchModels(query string) ([]HFModelResult, error) {
 
 	resp, err := s.client.Get(u)
 	if err != nil {
-		return nil, fmt.Errorf("modelstore.Search: %w", err)
+		return nil, fmt.Errorf("modelstore.Search: %w", &download.NetworkError{Err: err})
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("modelstore.Search: HF API status %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("modelstore.Search: %w", &download.StatusError{Code: resp.StatusCode})
 	}
 
 	var results []HFModelResult
@@ -309,14 +301,34 @@ func (s *Store) GetModelFiles(repoID string) ([]GGUFFile, error) {
 		return nil, err
 	}
 
+	sizes := map[string]int64{}
+	for _, item := range tree {
+		if item.Type != "directory" {
+			sizes[item.Path] = item.Size
+		}
+	}
 	var files []GGUFFile
 	for _, item := range tree {
-		if item.Type != "directory" && validRepoFile(item.Path) {
-			files = append(files, GGUFFile{
-				Filename: item.Path,
-				Size:     item.Size,
-			})
+		if item.Type == "directory" || !validRepoFile(item.Path) {
+			continue
 		}
+		file := GGUFFile{Filename: item.Path, Size: item.Size}
+		if parts := gguf.Parts(item.Path); len(parts) > 1 {
+			if item.Path != parts[0] {
+				continue // counted with its first part
+			}
+			file.Size, file.Parts = 0, len(parts)
+			complete := true
+			for _, part := range parts {
+				size, ok := sizes[part]
+				complete = complete && ok
+				file.Size += size
+			}
+			if !complete {
+				continue // the repository itself lacks a part: useless
+			}
+		}
+		files = append(files, file)
 	}
 
 	return files, nil
@@ -387,332 +399,6 @@ func loadModelMeta(ggufPath string) *modelMeta {
 	return &meta
 }
 
-// fetchExpectedSHA256 looks up the HF LFS content hash for repoID/filename
-// via the same tree endpoint GetModelFiles already uses, so a completed
-// download can be verified against what HF itself reports for that exact
-// path — not just its byte length, which a corrupted-but-same-size transfer
-// (a truncated proxy response padded by a buggy retry, a bit-flipped disk)
-// would still pass. Returns "" with a nil error if HF doesn't report this
-// path as an LFS blob (no content hash available to check against) — GGUF
-// files are LFS-tracked in practice, but this must not be treated as a hard
-// failure if one ever isn't. Non-fatal on any error, same convention as
-// fetchModelMeta — caller logs and downloads without verification.
-func (s *Store) fetchExpectedSHA256(ctx context.Context, repoID, filename string) (string, error) {
-	tree, err := s.modelTree(ctx, repoID)
-	if err != nil {
-		return "", err
-	}
-	for _, item := range tree {
-		if item.Path == filename && item.LFS != nil {
-			return item.LFS.OID, nil
-		}
-	}
-	return "", nil
-}
-
-// ─── Download ────────────────────────────────────────────────────
-
-// DownloadModel starts downloading repoID/filename in the background.
-// Multiple downloads can run concurrently as long as they're for different
-// repo+file pairs — only a duplicate of an already-active download is
-// rejected, so e.g. a chat model and a memory model can download at once.
-func (s *Store) DownloadModel(repoID, filename string, expectedSize int64) error {
-	if !validRepoFile(filename) {
-		return fmt.Errorf("modelstore.Download: invalid model filename")
-	}
-	key := downloadKey(repoID, filename)
-
-	s.mu.Lock()
-	if existing, ok := s.downloads[key]; ok && existing.progress.Active {
-		s.mu.Unlock()
-		return fmt.Errorf("modelstore.Download: %s is already downloading", filename)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	entry := &downloadEntry{
-		cancelFn: cancel,
-		progress: &DownloadProgress{
-			Active:     true,
-			RepoID:     repoID,
-			Filename:   filename,
-			TotalBytes: expectedSize,
-		},
-	}
-	if _, exists := s.downloads[key]; !exists {
-		s.order = append(s.order, key)
-	}
-	s.downloads[key] = entry
-	s.mu.Unlock()
-
-	go func() {
-		defer logx.Recover("modelstore.Store download: " + repoID + "/" + filename)
-		defer cancel()
-		defer func() {
-			s.mu.Lock()
-			if entry.progress.Error == "" {
-				entry.progress.Active = false
-				// Drop the entry a little after it finishes so the UI gets a
-				// beat to show "100%" before the download disappears from lists.
-				time.AfterFunc(3*time.Second, func() {
-					defer logx.Recover("modelstore.Store download cleanup")
-					s.mu.Lock()
-					if cur, ok := s.downloads[key]; ok && cur == entry {
-						delete(s.downloads, key)
-						s.removeFromOrderLocked(key)
-					}
-					s.mu.Unlock()
-				})
-			}
-			entry.cancelFn = nil
-			s.mu.Unlock()
-		}()
-
-		if err := s.downloadWithProjector(ctx, entry, repoID, filename, expectedSize); err != nil {
-			errMsg := err.Error()
-			s.mu.Lock()
-			entry.progress.Error = errMsg
-			entry.progress.Active = true // keep visible so Flutter shows the error
-			s.mu.Unlock()
-			if ctx.Err() != nil {
-				logx.Printf("modelstore: download cancelled: %s/%s", repoID, filename)
-			} else {
-				logx.Printf("modelstore: download failed: %v", err)
-			}
-		} else {
-			s.mu.Lock()
-			entry.progress.Active = false
-			entry.progress.Percent = 100
-			s.mu.Unlock()
-			logx.Printf("modelstore: download complete: %s/%s", repoID, filename)
-		}
-	}()
-
-	return nil
-}
-
-// removeFromOrderLocked removes key from s.order. Caller must hold s.mu.
-func (s *Store) removeFromOrderLocked(key string) {
-	for i, k := range s.order {
-		if k == key {
-			s.order = append(s.order[:i], s.order[i+1:]...)
-			return
-		}
-	}
-}
-
-func (s *Store) doDownload(ctx context.Context, entry *downloadEntry, repoID, filename string, expectedSize int64) error {
-	return s.doDownloadTo(ctx, entry, repoID, filename, expectedSize, filepath.Join(s.modelsDir, filename))
-}
-
-func (s *Store) doDownloadTo(ctx context.Context, entry *downloadEntry, repoID, filename string, expectedSize int64, destPath string) error {
-	segments := strings.Split(filename, "/")
-	for i := range segments {
-		segments[i] = url.PathEscape(segments[i])
-	}
-	escapedFile := strings.Join(segments, "/")
-	downloadURL := fmt.Sprintf("https://huggingface.co/%s/resolve/main/%s", repoID, escapedFile)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("User-Agent", "Memo/3.1 (https://github.com/anomalyco/memo)")
-
-	dlClient := &http.Client{
-		Timeout: 0,
-		Transport: &http.Transport{
-			ResponseHeaderTimeout: 60 * time.Second,
-			IdleConnTimeout:       90 * time.Second,
-			MaxIdleConnsPerHost:   2,
-		},
-	}
-	if s.transport != nil {
-		dlClient.Transport = s.transport
-	}
-	resp, err := dlClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("download request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("download status %d: %s", resp.StatusCode, string(body))
-	}
-
-	var totalBytes int64
-	if resp.ContentLength > 0 {
-		totalBytes = resp.ContentLength
-	} else if expectedSize > 0 {
-		totalBytes = expectedSize
-	}
-	s.mu.Lock()
-	entry.progress.TotalBytes = entry.progressOffset + totalBytes + entry.progressRemaining
-	s.mu.Unlock()
-
-	// Projectors live in a model-specific sibling directory; ordinary models keep their existing path.
-	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
-		return fmt.Errorf("create dir: %w", err)
-	}
-
-	tmpPath := destPath + ".downloading"
-
-	f, err := os.Create(tmpPath)
-	if err != nil {
-		return fmt.Errorf("create file: %w", err)
-	}
-	defer func() {
-		f.Close()
-		os.Remove(tmpPath)
-	}()
-
-	// Best-effort: look up the expected content hash so a completed download
-	// can be checked against something stronger than byte count. A failure
-	// here (HF API hiccup, or a path HF doesn't LFS-track) just means
-	// integrity verification is skipped below, same as fetchModelMeta's
-	// existing non-fatal convention.
-	expectedSHA256, shaErr := s.fetchExpectedSHA256(ctx, repoID, filename)
-	if shaErr != nil {
-		logx.Printf("modelstore: could not fetch expected checksum for %s/%s, skipping integrity verification: %v", repoID, filename, shaErr)
-	}
-	hasher := sha256.New()
-
-	buf := make([]byte, 256*1024) // 256KB chunks
-	var downloaded int64
-	startTime := time.Now()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, writeErr := f.Write(buf[:n]); writeErr != nil {
-				return fmt.Errorf("write file: %w", writeErr)
-			}
-			hasher.Write(buf[:n])
-			downloaded += int64(n)
-
-			elapsed := time.Since(startTime).Seconds()
-			var speed string
-			if elapsed > 0 {
-				bytesPerSec := float64(downloaded) / elapsed
-				speed = formatSpeed(bytesPerSec)
-			}
-
-			var percent float64
-			if combined := entry.progressOffset + totalBytes + entry.progressRemaining; combined > 0 {
-				percent = float64(entry.progressOffset+downloaded) / float64(combined) * 100
-			}
-
-			if entry.progressPending && percent >= 100 {
-				percent = 99
-			}
-			s.mu.Lock()
-			entry.progress.Downloaded = entry.progressOffset + downloaded
-			entry.progress.Percent = percent
-			entry.progress.Speed = speed
-			s.mu.Unlock()
-		}
-
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return fmt.Errorf("read body: %w", readErr)
-		}
-	}
-
-	f.Close()
-
-	// Verify completeness before promoting the temp file. A dropped/proxied
-	// connection can deliver a short body that still ends in io.EOF; without this
-	// check a truncated file would be renamed to the final .gguf and later crash
-	// llama-server as a "valid" but corrupt model. The deferred cleanup removes
-	// the partial temp file on this error path.
-	// totalBytes is resolved from Content-Length or the HF API expectedSize
-	// (set via GetModelFiles), so the check runs even when HF uses chunked
-	// transfer encoding without Content-Length.
-	if totalBytes > 0 && downloaded != totalBytes {
-		return fmt.Errorf("download incomplete: got %d of %d bytes", downloaded, totalBytes)
-	}
-
-	// Verify content against HF's own checksum, when we have one. A
-	// same-size-but-corrupted transfer (bit flip, buggy transparent proxy)
-	// passes the byte-count check above but would still hand llama-server a
-	// file it either fails to load or — worse — loads with subtly wrong
-	// weights. gotSHA256 is only computed when needed, since hashing runs
-	// over the whole file's bytes.
-	if expectedSHA256 != "" {
-		gotSHA256 := hex.EncodeToString(hasher.Sum(nil))
-		if !strings.EqualFold(gotSHA256, expectedSHA256) {
-			return fmt.Errorf("download corrupted: sha256 mismatch (got %s, want %s)", gotSHA256, expectedSHA256)
-		}
-	}
-
-	// Rename temp file to final name
-	if err := os.Rename(tmpPath, destPath); err != nil {
-		// Cross-volume rename fallback: copy + delete
-		if copyErr := copyFile(tmpPath, destPath); copyErr != nil {
-			os.Remove(tmpPath)
-			return fmt.Errorf("rename and copy fallback both failed: rename: %w, copy: %v", err, copyErr)
-		}
-		os.Remove(tmpPath)
-	}
-
-	s.mu.Lock()
-	if !entry.progressPending {
-		entry.progress.Percent = 100
-	}
-	entry.progress.Downloaded = entry.progressOffset + downloaded
-	s.mu.Unlock()
-
-	// Fetch and save HF metadata (tool-calling capability etc.) as a sidecar.
-	if meta, err := s.fetchModelMeta(ctx, repoID); err != nil {
-		logx.Printf("modelstore: fetchModelMeta skipped for %s: %v", repoID, err)
-		// Downloads are stored flat (no per-repo subdirectory, see the
-		// destPath comment above), so RepoID has no other source once this
-		// call fails — ListLocalModels can't recover it from the directory
-		// name for a file it never nested under one. Persist a repoID-only
-		// sidecar so the model isn't stuck with a permanently empty RepoID;
-		// HF tags/capabilities just stay unknown until re-downloaded.
-		if metaErr := saveModelMeta(destPath, &modelMeta{RepoID: repoID, SourceFilename: filename}); metaErr != nil {
-			logx.Printf("modelstore: saveModelMeta (repoID-only fallback) failed for %s: %v", destPath, metaErr)
-		}
-	} else {
-		meta.SourceFilename = filename
-		if err := saveModelMeta(destPath, meta); err != nil {
-			logx.Printf("modelstore: saveModelMeta failed for %s: %v", destPath, err)
-		}
-	}
-
-	return ctx.Err()
-}
-
-// copyFile copies a file from src to dst (cross-device safe).
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-
-	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
-		return err
-	}
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-
-	_, err = io.Copy(out, in)
-	return err
-}
-
 // ─── Progress & Cancel ───────────────────────────────────────────
 
 // GetDownloadProgress returns every currently tracked download (active, or
@@ -733,31 +419,11 @@ func (s *Store) GetDownloadProgress() []*DownloadProgress {
 	return out
 }
 
-// CancelDownload stops the download for repoID/filename if it's running, and
-// dismisses it if it's sitting in an errored state.
-func (s *Store) CancelDownload(repoID, filename string) {
-	key := downloadKey(repoID, filename)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.downloads[key]
-	if !ok {
-		return
-	}
-	if entry.cancelFn != nil {
-		entry.cancelFn()
-	}
-	// Clear error state so the user can dismiss a failed download banner.
-	if entry.progress.Error != "" {
-		delete(s.downloads, key)
-		s.removeFromOrderLocked(key)
-	}
-}
-
 // ─── Local Model Management ─────────────────────────────────────
 
 func (s *Store) ListLocalModels() []LocalModel {
 	var models []LocalModel
+	unfinished := s.unfinishedPaths()
 
 	err := filepath.Walk(s.modelsDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -779,6 +445,22 @@ func (s *Store) ListLocalModels() []LocalModel {
 			return nil
 		}
 
+		size, missing := info.Size(), 0
+		if parts := gguf.Parts(path); len(parts) > 1 {
+			first := ""
+			for _, part := range parts {
+				if _, err := os.Stat(part); err != nil {
+					missing++
+				} else if first == "" {
+					first = part
+				}
+			}
+			if path != first || (missing > 0 && unfinished[parts[0]]) {
+				return nil // listed with its first part, or still on its way
+			}
+			size = gguf.FileSize(path)
+		}
+
 		relPath, _ := filepath.Rel(s.modelsDir, path)
 		parts := strings.SplitN(relPath, string(os.PathSeparator), 2)
 
@@ -788,12 +470,13 @@ func (s *Store) ListLocalModels() []LocalModel {
 		}
 
 		lm := LocalModel{
-			RepoID:      repoID,
-			Filename:    info.Name(),
-			Size:        info.Size(),
-			Path:        path,
-			IsEmbedding: isEmbeddingModel(info.Name(), repoID),
-			MmprojPath:  findMmproj(path),
+			RepoID:       repoID,
+			Filename:     info.Name(),
+			Size:         size,
+			Path:         path,
+			IsEmbedding:  isEmbeddingModel(info.Name(), repoID),
+			MmprojPath:   findMmproj(path),
+			MissingParts: missing,
 		}
 		meta := loadModelMeta(path)
 		if meta != nil {
@@ -884,6 +567,16 @@ func (s *Store) DeleteLocalModel(path string) error {
 	if err := os.Remove(resolved); err != nil {
 		return fmt.Errorf("modelstore.Delete: %w", err)
 	}
+	for _, part := range gguf.Parts(resolved) {
+		if part == resolved {
+			continue
+		}
+		for _, p := range []string{part, part + ".meta.json"} {
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("modelstore.Delete: %w", err)
+			}
+		}
+	}
 
 	// Only this model owns the automatically downloaded projector directory.
 	if err := os.RemoveAll(resolved + ".mmproj"); err != nil {
@@ -903,48 +596,6 @@ func (s *Store) DeleteLocalModel(path string) error {
 		dir = filepath.Dir(dir)
 	}
 
-	return nil
-}
-
-const maxImportSize int64 = 50 << 30 // 50 GiB — covers virtually all LLM models
-
-func (s *Store) ImportLocalModel(sourcePath string) error {
-	absSource, err := filepath.Abs(sourcePath)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(absSource)
-	if err != nil {
-		return err
-	}
-	if info.IsDir() {
-		return fmt.Errorf("source is a directory")
-	}
-	if info.Size() > maxImportSize {
-		return fmt.Errorf("file too large (%d bytes, max %d bytes)", info.Size(), maxImportSize)
-	}
-
-	if err := os.MkdirAll(s.modelsDir, 0755); err != nil {
-		return fmt.Errorf("create dir: %w", err)
-	}
-
-	destPath := filepath.Join(s.modelsDir, info.Name())
-
-	input, err := os.Open(absSource)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-
-	output, err := os.Create(destPath)
-	if err != nil {
-		return err
-	}
-	defer output.Close()
-
-	if _, err = io.Copy(output, input); err != nil {
-		return err
-	}
 	return nil
 }
 

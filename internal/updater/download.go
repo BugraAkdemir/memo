@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"memo/internal/fileutil"
 )
 
 // ErrChecksum means the bytes that arrived are not the bytes the signed
@@ -181,7 +183,7 @@ func SHA256File(path string) (string, error) { return fileSHA256(path) }
 // EnsureSpace fails with ErrNoSpace unless dir's filesystem has at least need
 // bytes free.
 func EnsureSpace(dir string, need int64) error {
-	free, err := freeBytes(dir)
+	free, err := fileutil.FreeBytes(dir)
 	if err != nil {
 		// Not being able to ask is not a reason to refuse; the download itself
 		// will fail loudly if the disk really is full.

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"memo/internal/download"
+	"memo/internal/gguf"
 	"net/http"
 	"net/url"
 	"os"
@@ -55,12 +57,12 @@ func (s *Store) modelTree(ctx context.Context, repoID string) ([]hfTreeItem, err
 		}
 		resp, err := s.client.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("modelstore: repository files: %w", err)
+			return nil, fmt.Errorf("modelstore: repository files: %w", &download.NetworkError{Err: err})
 		}
 		var page []hfTreeItem
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
-			return nil, fmt.Errorf("modelstore: repository files: HTTP %d", resp.StatusCode)
+			return nil, fmt.Errorf("modelstore: repository files: %w", &download.StatusError{Code: resp.StatusCode})
 		}
 		err = json.NewDecoder(resp.Body).Decode(&page)
 		resp.Body.Close()
@@ -93,8 +95,13 @@ func (s *Store) modelTree(ctx context.Context, repoID string) ([]hfTreeItem, err
 var quantSuffix = regexp.MustCompile(`(?i)(?:[._-](?:u?i?q[0-9][a-z0-9_-]*|f16|bf16|f32|fp16|fp32))$`)
 
 func projectorStem(name string) string {
-	stem := strings.ToLower(strings.TrimSuffix(path.Base(name), path.Ext(name)))
-	stem = strings.TrimPrefix(stem, "mmproj")
+	stem := path.Base(name)
+	if split := gguf.SplitStem(stem); split != "" {
+		stem = split
+	} else {
+		stem = strings.TrimSuffix(stem, path.Ext(stem))
+	}
+	stem = strings.TrimPrefix(strings.ToLower(stem), "mmproj")
 	stem = strings.TrimPrefix(stem, "multimodal")
 	stem = quantSuffix.ReplaceAllString(stem, "")
 	return strings.Trim(stem, "._-")
@@ -160,6 +167,8 @@ func selectProjector(filename string, files []hfTreeItem) (*hfTreeItem, error) {
 	return nil, fmt.Errorf("multiple multimodal projectors match %s; cannot select one safely", filename)
 }
 
+// downloadWithProjector fetches a model with everything it needs to run: its other
+// parts and its vision add-on.
 func (s *Store) downloadWithProjector(ctx context.Context, entry *downloadEntry, repoID, filename string, expectedSize int64) error {
 	if isProjector(filename) {
 		return s.doDownload(ctx, entry, repoID, filename, expectedSize)
@@ -168,55 +177,33 @@ func (s *Store) downloadWithProjector(ctx context.Context, entry *downloadEntry,
 	if err != nil {
 		return err
 	} // Don't report a vision download complete with unknown dependencies.
-	if expectedSize <= 0 {
-		for _, f := range tree {
-			if f.Path == filename {
-				expectedSize = f.Size
-				break
-			}
-		}
-	}
 	projector, err := selectProjector(filename, tree)
 	if err != nil {
 		return err
 	}
 	modelPath := filepath.Join(s.modelsDir, filepath.FromSlash(filename))
+	var files []jobFile
 	if projector != nil {
 		// Same-named weights/projectors from different repos must never overwrite each other.
 		repoHash := sha256.Sum256([]byte(repoID))
 		modelPath = filepath.Join(s.modelsDir, fmt.Sprintf("repo-%x", repoHash[:16]), filepath.FromSlash(filename))
-		entry.progressPending = true
-		entry.progressRemaining = expectedSize
 		// Preserve an older flat download only when its metadata identifies this repo.
 		legacy := filepath.Join(s.modelsDir, filepath.FromSlash(filename))
 		if meta := loadModelMeta(legacy); meta != nil && meta.RepoID == repoID {
 			modelPath = legacy
 		}
-		var modelFile hfTreeItem
-		for _, f := range tree {
-			if f.Path == filename {
-				modelFile = f
-				break
-			}
-		}
-		reuseModel := existingModelMatches(ctx, modelPath, modelFile)
-		if reuseModel {
-			entry.progressRemaining = 0
-		}
-		dest := modelPath + ".mmproj"
-		if err = s.doDownloadTo(ctx, entry, repoID, projector.Path, projector.Size, filepath.Join(dest, "mmproj.gguf")); err != nil {
-			return fmt.Errorf("download multimodal projector %s: %w", projector.Path, err)
-		}
-		if reuseModel {
-			return nil
-		}
-		s.mu.RLock()
-		entry.progressOffset = entry.progress.Downloaded
-		s.mu.RUnlock()
-		entry.progressRemaining = 0
-		entry.progressPending = false
+		// Before the weights: a model that is there is complete.
+		files = append(files, jobFile{item: *projector, dest: filepath.Join(modelPath+".mmproj", "mmproj.gguf")})
 	}
-	return s.doDownloadTo(ctx, entry, repoID, filename, expectedSize, modelPath)
+	names, dests := gguf.Parts(filename), gguf.Parts(modelPath)
+	for i, name := range names {
+		item, ok := treeItem(tree, name)
+		if !ok && len(names) > 1 {
+			return fmt.Errorf("%w: %s", ErrMissingParts, name)
+		}
+		files = append(files, jobFile{item: item, dest: dests[i]})
+	}
+	return s.fetchJob(ctx, entry, repoID, filename, modelPath, files, expectedSize)
 }
 
 // Re-download requests can repair older installations without fetching the

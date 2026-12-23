@@ -146,7 +146,7 @@ type FullBridge interface {
 
 	// Models
 	SearchModels(query string) ([]modelstore.HFModelResult, error)
-	GetModelFiles(repoID string) []modelstore.GGUFFile
+	GetModelFiles(repoID string) ([]modelstore.GGUFFile, error)
 	DownloadModel(repoID, filename string, expectedSize int64) error
 	GetDownloadProgress() []*modelstore.DownloadProgress
 	CancelDownload(repoID, filename string)

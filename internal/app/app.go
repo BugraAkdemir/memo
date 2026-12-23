@@ -223,6 +223,11 @@ type App struct {
 	embeddingPath    string             // embeddingMu; last successfully started model, for crash recovery
 	embeddingLayers  int                // embeddingMu
 	localModel       localModelState    // what the chat engine runs or loads (local_model.go)
+	// The download of the memory model (memory_model.go).
+	memoryModelFailures int       // embeddingMu; failed downloads in a row
+	memoryModelNext     time.Time // embeddingMu; not before this
+	setupSeen           atomic.Bool
+	startedAt           time.Time
 	// swarmServer is a separate llama-server used only as the Memo Swarm
 	// coordinator. Kept independent of llamaServer so starting/stopping a
 	// swarm never tears down the user's normal chat model (and vice versa).
@@ -569,6 +574,7 @@ func goRecover(label string, fn func()) {
 // any other method.
 func (a *App) Startup(ctx context.Context) {
 	a.lifecycleCtx, a.lifecycleCancel = context.WithCancel(ctx)
+	a.startedAt = time.Now()
 
 	// Logged here (rather than from the database package's init()) so a
 	// caller that redirects log output before calling Startup — like the

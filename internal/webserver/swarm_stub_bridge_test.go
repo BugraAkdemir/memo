@@ -68,6 +68,8 @@ type swarmStubBridge struct {
 	status       func() interface{}
 	synthesize   func(text string) ([]byte, error)
 
+	modelFilesErr error
+
 	sendMessageStream   func(ctx context.Context, userMsg string) <-chan api.StreamChunk
 	sendMessageStreamTo func(ctx context.Context, chatID, userMsg string) <-chan api.StreamChunk
 
@@ -334,7 +336,9 @@ func (b *swarmStubBridge) GetAgentAutoPermission() bool                         
 func (b *swarmStubBridge) SearchModels(query string) ([]modelstore.HFModelResult, error) {
 	return nil, nil
 }
-func (b *swarmStubBridge) GetModelFiles(repoID string) []modelstore.GGUFFile { return nil }
+func (b *swarmStubBridge) GetModelFiles(repoID string) ([]modelstore.GGUFFile, error) {
+	return nil, b.modelFilesErr
+}
 func (b *swarmStubBridge) DownloadModel(repoID, filename string, expectedSize int64) error {
 	return nil
 }

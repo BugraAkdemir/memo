@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -159,20 +160,27 @@ func TestCancelModelDownloadCancelsItsProjector(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("projector request not started")
 	}
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	waited := make(chan error, 1)
+	go func() { waited <- store.WaitDownload(ctx, "acme/vision", "model.gguf") }()
 	store.CancelDownload("acme/vision", "model.gguf")
-	p := waitDownload(t, store, "acme/vision", "model.gguf")
-	if p.Error == "" || !p.Active {
-		t.Fatalf("cancel did not settle: %+v", p)
+	// Cancelled is not failed: the row goes away by itself.
+	for len(store.GetDownloadProgress()) > 0 {
+		if ctx.Err() != nil {
+			t.Fatalf("cancelled download still listed: %+v", *store.GetDownloadProgress()[0])
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := <-waited; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("WaitDownload = %v", err)
 	}
 	if len(store.ListLocalModels()) != 0 {
 		t.Fatal("model downloaded after cancel")
 	}
-	filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
-		if err == nil && strings.HasSuffix(p, ".downloading") {
-			t.Errorf("partial file remains: %s", p)
-		}
-		return nil
-	})
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("cancelled download left files behind: %v", left)
+	}
 }
 
 func TestSelectProjector(t *testing.T) {

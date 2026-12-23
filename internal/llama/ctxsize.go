@@ -2,7 +2,6 @@ package llama
 
 import (
 	"math"
-	"os"
 	"strconv"
 	"strings"
 
@@ -43,9 +42,7 @@ type modelMemory struct {
 
 func readModelMemory(modelPath string) modelMemory {
 	var m modelMemory
-	if fi, err := os.Stat(modelPath); err == nil {
-		m.sizeMB = float64(fi.Size()) / (1024 * 1024)
-	}
+	m.sizeMB = float64(gguf.FileSize(modelPath)) / (1024 * 1024)
 	if meta, err := gguf.Read(modelPath); err == nil {
 		m.maxContext, m.kvPerToken = meta.ContextLength, meta.KVBytesPerToken
 	}

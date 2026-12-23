@@ -192,8 +192,8 @@ func TestListLocalModelsSkipsDownloading(t *testing.T) {
 	}
 }
 
-// TestNew_RemovesOrphanedDownloadingFiles proves a ".downloading" temp file
-// left behind by a crash (doDownload's own deferred cleanup never ran) is
+// TestNew_RemovesOrphanedDownloadingFiles proves a ".downloading" temp file that
+// nothing says how to continue (a crashed import, an older version's download) is
 // removed at startup — before this fix it sat on disk forever, invisible
 // to ListLocalModels (which explicitly skips ".downloading" names) and so
 // unreachable through the app's own model-management UI.
@@ -302,11 +302,11 @@ func TestImportLocalModel(t *testing.T) {
 	s := &Store{modelsDir: filepath.Join(dir, "models")}
 
 	sourcePath := filepath.Join(dir, "source.gguf")
-	if err := os.WriteFile(sourcePath, []byte("model data"), 0644); err != nil {
+	if err := os.WriteFile(sourcePath, []byte("GGUF model data"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.ImportLocalModel(sourcePath); err != nil {
+	if _, err := s.ImportLocalModel(sourcePath); err != nil {
 		t.Fatalf("ImportLocalModel() error = %v", err)
 	}
 
@@ -328,12 +328,12 @@ func TestImportLocalModelErrorMessages(t *testing.T) {
 	dir := t.TempDir()
 	s := &Store{modelsDir: filepath.Join(dir, "models")}
 
-	err := s.ImportLocalModel(filepath.Join(dir, "nonexistent.gguf"))
+	_, err := s.ImportLocalModel(filepath.Join(dir, "nonexistent.gguf"))
 	if err == nil {
 		t.Fatal("expected error for non-existent file")
 	}
 
-	err = s.ImportLocalModel(dir)
+	_, err = s.ImportLocalModel(dir)
 	if err == nil || !strings.Contains(err.Error(), "directory") {
 		t.Errorf("expected directory error, got: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestImportLocalModelDir(t *testing.T) {
 	dir := t.TempDir()
 	s := &Store{modelsDir: filepath.Join(dir, "models")}
 
-	err := s.ImportLocalModel(dir)
+	_, err := s.ImportLocalModel(dir)
 	if err == nil {
 		t.Error("ImportLocalModel() should error on directory")
 	}
@@ -353,7 +353,7 @@ func TestImportLocalModelNonExistent(t *testing.T) {
 	dir := t.TempDir()
 	s := &Store{modelsDir: filepath.Join(dir, "models")}
 
-	err := s.ImportLocalModel(filepath.Join(dir, "nonexistent.gguf"))
+	_, err := s.ImportLocalModel(filepath.Join(dir, "nonexistent.gguf"))
 	if err == nil {
 		t.Error("ImportLocalModel() should error on non-existent file")
 	}

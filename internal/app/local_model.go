@@ -400,7 +400,7 @@ func (a *App) rememberedLocalModel() (localModelSpec, bool) {
 		if a.modelStore != nil {
 			var newest time.Time
 			for _, m := range a.modelStore.ListLocalModels() {
-				if m.IsEmbedding {
+				if m.IsEmbedding || m.MissingParts > 0 {
 					continue
 				}
 				if fi, err := os.Stat(m.Path); err == nil && (path == "" || fi.ModTime().After(newest)) {

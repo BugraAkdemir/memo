@@ -2,7 +2,7 @@
 
 //go:build windows
 
-package updater
+package fileutil
 
 import (
 	"syscall"
@@ -11,7 +11,9 @@ import (
 
 var getDiskFreeSpaceEx = syscall.NewLazyDLL("kernel32.dll").NewProc("GetDiskFreeSpaceExW")
 
-func freeBytes(dir string) (uint64, error) {
+// FreeBytes is the space this user can still write on the disk that holds dir,
+// which must exist.
+func FreeBytes(dir string) (uint64, error) {
 	p, err := syscall.UTF16PtrFromString(dir)
 	if err != nil {
 		return 0, err

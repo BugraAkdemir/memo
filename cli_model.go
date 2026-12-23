@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"memo/internal/gguf"
 	"memo/internal/replcli"
 )
 
@@ -67,12 +68,13 @@ func runModelCommand(args []string) int {
 			fmt.Fprintln(os.Stderr, "kullanım / usage: memo model download <repo> <dosya adı/filename> [--size N]")
 			return 1
 		}
-		// Downloading can legitimately take minutes on a slow connection or a
+		// Downloading can legitimately take hours on a slow connection or a
 		// large file — the short 10s ctx above is for the initial "queue it"
 		// call only; a separate, much longer one guards the polling loop.
-		dlCtx, dlCancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		dlCtx, dlCancel := context.WithTimeout(context.Background(), 24*time.Hour)
 		defer dlCancel()
-		return modelDownloadCmd(dlCtx, client, positional[0], positional[1], *size)
+		// A model in several files is listed under its first one.
+		return modelDownloadCmd(dlCtx, client, positional[0], gguf.Parts(positional[1])[0], *size)
 	case "start":
 		if len(positional) != 1 {
 			fmt.Fprintln(os.Stderr, "kullanım / usage: memo model start <path> [--ctx N] [--model-port N] [--gpu N]")

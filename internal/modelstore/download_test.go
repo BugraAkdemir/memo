@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // redirectToTestServerTransport rewrites every request's scheme/host to
@@ -47,6 +48,7 @@ func newTestStore(t *testing.T, mux *http.ServeMux) (*Store, string) {
 	transport := &redirectToTestServerTransport{base: tsURL}
 	store.transport = transport
 	store.client.Transport = transport
+	store.retryDelay = time.Millisecond
 	return store, dir
 }
 

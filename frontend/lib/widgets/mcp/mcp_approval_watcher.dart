@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n.dart';
+import '../../core/theme.dart';
 import '../../models/mcp.dart';
 import '../../providers/chat_provider.dart';
 

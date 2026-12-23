@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -221,16 +222,8 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 		return 2
 	}
 
-	var client *replcli.Client
-	if autoStart {
-		c, err := ensureBackendRunning(port)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "memo mcp:", err)
-			return 1
-		}
-		client = c
-	} else {
-		client = replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port))
+	client := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port))
+	if !autoStart {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		err := client.Status(ctx)
 		cancel()
@@ -244,41 +237,140 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 	defer stop()
 
 	// Attach as a client so a backend started with --auto-shutdown (the
-	// one ensureBackendRunning spawns) stays up exactly while an agent is
-	// connected, and goes away on its own afterwards.
-	if id, err := client.RegisterClient(ctx); err == nil {
-		go func() {
-			t := time.NewTicker(30 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-					hctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					_ = client.HeartbeatClient(hctx, id)
-					cancel()
-				}
+	// one bridgeStarter spawns) stays up exactly while an agent is
+	// connected, and goes away on its own afterwards. The bridge attaches
+	// again whenever it opens a session with a restarted backend; the ticker
+	// is the heartbeat.
+	attached := &bridgeAttachment{client: client}
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				attached.refresh(ctx)
 			}
-		}()
-		defer func() {
-			uctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = client.UnregisterClient(uctx, id)
-		}()
-	}
+		}
+	}()
+	defer attached.release()
 
 	endpoint := fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
 	// An agent starts its stdio servers in its workspace; passing that on
 	// lets Memo keep a Memo project's memory isolated even for clients
 	// without MCP roots support (Codex).
 	workdir, _ := os.Getwd()
-	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.RemoteTransport(endpoint, token, workdir))
+	starter := &bridgeStarter{
+		autoStart: autoStart,
+		running:   func(ctx context.Context) bool { return client.Status(ctx) == nil },
+		spawn:     func() error { return spawnDetachedBackend(port) },
+		now:       time.Now,
+	}
+	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.BridgeConfig{
+		Remote:    mcpserver.RemoteTransport(endpoint, token, workdir),
+		Ensure:    starter.ensure,
+		OnSession: attached.refresh,
+		Version:   strings.TrimSpace(versionFile),
+	})
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "memo mcp:", explainMCPError(err))
 		return 1
 	}
 	return 0
+}
+
+// bridgeStarter gets a backend running for the bridge without ever waiting:
+// the bridge keeps answering its agent and asks again.
+type bridgeStarter struct {
+	autoStart bool
+	running   func(context.Context) bool
+	spawn     func() error
+	now       func() time.Time
+
+	seen      bool // a backend has answered before
+	downSince time.Time
+	spawned   time.Time
+}
+
+const (
+	// bridgeRestartGrace is how long a backend that went away may come back
+	// on its own: an update or the desktop app restarts its own backend, and
+	// one started here would take its port.
+	bridgeRestartGrace = 6 * time.Second
+	// bridgeSpawnAgain is when a backend that was started but never answered
+	// is given up on. A slow computer needs its time, and a second process
+	// next to a starting one only makes it slower.
+	bridgeSpawnAgain = 90 * time.Second
+)
+
+// ensure is mcpserver.BridgeConfig.Ensure (called one at a time).
+func (s *bridgeStarter) ensure(ctx context.Context) error {
+	sctx, cancel := context.WithTimeout(ctx, time.Second)
+	up := s.running(sctx)
+	cancel()
+	if up {
+		s.seen = true
+		s.downSince, s.spawned = time.Time{}, time.Time{}
+		return nil
+	}
+	if !s.autoStart {
+		return errors.New("Memo is not running")
+	}
+	now := s.now()
+	if s.downSince.IsZero() {
+		s.downSince = now
+	}
+	if s.seen && now.Sub(s.downSince) < bridgeRestartGrace {
+		return errors.New("Memo is restarting")
+	}
+	if s.spawned.IsZero() || now.Sub(s.spawned) >= bridgeSpawnAgain {
+		s.spawned = now
+		if err := s.spawn(); err != nil {
+			fmt.Fprintln(os.Stderr, "memo mcp:", err)
+			return err
+		}
+	}
+	return errors.New("Memo is starting")
+}
+
+// bridgeAttachment keeps the bridge registered with whichever backend is
+// running.
+type bridgeAttachment struct {
+	client *replcli.Client
+	mu     sync.Mutex
+	id     string
+	done   bool
+}
+
+// refresh sends a heartbeat, or registers when the backend does not know
+// the bridge (first contact, or a restarted backend).
+func (r *bridgeAttachment) refresh(ctx context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return
+	}
+	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if r.id != "" && r.client.HeartbeatClient(hctx, r.id) == nil {
+		return
+	}
+	if id, err := r.client.RegisterClient(hctx); err == nil {
+		r.id = id
+	}
+}
+
+func (r *bridgeAttachment) release() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.done = true
+	if r.id == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = r.client.UnregisterClient(ctx, r.id)
 }
 
 // explainMCPError turns the two failures a user can fix into a sentence
@@ -386,7 +478,7 @@ func mcpConfigSnippets(exe, url, token string) string {
 	// The stdio form also pins the data directory, like install does
 	// (bridgeEnv): the agent may start the bridge from any folder.
 	env := bridgeEnv(token)
-	fmt.Fprintf(&b, "Codex (~/.codex/config.toml):\n  [mcp_servers.memo]\n  command = %q\n  args = [\"mcp\"]\n  env = { MEMO_DATA_DIR = %q, MEMO_MCP_TOKEN = %q }\n\n", exe, env["MEMO_DATA_DIR"], token)
+	fmt.Fprintf(&b, "Codex (~/.codex/config.toml):\n  [mcp_servers.memo]\n  command = %q\n  args = [\"mcp\"]\n  env = { MEMO_DATA_DIR = %q, MEMO_MCP_TOKEN = %q }\n  startup_timeout_sec = 60\n  tool_timeout_sec = 120\n\n", exe, env["MEMO_DATA_DIR"], token)
 	fmt.Fprintf(&b, "Antigravity (~/.gemini/config/mcp_config.json):\n  {\"mcpServers\": {\"memo\": {\"serverUrl\": %q, \"headers\": {\"Authorization\": \"Bearer %s\"}}}}\n", url, token)
 	return b.String()
 }

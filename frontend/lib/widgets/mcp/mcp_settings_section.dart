@@ -346,7 +346,7 @@ class _TokenDialog extends StatelessWidget {
     final snippets = <String, String>{
       'Claude Code': 'claude mcp add --transport http memo $url --header "Authorization: Bearer $token"',
       'Codex (~/.codex/config.toml)':
-          '[mcp_servers.memo]\ncommand = "memo"\nargs = ["mcp"]\nenv = { MEMO_MCP_TOKEN = "$token" }',
+          '[mcp_servers.memo]\ncommand = "memo"\nargs = ["mcp"]\nenv = { MEMO_MCP_TOKEN = "$token" }\nstartup_timeout_sec = 60\ntool_timeout_sec = 120',
       'Antigravity (~/.gemini/config/mcp_config.json)':
           '{"mcpServers": {"memo": {"serverUrl": "$url", "headers": {"Authorization": "Bearer $token"}}}}',
     };

@@ -212,7 +212,7 @@ func TestBridge_RelaysRootsSoProjectScopeWorksOverStdio(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	agentSide, bridgeSide := mcp.NewInMemoryTransports()
-	go func() { _ = Bridge(ctx, bridgeSide, RemoteTransport(srv.URL, "tok-gen", "")) }()
+	go func() { _ = Bridge(ctx, bridgeSide, BridgeConfig{Remote: RemoteTransport(srv.URL, "tok-gen", "")}) }()
 	client := mcp.NewClient(&mcp.Implementation{Name: "stdio-agent", Version: "1"}, nil)
 	client.AddRoots(&mcp.Root{URI: "file:///work/memo-project"})
 	cs, err := client.Connect(ctx, agentSide, nil)
@@ -252,7 +252,7 @@ func TestBridge_WorkdirScopesAClientWithoutRoots(t *testing.T) {
 
 	run := func(workdir string) string {
 		agentSide, bridgeSide := mcp.NewInMemoryTransports()
-		go func() { _ = Bridge(ctx, bridgeSide, RemoteTransport(srv.URL, "tok-gen", workdir)) }()
+		go func() { _ = Bridge(ctx, bridgeSide, BridgeConfig{Remote: RemoteTransport(srv.URL, "tok-gen", workdir)}) }()
 		client := mcp.NewClient(&mcp.Implementation{Name: "no-roots-agent", Version: "1"}, nil) // no AddRoots
 		cs, err := client.Connect(ctx, agentSide, nil)
 		if err != nil {

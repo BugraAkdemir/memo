@@ -38,6 +38,11 @@ type fakeBackend struct {
 	approvalAsks  []string
 	approvedCalls []bool // per CallTool: did ctx carry the approval?
 
+	// hold, when set, keeps every CallTool running until it is closed;
+	// running receives the tool's name as soon as a call has begun.
+	hold    chan struct{}
+	running chan string
+
 	features   []Feature
 	featureSet []string // "name=on|off" per SetFeature
 }
@@ -108,7 +113,12 @@ func (f *fakeBackend) CallTool(ctx context.Context, session, name string, args j
 	f.calls = append(f.calls, fakeCall{session, name, m})
 	f.approvedCalls = append(f.approvedCalls, Approved(ctx))
 	err := f.fail[name]
+	hold, running := f.hold, f.running
 	f.mu.Unlock()
+	if hold != nil {
+		running <- name
+		<-hold
+	}
 	if err != nil {
 		return "", err
 	}

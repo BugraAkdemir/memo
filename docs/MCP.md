@@ -21,11 +21,11 @@ The token is shown **once**, together with ready-to-paste setup for each agent. 
 | Agent | Setup |
 |---|---|
 | Claude Code | `claude mcp add --transport http memo http://127.0.0.1:8090/mcp --header "Authorization: Bearer <token>"` |
-| Codex | `~/.codex/config.toml`: `[mcp_servers.memo]` with `command = "memo"`, `args = ["mcp"]`, `env = { MEMO_MCP_TOKEN = "<token>" }` |
+| Codex | `~/.codex/config.toml`: `[mcp_servers.memo]` with `command = "memo"`, `args = ["mcp"]`, `env = { MEMO_MCP_TOKEN = "<token>" }`, `startup_timeout_sec = 60`, `tool_timeout_sec = 120` (Codex's own limits are 10 and 60 seconds) |
 | Antigravity | `~/.gemini/config/mcp_config.json`: `{"mcpServers": {"memo": {"serverUrl": "http://127.0.0.1:8090/mcp", "headers": {"Authorization": "Bearer <token>"}}}}` (Antigravity accepts only `serverUrl`, not `url`) |
 | anything else | HTTP: `http://127.0.0.1:8090/mcp` with the bearer token; or stdio: `memo mcp` with `MEMO_MCP_TOKEN` |
 
-`memo mcp` is a stdio bridge: if Memo is not running it starts the backend, keeps it alive while the agent is connected, and the backend stops on its own afterwards.
+`memo mcp` is a stdio bridge: if Memo is not running it starts the backend, keeps it alive while the agent is connected, and the backend stops on its own afterwards. It survives a restart of Memo (an update, a crash): it reconnects by itself and repeats calls that only read. A call that may have changed something is never sent twice; the agent is told that it may or may not have been carried out. While Memo is starting the bridge already answers the agent, so a slow first start does not count as a failed server.
 
 ## What an agent can use (tool groups)
 

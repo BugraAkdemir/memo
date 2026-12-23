@@ -21,11 +21,11 @@ Token **bir kez** gösterilir; yanında her ajan için kopyala-yapıştır kurul
 | Ajan | Kurulum |
 |---|---|
 | Claude Code | `claude mcp add --transport http memo http://127.0.0.1:8090/mcp --header "Authorization: Bearer <token>"` |
-| Codex | `~/.codex/config.toml`: `[mcp_servers.memo]`, `command = "memo"`, `args = ["mcp"]`, `env = { MEMO_MCP_TOKEN = "<token>" }` |
+| Codex | `~/.codex/config.toml`: `[mcp_servers.memo]`, `command = "memo"`, `args = ["mcp"]`, `env = { MEMO_MCP_TOKEN = "<token>" }`, `startup_timeout_sec = 60`, `tool_timeout_sec = 120` (Codex'in kendi sınırları 10 ve 60 saniye) |
 | Antigravity | `~/.gemini/config/mcp_config.json`: `{"mcpServers": {"memo": {"serverUrl": "http://127.0.0.1:8090/mcp", "headers": {"Authorization": "Bearer <token>"}}}}` (Antigravity `url` değil yalnız `serverUrl` kabul eder) |
 | diğerleri | HTTP: token ile `http://127.0.0.1:8090/mcp`; ya da stdio: `MEMO_MCP_TOKEN` ile `memo mcp` |
 
-`memo mcp` bir stdio köprüsüdür: Memo çalışmıyorsa backend'i başlatır, ajan bağlı olduğu sürece ayakta tutar, iş bitince backend kendiliğinden kapanır.
+`memo mcp` bir stdio köprüsüdür: Memo çalışmıyorsa backend'i başlatır, ajan bağlı olduğu sürece ayakta tutar, iş bitince backend kendiliğinden kapanır. Memo yeniden başlasa da (güncelleme, çökme) köprü ayakta kalır: kendiliğinden yeniden bağlanır ve yalnız okuyan çağrıları tekrarlar. Bir şeyi değiştirmiş olabilecek çağrı asla iki kez gönderilmez; ajana gerçekleşmiş de gerçekleşmemiş de olabileceği söylenir. Memo açılırken köprü ajana cevap vermeye başlar, yani yavaş bir ilk açılış "sunucu çalışmıyor" sayılmaz.
 
 ## Ajanın kullanabildikleri (araç grupları)
 

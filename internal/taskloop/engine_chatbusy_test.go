@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -103,6 +104,7 @@ func TestEngine_ChatBusyGivesUpAfterBudget(t *testing.T) {
 		func(ctx context.Context, itemText, workerOutput string) (bool, string, error) { return true, "", nil },
 		func(v bool) {},
 		nil,
+		WithText(english),
 	)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -114,6 +116,10 @@ func TestEngine_ChatBusyGivesUpAfterBudget(t *testing.T) {
 	defer mu.Unlock()
 	if want := maxChatBusyWaits + 1; calls != want {
 		t.Fatalf("worker calls = %d, want %d (budget of %d waits, then give up)", calls, want, maxChatBusyWaits)
+	}
+	got, _ := store.Get(tl.ID)
+	if note := got.Items[0].Note; !strings.Contains(note, "still busy") || !strings.Contains(note, "Try again") || strings.Contains(note, "meşgul") {
+		t.Errorf("note = %q, want the cause and what to do, in one language", note)
 	}
 }
 

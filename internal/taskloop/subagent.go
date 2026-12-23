@@ -90,7 +90,7 @@ func (o *SubAgentOrchestrator) Spawn(ctx context.Context, itemText string, specs
 		results[i] = SubAgentResult{Role: s.Role, Output: out, Err: err}
 		logx.Printf("TASKLOOP: sub-agent coder done (err=%v)", err)
 		if err != nil {
-			return results, fmt.Errorf("coder sub-agent: %w", err)
+			return results, err
 		}
 		coderHandoff = truncate.Text(out, 4000)
 	}

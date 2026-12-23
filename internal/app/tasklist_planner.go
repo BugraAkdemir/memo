@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -43,17 +44,17 @@ func (a *App) planTask(ctx context.Context, listID, chatID, projectRoot, preambl
 	a.taskloopEngine.AddTokens(listID, promptEst+taskloop.EstTokens(out))
 	a.recordTaskStreamUsage(start, routerProviderName(router), model, categoryTaskPlan, usage, promptEst, out)
 	if derr != nil {
-		return nil, fmt.Errorf("planner: %w", derr)
+		return nil, a.taskFailure(askedProvider(router), derr)
 	}
 	raw := strings.TrimSpace(out)
 	if raw == "" {
-		return nil, fmt.Errorf("planner produced no output")
+		return nil, errors.New(a.emptyAnswerText())
 	}
 
 	plan, err := taskloop.ParsePlannerJSON(raw)
 	if err != nil {
 		logx.Printf("TASKLOOP: planner JSON parse failed for %s: %v", listID, err)
-		return nil, err
+		return nil, a.unusablePlan(err)
 	}
 	// The planner is told to tag steps with the 1-based item ordinal; drop any
 	// step pointing at an item that doesn't exist rather than trusting it.
@@ -71,9 +72,17 @@ func (a *App) planTask(ctx context.Context, listID, chatID, projectRoot, preambl
 	}
 	plan.Steps = kept
 	if err := plan.Normalize(); err != nil {
-		return nil, err
+		return nil, a.unusablePlan(err)
 	}
 	return plan, nil
+}
+
+// unusablePlan is an answer of the planning model that is no plan. What is wrong
+// with it is for the log.
+func (a *App) unusablePlan(err error) error {
+	return &taskloop.ExplainedError{Err: err, Text: a.t(
+		"Planlayan modelin yanıtından bir plan çıkmadı. Yeniden dene ya da plan için başka bir model seç.",
+		"The answer of the planning model was no usable plan. Try again or choose another model for the plan.")}
 }
 
 func plannerSystemPrompt(granularity string) string {

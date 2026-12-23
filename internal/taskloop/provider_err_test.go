@@ -193,6 +193,81 @@ func TestEngine_UnusableProviderEndsTheList(t *testing.T) {
 	}
 }
 
+// Wherever a list waits or gives up, the person reads the sentence that came with
+// the failure. The raw text still decides what the list does, and they do not see it.
+func TestEngine_SaysWhyInWords(t *testing.T) {
+	const said = "The provider does not answer. Try again."
+	for _, tc := range []struct{ name, where, raw, status string }{
+		{"unknown", "worker", "something odd", taskListFailed},
+		{"outage, waiting", "worker", "status 503", taskListWaitingLimit},
+		{"outage, given up", "worker", "status 503", taskListFailed},
+		{"limit", "worker", "status 429", taskListWaitingLimit},
+		{"wrong key", "worker", "status 401", taskListWaitingUser},
+		{"writing sub-agent", string(SubRoleCoder), "something odd", taskListFailed},
+		{"writing sub-agent, a sentence", string(SubRoleCoder), "", taskListFailed},
+		{"reading sub-agent", string(SubRoleReviewer), "something odd", taskListFailed},
+		{"review", "review", "something odd", taskListFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var failed error = &ExplainedError{Err: errors.New(tc.raw + " RAW"), Text: said}
+			if tc.raw == "" {
+				failed = errors.New(said)
+			}
+			var mu sync.Mutex
+			var shown []string
+			store, _ := NewStore(t.TempDir())
+			item := "an item"
+			if tc.where == string(SubRoleCoder) || tc.where == string(SubRoleReviewer) {
+				item += " [parallel]"
+			}
+			tl, _ := store.Create("c1", "T", []string{item})
+			delay := time.Hour
+			if tc.name == "outage, given up" {
+				delay = time.Millisecond
+			}
+			eng := NewEngine(store,
+				func(context.Context, string, string) (string, error) {
+					if tc.where == "worker" {
+						return "", failed
+					}
+					return "ok", nil
+				},
+				func(context.Context, string, string) (bool, string, error) { return false, "", failed },
+				func(bool) {},
+				func(name, data string) {
+					mu.Lock()
+					defer mu.Unlock()
+					shown = append(shown, name+" "+data)
+				},
+				WithText(english),
+				WithRetryScheduler(time.Hour), WithTransientRetryDelays(delay),
+				WithSubAgents(NewSubAgentOrchestrator(workerRegressionRunner(func(context.Context, SubAgentSpec, bool) (string, error) {
+					return "", failed
+				}), 1), func(context.Context, string, string) []SubAgentSpec { return specsFor(SubRole(tc.where)) }),
+			)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			defer eng.Shutdown(ctx)
+			if err := eng.Start(ctx, tl.ID); err != nil {
+				t.Fatal(err)
+			}
+			waitForStatus(t, store, tl.ID, tc.status, 5*time.Second)
+			waitUntilStopped(t, eng, tl.ID)
+
+			got, _ := store.Get(tl.ID)
+			if note := got.Note + got.Items[0].Note; !strings.Contains(note, said) {
+				t.Errorf("list %q, item %q: want the sentence", got.Note, got.Items[0].Note)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			all := strings.Join(append(shown, got.Note, got.Items[0].Note), "\n")
+			if strings.Contains(all, "RAW") || strings.Contains(all, "coder sub-agent") || strings.Count(all, said) < 2 && tc.name != "limit" {
+				t.Errorf("events and notes, want the sentence in both and no raw text:\n%s", all)
+			}
+		})
+	}
+}
+
 func waitUntilStopped(t *testing.T, eng *Engine, listID string) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); eng.IsRunning(listID); time.Sleep(5 * time.Millisecond) {

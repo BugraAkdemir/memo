@@ -581,10 +581,12 @@ func TestEngine_PlanExec_PlannerFailsAfterAllRetries(t *testing.T) {
 		func(bool) {}, func(string, string) {},
 		WithPlanner(func(ctx context.Context, listID, chatID, root, preamble string, items []string, gran string) (*Plan, error) {
 			atomic.AddInt32(&calls, 1)
-			return nil, errors.New("planner: dead")
+			return nil, &ExplainedError{Err: errors.New("planner: dead"), Text: "The provider does not answer."}
 		}),
 		WithAutoApprovePlan(true),
-		WithStepRunner(func(ctx context.Context, listID string, step PlanStep, stateDoc string) (string, error) { return "ok", nil }),
+		WithStepRunner(func(ctx context.Context, listID string, step PlanStep, stateDoc string) (string, error) {
+			return "ok", nil
+		}),
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -592,6 +594,9 @@ func TestEngine_PlanExec_PlannerFailsAfterAllRetries(t *testing.T) {
 	waitForStatus(t, store, tl.ID, taskListFailed, 25*time.Second)
 	if atomic.LoadInt32(&calls) != int32(plannerMaxAttempts) {
 		t.Fatalf("planner calls = %d, want %d", calls, plannerMaxAttempts)
+	}
+	if got, _ := store.Get(tl.ID); !strings.Contains(got.Note, "The provider does not answer.") || strings.Contains(got.Note, "dead") {
+		t.Errorf("note = %q, want the sentence for the person", got.Note)
 	}
 }
 

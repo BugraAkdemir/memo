@@ -60,7 +60,11 @@ func containsAny(s string, subs ...string) bool {
 // FriendlyError rewrites a raw error text for the user. Text it does not
 // recognise — including text that is already a sentence written for the user —
 // comes back unchanged. The "⚠️ " prefix, when present, is kept.
-func (a *App) FriendlyError(raw string) string {
+func (a *App) FriendlyError(raw string) string { return a.friendlyErrorOf("", raw) }
+
+// friendlyErrorOf is FriendlyError for a failure of the provider named from: a task
+// list can work with another one than the chats. "" is the one in use.
+func (a *App) friendlyErrorOf(from, raw string) string {
 	text := strings.TrimSpace(raw)
 	if text == "" {
 		return raw
@@ -75,7 +79,7 @@ func (a *App) FriendlyError(raw string) string {
 		prefix = "⚠️ "
 		text = strings.TrimSpace(rest)
 	}
-	msg, known := a.classifyProviderError(text)
+	msg, known := a.classifyProviderError(from, text)
 	if !known {
 		return raw
 	}
@@ -120,7 +124,7 @@ func (a *App) ProviderProblem(raw string) (code, msg string) {
 			"Bağlantı kurulamadı. İnternetini ve varsa girdiğin adresi kontrol et.",
 			"No connection. Check your internet and, if you entered one, the address.")
 	}
-	if known, ok := a.classifyProviderError(text); ok {
+	if known, ok := a.classifyProviderError("", text); ok {
 		return "other", known
 	}
 	if text == "" {
@@ -129,10 +133,10 @@ func (a *App) ProviderProblem(raw string) (code, msg string) {
 	return "other", a.t("Sağlayıcı şunu söyledi: ", "The provider said: ") + truncate.Text(text, 300)
 }
 
-// classifyProviderError maps a raw failure text to a user-facing sentence.
-// known is false when nothing about the text says it is a provider/transport
-// failure this function understands.
-func (a *App) classifyProviderError(text string) (msg string, known bool) {
+// classifyProviderError maps a raw failure text of a provider ("" = the one in use)
+// to a user-facing sentence. known is false when nothing about the text says it is
+// a provider/transport failure this function understands.
+func (a *App) classifyProviderError(from, text string) (msg string, known bool) {
 	if to, ok := localonly.Blocked(text); ok {
 		return a.onlyThisComputerText(to), true
 	}
@@ -142,7 +146,10 @@ func (a *App) classifyProviderError(text string) (msg string, known bool) {
 	if status != 0 {
 		tag = " (HTTP " + strconv.Itoa(status) + ")"
 	}
-	subs := a.GetActiveProvider() == subsProviderName
+	if from == "" {
+		from = a.GetActiveProvider()
+	}
+	subs := from == subsProviderName
 
 	switch {
 	// The vendor's safety / content filter refused the request.

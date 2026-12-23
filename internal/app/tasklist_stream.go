@@ -99,7 +99,14 @@ func drainStreamIdleUsage(streamCh <-chan provider.StreamChunk, cancel context.C
 				for range streamCh {
 				}
 			}()
-			return sb.String(), usage, fmt.Errorf("taskloop: LLM stream idle for %s with no new token", idle)
+			return sb.String(), usage, &silentStreamError{idle}
 		}
 	}
+}
+
+// silentStreamError ends a stream that brought nothing for idle.
+type silentStreamError struct{ idle time.Duration }
+
+func (e *silentStreamError) Error() string {
+	return fmt.Sprintf("taskloop: LLM stream idle for %s with no new token", e.idle)
 }

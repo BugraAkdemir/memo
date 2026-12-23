@@ -34,16 +34,20 @@ func TestWorkerIdleTimeout_FlooredAtTenMinutes(t *testing.T) {
 // provider fault, the engine would park the whole list on a 5-then-10-minute
 // retry timer instead.
 func TestWorkerIdleError_NotClassifiedAsProviderFault(t *testing.T) {
-	// The exact text buildTaskLoopRunWorker produces on an idle stream.
-	err := errIdleWorkerTurn(10 * time.Minute)
+	a := &App{cfg: &config.AppConfig{}}
+	for lang, want := range map[string]string{"tr": "takıldı", "en": "considered stuck"} {
+		a.cfg.Identity.UILanguage = lang
+		// The exact text buildTaskLoopRunWorker produces on an idle stream.
+		err := a.errIdleWorkerTurn(10 * time.Minute)
 
-	if taskloop.IsTransientErr(err) {
-		t.Fatalf("idle-turn error reads as transient: %v", err)
-	}
-	if taskloop.IsRateLimitErr(err) || taskloop.IsAuthErr(err) || taskloop.IsChatBusyErr(err) {
-		t.Fatalf("idle-turn error mis-classified: %v", err)
-	}
-	if !strings.Contains(err.Error(), "takıldı") {
-		t.Fatalf("idle-turn error should say what happened, got: %v", err)
+		if taskloop.IsTransientErr(err) {
+			t.Fatalf("idle-turn error reads as transient: %v", err)
+		}
+		if taskloop.IsRateLimitErr(err) || taskloop.IsAuthErr(err) || taskloop.IsChatBusyErr(err) {
+			t.Fatalf("idle-turn error mis-classified: %v", err)
+		}
+		if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "10 ") {
+			t.Fatalf("idle-turn error should say what happened, got: %v", err)
+		}
 	}
 }

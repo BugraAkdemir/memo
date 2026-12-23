@@ -74,3 +74,18 @@ func TestGenerateTaskReport_NamedProviderCannotBeUsed(t *testing.T) {
 		t.Error("a list that names nobody gets no report from the provider in use any more")
 	}
 }
+
+// The live line about another provider is in the language of the person.
+func TestDispatchTaskEvent_ProviderChangedInTheirLanguage(t *testing.T) {
+	a, _ := newSelfDrivingTaskApp(t)
+	var line string
+	a.taskNotifyBus = taskloop.NewNotifyBus()
+	a.taskloopEngine = taskloop.NewEngine(a.taskloopStore, nil, nil, func(bool) {}, func(_, data string) { line = data })
+	for lang, want := range map[string]string{"en": "Provider changed → home", "tr": "Sağlayıcı değişti → home"} {
+		a.cfg.Identity.UILanguage = lang
+		a.dispatchTaskEvent("taskloop:provider_switched", "L1:home")
+		if !strings.HasSuffix(line, want) {
+			t.Errorf("%s: %q, want %q", lang, line, want)
+		}
+	}
+}

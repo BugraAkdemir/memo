@@ -158,7 +158,7 @@ func TestLog_HoldsNoAnswerThatCouldNotBeRead(t *testing.T) {
 	_, planErr := taskloop.ParsePlannerJSON(answeredInTest)
 	_, configErr := a.askPlanConfigLLM(ctx, &taskRunConfig{}, nil, []string{"a task"})
 	_, routineErr := routine.NewExtractor(answer).Extract(ctx, askedInTest, time.Now())
-	_, _, reviewErr := taskloop.ExtractAndParseReview("{" + answeredInTest + "}")
+	_, _, reviewErr := a.reviewVerdict("{" + answeredInTest + "}")
 	for name, err := range map[string]error{
 		"plan": planErr, "plan config": configErr, "routine": routineErr, "review": taskloop.ReviewErrorReason(reviewErr),
 	} {

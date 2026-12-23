@@ -46,6 +46,14 @@ func taskRunConfigFromCtx(ctx context.Context) *taskRunConfig {
 	return c
 }
 
+// taskProvider names the provider a list's turn works with, "" for any other turn.
+func taskProvider(ctx context.Context) string {
+	if trc := taskRunConfigFromCtx(ctx); trc != nil {
+		return trc.providerName
+	}
+	return ""
+}
+
 // staysWithItsProvider reports whether a turn belongs to a list whose provider is
 // named: then nothing of it goes to another one on the side either, not for a
 // title, a reminder or a check of the answer.

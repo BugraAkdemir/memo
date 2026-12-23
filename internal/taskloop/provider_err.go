@@ -148,6 +148,26 @@ func providerUnusable(err error) (string, bool) {
 	return "", false
 }
 
+// ExplainedError is a failure with the sentence a person reads for it, in their
+// language. Its own text stays what was reported: the loop tells a limit from a
+// wrong key or an outage by it, and the log gets it.
+type ExplainedError struct {
+	Err  error
+	Text string
+}
+
+func (e *ExplainedError) Error() string { return e.Err.Error() }
+func (e *ExplainedError) Unwrap() error { return e.Err }
+
+// explained is what a person reads of err.
+func explained(err error) string {
+	var e *ExplainedError
+	if errors.As(err, &e) {
+		return e.Text
+	}
+	return err.Error()
+}
+
 // ErrChatBusy marks a worker turn that never reached the model at all: the
 // list's own agent chat was already streaming something else, so the host's
 // per-chat lock rejected the turn. It is not a provider fault — no self-heal,

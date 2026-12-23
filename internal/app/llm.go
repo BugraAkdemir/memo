@@ -394,7 +394,8 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 			agentRouter = trc.exec.ActiveRouter()
 			modelName, effortLevel = trc.model, trc.effortLevel
 			if agentRouter == nil || !agentRouter.HasActiveProvider() {
-				msg := a.t("Görev için yapılandırılmış bir sağlayıcı yok.", "No provider configured for this task.")
+				msg := a.t("Bu görev için ayarlı bir sağlayıcı yok. Ayarlar › API Sağlayıcıları'ndan bir tane ekle ya da seç veya yerel bir model başlat.",
+					"No provider is set up for this task. Add or choose one under Settings › API Providers, or start a local model.")
 				a.recordStreamError(ctx, userMsg, "⚠️ "+msg, sessionID)
 				trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + msg, Done: true})
 				return
@@ -1913,7 +1914,7 @@ func (a *App) recordStreamError(ctx context.Context, userMsg, errReply, sessionI
 	// A provider failure is saved in words the user can act on (see
 	// FriendlyError); a reply that starts with partial answer text is not one.
 	if strings.HasPrefix(errReply, "⚠️") {
-		errReply = a.FriendlyError(errReply)
+		errReply = a.friendlyErrorOf(taskProvider(ctx), errReply)
 	}
 	sm := a.getSessionManager()
 	if sm == nil {
@@ -1946,7 +1947,7 @@ func (a *App) recordFailedTurn(ctx context.Context, userMsg, partial, errMsg, se
 		a.endIncognitoTurn(ctx, partial)
 		return
 	}
-	errMsg = a.FriendlyError(errMsg)
+	errMsg = a.friendlyErrorOf(taskProvider(ctx), errMsg)
 	if strings.TrimSpace(partial) != "" {
 		errMsg = partial + "\n\n" + errMsg
 	}

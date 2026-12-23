@@ -2,10 +2,20 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"memo/internal/agent"
 	"memo/internal/api"
+	"memo/internal/orchestra"
+	"memo/internal/provider"
+	"memo/internal/taskloop"
 )
 
 func TestTaskRunConfigFromCtx_NilWhenAbsent(t *testing.T) {
@@ -126,6 +136,138 @@ func TestWithListProvider(t *testing.T) {
 		tl, _ := listFromTaskMd(t, a, sm, "# mod: worker\n# sağlayıcı: "+name+"\n\n- [ ] a\n")
 		if _, err := a.withListProvider(context.Background(), tl); err == nil {
 			t.Errorf("%s: a message goes to the provider in use", name)
+		}
+	}
+}
+
+// What went wrong with a call for a list is told in the person's language and is
+// about the provider that was asked, not the one the chats use. What was reported
+// stays in the error: by it the loop tells a wrong key from an outage.
+func TestTaskFailures_InThePersonsLanguage(t *testing.T) {
+	type call func(a *App, ctx context.Context, listID string) error
+	var review call = func(a *App, ctx context.Context, _ string) error {
+		_, _, err := a.buildTaskLoopReviewChief()(ctx, "an item", "done")
+		return err
+	}
+	var orchestraReview call = func(a *App, ctx context.Context, listID string) error {
+		a.orchestraConductor = orchestra.NewConductor(orchestra.OrchestraConfig{Enabled: true, ChiefType: "home", ChiefModel: "qwen/qwen3"},
+			a.orchestraProvider, a.enabledProviderConfigs)
+		return review(a, context.Background(), listID)
+	}
+	var plan call = func(a *App, ctx context.Context, listID string) error {
+		_, err := a.planTask(ctx, listID, "", t.TempDir(), "", []string{"an item"}, "")
+		return err
+	}
+	var step call = func(a *App, ctx context.Context, listID string) error {
+		_, err := a.runPlanStep(ctx, listID, taskloop.PlanStep{ID: "S1", Text: "write"}, "")
+		return err
+	}
+	var subAgent call = func(a *App, ctx context.Context, _ string) error {
+		_, err := (&appSubAgentRunner{a: a}).Run(ctx, taskloop.SubAgentSpec{Role: taskloop.SubRoleCoder, Model: "qwen/qwen3", Task: "write"}, true)
+		return err
+	}
+	for _, tc := range []struct {
+		name   string
+		status int // how the provider refuses, 0: it gives the answer
+		answer string
+		call   call
+		en, tr string
+	}{
+		{"review, refused", 401, "", review, "Settings › API Providers", "Ayarlar › API Sağlayıcıları"},
+		{"review, no verdict", 0, "RAW_DETAIL looks fine", review, "gave no clear verdict. Try again", "anlaşılır bir karar vermedi. Yeniden dene"},
+		{"Orchestra review, refused", 401, "", orchestraReview, "Settings › API Providers", "Ayarlar › API Sağlayıcıları"},
+		{"Orchestra review, no verdict", 0, "RAW_DETAIL", orchestraReview, "gave no clear verdict. Try again", "anlaşılır bir karar vermedi. Yeniden dene"},
+		{"plan, refused", 401, "", plan, "Settings › API Providers", "Ayarlar › API Sağlayıcıları"},
+		{"plan, unreadable", 0, "RAW_DETAIL first", plan, "was no usable plan. Try again", "bir plan çıkmadı. Yeniden dene"},
+		{"plan, for no item", 0, `{"steps":[{"id":"S1","item_id":"7","text":"RAW_DETAIL"}]}`, plan, "was no usable plan. Try again", "bir plan çıkmadı. Yeniden dene"},
+		{"step, refused", 401, "", step, "Settings › API Providers", "Ayarlar › API Sağlayıcıları"},
+		{"sub-agent, refused", 401, "", subAgent, "Settings › API Providers", "Ayarlar › API Sağlayıcıları"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reqs := &capturedRequests{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				reqs.add(string(body))
+				if tc.status != 0 {
+					http.Error(w, "RAW_DETAIL", tc.status)
+				} else if resp := respText("m", tc.answer, 1, 1); strings.Contains(string(body), `"stream":true`) {
+					writeFakeSSE(w, resp)
+				} else {
+					json.NewEncoder(w).Encode(resp)
+				}
+			}))
+			defer srv.Close()
+			a, sm := taskProvidersApp(t)
+			home, _ := a.providerConfigByName("home")
+			home.BaseURL = srv.URL
+			if err := a.providerCfgMgr.Set(home); err != nil {
+				t.Fatal(err)
+			}
+			a.providerRouter = provider.NewRouter(a.providerCfgMgr.GetEnabled())
+			a.taskRunCfgs = map[string]*taskRunConfig{}
+			tl, _ := listFromTaskMd(t, a, sm, "# sağlayıcı: home\n\n- [ ] an item\n")
+			ctx := a.taskRunConfigFor(context.Background(), tl.ID)
+			a.activeProviderName = subsProviderName // the chats: its hint would be another one
+			for lang, want := range map[string]string{"en": tc.en, "tr": tc.tr} {
+				a.cfg.Identity.UILanguage = lang
+				err := tc.call(a, ctx, tl.ID)
+				if err == nil {
+					t.Fatal("no error")
+				}
+				text := err.Error()
+				var said *taskloop.ExplainedError
+				if errors.As(err, &said) {
+					text = said.Text
+				}
+				if !strings.Contains(text, want) || strings.Contains(text, "RAW_DETAIL") || strings.Contains(text, "⚠️") {
+					t.Errorf("%s: %q, want %q", lang, text, want)
+				}
+				if tc.status != 0 && said != nil && !taskloop.IsAuthErr(err) {
+					t.Errorf("the loop cannot tell a wrong key any more: %v", err)
+				}
+			}
+			// What is missing in the work is the reason after the last round.
+			if strings.Contains(tc.name, "review") && !(reqs.containsAny("İngilizce yaz") && reqs.containsAny("Türkçe yaz")) {
+				t.Error("the reviewer is not told the person's language")
+			}
+		})
+	}
+
+	a, sm := taskProvidersApp(t)
+	a.activeProviderName = ""
+	var said *taskloop.ExplainedError
+	if _, _, err := a.reviewChiefViaLocal(context.Background(), "an item", "done", nil); !errors.As(err, &said) || said.Text != "Local model not loaded. Start a model or select an API provider." {
+		t.Errorf("no local model: %v", err)
+	}
+	silent := make(chan provider.StreamChunk)
+	_, _, err := drainStreamIdleUsage(silent, func() { close(silent) }, time.Millisecond)
+	if got := a.taskFailure("home", err).Text; !strings.Contains(got, "for 1 min") || !strings.Contains(got, "Try again") {
+		t.Errorf("silence: %q", got)
+	}
+	if got := a.taskFailure(subsProviderName, errors.New("status 401")).Text; !strings.Contains(got, "Settings › Subscriptions") {
+		t.Errorf("a list on the subscriptions: %q", got)
+	}
+
+	nobody := withTaskRunConfig(context.Background(), &taskRunConfig{exec: agent.NewTaskExecutor(a.agentExecutor, provider.NewRouter(nil))})
+	for chunk := range a.callAgentStream(nobody, nil, "x", "") {
+		if !strings.Contains(chunk.Error, "Settings › API Providers") {
+			t.Errorf("no provider: %q", chunk.Error)
+		}
+	}
+
+	// The chat of the list gives the same advice.
+	a.activeProviderName = subsProviderName
+	chatID := sm.NewChat()
+	ctx := withTaskRunConfig(context.Background(), &taskRunConfig{providerName: "home"})
+	a.recordStreamError(ctx, "x", "⚠️ status 401", chatID)
+	a.recordFailedTurn(ctx, "x", "half an answer", "⚠️ status 401", chatID)
+	msgs := sm.GetActiveMessagesForSession(chatID)
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %v", msgs)
+	}
+	for _, m := range msgs {
+		if !strings.Contains(m.Content, "Settings › API Providers") {
+			t.Errorf("chat: %q", m.Content)
 		}
 	}
 }

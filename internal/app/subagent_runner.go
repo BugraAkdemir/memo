@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -93,12 +94,12 @@ func (r *appSubAgentRunner) Run(ctx context.Context, spec taskloop.SubAgentSpec,
 		}
 		sb.WriteString(chunk.Content)
 		if chunk.Error != "" {
-			return sb.String(), fmt.Errorf("sub-agent %s: %s", spec.Role, chunk.Error)
+			return sb.String(), r.a.taskFailure(askedProvider(router), errors.New(chunk.Error))
 		}
 	}
 	out := strings.TrimSpace(sb.String())
 	if out == "" {
-		return "", fmt.Errorf("sub-agent %s produced no output", spec.Role)
+		return "", &taskloop.ExplainedError{Err: fmt.Errorf("sub-agent %s produced no output", spec.Role), Text: r.a.emptyAnswerText()}
 	}
 	return out, nil
 }

@@ -113,7 +113,7 @@ func (a *App) dispatchTaskEvent(name, data string) {
 	case "taskloop:provider_switched":
 		event, detail = "provider_switched", extra
 		if a.taskloopEngine != nil {
-			a.taskloopEngine.EmitActivity(listID, "model", "Sağlayıcı değişti → "+extra)
+			a.taskloopEngine.EmitActivity(listID, "model", a.t("Sağlayıcı değişti → ", "Provider changed → ")+extra)
 		}
 	case "taskloop:config_changed":
 		event, detail = "config_changed", strings.TrimSpace(extra)

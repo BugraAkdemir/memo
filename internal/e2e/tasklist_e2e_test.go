@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"memo/internal/config"
+	"memo/internal/provider"
 )
 
 // isReviewCall detects a taskloop chief-review call by its distinctive
@@ -87,5 +90,105 @@ func TestTaskList_ChiefReviewRejectionKeepsItemRunning(t *testing.T) {
 	}
 	if reviewCalls < 2 {
 		t.Errorf("expected at least 2 chief-review calls (one rejection, one approval), got %d", reviewCalls)
+	}
+}
+
+// A list that waits or gives up says why in the language of the person, and what
+// they can do. An English interface used to show "işçi hatası: ⚠️ [custom] status
+// 401 …" and "JSON ayrıştırılamadı: invalid character 'E' …".
+func TestTaskList_SaysWhyInThePersonsLanguage(t *testing.T) {
+	refuse := func(status int) FakeChatResponse {
+		return FakeChatResponse{Status: status, RawBody: `{"error":{"message":"RAW_DETAIL"}}`}
+	}
+	plan := `{"steps":[{"id":"S1","item_id":"1","text":"write it","acceptance_checks":[{"kind":"command","spec":"test -f missing.txt"}]}]}`
+	for _, tc := range []struct {
+		name, status string
+		planned      bool
+		setup        func(h *Harness)
+		answer       func(req FakeChatRequest) FakeChatResponse
+		en, tr       string
+	}{
+		{name: "provider switched off", status: "failed",
+			setup: func(h *Harness) {
+				if err := h.App.UpdateProvider(provider.ProviderConfig{Type: provider.ProviderCustom, Name: "e2e-fake", BaseURL: h.Fake.Srv.URL, Model: "fake-model"}); err != nil {
+					t.Error(err)
+				}
+			},
+			en: "Add an API provider under Settings > Providers or start a local model.", tr: "bir API sağlayıcısı ekleyin veya yerel bir model başlatın."},
+		{name: "no model at all", status: "failed",
+			setup: func(h *Harness) { h.App.SetActiveProvider("") },
+			en:    "Download one on the Models screen or add an API provider in Settings.", tr: "bir model indir ya da Ayarlar'dan bir API sağlayıcısı ekle."},
+		{name: "wrong key", status: "waiting-user",
+			answer: func(FakeChatRequest) FakeChatResponse { return refuse(401) },
+			en:     "Check it under Settings › API Providers.", tr: "anahtarı kontrol et."},
+		{name: "outage", status: "waiting-limit",
+			answer: func(FakeChatRequest) FakeChatResponse { return refuse(503) },
+			en:     "Try again in a moment or pick another model.", tr: "Biraz sonra tekrar dene ya da başka bir model seç."},
+		{name: "no verdict", status: "failed",
+			answer: func(FakeChatRequest) FakeChatResponse {
+				return FakeChatResponse{Text: "RAW_DETAIL everything looks fine"}
+			},
+			en: "gave no clear verdict. Try again or choose another model.", tr: "anlaşılır bir karar vermedi. Yeniden dene ya da başka bir model seç."},
+		{name: "review fails", status: "failed",
+			answer: func(req FakeChatRequest) FakeChatResponse {
+				if isReviewCall(req) {
+					return refuse(500)
+				}
+				return FakeChatResponse{Text: "done"}
+			},
+			en: "Try again in a moment or pick another model.", tr: "Biraz sonra tekrar dene ya da başka bir model seç."},
+		{name: "check", status: "failed", planned: true,
+			answer: func(req FakeChatRequest) FakeChatResponse {
+				if strings.Contains(string(req.Raw), "bir görev listesinin") {
+					return FakeChatResponse{Text: plan}
+				}
+				return FakeChatResponse{Text: "done"}
+			},
+			en: `the command "test -f missing.txt" failed`, tr: `"test -f missing.txt" komutu hata verdi`},
+	} {
+		for lang, want := range map[string]string{"en": tc.en, "tr": tc.tr} {
+			t.Run(tc.name+" "+lang, func(t *testing.T) {
+				h := newHarness(t, func(cfg *config.AppConfig) {
+					cfg.Identity.UILanguage = lang
+					cfg.TaskLoop.MaxExecutorAttempts = 1
+				})
+				if tc.answer != nil {
+					h.Fake.Script = func(_ int, req FakeChatRequest) FakeChatResponse { return tc.answer(req) }
+				}
+				header := "# mod: worker\n"
+				if tc.planned {
+					header = "# onay: otomatik\n"
+				}
+				tl := createListFromTaskMd(t, h, header+"\n- [ ] an item\n")
+				if tc.setup != nil {
+					tc.setup(h)
+				}
+				h.StartTaskList(tl.ID)
+				final := h.WaitForTaskStatus(tl.ID, 20*time.Second, "waiting-user", "waiting-limit", "done", "failed")
+				note := final.Note + final.Items[0].Note
+				if final.Status != tc.status || !strings.Contains(note, want) {
+					t.Errorf("Tasks page: %s, %q", final.Status, note)
+				}
+				var said string // what the chat says about the list
+				for deadline := time.Now().Add(5 * time.Second); said == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+					for _, m := range h.storedMessages(tl.ChatID) {
+						if strings.HasPrefix(m.Content, "⏳") || strings.HasPrefix(m.Content, "⛔") || strings.HasPrefix(m.Content, "❌") {
+							said += m.Content + "\n"
+						}
+					}
+				}
+				if !strings.Contains(said, want) {
+					t.Errorf("chat: %q", said)
+				}
+				for _, raw := range []string{"RAW_DETAIL", "[custom]", "JSON", "invalid character", "işçi hatası", "CEO"} {
+					if strings.Contains(note+said, raw) {
+						t.Errorf("%q is shown:\n%s\n%s", raw, note, said)
+					}
+				}
+				if lang == "en" && strings.ContainsAny(note+said, "ğışĞİŞ") {
+					t.Errorf("Turkish in an English interface:\n%s\n%s", note, said)
+				}
+			})
+		}
 	}
 }

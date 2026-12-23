@@ -778,7 +778,7 @@ func (e *Engine) runPlanExec(ctx context.Context, listID string, tl *TaskList) {
 			}
 		}
 		if perr != nil {
-			e.failPlan(listID, fmt.Sprintf(e.txt("Plan %d denemede hazırlanamadı: %v", "The plan could not be made in %d attempts: %v"), plannerMaxAttempts, perr))
+			e.failPlan(listID, fmt.Sprintf(e.txt("Plan %d denemede hazırlanamadı: %s", "The plan could not be made in %d attempts: %s"), plannerMaxAttempts, explained(perr)))
 			return
 		}
 		plan.ListID = listID
@@ -1561,7 +1561,9 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 			// same item.
 			if IsChatBusyErr(err) {
 				if busyWaits >= maxChatBusyWaits {
-					item.Note = fmt.Sprintf(e.txt("görev sohbeti %d denemede de meşgul kaldı: %v", "the chat of this task was still busy after %d waits: %v"), maxChatBusyWaits, err)
+					item.Note = fmt.Sprintf(e.txt(
+						"görev sohbeti %d denemede de meşguldü. Oradaki cevap bitince yeniden dene.",
+						"the chat of this task was still busy after %d waits. Try again when the answer there is finished."), maxChatBusyWaits)
 					return false, false, false
 				}
 				busyWaits++
@@ -1595,8 +1597,8 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				if e.suspendForTransient(listID, item, err) {
 					return false, false, true
 				}
-				item.Note = fmt.Sprintf(e.txt("geçici sağlayıcı hatası, %d beklemeli denemeden sonra bırakıldı: %v", "the provider kept failing, given up after %d retries: %v"),
-					len(e.transientRetryDelays), err)
+				item.Note = fmt.Sprintf(e.txt("geçici sağlayıcı hatası, %d beklemeli denemeden sonra bırakıldı: %s", "the provider kept failing, given up after %d retries: %s"),
+					len(e.transientRetryDelays), explained(err))
 				e.clearTransientFor(listID)
 				return false, false, false
 			}
@@ -1609,7 +1611,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				e.parkWaitingUser(listID, item, err)
 				return false, false, true
 			}
-			item.Note = fmt.Sprintf(e.txt("İşçi hatası (tur %d): %v", "The agent failed (round %d): %v"), round, err)
+			item.Note = fmt.Sprintf(e.txt("İşçi hatası (tur %d): %s", "The agent failed (round %d): %s"), round, explained(err))
 			return false, false, false
 		}
 
@@ -1635,7 +1637,7 @@ func (e *Engine) processItem(ctx context.Context, listID string, item *TaskItem,
 				}
 				continue
 			}
-			item.Note = fmt.Sprintf(e.txt("Sonuç denetlenemedi (tur %d): %v", "The result could not be reviewed (round %d): %v"), round, err)
+			item.Note = fmt.Sprintf(e.txt("Sonuç denetlenemedi (tur %d): %s", "The result could not be reviewed (round %d): %s"), round, explained(err))
 			return false, false, false
 		}
 
@@ -1688,12 +1690,13 @@ func (e *Engine) parkWaitingUser(listID string, item *TaskItem, cause error) {
 	if err := e.store.ResetItemPending(listID, item.ID); err != nil {
 		logx.Printf("TASKLOOP: park reset item %s/%s: %v", listID, item.ID, err)
 	}
-	e.setNote(listID, truncateLine(cause.Error(), 300))
+	why := explained(cause)
+	e.setNote(listID, truncateLine(why, 300))
 	if err := e.store.SetStatus(listID, taskListWaitingUser); err != nil {
 		logx.Printf("TASKLOOP: park set status %s: %v", listID, err)
 	}
 	if e.onEvent != nil {
-		e.onEvent("taskloop:waiting_user", fmt.Sprintf("%s:%v", listID, cause))
+		e.onEvent("taskloop:waiting_user", listID+":"+why)
 	}
 }
 
@@ -1724,7 +1727,7 @@ func (e *Engine) suspendForTransient(listID string, item *TaskItem, workerErr er
 	if err := e.store.ResetItemPending(listID, item.ID); err != nil {
 		logx.Printf("TASKLOOP: transient park reset item %s/%s: %v", listID, item.ID, err)
 	}
-	e.setNote(listID, truncateLine(workerErr.Error(), 300))
+	e.setNote(listID, truncateLine(explained(workerErr), 300))
 	if err := e.store.SetStatus(listID, taskListWaitingLimit); err != nil {
 		logx.Printf("TASKLOOP: transient park set status %s: %v", listID, err)
 	}
@@ -1732,7 +1735,7 @@ func (e *Engine) suspendForTransient(listID string, item *TaskItem, workerErr er
 		// data: "listID:attempt/total:delay:errSummary"
 		e.onEvent("taskloop:waiting_retry", fmt.Sprintf("%s:%d/%d:%s:%s",
 			listID, n+1, len(e.transientRetryDelays), delay.String(),
-			truncateLine(workerErr.Error(), 160)))
+			truncateLine(explained(workerErr), 160)))
 	}
 	e.retry.ArmWithDelay(listID, delay)
 	return true
@@ -1757,7 +1760,7 @@ func (e *Engine) suspendForRateLimit(listID string, item *TaskItem, workerErr er
 	if err := e.store.ResetItemPending(listID, item.ID); err != nil {
 		return err
 	}
-	e.setNote(listID, truncateLine(workerErr.Error(), 300))
+	e.setNote(listID, truncateLine(explained(workerErr), 300))
 	if err := e.store.SetStatus(listID, taskListWaitingLimit); err != nil {
 		return err
 	}
@@ -1804,9 +1807,13 @@ func ExtractAndParseReview(raw string) (approved bool, feedback string, err erro
 }
 
 // ReviewErrorReason is what the log gets of a failed review: an answer that was
-// no JSON is quoted in the error, for the worker and the item's note, and what a
-// model wrote does not belong into the log.
+// no JSON is quoted in the error, for the worker who tries again, and what a model
+// wrote does not belong into the log.
 func ReviewErrorReason(err error) error {
+	var e *ExplainedError
+	if errors.As(err, &e) {
+		err = e.Err
+	}
 	if reason := errors.Unwrap(err); reason != nil {
 		return reason
 	}

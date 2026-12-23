@@ -302,8 +302,32 @@ func (a *App) runningTaskList() []taskloop.RunningTaskInfo { return a.ListRunnin
 // as a transient provider fault and park the whole list on a 5-then-10-minute
 // retry timer. A wedged turn should cost its own item and let the list move on
 // to the next one.
-func errIdleWorkerTurn(idle time.Duration) error {
-	return fmt.Errorf("işçi hatası: tur %s boyunca hiç çıktı üretmedi, takıldı sayıldı", idle)
+func (a *App) errIdleWorkerTurn(idle time.Duration) error {
+	return errors.New(a.silenceText(idle))
+}
+
+func (a *App) silenceText(idle time.Duration) string {
+	return fmt.Sprintf(a.t(
+		"%d dakika boyunca hiç yanıt gelmedi, takıldı sayıldı. Yeniden dene ya da başka bir model seç.",
+		"nothing came back for %d min, so this was considered stuck. Try again or choose another model."), max(int(idle.Minutes()), 1))
+}
+
+// taskFailure is a failed call in the work of a list. The engine sorts it by its raw
+// text; the person reads the sentence, which is about the provider that was asked
+// (from) and not about the one the chats use.
+func (a *App) taskFailure(from string, err error) *taskloop.ExplainedError {
+	var silent *silentStreamError
+	if errors.As(err, &silent) {
+		return &taskloop.ExplainedError{Err: err, Text: a.silenceText(silent.idle)}
+	}
+	text := a.friendlyErrorOf(from, err.Error())
+	return &taskloop.ExplainedError{Err: err, Text: strings.TrimSpace(strings.TrimPrefix(text, "⚠️"))}
+}
+
+// emptyAnswerText is the reason when a model wrote nothing at all.
+func (a *App) emptyAnswerText() string {
+	return a.t("Model boş yanıt verdi. Yeniden dene ya da başka bir model seç.",
+		"The model gave an empty answer. Try again or choose another model.")
 }
 
 // emitChatBusyProbe drops a "waiting" activity line when a worker turn is
@@ -355,12 +379,12 @@ func (a *App) buildTaskLoopRunWorker() taskloop.RunWorker {
 		// Feed this list's live token estimate (worker mode has no per-step
 		// hook like planexec does) so the in-chat block shows a number that
 		// keeps climbing while the turn streams — a "not frozen" signal.
-		tokListID := ""
+		tokListID, from := "", ""
 		if trc := taskRunConfigFromCtx(ctx); trc != nil {
 			if trc.err != nil {
 				return "", trc.err
 			}
-			tokListID = trc.listID
+			tokListID, from = trc.listID, trc.providerName
 		}
 		if tokListID != "" {
 			a.taskloopEngine.AddTokens(tokListID, taskloop.EstTokens(prompt))
@@ -408,7 +432,7 @@ func (a *App) buildTaskLoopRunWorker() taskloop.RunWorker {
 					for range ch { //nolint:revive // discard
 					}
 				}()
-				return sb.String(), errIdleWorkerTurn(idle)
+				return sb.String(), a.errIdleWorkerTurn(idle)
 			}
 
 			if !timer.Stop() {
@@ -425,7 +449,7 @@ func (a *App) buildTaskLoopRunWorker() taskloop.RunWorker {
 				if chunk.Error == a.busyNotice() {
 					return sb.String(), fmt.Errorf("%w: %s", taskloop.ErrChatBusy, chunk.Error)
 				}
-				return sb.String(), fmt.Errorf("işçi hatası: %s", chunk.Error)
+				return sb.String(), a.taskFailure(from, errors.New(chunk.Error))
 			}
 			if tokListID != "" && chunk.Content != "" {
 				a.taskloopEngine.AddTokens(tokListID, taskloop.EstTokens(chunk.Content))
@@ -442,7 +466,7 @@ func (a *App) buildTaskLoopRunWorker() taskloop.RunWorker {
 		}
 		result := sb.String()
 		if result == "" {
-			return "", fmt.Errorf("işçi boş çıktı döndü")
+			return "", errors.New(a.emptyAnswerText())
 		}
 		return result, nil
 	}
@@ -486,7 +510,7 @@ func (a *App) reviewChiefViaOrchestra(ctx context.Context, itemText, workerOutpu
 	req := provider.ChatRequest{
 		Model: used.Model,
 		Messages: []provider.Message{
-			provider.TextMessage("system", taskloop.ChiefReviewSystemPrompt()),
+			provider.TextMessage("system", taskloop.ChiefReviewSystemPrompt()+a.feedbackLanguage()),
 			provider.TextMessage("user", taskloop.ChiefReviewPrompt(itemText, workerOutput)),
 		},
 		Temperature: 0.2,
@@ -499,24 +523,41 @@ func (a *App) reviewChiefViaOrchestra(ctx context.Context, itemText, workerOutpu
 
 	resp, err := prov.ChatCompletion(reviewCtx, req)
 	if err != nil {
-		return false, "", fmt.Errorf("chief inceleme hatası: %w", err)
+		return false, "", a.taskFailure(used.Name, err)
 	}
 
-	return taskloop.ExtractAndParseReview(resp.Content)
+	return a.reviewVerdict(resp.Content)
 }
 
 func (a *App) reviewChiefViaLocal(ctx context.Context, itemText, workerOutput string, verifier *provider.Router) (bool, string, error) {
 	msgs := []api.Message{
-		api.NewTextMessage("system", taskloop.ChiefReviewSystemPrompt()),
+		api.NewTextMessage("system", taskloop.ChiefReviewSystemPrompt()+a.feedbackLanguage()),
 		api.NewTextMessage("user", taskloop.ChiefReviewPrompt(itemText, workerOutput)),
 	}
 
 	raw := a.callLLMForReviewWith(ctx, msgs, categoryTaskReview, verifier)
 	if strings.HasPrefix(raw, "\u26a0") {
-		return false, "", fmt.Errorf("CEO LLM hatası: %s", raw)
+		return false, "", a.taskFailure(askedProvider(verifier), errors.New(raw))
 	}
 
-	return taskloop.ExtractAndParseReview(raw)
+	return a.reviewVerdict(raw)
+}
+
+// feedbackLanguage asks whoever checks the work to say in the person's language what
+// is missing: when no further try helps, that is the reason they read.
+func (a *App) feedbackLanguage() string {
+	return a.t("\nfeedback'i Türkçe yaz.", "\nfeedback'i İngilizce yaz.")
+}
+
+// reviewVerdict reads the answer of whoever checked the work.
+func (a *App) reviewVerdict(raw string) (bool, string, error) {
+	approved, feedback, err := taskloop.ExtractAndParseReview(raw)
+	if err != nil {
+		return false, "", &taskloop.ExplainedError{Err: err, Text: a.t(
+			"Denetleyen model anlaşılır bir karar vermedi. Yeniden dene ya da başka bir model seç.",
+			"The model that checks the work gave no clear verdict. Try again or choose another model.")}
+	}
+	return approved, feedback, nil
 }
 
 // callLLMForReview is the taskloop's single-completion helper (worker-mode CEO
@@ -604,7 +645,7 @@ func (a *App) callLLMForReviewWith(ctx context.Context, messages []api.Message, 
 	a.clientMu.RUnlock()
 
 	if llmClient == nil {
-		return "⚠️ Yerel model yüklenmemiş."
+		return a.t("⚠️ Yerel model yüklenmemiş. Lütfen bir model başlatın veya API sağlayıcı seçin.", "⚠️ Local model not loaded. Start a model or select an API provider.")
 	}
 
 	resp, err := llmClient.ChatCompletion(lctx, messages, 0.2, 1.0, 1024)
@@ -612,7 +653,7 @@ func (a *App) callLLMForReviewWith(ctx context.Context, messages []api.Message, 
 		return "⚠️ " + err.Error()
 	}
 	if len(resp.Choices) == 0 {
-		return "⚠️ Boş yanıt"
+		return "⚠️ " + a.emptyAnswerText()
 	}
 	reply := resp.Choices[0].Message.GetTextContent()
 	var usage *provider.Usage
@@ -647,6 +688,16 @@ func (a *App) recordTaskStreamUsage(start time.Time, providerName, model, catego
 		prompt, completion = usage.PromptTokens, usage.CompletionTokens
 	}
 	a.recordCallLLMUsage(context.Background(), start, providerName, model, category, prompt, completion, usageCacheTokens(usage))
+}
+
+// askedProvider names the provider r asks, "" without a router of its own.
+func askedProvider(r *provider.Router) string {
+	if r != nil {
+		if cfg, ok := r.SelectedConfig(); ok {
+			return cfg.Name
+		}
+	}
+	return ""
 }
 
 // routerProviderName is a best-effort label for a role router whose active

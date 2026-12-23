@@ -66,7 +66,7 @@ func (a *App) runPlanStep(ctx context.Context, listID string, step taskloop.Plan
 	a.taskloopEngine.AddTokens(listID, promptEst+taskloop.EstTokens(out))
 	a.recordTaskStreamUsage(start, routerProviderName(router), model, categoryTaskStep, usage, promptEst, out)
 	if derr != nil {
-		return "", fmt.Errorf("coder: %w", derr)
+		return "", errors.New(a.taskFailure(askedProvider(router), derr).Text) // becomes the note of the step
 	}
 	return strings.TrimSpace(out), nil
 }
@@ -282,12 +282,12 @@ func (a *App) acceptancecheck(ctx context.Context, listID string, step taskloop.
 	for _, c := range step.AcceptanceChecks {
 		switch strings.ToLower(c.Kind) {
 		case "command":
-			if ok, detail := runCheckCommand(ctx, projectPath, c.Spec, c.Expect, a.acceptanceCommandTimeout()); !ok {
-				return false, fmt.Sprintf("command %q: %s", c.Spec, detail), nil
+			if ok, detail := a.runCheckCommand(ctx, projectPath, c.Spec, c.Expect, a.acceptanceCommandTimeout()); !ok {
+				return false, detail, nil
 			}
 		case "grep":
-			if ok, detail := runCheckGrep(ctx, projectPath, c.Spec, c.Expect); !ok {
-				return false, fmt.Sprintf("grep %q: %s", c.Spec, detail), nil
+			if ok, detail := a.runCheckGrep(ctx, projectPath, c.Spec, c.Expect); !ok {
+				return false, detail, nil
 			}
 		case "fuzzy":
 			ok, detail, err := a.runFuzzyCheck(ctx, listID, projectPath, c.Spec)
@@ -300,7 +300,10 @@ func (a *App) acceptancecheck(ctx context.Context, listID string, step taskloop.
 				continue
 			}
 			if !ok {
-				return false, "fuzzy: " + detail, nil
+				if strings.TrimSpace(detail) == "" {
+					detail = fmt.Sprintf(a.t("şu koşul sağlanmadı: %s", "this was not met: %s"), c.Spec)
+				}
+				return false, detail, nil
 			}
 		}
 	}
@@ -317,7 +320,9 @@ func (a *App) acceptanceCommandTimeout() time.Duration {
 	return time.Duration(s) * time.Second
 }
 
-func runCheckCommand(ctx context.Context, dir, spec, expect string, timeout time.Duration) (bool, string) {
+// runCheckCommand and runCheckGrep say in the person's language what is wrong: it is
+// the reason they read when the step stays unfinished.
+func (a *App) runCheckCommand(ctx context.Context, dir, spec, expect string, timeout time.Duration) (bool, string) {
 	if timeout <= 0 {
 		timeout = 300 * time.Second
 	}
@@ -333,19 +338,19 @@ func runCheckCommand(ctx context.Context, dir, spec, expect string, timeout time
 	err := cmd.Run()
 	out := buf.String()
 	if err != nil {
-		return false, fmt.Sprintf("exit error: %v\n%s", err, tail(out, 500))
+		return false, fmt.Sprintf(a.t(`"%s" komutu hata verdi: %v`, `the command "%s" failed: %v`), spec, err) + "\n" + tail(out, 500)
 	}
 	// "present"/"absent" are grep semantics; planners routinely copy them onto
 	// command checks where they mean nothing — for a command, exit 0 is the
 	// pass. Only a real, non-sentinel expect string is matched against stdout.
 	e := strings.ToLower(strings.TrimSpace(expect))
 	if expect != "" && e != "present" && e != "absent" && !strings.Contains(out, expect) {
-		return false, fmt.Sprintf("output missing %q", expect)
+		return false, fmt.Sprintf(a.t(`"%s" komutunun çıktısında "%s" yok`, `the output of the command "%s" does not contain "%s"`), spec, expect)
 	}
 	return true, ""
 }
 
-func runCheckGrep(ctx context.Context, dir, pattern, expect string) (bool, string) {
+func (a *App) runCheckGrep(ctx context.Context, dir, pattern, expect string) (bool, string) {
 	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	target := dir
@@ -358,12 +363,12 @@ func runCheckGrep(ctx context.Context, dir, pattern, expect string) (bool, strin
 	wantAbsent := strings.EqualFold(strings.TrimSpace(expect), "absent")
 	if wantAbsent {
 		if found {
-			return false, "pattern present but expected absent"
+			return false, fmt.Sprintf(a.t(`"%s" projede hâlâ var`, `"%s" is still in the project`), pattern)
 		}
 		return true, ""
 	}
 	if !found {
-		return false, "pattern not found"
+		return false, fmt.Sprintf(a.t(`"%s" projede bulunamadı`, `"%s" was not found in the project`), pattern)
 	}
 	return true, ""
 }
@@ -384,7 +389,7 @@ func (a *App) runFuzzyCheck(ctx context.Context, listID, projectPath, criterion 
 	msgs := []api.Message{
 		api.NewTextMessage("system", `Sen bir denetleyicisin. Bir kabul ölçütü ve projenin güncel durumu (git diff ya da dosya listesi) verilecek.
 Gerekirse dosyaları okuduğunu VARSAY — elinde listesi var. SADECE şu JSON'u döndür: {"approved": true, "feedback": ""}.
-Ölçüt açıkça karşılanmıyorsa approved:false + kısa feedback; emin değilsen approved:true (şüpheden yararlandır).`),
+Ölçüt açıkça karşılanmıyorsa approved:false + kısa feedback; emin değilsen approved:true (şüpheden yararlandır).`+a.feedbackLanguage()),
 		api.NewTextMessage("user", fmt.Sprintf("Ölçüt: %s\n\nProje durumu:\n%s", criterion, tail(ctxInfo, 3000))),
 	}
 	verifier, err := a.planexecRoleRouter(listID, "verifier")

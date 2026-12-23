@@ -27,6 +27,26 @@ func (a *App) mailReadingAllowed(ctx context.Context) bool {
 	return a.GetMailConfig().ReadIncoming || a.autonomyChannelOn(ctx, "mail")
 }
 
+// DeleteMailHistory forgets what the digital twin kept from a mail account.
+func (a *App) DeleteMailHistory(ctx context.Context, accountID string) error {
+	return a.deleteTwinHistory(ctx, "mail", accountID)
+}
+
+// DeleteWhatsAppHistory forgets every stored WhatsApp message: the searchable
+// copy on this computer and what the digital twin kept.
+func (a *App) DeleteWhatsAppHistory(ctx context.Context) error {
+	if err := a.deleteTwinHistory(ctx, "whatsapp", ""); err != nil {
+		return err
+	}
+	a.waMu.Lock()
+	store := a.waMsgStore
+	a.waMu.Unlock()
+	if store == nil {
+		return nil
+	}
+	return store.Clear()
+}
+
 // autonomyChannelOn reports whether reply automation is on for a channel.
 func (a *App) autonomyChannelOn(ctx context.Context, channel string) bool {
 	a.twinMu.RLock()

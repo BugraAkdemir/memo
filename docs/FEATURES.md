@@ -368,7 +368,7 @@ Multiple AI models collaborate as a team:
 ---
 
 ## 11. ✉️ Mail & Digital Twin (v5.0)
-Everything in this section is **off by default**; nothing is read, drafted or sent until you switch it on. Deep dives: [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md).
+Reading and writing mail yourself works as soon as you connect an account. Everything Memo does with mail on its own is **off by default**: no AI reads it, nothing is drafted or sent, and nothing is kept for the Digital Twin until you switch it on. Deep dives: [`DIGITAL_TWIN_AND_MAIL.md`](DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](DIGITAL_TWIN_APPROVAL.md).
 
 ### Connecting and reading mail
 - **Zero-config sign-in.** Gmail and Outlook through OAuth (XOAUTH2, no app passwords); any other provider through IMAP/SMTP with settings found from built-in presets or Thunderbird's autoconfig database. Credentials are kept in an encrypted vault on the machine.
@@ -385,6 +385,7 @@ Everything in this section is **off by default**; nothing is read, drafted or se
 - **One person, every channel.** Link a person's mail address and WhatsApp number; a timeline shows both with their original dates, and a "tomorrow" written last week keeps its meaning. People are never merged by name alone.
 - **Your style, not a clone.** A plain summary (formal or casual, language, greeting) from your last 100 *sent* messages; it says so when examples are few.
 - **Prepared replies.** Read-only research, then a draft in your style, uploaded to the account's Drafts folder and shown in **Mail → Replies**, where you edit and send it yourself. A separate **reply model** writes the text; the decision model only scores.
+- **Your contacts, your data.** Contact cards and message history are kept only while reply automation for that channel or the follow-up radar is on. Delete one person with all their messages, or everything at once, in the Digital Twin panel; removing a mail account or logging out of WhatsApp offers to delete the stored messages too.
 - **Per-person policy** `never` / `draft_only` (default) / `full_auto`.
 - **Approval from anywhere.** In the app, or on WhatsApp and Telegram with `#onay N`, `#iptal N`, `#asla N` (only your own chat is accepted).
 - **Automatic sending with an undo window.** For a *full auto* person, a reply waits a **60-second** window (adjustable); at the moment of sending every rule is re-checked, plus an independent confidence score of at least 0.95. Groups and CC are never answered automatically, nothing is sent twice, mail older than six hours is never answered on its own, one automatic reply per person per hour at most, and after a restart whatever still waits returns to you.

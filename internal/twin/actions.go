@@ -200,6 +200,10 @@ func repairCancelledReasons(ctx context.Context, tx *sql.Tx) error {
 	}
 	return nil
 }
+
+// SaveAction stores a prepared reply. The contact is only known after the first
+// record of it ("preparing"), so it is filled in here: rules like "never reply
+// to this contact" look for it.
 func (s *Store) SaveAction(ctx context.Context, a Action) error {
 	if a.ID == "" || a.Channel == "" {
 		return ErrInvalid
@@ -210,7 +214,7 @@ func (s *Store) SaveAction(ctx context.Context, a Action) error {
 		return err
 	}
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO pending_autonomous_actions(id,contact_id,channel,payload,state,execute_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,state=excluded.state,execute_at=excluded.execute_at WHERE pending_autonomous_actions.state NOT IN ('sending','sent','send_uncertain','cancelled')", a.ID, a.ContactID, a.Channel, string(raw), a.State, a.ExecuteAt)
+		_, err := tx.ExecContext(ctx, "INSERT INTO pending_autonomous_actions(id,contact_id,channel,payload,state,execute_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET contact_id=CASE WHEN excluded.contact_id!='' THEN excluded.contact_id ELSE pending_autonomous_actions.contact_id END,payload=excluded.payload,state=excluded.state,execute_at=excluded.execute_at WHERE pending_autonomous_actions.state NOT IN ('sending','sent','send_uncertain','cancelled','deleted')", a.ID, a.ContactID, a.Channel, string(raw), a.State, a.ExecuteAt)
 		if err != nil {
 			return err
 		}
@@ -218,7 +222,7 @@ func (s *Store) SaveAction(ctx context.Context, a Action) error {
 	})
 }
 func (s *Store) Actions(ctx context.Context) ([]Action, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT rowid,payload,state FROM pending_autonomous_actions ORDER BY rowid DESC LIMIT 100")
+	rows, err := s.db.QueryContext(ctx, "SELECT rowid,payload,state FROM pending_autonomous_actions WHERE state!='deleted' ORDER BY rowid DESC LIMIT 100")
 	if err != nil {
 		return nil, err
 	}

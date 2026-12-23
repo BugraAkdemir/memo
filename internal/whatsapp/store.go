@@ -51,6 +51,22 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// Clear deletes every stored message and contact name.
+func (s *Store) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, q := range []string{`DELETE FROM messages`, `DELETE FROM contacts`} {
+		if _, err := s.db.Exec(q); err != nil {
+			return fmt.Errorf("whatsapp store: clear: %w", err)
+		}
+	}
+	// Deleted rows stay readable in the file until it is rewritten.
+	if _, err := s.db.Exec(`VACUUM`); err != nil {
+		logx.Printf("whatsapp store: vacuum: %v", err)
+	}
+	return nil
+}
+
 // migrate creates tables if they don't exist.
 func (s *Store) migrate() error {
 	queries := []string{

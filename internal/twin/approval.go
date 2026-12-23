@@ -18,6 +18,8 @@ func (s *Store) approvalActions(ctx context.Context, includeFinished bool) ([]Ac
 	query := "SELECT rowid,payload,state FROM pending_autonomous_actions"
 	if !includeFinished {
 		query += " WHERE state='pending'"
+	} else {
+		query += " WHERE state!='deleted'"
 	}
 	query += " ORDER BY rowid"
 	rows, err := s.db.QueryContext(ctx, query)

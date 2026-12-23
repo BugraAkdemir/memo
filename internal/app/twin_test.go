@@ -94,6 +94,15 @@ func TestTwinMailIngressDatesAndSecurity(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 10, 31, 23, 0, 0, 0, time.FixedZone("TR", 10800))
 	d := &mail.MessageDetail{From: "Friend <friend@example.com>", Subject: "Tomorrow", TextBody: "Meet tomorrow", Timestamp: at, UID: 13}
+	// Switched off, the twin collects nothing, sent mail included.
+	a.onIncomingMailEvent(ctx, mail.Account{ID: "a"}, d, mail.TriageDecision{})
+	a.recordTwinSentMail(ctx, mail.SendRequest{AccountID: "a", To: []string{"friend@example.com"}, Body: "Hello"})
+	if list, _ := store.Contacts(ctx); len(list) != 0 {
+		t.Fatal("the twin is off but stored a contact", list)
+	}
+	if err := store.SavePreferences(ctx, twin.Preferences{Timezone: "UTC", WorkStart: "09:00", WorkEnd: "18:00", Radar: twin.RadarSettings{Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
 	a.onIncomingMailEvent(ctx, mail.Account{ID: "a"}, d, mail.TriageDecision{SecurityBlocked: true})
 	a.onIncomingMailEvent(ctx, mail.Account{ID: "a"}, d, mail.TriageDecision{DropFromRAG: true})
 	list, _ := store.Contacts(ctx)

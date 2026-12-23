@@ -368,7 +368,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 ---
 
 ## 11. ✉️ Mail ve Dijital İkiz (v5.0)
-Bu bölümdeki her şey **varsayılan olarak kapalıdır**; sen açana kadar hiçbir şey okunmaz, taslağa dönmez ya da gönderilmez. Ayrıntı: [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md).
+Hesabını bağladığın anda maillerini kendin okuyup yazabilirsin. Memo'nun maille kendi başına yaptığı her şey **varsayılan olarak kapalıdır**: sen açana kadar yapay zekâ okumaz, taslak hazırlanmaz, hiçbir şey gönderilmez ve Dijital İkiz için hiçbir şey saklanmaz. Ayrıntı: [`DIGITAL_TWIN_AND_MAIL.md`](../DIGITAL_TWIN_AND_MAIL.md), [`MAIL_SECURITY.md`](../MAIL_SECURITY.md), [`DIGITAL_TWIN_APPROVAL.md`](../DIGITAL_TWIN_APPROVAL.md).
 
 ### Mail bağlama ve okuma
 - **Sıfır ayarlı giriş.** Gmail ve Outlook OAuth ile (XOAUTH2, uygulama şifresi yok); diğer her sağlayıcı, hazır ayarlardan ya da Thunderbird autoconfig veritabanından bulunan ayarlarla IMAP/SMTP üzerinden. Kimlik bilgileri makinede şifreli bir kasada tutulur.
@@ -385,6 +385,7 @@ Bu bölümdeki her şey **varsayılan olarak kapalıdır**; sen açana kadar hi�
 - **Tek kişi, her kanal.** Bir kişinin mail adresini ve WhatsApp numarasını bağla; zaman çizelgesi ikisini orijinal tarihleriyle gösterir ve geçen hafta yazılmış bir "yarın" anlamını korur. Kişiler yalnız ada bakılarak asla birleştirilmez.
 - **Senin üslubun, klon değil.** Son 100 *gönderdiğin* mesajdan düz bir özet (resmî ya da samimi, dil, selamlama); örnek azsa bunu söyler.
 - **Hazırlanan yanıtlar.** Salt-okunur araştırma, ardından senin üslubunla bir taslak; hesabın Taslaklar klasörüne yüklenir ve **Mail → Yanıtlar**'da görünür; oradan düzenleyip kendin gönderirsin. Metni ayrı bir **yanıt modeli** yazar; karar modeli yalnız puanlar.
+- **Kişilerin, verilerin.** Kişi kartları ve mesaj geçmişi yalnız o kanalın yanıt otomasyonu ya da takip radarı açıkken tutulur. Dijital İkiz panelinde bir kişiyi bütün mesajlarıyla ya da hepsini birden silebilirsin; mail hesabını kaldırırken ve WhatsApp'tan çıkarken saklanan mesajları silme seçeneği sunulur.
 - **Kişi başı politika** `never` / `draft_only` (varsayılan) / `full_auto`.
 - **Her yerden onay.** Uygulamada ya da WhatsApp ve Telegram'da `#onay N`, `#iptal N`, `#asla N` ile (yalnız kendi sohbetin kabul edilir).
 - **Geri alma süreli otomatik gönderim.** *Tam otomatik* bir kişi için yanıt **60 saniyelik** bir pencere bekler (ayarlanabilir); gönderim anında her kural yeniden denetlenir, ayrıca en az 0,95'lik bağımsız bir güven puanı aranır. Gruplara ve CC'ye asla otomatik yanıt verilmez, hiçbir şey iki kez gitmez, altı saatten eski maile kendiliğinden yanıt verilmez, kişi başına saatte en çok bir otomatik yanıt gider ve yeniden başlatmadan sonra bekleyen her şey sana döner.

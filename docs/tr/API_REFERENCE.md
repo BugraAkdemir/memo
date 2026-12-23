@@ -146,6 +146,7 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/twin/preferences` | `POST` | Tercihleri kaydet; `briefing` dahil: `{morning, morning_time, pre_meeting, pre_meeting_minutes, sections[], custom[{title,prompt}], channels[], mail_account, model{provider,model}}` |
 | `/api/twin/reply_model` | `POST` | `{provider, model}` — yanıt taslaklarını yazan model (karar modelinden bağımsız) |
 | `/api/twin/contact` · `/merge` · `/contact_timeline` | `POST` | Kişi oluştur ya da düzenle (mail + WhatsApp takma adları, kişi başı politika `never`/`draft_only`/`full_auto`), iki kişiyi birleştir, bir kişinin kanallar arası zaman çizelgesini oku |
+| `/api/twin/delete_contact` · `/delete_history` | `POST` | `{id}`: kişiyi saklanan bütün mesajları, yanıtları ve sözleriyle unut (`never` kuralı boş kartı tutar: `kept: true`; yanıt sürüyorsa `409 twin_contact_busy`). `{channel}`: `mail`, `whatsapp` ya da (boş) ikisinde toplanan her şey için aynısı. `DELETE /api/mail/accounts?delete_messages=1` ve `POST /api/whatsapp/logout {delete_messages: true}` tek kanal için yapar |
 | `/api/twin/approve_action` · `/send_action` · `/hold_action` · `/cancel_action` | `POST` | Hazırlanmış bir yanıt üzerinde sahip kararları. İkinci onay `409` döner |
 | `/api/twin/twin_commitments` · `/resolve_commitment` | `POST` | Açık "bekliyorum" ve "sözüm var" kayıtlarını listele; birini bitti işaretle |
 | `/api/twin/briefing_read` | `POST` | `{key}` — bir brifing kartını okundu işaretle |

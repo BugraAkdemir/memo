@@ -118,6 +118,7 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
       if (const {
         'twin_invalid',
         'twin_alias_conflict',
+        'twin_contact_busy',
         'twin_not_found',
         'twin_denied',
         'twin_unavailable',
@@ -192,6 +193,62 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
     _selected = (result as Map)['id'] as String;
     await _refresh();
   });
+
+  Future<bool> _confirmDelete(String title, String body) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(L10n.t('cancel')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              L10n.t('delete'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ],
+      ),
+    );
+    return ok == true && mounted;
+  }
+
+  Future<void> _deleteContact(TwinContact contact) async {
+    if (!await _confirmDelete(
+      L10n.t('twin_delete_contact'),
+      L10n.t(
+        contact.policy == 'never' ? 'twin_delete_contact_never' : 'twin_delete_contact_confirm',
+        {'name': contact.name},
+      ),
+    )) {
+      return;
+    }
+    await _run(() async {
+      await ref.read(apiClientProvider).callTwin('delete_contact', {'id': contact.id});
+      if (!mounted) return;
+      await _refresh();
+      if (!mounted) return;
+      _select(_state!.contacts.where((c) => c.id == contact.id).firstOrNull);
+    });
+  }
+
+  Future<void> _deleteAllHistory() async {
+    if (!await _confirmDelete(L10n.t('twin_delete_all'), L10n.t('twin_delete_all_confirm'))) {
+      return;
+    }
+    await _run(() async {
+      await ref.read(apiClientProvider).callTwin('delete_history', {'channel': ''});
+      if (!mounted) return;
+      await _refresh();
+      if (!mounted) return;
+      _select(_state!.contacts.where((c) => c.id == _selected).firstOrNull);
+    });
+  }
 
   Future<void> _merge(TwinContact source) async {
     final ok = await showDialog<bool>(
@@ -417,6 +474,7 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 10,
+                    runSpacing: 10,
                     children: [
                       if (_selected != null)
                         _button(
@@ -432,6 +490,18 @@ class _TwinDialogState extends ConsumerState<TwinDialog>
                             }
                           }),
                           icon: Icons.history,
+                        ),
+                      if (selected != null)
+                        _button(
+                          'twin_delete_contact',
+                          () => _deleteContact(selected),
+                          icon: Icons.delete_outline,
+                        ),
+                      if (_selected == null && contacts.isNotEmpty)
+                        _button(
+                          'twin_delete_all',
+                          _deleteAllHistory,
+                          icon: Icons.delete_sweep_outlined,
                         ),
                       if (_selected != null && contacts.length > 1)
                         PopupMenuButton<TwinContact>(

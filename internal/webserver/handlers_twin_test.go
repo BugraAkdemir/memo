@@ -44,6 +44,7 @@ func TestTwinHTTPMethodsLimitsAndCodes(t *testing.T) {
 		{"POST", "/api/twin/contact", strings.Repeat("x", 32769), 400, nil},
 		{"POST", "/api/twin/run_command", "{}", 404, nil},
 		{"POST", "/api/twin/contact", "{}", 409, twin.ErrAliasConflict},
+		{"POST", "/api/twin/delete_contact", "{}", 409, twin.ErrContactBusy},
 	} {
 		f.err = tc.err
 		w := httptest.NewRecorder()

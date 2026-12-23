@@ -9,6 +9,7 @@ import '../core/l10n.dart';
 import '../utils/autonomy_reasons.dart';
 import '../core/theme.dart';
 import '../models/mail.dart';
+import '../widgets/delete_messages_dialog.dart';
 import '../widgets/mail_connect_dialogs.dart';
 import '../widgets/mail_security_dialog.dart';
 import '../widgets/twin_dialog.dart';
@@ -476,29 +477,19 @@ class _MailScreenState extends ConsumerState<MailScreen>
   }
 
   Future<void> _confirmRemoveAccount(MailAccount account) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('mail_remove_confirm_title')),
-        content: Text(
-          L10n.t('mail_remove_confirm_body', {'email': account.email}),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(L10n.t('cancel')),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: MemoTheme.red),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(L10n.t('delete')),
-          ),
-        ],
-      ),
+    final deleteMessages = await confirmDisconnect(
+      context,
+      title: L10n.t('mail_remove_confirm_title'),
+      body: L10n.t('mail_remove_confirm_body', {'email': account.email}),
+      checkbox: L10n.t('mail_remove_delete_messages'),
+      action: L10n.t('delete'),
     );
-    if (confirmed != true || !mounted) return;
+    if (deleteMessages == null || !mounted) return;
     try {
-      await ref.read(mailAccountsProvider.notifier).removeAccount(account.id);
+      await ref
+          .read(mailAccountsProvider.notifier)
+          .removeAccount(account.id, deleteMessages: deleteMessages);
+      if (!mounted) return;
       setState(() {
         _lastLoadedAccountId = null;
         _messages = const [];

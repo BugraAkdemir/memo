@@ -348,6 +348,7 @@ One route per operation under `/api/twin/{operation}`. `state` and `activity` ar
 | `POST` | `/api/twin/preferences` | Save preferences, including `briefing`: `{morning, morning_time, pre_meeting, pre_meeting_minutes, sections[], custom[{title,prompt}], channels[], mail_account, model{provider,model}}` |
 | `POST` | `/api/twin/reply_model` | `{provider, model}` — the model that writes reply drafts (independent of the decision model) |
 | `POST` | `/api/twin/contact` · `/merge` · `/contact_timeline` | Create or edit a contact (mail + WhatsApp aliases, per-person policy `never`/`draft_only`/`full_auto`), merge two contacts, read one person's timeline across channels |
+| `POST` | `/api/twin/delete_contact` · `/delete_history` | `{id}`: forget a person with all stored messages, replies and promises (a `never` rule keeps the empty card: `kept: true`; `409 twin_contact_busy` while a reply is in progress). `{channel}`: the same for everything collected on `mail`, `whatsapp` or (empty) both. `DELETE /api/mail/accounts?delete_messages=1` and `POST /api/whatsapp/logout {delete_messages: true}` do it for one channel |
 | `POST` | `/api/twin/approve_action` · `/send_action` · `/hold_action` · `/cancel_action` | Owner decisions on a prepared reply. A second approval answers `409` |
 | `POST` | `/api/twin/twin_commitments` · `/resolve_commitment` | List open "waiting on" and "my promise" records; mark one done |
 | `POST` | `/api/twin/briefing_read` | `{key}` — mark a briefing card as read |

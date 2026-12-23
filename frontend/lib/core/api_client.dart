@@ -2781,8 +2781,9 @@ class MemoApiClient {
   }
 
   /// Logout WhatsApp (removes session — next connect will show QR again).
-  Future<void> logoutWhatsApp() async {
-    await _dio.post('/api/whatsapp/logout');
+  /// [deleteMessages] also deletes the messages Memo stored on its computer.
+  Future<void> logoutWhatsApp({bool deleteMessages = false}) async {
+    await _dio.post('/api/whatsapp/logout', data: {'delete_messages': deleteMessages});
   }
 
   /// Send a WhatsApp message.
@@ -3592,10 +3593,11 @@ class MemoApiClient {
     return const [];
   }
 
-  Future<void> removeMailAccount(String id) async {
+  /// [deleteMessages] also deletes what the digital twin stored from it.
+  Future<void> removeMailAccount(String id, {bool deleteMessages = false}) async {
     await _dio.delete(
       '/api/mail/accounts',
-      queryParameters: {'id': id},
+      queryParameters: {'id': id, if (deleteMessages) 'delete_messages': '1'},
     );
   }
 

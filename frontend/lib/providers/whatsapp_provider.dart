@@ -210,9 +210,9 @@ class WhatsAppStatusNotifier extends StateNotifier<AsyncValue<WhatsAppStatus>> {
     }
   }
 
-  Future<void> logout() async {
+  Future<void> logout({bool deleteMessages = false}) async {
     try {
-      await _api.logoutWhatsApp();
+      await _api.logoutWhatsApp(deleteMessages: deleteMessages);
       await _fetch();
     } catch (e) {
       if (mounted) state = AsyncValue.error(e, StackTrace.current);

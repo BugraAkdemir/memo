@@ -2782,9 +2782,27 @@ func (s *Server) handleWhatsAppLogout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
+	// Older clients send no body.
+	var req struct {
+		DeleteMessages bool `json:"delete_messages"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
 	if err := s.fullBridge.LogoutWhatsApp(); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if req.DeleteMessages {
+		b, ok := s.fullBridge.(interface {
+			DeleteWhatsAppHistory(ctx context.Context) error
+		})
+		if !ok {
+			http.Error(w, "not available", http.StatusNotImplemented)
+			return
+		}
+		if err := b.DeleteWhatsAppHistory(r.Context()); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }

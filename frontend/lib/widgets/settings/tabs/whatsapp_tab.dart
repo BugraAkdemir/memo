@@ -6,6 +6,7 @@ import '../../../core/l10n.dart';
 import '../../../core/theme.dart';
 import '../../../models/whatsapp.dart';
 import '../../../providers/whatsapp_provider.dart';
+import '../../delete_messages_dialog.dart';
 import '../message_reading_card.dart';
 
 /// Settings → WhatsApp. Connection management only (pair/reconnect/logout +
@@ -315,31 +316,15 @@ class _WhatsAppTabState extends ConsumerState<WhatsAppTab> {
     ]);
   }
 
-  void _confirmLogout() {
-    final theme = MemoTheme.of(context);
-    showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: theme.bgPanel,
-        title: Text(L10n.t('logout_from_whatsapp'), style: TextStyle(color: theme.textMain, fontSize: 16)),
-        content: Text(
-          L10n.t('your_session_will_be_removed_you_ll_need_to_scan_a'),
-          style: TextStyle(color: theme.textDim, fontSize: 13),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(L10n.t('cancel'), style: TextStyle(color: theme.textDim)),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ref.read(whatsAppStatusProvider.notifier).logout();
-            },
-            child: Text(L10n.t('logout'), style: TextStyle(color: MemoTheme.red)),
-          ),
-        ],
-      ),
+  Future<void> _confirmLogout() async {
+    final deleteMessages = await confirmDisconnect(
+      context,
+      title: L10n.t('logout_from_whatsapp'),
+      body: L10n.t('your_session_will_be_removed_you_ll_need_to_scan_a'),
+      checkbox: L10n.t('whatsapp_logout_delete_messages'),
+      action: L10n.t('logout'),
     );
+    if (deleteMessages == null || !mounted) return;
+    await ref.read(whatsAppStatusProvider.notifier).logout(deleteMessages: deleteMessages);
   }
 }

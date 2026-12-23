@@ -56,6 +56,19 @@ func (s *Server) handleMailAccounts(w http.ResponseWriter, r *http.Request) {
 			writeMailJSON(w, http.StatusBadRequest, map[string]string{"error": "missing account id"})
 			return
 		}
+		if r.URL.Query().Get("delete_messages") == "1" {
+			b, ok := mb.(interface {
+				DeleteMailHistory(ctx context.Context, accountID string) error
+			})
+			if !ok {
+				http.Error(w, "not available", http.StatusNotImplemented)
+				return
+			}
+			if err := b.DeleteMailHistory(r.Context(), id); err != nil {
+				writeMailJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+		}
 		if err := mb.MailRemoveAccount(id); err != nil {
 			writeMailJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 			return

@@ -14,25 +14,22 @@ import (
 	"testing"
 	"time"
 
+	"memo/internal/mcpinstall"
 	"memo/internal/replcli"
 )
 
-func TestMCPConfigSnippets_UseEachClientsOwnFormat(t *testing.T) {
-	s := mcpConfigSnippets("/opt/memo/memo", "http://127.0.0.1:8090/mcp", "memo-mcp-abc")
+func TestFormatSnippets_NamesFileAndHTTPAddress(t *testing.T) {
+	s := formatSnippets([]mcpinstall.Snippet{
+		{Label: "Claude Code", Text: "claude mcp add memo"},
+		{Label: "Codex", File: "/home/u/.codex/config.toml", Text: "[mcp_servers.memo]\ncommand = \"memo\""},
+	}, "http://127.0.0.1:8090/mcp", "memo-mcp-abc")
 	for _, want := range []string{
-		// Claude Code: HTTP transport with the bearer header.
-		`claude mcp add --transport http memo http://127.0.0.1:8090/mcp --header "Authorization: Bearer memo-mcp-abc"`,
-		// Codex: stdio via this binary, token through the environment.
-		`command = "/opt/memo/memo"`, `args = ["mcp"]`, `MEMO_MCP_TOKEN = "memo-mcp-abc" }`, `env = { MEMO_DATA_DIR = "/`,
-		// Antigravity only accepts serverUrl for remote servers.
-		`"serverUrl": "http://127.0.0.1:8090/mcp"`,
+		"Claude Code:\n  claude mcp add memo\n", "Codex (/home/u/.codex/config.toml):\n  [mcp_servers.memo]\n  command",
+		"http://127.0.0.1:8090/mcp, Authorization: Bearer memo-mcp-abc",
 	} {
 		if !strings.Contains(s, want) {
-			t.Errorf("snippets missing %q:\n%s", want, s)
+			t.Errorf("missing %q:\n%s", want, s)
 		}
-	}
-	if strings.Contains(s, `"url":`) || strings.Contains(s, "httpUrl") {
-		t.Errorf("Antigravity snippet uses a field it rejects:\n%s", s)
 	}
 }
 

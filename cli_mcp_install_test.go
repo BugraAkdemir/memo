@@ -17,20 +17,21 @@ import (
 	"testing"
 
 	"memo/internal/config"
+	"memo/internal/mcpinstall"
 	"memo/internal/replcli"
 )
 
-// installEnv isolates an install test: its own data/config dir, a fake
-// home, a fake backend for /api/mcp/clients and a recorder in place of the
-// real claude/codex CLIs — nothing here may touch the user's setup.
+// installEnv isolates an install test: its own data and config folder, a fake
+// home, a fake backend and a recorder in place of the agents' real commands.
+// How each agent is configured is tested in internal/mcpinstall.
 type installEnv struct {
-	root    string
 	home    string
 	client  *replcli.Client
 	mu      sync.Mutex
+	have    []string // agent commands that exist
 	cli     [][]string
-	deleted []string
-	cliErr  error
+	enabled bool
+	clients []replcli.MCPClientInfo
 }
 
 func newInstallEnv(t *testing.T) *installEnv {
@@ -40,19 +41,28 @@ func newInstallEnv(t *testing.T) *installEnv {
 	config.ResetForTests()
 	t.Cleanup(config.ResetForTests)
 
-	e := &installEnv{root: root, home: filepath.Join(root, "home")}
+	e := &installEnv{home: filepath.Join(root, "home"), have: []string{"claude"}}
 	if err := os.MkdirAll(e.home, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	oldHome, oldRun := mcpHome, runAgentCLI
-	mcpHome = func() (string, error) { return e.home, nil }
-	runAgentCLI = func(name string, args ...string) ([]byte, error) {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		e.cli = append(e.cli, append([]string{name}, args...))
-		return nil, e.cliErr
+	old := newMCPInstaller
+	newMCPInstaller = func(c *replcli.Client, port int) (*mcpinstall.Installer, error) {
+		return &mcpinstall.Installer{
+			Home: e.home, ConfigHome: filepath.Join(e.home, ".config"), GOOS: "linux",
+			LookPath: func(name string) (string, error) {
+				if slices.Contains(e.have, name) {
+					return name, nil
+				}
+				return "", errors.New("not found")
+			},
+			Run: func(name string, args ...string) ([]byte, error) {
+				e.cli = append(e.cli, append([]string{name}, args...))
+				return nil, nil
+			},
+			Clients: cliClients{c}, Records: mcpInstallsPath(), Command: "memo", Port: port, DataDir: config.DataDir(),
+		}, nil
 	}
-	t.Cleanup(func() { mcpHome, runAgentCLI = oldHome, oldRun })
+	t.Cleanup(func() { newMCPInstaller = old })
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
@@ -63,14 +73,18 @@ func newInstallEnv(t *testing.T) *installEnv {
 				Name string `json:"name"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"client": map[string]any{"id": body.Name + "-id", "name": body.Name, "groups": []string{"web", "memory"}},
-				"token":  "memo-mcp-tok-" + body.Name,
-				"url":    "http://127.0.0.1:8090/mcp",
-			})
+			cl := replcli.MCPClientInfo{ID: body.Name + "-id", Name: body.Name, Groups: []string{"web", "memory"}, MemoryScope: "general"}
+			e.clients = append(e.clients, cl)
+			_ = json.NewEncoder(w).Encode(map[string]any{"client": cl, "token": "memo-mcp-tok-" + body.Name, "url": "http://127.0.0.1:8090/mcp"})
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/mcp/clients/"):
-			e.deleted = append(e.deleted, strings.TrimPrefix(r.URL.Path, "/api/mcp/clients/"))
+			id := strings.TrimPrefix(r.URL.Path, "/api/mcp/clients/")
+			e.clients = slices.DeleteFunc(e.clients, func(c replcli.MCPClientInfo) bool { return c.ID == id })
 			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.URL.Path == "/api/mcp/config" && r.Method == http.MethodPut:
+			e.enabled = true
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.URL.Path == "/api/mcp/config":
+			_ = json.NewEncoder(w).Encode(replcli.MCPStatus{Enabled: e.enabled, Clients: e.clients})
 		default:
 			http.NotFound(w, r)
 		}
@@ -80,167 +94,61 @@ func newInstallEnv(t *testing.T) *installEnv {
 	return e
 }
 
-func TestMCPInstall_ClaudeCodeRegistersStdioAndWritesTheSkill(t *testing.T) {
+// One agent that is not there used to leave the server off for the one that
+// was connected, and every call of it failed.
+func TestMCPInstall_OneFailureDoesNotLeaveTheServerOff(t *testing.T) {
 	e := newInstallEnv(t)
 	var out bytes.Buffer
-	if err := mcpInstall(context.Background(), e.client, "claude-code", 8090, nil, "none", true, &out); err != nil {
-		t.Fatal(err)
+	code := mcpInstallCmd(context.Background(), e.client, 8090, []string{"claude-code", "codex"}, mcpinstall.Options{Skill: true}, &out)
+	if code != 1 || !e.enabled || len(e.clients) != 1 {
+		t.Fatalf("exit %d, server on %v, clients %v\n%s", code, e.enabled, e.clients, out.String())
 	}
-	if len(e.cli) != 1 {
-		t.Fatalf("cli calls = %v", e.cli)
-	}
-	call := e.cli[0]
-	if !slices.Equal(call[:6], []string{"claude", "mcp", "add-json", "--scope", "user", "memo"}) {
-		t.Fatalf("claude call = %v", call)
-	}
-	var spec struct {
-		Type    string            `json:"type"`
-		Command string            `json:"command"`
-		Args    []string          `json:"args"`
-		Env     map[string]string `json:"env"`
-	}
-	if err := json.Unmarshal([]byte(call[6]), &spec); err != nil {
-		t.Fatal(err)
-	}
-	if spec.Type != "stdio" || !slices.Equal(spec.Args, []string{"mcp"}) || spec.Env["MEMO_MCP_TOKEN"] != "memo-mcp-tok-claude-code" || spec.Command == "" ||
-		spec.Env["MEMO_DATA_DIR"] != filepath.Join(e.root, "data") {
-		t.Fatalf("spec = %+v", spec)
-	}
-	skill := filepath.Join(e.home, ".claude", "skills", "memo", "SKILL.md")
-	if data, err := os.ReadFile(skill); err != nil || !strings.Contains(string(data), skillMarker) {
-		t.Fatalf("skill not written: %v", err)
+	if !strings.Contains(out.String(), "✓ Claude Code") || !strings.Contains(out.String(), "✗ codex") {
+		t.Fatalf("output: %s", out.String())
 	}
 
-	// A second install of the same agent is refused.
-	if err := mcpInstall(context.Background(), e.client, "claude-code", 8090, nil, "none", true, &out); err == nil || !strings.Contains(err.Error(), "already connected") {
-		t.Fatalf("second install = %v", err)
+	e.enabled = false
+	if code := mcpInstallCmd(context.Background(), e.client, 8090, []string{"codex"}, mcpinstall.Options{}, &out); code != 1 || e.enabled {
+		t.Fatalf("nothing connected: exit %d, server on %v", code, e.enabled)
 	}
 
-	// Uninstall undoes exactly that: the CLI entry, the skill, the client.
-	if err := mcpUninstall(context.Background(), e.client, nil, &out); err != nil {
-		t.Fatal(err)
+	out.Reset()
+	if code := mcpUninstallCmd(context.Background(), e.client, 8090, nil, &out); code != 0 || len(e.clients) != 0 || !strings.Contains(out.String(), "disconnected") {
+		t.Fatalf("uninstall: exit %d, clients %v\n%s", code, e.clients, out.String())
 	}
-	last := e.cli[len(e.cli)-1]
-	if !slices.Equal(last, []string{"claude", "mcp", "remove", "memo", "--scope", "user"}) {
-		t.Fatalf("remove call = %v", last)
-	}
-	if _, err := os.Stat(skill); !os.IsNotExist(err) {
-		t.Fatal("skill left behind")
-	}
-	if !slices.Equal(e.deleted, []string{"claude-code-id"}) {
-		t.Fatalf("deleted clients = %v", e.deleted)
-	}
-	if recs, _ := loadMCPInstalls(); len(recs) != 0 {
-		t.Fatalf("records left: %+v", recs)
+	out.Reset()
+	if code := mcpUninstallCmd(context.Background(), e.client, 8090, []string{"claude-code"}, &out); code != 0 || !strings.Contains(out.String(), "nothing to remove") {
+		t.Fatalf("uninstall again: exit %d\n%s", code, out.String())
 	}
 }
 
-func TestMCPInstall_CodexPassesTokenThroughEnvAndCustomPort(t *testing.T) {
+func TestMCPSetup_ASecondRunChangesNothing(t *testing.T) {
 	e := newInstallEnv(t)
 	var out bytes.Buffer
-	if err := mcpInstall(context.Background(), e.client, "codex", 18090, nil, "general", false, &out); err != nil {
-		t.Fatal(err)
+	if code := mcpSetupWith(context.Background(), e.client, 8090, true, strings.NewReader(""), &out); code != 0 || len(e.clients) != 1 || !e.enabled {
+		t.Fatalf("exit %d, clients %v\n%s", code, e.clients, out.String())
 	}
-	call := e.cli[0]
-	want := []string{"codex", "mcp", "add", "memo", "--env", "MEMO_DATA_DIR=" + filepath.Join(e.root, "data"), "--env", "MEMO_MCP_TOKEN=memo-mcp-tok-codex", "--"}
-	if !slices.Equal(call[:len(want)], want) {
-		t.Fatalf("codex call = %v", call)
+	if !strings.Contains(out.String(), "read and add to your general memory") {
+		t.Fatalf("setup does not say what an agent may do:\n%s", out.String())
 	}
-	if !slices.Equal(call[len(call)-3:], []string{"mcp", "--port", "18090"}) {
-		t.Fatalf("bridge args = %v", call)
-	}
-	// --no-skill: nothing written.
-	if _, err := os.Stat(filepath.Join(e.home, ".agents", "skills", "memo")); !os.IsNotExist(err) {
-		t.Fatal("skill written although not asked")
+	calls := len(e.cli)
+	out.Reset()
+	if code := mcpSetupWith(context.Background(), e.client, 8090, true, strings.NewReader(""), &out); code != 0 || len(e.cli) != calls || !strings.Contains(out.String(), "already connected") {
+		t.Fatalf("second run: exit %d, calls %v\n%s", code, e.cli[calls:], out.String())
 	}
 }
 
-func TestMCPInstall_FailedRegistrationRollsTheClientBack(t *testing.T) {
+func TestMCPSetup_WithoutAnAnswerNothingIsConnected(t *testing.T) {
 	e := newInstallEnv(t)
-	e.cliErr = errors.New("exit status 1")
 	var out bytes.Buffer
-	if err := mcpInstall(context.Background(), e.client, "codex", 8090, nil, "none", true, &out); err == nil {
-		t.Fatal("install succeeded although the agent CLI failed")
+	if code := mcpSetupWith(context.Background(), e.client, 8090, false, strings.NewReader(""), &out); code != 0 || len(e.clients) != 0 || !strings.Contains(out.String(), "--yes") {
+		t.Fatalf("exit %d, clients %v\n%s", code, e.clients, out.String())
 	}
-	if !slices.Equal(e.deleted, []string{"codex-id"}) {
-		t.Fatalf("client not rolled back: %v", e.deleted)
+	out.Reset()
+	if code := mcpSetupWith(context.Background(), e.client, 8090, false, strings.NewReader("\nn\n"), &out); code != 0 || len(e.clients) != 1 {
+		t.Fatalf("Enter means yes: exit %d, clients %v\n%s", code, e.clients, out.String())
 	}
-	if recs, _ := loadMCPInstalls(); len(recs) != 0 {
-		t.Fatalf("record kept: %+v", recs)
-	}
-}
-
-func TestMCPInstall_AntigravityMergesAndUninstallKeepsOtherServers(t *testing.T) {
-	e := newInstallEnv(t)
-	cfgPath := filepath.Join(e.home, ".gemini", "config", "mcp_config.json")
-	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cfgPath, []byte(`{"mcpServers":{"github":{"serverUrl":"https://example.com/mcp"}},"other":1}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := mcpInstall(context.Background(), e.client, "agy", 8090, nil, "none", true, &out); err != nil {
-		t.Fatal(err)
-	}
-	var cfg map[string]any
-	data, _ := os.ReadFile(cfgPath)
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	servers := cfg["mcpServers"].(map[string]any)
-	memo := servers["memo"].(map[string]any)
-	if servers["github"] == nil || cfg["other"] == nil || memo["env"].(map[string]any)["MEMO_MCP_TOKEN"] != "memo-mcp-tok-agy" {
-		t.Fatalf("merged config = %s", data)
-	}
-	if len(e.cli) != 0 {
-		t.Fatalf("agy must not run a CLI: %v", e.cli)
-	}
-
-	if err := mcpUninstall(context.Background(), e.client, []string{"agy"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	data, _ = os.ReadFile(cfgPath)
-	if strings.Contains(string(data), `"memo"`) || !strings.Contains(string(data), "github") {
-		t.Fatalf("after uninstall = %s", data)
-	}
-}
-
-// The agent starts the bridge from any folder; a relative data directory
-// would then be resolved against that folder instead of the one install
-// used, so the pinned path must be absolute.
-func TestBridgeEnv_PinsAnAbsoluteDataDir(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("MEMO_DATA_DIR", "data")
-	config.ResetForTests()
-	t.Cleanup(config.ResetForTests)
-	env := bridgeEnv("tok")
-	if env["MEMO_MCP_TOKEN"] != "tok" {
-		t.Fatalf("env = %v", env)
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join(wd, "data"); env["MEMO_DATA_DIR"] != want {
-		t.Fatalf("MEMO_DATA_DIR = %q, want %q", env["MEMO_DATA_DIR"], want)
-	}
-}
-
-func TestWriteSkill_NeverOverwritesAForeignMemoSkill(t *testing.T) {
-	dir := t.TempDir()
-	foreign := filepath.Join(dir, "memo", "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(foreign), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(foreign, []byte("---\nname: someone-else\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writeSkill(dir); err == nil {
-		t.Fatal("foreign skill overwritten")
-	}
-	if data, _ := os.ReadFile(foreign); !strings.Contains(string(data), "someone-else") {
-		t.Fatal("foreign skill changed")
+	if _, err := os.Stat(filepath.Join(e.home, ".claude", "skills", "memo", "SKILL.md")); !os.IsNotExist(err) {
+		t.Fatal("skill installed although refused")
 	}
 }

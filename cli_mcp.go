@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"memo/internal/logx"
+	"memo/internal/mcpinstall"
 	"memo/internal/mcpserver"
 	"memo/internal/replcli"
 )
@@ -75,7 +76,7 @@ func runMCPCommand(args []string) int {
 		return mcpSetup(*port, *yes, os.Stdin, os.Stdout)
 	case "install", "uninstall":
 		if verb == "install" && len(positional) == 0 {
-			fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory general|all] [--no-skill]")
+			fmt.Fprintf(os.Stderr, "kullanım / usage: memo mcp install <%s>... [--groups ...] [--memory general|all] [--no-skill]\n", strings.Join(mcpinstall.Names(), "|"))
 			return 1
 		}
 		c, err := ensureBackendRunning(*port)
@@ -86,31 +87,9 @@ func runMCPCommand(args []string) int {
 		ictx, icancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer icancel()
 		if verb == "uninstall" {
-			if err := mcpUninstall(ictx, c, positional, os.Stdout); err != nil {
-				fmt.Fprintln(os.Stderr, "hata / error:", err)
-				return 1
-			}
-			return 0
+			return mcpUninstallCmd(ictx, c, *port, positional, os.Stdout)
 		}
-		code := 0
-		for _, agent := range positional {
-			if err := mcpInstall(ictx, c, agent, *port, splitCSV(*groups), *memScope, !*noSkill, os.Stdout); err != nil {
-				fmt.Fprintf(os.Stderr, "✗ %s: %v\n", agent, err)
-				code = 1
-			}
-		}
-		// Connecting an agent to a server that is off would leave it with a
-		// tool list that fails on the first call; install says what it wants.
-		if code == 0 {
-			if st, err := c.GetMCPStatus(ictx); err == nil && !st.Enabled {
-				if err := c.SetMCPEnabled(ictx, true); err != nil {
-					fmt.Fprintln(os.Stderr, "hata / error: MCP sunucusu açılamadı / could not turn the MCP server on:", err)
-					return 1
-				}
-				fmt.Println("MCP sunucusu açıldı / MCP server enabled")
-			}
-		}
-		return code
+		return mcpInstallCmd(ictx, c, *port, positional, mcpinstall.Options{Groups: splitCSV(*groups), Scope: *memScope, Skill: !*noSkill}, os.Stdout)
 	}
 
 	// Pending approvals live only in a running backend, so those verbs never
@@ -171,7 +150,7 @@ func runMCPCommand(args []string) int {
 				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory general|all]")
 				return 1
 			}
-			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups), *memScope)
+			return mcpClientCreateCmd(ctx, client, *port, positional[0], splitCSV(*groups), *memScope)
 		case "list":
 			return mcpStatusCmd(ctx, client)
 		case "update":
@@ -214,7 +193,8 @@ func printMCPUsage() {
   memo mcp client delete <id>
   memo mcp setup [--yes]
       ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
-  memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory general|all] [--no-skill]
+  memo mcp install <claude-code|codex|antigravity|cursor|vscode|gemini|windsurf|opencode|zed>... [--groups ...] [--memory general|all] [--no-skill]
+      bağlı ajanda yeniden çalıştırmak bağlantıyı onarır / run it again to repair a connection
   memo mcp uninstall [agent...]
       yalnız install'un yazdıklarını geri alır / undoes only what install wrote
   memo mcp approvals | approve <id> | deny <id>
@@ -230,6 +210,8 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 		fmt.Fprintln(os.Stderr, "memo mcp: token yok / no token. `memo mcp client create <name>` ile oluşturun ve MEMO_MCP_TOKEN olarak verin / create one with `memo mcp client create <name>` and pass it as MEMO_MCP_TOKEN.")
 		return 2
 	}
+
+	refreshMCPSkills()
 
 	client := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port))
 	if !autoStart {
@@ -459,37 +441,37 @@ func mcpClientUpdateCmd(ctx context.Context, c *replcli.Client, targets, groups,
 	return code
 }
 
-func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, name string, groups []string, memoryScope string) int {
+func mcpClientCreateCmd(ctx context.Context, c *replcli.Client, port int, name string, groups []string, memoryScope string) int {
 	cl, token, url, err := c.CreateMCPClient(ctx, name, groups, memoryScope)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hata / error:", err)
 		return 1
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		exe = "memo"
-	}
 	fmt.Printf("İstemci / client: %s (%s) [%s] hafıza / memory: %s\n", cl.Name, cl.ID, strings.Join(cl.Groups, ","), cl.MemoryScope)
 	fmt.Println("Token yalnız bu kez gösterilir / the token is shown only this once:")
 	fmt.Println("  " + token)
 	fmt.Println()
-	fmt.Print(mcpConfigSnippets(exe, url, token))
+	if in, err := newMCPInstaller(c, port); err == nil {
+		fmt.Print(formatSnippets(in.Snippets(token), url, token))
+	}
 	if st, err := c.GetMCPStatus(ctx); err == nil && !st.Enabled {
 		fmt.Println("\nNot: MCP sunucusu kapalı, açmak için / the MCP server is off, turn it on with: memo mcp enable")
 	}
 	return 0
 }
 
-// mcpConfigSnippets is the copy-paste setup for each agent
-// (PLAN_mcp_server.md §6, formats checked against each client's docs).
-func mcpConfigSnippets(exe, url, token string) string {
+// formatSnippets is the copy-paste setup for each agent, for a client that was
+// created by hand.
+func formatSnippets(all []mcpinstall.Snippet, url, token string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Claude Code:\n  claude mcp add --transport http memo %s --header \"Authorization: Bearer %s\"\n\n", url, token)
-	// The stdio form also pins the data directory, like install does
-	// (bridgeEnv): the agent may start the bridge from any folder.
-	env := bridgeEnv(token)
-	fmt.Fprintf(&b, "Codex (~/.codex/config.toml):\n  [mcp_servers.memo]\n  command = %q\n  args = [\"mcp\"]\n  env = { MEMO_DATA_DIR = %q, MEMO_MCP_TOKEN = %q }\n  startup_timeout_sec = 60\n  tool_timeout_sec = 120\n\n", exe, env["MEMO_DATA_DIR"], token)
-	fmt.Fprintf(&b, "Antigravity (~/.gemini/config/mcp_config.json):\n  {\"mcpServers\": {\"memo\": {\"serverUrl\": %q, \"headers\": {\"Authorization\": \"Bearer %s\"}}}}\n", url, token)
+	for _, s := range all {
+		b.WriteString(s.Label)
+		if s.File != "" {
+			fmt.Fprintf(&b, " (%s)", s.File)
+		}
+		fmt.Fprintf(&b, ":\n  %s\n\n", strings.ReplaceAll(s.Text, "\n", "\n  "))
+	}
+	fmt.Fprintf(&b, "Diğer ajanlar / any other agent (HTTP): %s, Authorization: Bearer %s\n", url, token)
 	return b.String()
 }
 

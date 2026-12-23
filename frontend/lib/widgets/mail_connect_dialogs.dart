@@ -133,10 +133,7 @@ class _MailOAuthDialogState extends ConsumerState<MailOAuthDialog> {
                   if (_error != null) ...[
                     Text(
                       L10n.t('mail_error_prefix', {'err': _error!}),
-                      style: TextStyle(
-                        color: MemoTheme.red,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: MemoTheme.red, fontSize: 12),
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -347,6 +344,20 @@ class _MailCustomConnectDialogState
 
   @override
   Widget build(BuildContext context) {
+    // On a phone the second one would leave the first no room at all.
+    final narrow = MediaQuery.sizeOf(context).width < 560;
+    Widget pair(Widget first, Widget second) => narrow
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [first, const SizedBox(height: 8), second],
+          )
+        : Row(
+            children: [
+              Expanded(child: first),
+              const SizedBox(width: 8),
+              second,
+            ],
+          );
     return AlertDialog(
       title: Text(L10n.t('mail_custom_dialog_title')),
       content: SizedBox(
@@ -363,23 +374,18 @@ class _MailCustomConnectDialogState
                 ),
                 const SizedBox(height: 12),
               ],
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _emailCtrl,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('mail_custom_email_label'),
-                        isDense: true,
-                      ),
-                    ),
+              pair(
+                TextField(
+                  controller: _emailCtrl,
+                  decoration: InputDecoration(
+                    labelText: L10n.t('mail_custom_email_label'),
+                    isDense: true,
                   ),
-                  const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: _discovering ? null : _autodiscover,
-                    child: Text(L10n.t('mail_custom_autodiscover_btn')),
-                  ),
-                ],
+                ),
+                OutlinedButton(
+                  onPressed: _discovering ? null : _autodiscover,
+                  child: Text(L10n.t('mail_custom_autodiscover_btn')),
+                ),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -399,54 +405,44 @@ class _MailCustomConnectDialogState
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _imapHostCtrl,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('mail_custom_imap_host'),
-                        isDense: true,
-                      ),
+              pair(
+                TextField(
+                  controller: _imapHostCtrl,
+                  decoration: InputDecoration(
+                    labelText: L10n.t('mail_custom_imap_host'),
+                    isDense: true,
+                  ),
+                ),
+                SizedBox(
+                  width: 113,
+                  child: TextField(
+                    controller: _imapPortCtrl,
+                    decoration: InputDecoration(
+                      labelText: L10n.t('mail_custom_imap_port'),
+                      isDense: true,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _imapPortCtrl,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('mail_custom_imap_port'),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _smtpHostCtrl,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('mail_custom_smtp_host'),
-                        isDense: true,
-                      ),
+              pair(
+                TextField(
+                  controller: _smtpHostCtrl,
+                  decoration: InputDecoration(
+                    labelText: L10n.t('mail_custom_smtp_host'),
+                    isDense: true,
+                  ),
+                ),
+                SizedBox(
+                  width: 113,
+                  child: TextField(
+                    controller: _smtpPortCtrl,
+                    decoration: InputDecoration(
+                      labelText: L10n.t('mail_custom_smtp_port'),
+                      isDense: true,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _smtpPortCtrl,
-                      decoration: InputDecoration(
-                        labelText: L10n.t('mail_custom_smtp_port'),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           ),

@@ -178,18 +178,25 @@ func (s *Server) handleMCPAgent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden: agents can only be connected on the computer Memo runs on", http.StatusForbidden)
 		return
 	}
+	// The browser on this computer is local too: a web page the person visits
+	// must not be able to start an agent's command.
+	if origin := r.Header.Get("Origin"); origin != "" && !isLoopbackOrigin(origin) {
+		http.Error(w, "forbidden: not from another website", http.StatusForbidden)
+		return
+	}
 	name := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	switch r.Method {
 	case http.MethodPost:
 		res, err := ab.ConnectMCPAgent(r.Context(), name, s.GetPort())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			// As JSON: the app shows this text and hides any other body.
+			jsonError(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, res)
 	case http.MethodDelete:
 		if err := ab.DisconnectMCPAgent(r.Context(), name, s.GetPort()); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			jsonError(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true})

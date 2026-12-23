@@ -41,7 +41,7 @@ func TextFromHTML(source string) string {
 			}, tok.Data))
 		case html.StartTagToken, html.SelfClosingTagToken, html.EndTagToken:
 			switch tok.Data {
-			case "style", "script", "head", "title":
+			case "style", "script", "title": // not "head": its end tag is optional
 				if kind == html.StartTagToken {
 					skip = tok.Data
 				}

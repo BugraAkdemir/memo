@@ -49,8 +49,8 @@ func TestBridge_RelaysInitializeListAndCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 2 {
-		t.Fatalf("tools through bridge = %d, want 2", len(tools.Tools))
+	if len(tools.Tools) != 3 { // web_search, fetch_page, memo_status
+		t.Fatalf("tools through bridge = %d, want 3", len(tools.Tools))
 	}
 	// Several calls in a row: later requests must reuse the HTTP session the
 	// relayed initialize opened.

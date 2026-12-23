@@ -85,6 +85,14 @@ func TestMCPAgents_OnlyFromThisComputer(t *testing.T) {
 			t.Errorf("connect from %v: %d", c, w.Code)
 		}
 	}
+	// A web page in this computer's browser is no better.
+	page := httptest.NewRequest(http.MethodPost, "/api/mcp/agents/codex", nil)
+	page.RemoteAddr = here
+	page.Header.Set("Origin", "https://evil.example")
+	refused := httptest.NewRecorder()
+	if s.handleMCPAgent(refused, page); refused.Code != http.StatusForbidden {
+		t.Errorf("connect from a website: %d", refused.Code)
+	}
 	if len(calls) != 0 {
 		t.Fatalf("calls = %v", calls)
 	}
@@ -98,7 +106,7 @@ func TestMCPAgents_OnlyFromThisComputer(t *testing.T) {
 		t.Errorf("calls = %v", calls)
 	}
 	s.bridge = agentBridge{&mockBridge{}, &calls, errors.New("the codex command was not found")}
-	if w := run(s.handleMCPAgent, http.MethodPost, "/api/mcp/agents/codex", here, ""); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not found") {
+	if w := run(s.handleMCPAgent, http.MethodPost, "/api/mcp/agents/codex", here, ""); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `{"error":"the codex command was not found"}`) {
 		t.Errorf("failure: %d %s", w.Code, w.Body)
 	}
 }

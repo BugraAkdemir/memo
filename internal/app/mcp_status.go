@@ -39,7 +39,7 @@ func (b mcpBackend) GroupProblem(ctx context.Context, group string) string {
 	whatsApp := func() bool {
 		a.waMu.Lock()
 		defer a.waMu.Unlock()
-		return a.waClient != nil && a.waClient.IsConnected()
+		return a.waClient != nil && a.waClient.IsConnected() && a.waClient.IsLoggedIn()
 	}
 	telegram := func() bool {
 		a.tgMu.Lock()

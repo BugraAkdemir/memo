@@ -17,4 +17,8 @@ func TestTextFromHTML(t *testing.T) {
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
+	// HTML allows a head without its end tag; the mail must not vanish.
+	if got := TextFromHTML("<head><title>x</title><body><p>Merhaba"); got != "Merhaba" {
+		t.Fatalf("head without an end tag: %q", got)
+	}
 }

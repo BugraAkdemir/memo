@@ -505,6 +505,31 @@ func TestTurnOff_StopsTheTunnelFirst(t *testing.T) {
 	}
 }
 
+// TestTurnOff_WhileTheNetworkOpens: whoever turns it off before it is open finds
+// nothing to close. It opened all the same and stayed open until the restart.
+func TestTurnOff_WhileTheNetworkOpens(t *testing.T) {
+	a, _ := newRemoteSwitchTestApp(t)
+	a.remoteDevicesMu.Lock() // opening waits here to make the first device key
+	opened := make(chan error, 1)
+	go func() { opened <- a.SetRemoteAccess(true, 0) }()
+	for limit := time.Now().Add(5 * time.Second); !a.networkWanted(); time.Sleep(time.Millisecond) {
+		if time.Now().After(limit) {
+			t.Fatal("setup: opening did not start")
+		}
+	}
+	offErr := a.SetRemoteAccess(false, 0)
+	a.remoteDevicesMu.Unlock()
+	if err := <-opened; err != nil || offErr != nil {
+		t.Fatalf("open: %v, turn off: %v", err, offErr)
+	}
+	if !a.networkClosed() {
+		t.Error("the network is open although it was turned off")
+	}
+	if ra := a.cfg.RemoteAccess; ra.Enabled || ra.KeepOpen {
+		t.Errorf("settings still open the network: enabled %v, keep open %v", ra.Enabled, ra.KeepOpen)
+	}
+}
+
 // TestTurnOff_EndsWhatOtherDevicesHaveOpen: a phone kept receiving what it had
 // opened before remote access was turned off. Somebody who does that from another
 // device is still told that it worked.

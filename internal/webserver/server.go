@@ -64,6 +64,7 @@ type Server struct {
 	stopCleaner chan struct{}
 	oobeState   oobeCompletionState
 	devices     otherDevices
+	listener    net.Listener
 }
 
 func New(bridge AppBridge) *Server {
@@ -665,6 +666,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 		s.port = tcpAddr.Port
 	}
 
+	s.listener = ln
 	s.running = true
 	var addrLog = addr
 	if addr == "0.0.0.0" {
@@ -714,7 +716,7 @@ func (s *Server) Stop() error {
 	}
 
 	logx.Info("Stopping server...")
-	srv := s.srv
+	srv, ln := s.srv, s.listener
 	s.running = false
 	if s.stopCleaner != nil {
 		close(s.stopCleaner)
@@ -731,6 +733,9 @@ func (s *Server) Stop() error {
 	if err := srv.Shutdown(ctx); err != nil {
 		logx.Printf("server shutdown: %v", err)
 	}
+	// Shutdown knows the listener only once Serve has it. Stopped right after the
+	// start, the port stayed taken and the next start failed: no server at all.
+	_ = ln.Close()
 	s.mu.Lock()
 	return nil
 }

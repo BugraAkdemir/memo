@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -872,6 +873,26 @@ func TestGetAddresses_OfTheNetworkOfNow(t *testing.T) {
 			t.Errorf("addresses %v, want %s", got, want)
 		}
 	}
+}
+
+// TestStop_BeforeServeHasTheListener: two that switch the network at the same
+// moment stop a server in the instant it started. Its port stayed taken, the next
+// start failed, and Memo could not be reached at all until it was restarted.
+func TestStop_BeforeServeHasTheListener(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	s := New(nil)
+	s.srv, s.listener, s.port, s.running = &http.Server{}, ln, port, true
+	if err := s.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartHTTPWithAddr(port, "127.0.0.1"); err != nil {
+		t.Fatalf("the next start: %v", err)
+	}
+	_ = s.Stop()
 }
 
 // TestIsVirtualNetworkInterface guards BUG-ONB1: getLocalIPs (LAN-address

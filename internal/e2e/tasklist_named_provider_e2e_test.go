@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"memo/internal/config"
+	"memo/internal/observer"
 	"memo/internal/orchestra"
+	"memo/internal/proactive"
 	"memo/internal/provider"
 )
 
@@ -103,15 +106,48 @@ func chatTexts(t *testing.T, h *Harness, chatID string) string {
 // Everything a list sends goes to the provider it names: the items, big ones and
 // second tries too, the reviews, the closing report and a message to the list. In
 // a chat without Code Mode there would also be its title and the dates in the
-// text, and with Orchestra on other models would take part. It works as well when
-// the chats use the model on this computer and that one does not run.
+// text, and with Orchestra on other models would take part. The same goes for the
+// check of an answer and for what Memo suggests, and it works as well when the
+// chats use a model that draws or the one on this computer, and that one does not
+// run.
 func TestTaskList_NamedProviderGetsEverything(t *testing.T) {
-	for _, setup := range []string{"plain", "orchestra", "local model in use"} {
+	for _, setup := range []string{"plain", "orchestra", "local model in use", "answers are checked", "a habit to mention", "an open suggestion", "a model that draws"} {
 		t.Run(setup, func(t *testing.T) {
-			h := NewHarness(t)
+			h := newHarness(t, func(cfg *config.AppConfig) {
+				now := time.Now()
+				switch setup {
+				case "answers are checked":
+					cfg.Learning = config.LearningConfig{VerificationEnabled: true, DecisionProvider: "e2e-fake", DecisionModel: "fake-model"}
+					return
+				case "a habit to mention":
+					if err := observer.NewPatternStore(config.DataPath("profile", "patterns.json")).Save([]observer.TimePattern{{
+						ID: "time:coding", ActivityType: "coding", TimePeakSeconds: now.Hour()*3600 + now.Minute()*60, StdDevSeconds: 3600,
+						Confidence: 0.9, DaysActive: [7]bool{true, true, true, true, true, true, true}, WeightedScore: 1, LastSeen: now,
+					}}); err != nil {
+						t.Fatal(err)
+					}
+				case "an open suggestion":
+					if err := proactive.NewPendingStore(config.DataPath("profile", "pending.json")).Set(proactive.PendingSuggestion{
+						ID: "p1", Message: "coding", PatternID: "time:coding", Action: proactive.ActionAmbient, CreatedAt: now,
+					}); err != nil {
+						t.Fatal(err)
+					}
+				default:
+					return
+				}
+				cfg.Proactive = config.ProactiveConfig{Enabled: true, Level: "subtle"}
+			})
 			home := addHomeProvider(t, h, true)
-			if setup == "local model in use" {
+			question := "a private question about the meeting tomorrow at 15:30"
+			switch setup {
+			case "local model in use":
 				h.App.SetActiveProvider("")
+			case "a model that draws":
+				h.Fake.SetImageModels("fake-model", "fake-image")
+				if err := h.App.SetImageConfig(config.ImageConfig{AutoRoute: true, DefaultProvider: "e2e-fake", DefaultModel: "fake-image"}); err != nil {
+					t.Fatal(err)
+				}
+				question = "draw me a picture for " + question
 			}
 			var reviews atomic.Int32
 			home.Script = func(_ int, req FakeChatRequest) FakeChatResponse {
@@ -125,8 +161,10 @@ func TestTaskList_NamedProviderGetsEverything(t *testing.T) {
 			}
 			tl := createListFromTaskMd(t, h, "# mod: worker\n# sağlayıcı: home\n\n"+
 				"- [ ] private meeting tomorrow at 15:30\n- [ ] [parallel] second private item\n")
-			if setup == "orchestra" {
+			if setup != "plain" {
 				h.postJSON("/api/chats/code-mode", map[string]any{"id": tl.ChatID, "enabled": false}).Body.Close()
+			}
+			if setup == "orchestra" {
 				if err := h.App.UpdateOrchestraConfig(orchestra.OrchestraConfig{
 					Enabled: true, ChiefType: "e2e-fake", ChiefModel: "fake-model",
 					Roles: []orchestra.RoleConfig{{Role: orchestra.RoleReviewer, Enabled: true, ModelType: "e2e-fake", ModelName: "fake-model"}},
@@ -139,7 +177,7 @@ func TestTaskList_NamedProviderGetsEverything(t *testing.T) {
 				t.Fatalf("list = %+v", final)
 			}
 			waitForClosingReport(t, home)
-			resp := h.postJSON("/api/tasks/"+tl.ID+"/inject", map[string]string{"text": "a private question about the meeting tomorrow at 15:30"})
+			resp := h.postJSON("/api/tasks/"+tl.ID+"/inject", map[string]string{"text": question})
 			resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				t.Errorf("message to the list: status %d", resp.StatusCode)
@@ -160,6 +198,9 @@ func TestTaskList_NamedProviderGetsEverything(t *testing.T) {
 				t.Error("the message to the list did not reach the provider it names")
 			}
 			wantNothingAt(t, h.Fake)
+			if n := len(h.Fake.ImageRequests()); n != 0 {
+				t.Errorf("%d texts of the list went to the model that draws", n)
+			}
 		})
 	}
 }

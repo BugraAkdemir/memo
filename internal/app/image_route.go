@@ -85,10 +85,7 @@ func (a *App) SetImageConfig(c config.ImageConfig) error {
 			return errors.New("provider \"" + c.DefaultProvider + "\" is not configured")
 		}
 	}
-	a.cfgMu.Lock()
-	a.cfg.Image = c
-	a.cfgMu.Unlock()
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Image = c })
 }
 
 func (a *App) providerConfigByName(name string) (provider.ProviderConfig, bool) {

@@ -702,9 +702,10 @@ func (a *App) UpdateMemorySettings(topK int, minSimilarity float32) error {
 		return fmt.Errorf("min_similarity must be between 0.01 and 1")
 	}
 
-	a.cfg.Memory.TopK = topK
-	a.cfg.Memory.MinSimilarity = minSimilarity
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.Memory.TopK = topK
+		cfg.Memory.MinSimilarity = minSimilarity
+	}); err != nil {
 		return err
 	}
 	logx.Printf("Memory settings updated: top_k=%d min_similarity=%.2f", topK, minSimilarity)

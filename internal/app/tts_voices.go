@@ -75,9 +75,10 @@ func (a *App) SelectTTSVoice(id string) error {
 		return fmt.Errorf("voice %q is not downloaded yet", id)
 	}
 
-	a.cfg.TTS.ModelPath = match.Path
-	a.cfg.TTS.Enabled = true
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.TTS.ModelPath = match.Path
+		cfg.TTS.Enabled = true
+	}); err != nil {
 		return err
 	}
 	a.initTTS()

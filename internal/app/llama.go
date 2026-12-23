@@ -168,15 +168,12 @@ func (a *App) UpdateLlamaConfig(cfg config.LlamaConfigUpdate) error {
 		a.cfg.Llama.EffortLevel = *cfg.EffortLevel
 	}
 	a.cfgMu.Unlock()
-	return config.Save(a.cfg)
+	return a.saveConfig()
 }
 
 // SetLlamaBinaryPath updates the path to the llama.cpp binary.
 func (a *App) SetLlamaBinaryPath(path string) error {
-	a.cfgMu.Lock()
-	a.cfg.Llama.BinaryPath = path
-	a.cfgMu.Unlock()
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Llama.BinaryPath = path })
 }
 
 // CheckLlamaInstallation reports whether the llama.cpp binary is installed.
@@ -198,11 +195,8 @@ func (a *App) InstallLlamaServer() error {
 		return err
 	}
 
-	a.cfgMu.Lock()
-	a.cfg.Llama.BinaryPath = binPath
-	a.cfgMu.Unlock()
 	_ = os.Remove(config.DataPath(".force_cpu"))
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Llama.BinaryPath = binPath })
 }
 
 // SkipLlamaGPUInstall creates a .force_cpu marker to bypass GPU detection.

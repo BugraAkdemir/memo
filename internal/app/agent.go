@@ -24,16 +24,9 @@ func (a *App) SetAgentEnabled(enabled bool) error {
 	a.agentEnabled = enabled
 	a.agentMu.Unlock()
 
-	a.cfgMu.Lock()
-	cfg := a.cfg
-	if cfg != nil {
+	return a.updateConfig(func(cfg *config.AppConfig) {
 		cfg.AgentMode.Enabled = enabled
-	}
-	a.cfgMu.Unlock()
-	if cfg == nil {
-		return nil
-	}
-	return config.Save(cfg)
+	})
 }
 
 // GetOnDemandTools reports whether normal/large-window chats start with

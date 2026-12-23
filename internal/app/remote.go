@@ -155,8 +155,10 @@ func (a *App) SetRemoteAccess(enabled bool, port int) error {
 	}
 
 	a.remoteAccessEnabled = enabled
+	a.cfgMu.Lock()
 	a.cfg.RemoteAccess.Enabled = enabled
 	a.cfg.RemoteAccess.Port = port
+	a.cfgMu.Unlock()
 
 	// Auto-provision a first device the same way the old single shared
 	// token used to be generated on first enable — but only when the
@@ -197,7 +199,7 @@ func (a *App) SetRemoteAccess(enabled bool, port int) error {
 		a.ngrokServer = nil
 	}
 
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.saveConfig(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
 
@@ -213,10 +215,12 @@ func (a *App) SetRemoteAccess(enabled bool, port int) error {
 
 // SetNgrokMode configures ngrok tunnelling and optionally restarts remote access.
 func (a *App) SetNgrokMode(enabled bool, port int, ngrokToken string) error {
+	a.cfgMu.Lock()
 	a.cfg.RemoteAccess.NgrokMode = enabled
 	if ngrokToken != "" {
 		a.cfg.RemoteAccess.NgrokToken = ngrokToken
 	}
+	a.cfgMu.Unlock()
 
 	if !enabled && a.ngrokServer != nil {
 		a.ngrokServer.Stop()
@@ -243,8 +247,9 @@ func (a *App) SetListenAddr(addr string) {
 
 // SetNgrokAutoStart sets whether ngrok should start automatically on app launch.
 func (a *App) SetNgrokAutoStart(autoStart bool) {
-	a.cfg.RemoteAccess.NgrokAutoStart = autoStart
-	if err := config.Save(a.cfg); err != nil {
+	if err := a.updateConfig(func(cfg *config.AppConfig) {
+		cfg.RemoteAccess.NgrokAutoStart = autoStart
+	}); err != nil {
 		logx.Printf("WARN: save config: %v", err)
 	}
 }

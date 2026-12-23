@@ -15,10 +15,7 @@ func (a *App) GetOnboardingComplete() bool {
 // Settings "run setup wizard again" action, resets it) for every client
 // regardless of which origin/browser it connects through.
 func (a *App) SetOnboardingComplete(completed bool) error {
-	a.cfgMu.Lock()
-	a.cfg.Onboarding.Completed = completed
-	a.cfgMu.Unlock()
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.Onboarding.Completed = completed })
 }
 
 // GetOnboardingState returns the full durable onboarding state (wizard,
@@ -32,16 +29,15 @@ func (a *App) GetOnboardingState() (completed, tourSeen, launchpadSeen bool) {
 // SetOnboardingState updates any subset of the onboarding flags and persists
 // config.yaml.
 func (a *App) SetOnboardingState(completed, tourSeen, launchpadSeen *bool) error {
-	a.cfgMu.Lock()
-	if completed != nil {
-		a.cfg.Onboarding.Completed = *completed
-	}
-	if tourSeen != nil {
-		a.cfg.Onboarding.TourSeen = *tourSeen
-	}
-	if launchpadSeen != nil {
-		a.cfg.Onboarding.LaunchpadSeen = *launchpadSeen
-	}
-	a.cfgMu.Unlock()
-	return config.Save(a.cfg)
+	return a.updateConfig(func(cfg *config.AppConfig) {
+		if completed != nil {
+			cfg.Onboarding.Completed = *completed
+		}
+		if tourSeen != nil {
+			cfg.Onboarding.TourSeen = *tourSeen
+		}
+		if launchpadSeen != nil {
+			cfg.Onboarding.LaunchpadSeen = *launchpadSeen
+		}
+	})
 }

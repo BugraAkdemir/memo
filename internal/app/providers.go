@@ -181,8 +181,11 @@ func (a *App) reinitProviderAndOrchestra() {
 	newCfgMgr := provider.NewConfigManager(config.DataPath("providers.json"), nil)
 	configs := newCfgMgr.GetEnabled()
 
+	a.cfgMu.RLock()
 	activeProviderName := a.cfg.ActiveProvider
+	a.cfgMu.RUnlock()
 	if activeProviderName != "" {
+		configuredName := activeProviderName
 		matchesName := false
 		for _, p := range configs {
 			if p.Name == activeProviderName {
@@ -195,7 +198,6 @@ func (a *App) reinitProviderAndOrchestra() {
 			for _, p := range configs {
 				if string(p.Type) == activeProviderName {
 					activeProviderName = p.Name
-					a.cfg.ActiveProvider = p.Name
 					matchedType = true
 					break
 				}
@@ -207,7 +209,6 @@ func (a *App) reinitProviderAndOrchestra() {
 			if !matchedType {
 				logx.Printf("provider: active provider %q is not configured any more — falling back to the local model", activeProviderName)
 				activeProviderName = ""
-				a.cfg.ActiveProvider = ""
 			}
 		}
 		// Session providers (Claude Code CLI / Codex CLI) are a per-session
@@ -221,7 +222,11 @@ func (a *App) reinitProviderAndOrchestra() {
 		// after a restart (it used to fall back to the local model).
 		if isSessionProviderName(activeProviderName, configs) {
 			activeProviderName = ""
-			a.cfg.ActiveProvider = ""
+		}
+		if activeProviderName != configuredName {
+			a.cfgMu.Lock()
+			a.cfg.ActiveProvider = activeProviderName
+			a.cfgMu.Unlock()
 		}
 	}
 

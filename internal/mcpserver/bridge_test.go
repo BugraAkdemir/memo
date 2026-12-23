@@ -128,13 +128,19 @@ func serveAt(t *testing.T, addr string, b Backend) (string, func()) {
 }
 
 // bridgeAgent connects an agent through a bridge configured by cfg.
-func bridgeAgent(t *testing.T, cfg BridgeConfig) *mcp.ClientSession {
+func bridgeAgent(t *testing.T, cfg BridgeConfig, onToolsChanged ...func()) *mcp.ClientSession {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	agentSide, bridgeSide := mcp.NewInMemoryTransports()
 	go func() { _ = Bridge(ctx, bridgeSide, cfg) }()
-	client := mcp.NewClient(&mcp.Implementation{Name: "stdio-agent", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "stdio-agent", Version: "1"}, &mcp.ClientOptions{
+		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+			for _, f := range onToolsChanged {
+				f()
+			}
+		},
+	})
 	cs, err := client.Connect(ctx, agentSide, nil)
 	if err != nil {
 		t.Fatalf("connect through bridge: %v", err)
@@ -271,6 +277,43 @@ func TestBridge_AnswersTheAgentWhileMemoStarts(t *testing.T) {
 	tools, err := cs.ListTools(context.Background(), nil)
 	if err != nil || len(tools.Tools) != 3 {
 		t.Fatalf("tools once Memo is up = %+v, %v", tools, err)
+	}
+}
+
+// The bridge of an AppImage's copy cannot start Memo. An agent that was there first has
+// asked for the tools once, in vain.
+func TestBridge_TellsTheAgentWhenMemoIsOpenedLater(t *testing.T) {
+	addr, _ := serveAt(t, "", newFakeBackend())
+	var open atomic.Bool
+	changed := make(chan struct{}, 8)
+	cs := bridgeAgent(t, BridgeConfig{
+		Remote: RemoteTransport("http://"+addr, "tok-web", ""),
+		Ensure: func(context.Context) error {
+			if !open.Load() {
+				return errors.New("Memo is not running")
+			}
+			return nil
+		},
+		HandshakeWait: 20 * time.Millisecond,
+		ConnectWait:   40 * time.Millisecond,
+		LookAgain:     20 * time.Millisecond,
+	}, func() { changed <- struct{}{} })
+	if _, err := cs.ListTools(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "open Memo") {
+		t.Fatalf("tools without Memo: %v", err)
+	}
+	select {
+	case <-changed:
+		t.Fatal("the agent was told about tools although Memo is not open")
+	default:
+	}
+	open.Store(true)
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the agent is not told that Memo is there now")
+	}
+	if tools, err := cs.ListTools(context.Background(), nil); err != nil || len(tools.Tools) != 3 {
+		t.Fatalf("tools once Memo is open = %+v, %v", tools, err)
 	}
 }
 

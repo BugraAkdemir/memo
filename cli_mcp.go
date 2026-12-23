@@ -276,12 +276,16 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 	workdir, _ := os.Getwd()
 	exe, _ := os.Executable()
 	starter := newBridgeStarter(client, port, autoStart, exe)
-	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, mcpserver.BridgeConfig{
+	cfg := mcpserver.BridgeConfig{
 		Remote:    mcpserver.RemoteTransport(endpoint, token, workdir),
 		Ensure:    starter.ensure,
 		OnSession: attached.refresh,
 		Version:   strings.TrimSpace(versionFile),
-	})
+	}
+	if !starter.autoStart {
+		cfg.LookAgain = 3 * time.Second
+	}
+	err := mcpserver.Bridge(ctx, &mcp.StdioTransport{}, cfg)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintln(os.Stderr, "memo mcp:", explainMCPError(err))
 		return 1

@@ -232,7 +232,8 @@ void main() {
       'memo_remote_access_token': 'tok',
     });
     final prefs = await SharedPreferences.getInstance();
-    final client = MemoApiClient(baseUrl: 'http://memo.test');
+    final client =
+        MemoApiClient(baseUrl: 'http://memo.test', savedRemoteToken: 'tok');
     client.dio.httpClientAdapter = adapter;
     final container = ProviderContainer(
       overrides: [
@@ -261,6 +262,8 @@ void main() {
     expect(prefs.getString('memo_session_role'), isNull);
     expect(prefs.getString('memo_session_username'), isNull);
     expect(prefs.getString('memo_remote_access_token'), isNull);
+    expect(client.dio.options.headers, isNot(contains('X-Memo-Token')),
+        reason: 'the running app no longer sends the old sign-in');
     // No session anymore: sign-out button disappears.
     expect(find.text(L10n.t('accounts_sign_out')), findsNothing);
   });

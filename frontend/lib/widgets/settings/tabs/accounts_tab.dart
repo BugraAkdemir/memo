@@ -159,6 +159,8 @@ class _AccountsTabState extends ConsumerState<AccountsTab> {
       ),
     );
     if (confirmed != true) return;
+    // Else the running app goes on sending the sign-in that was just ended.
+    ref.read(apiClientProvider).clearSessionToken();
     final prefs = ref.read(prefsProvider);
     await prefs.remove('memo_remote_access_token');
     await prefs.remove('memo_session_role');

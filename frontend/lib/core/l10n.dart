@@ -1393,8 +1393,6 @@ class L10n {
     'minimal_mode_keep_proactive': 'Proaktif Öğrenme',
     'minimal_mode_keep_proactive_desc':
         'Öğrenilen alışkanlıkları sohbet içinde doğal şekilde hatırlatma.',
-    'memory_files': 'Bellek Dosyaları',
-    'memory_files_show': 'Dosyaları göster (\${n})',
     'memory_count': 'Bellek Sayısı',
     'clear_memory': 'Hafızayı temizle',
     'clear_memory_confirm':
@@ -1402,7 +1400,6 @@ class L10n {
     'clear_memory_title': 'Hafızayı temizle',
     'clear_memory_confirm_ext':
         'Bütün hafıza kalıcı olarak silinir, "Son Silinenler" de dahil. Bu geri alınamaz. Emin misin?',
-    'no_memory_files': 'Henüz bellek dosyası yok',
     'delete_file': 'Dosyayı Sil',
     'memory_retrieval_settings': 'Gelişmiş Hatırlama Ayarları',
     'memory_advanced_hint':
@@ -1524,10 +1521,8 @@ class L10n {
     'memory_conversation_showing': '\${shown} / \${total} gösteriliyor',
     'memory_conversation_load_more': 'Daha Fazla Yükle',
     'memory_conversation_error': 'Sohbet geçmişi yüklenemedi: \${e}',
-    'memory_tab_settings': 'Ayarlar',
     'memory_tab_facts': 'Bilinen Bilgiler',
     'memory_tab_history': 'Sohbet Geçmişi',
-    'memory_tab_analytics': 'Analiz',
     'memory_tab_debug': 'Hata Ayıklama',
     'memory_stats_title': 'Bellek Analizi',
     'memory_stats_total': 'Toplam',
@@ -4748,15 +4743,12 @@ class L10n {
     'minimal_mode_keep_proactive': 'Proactive Learning',
     'minimal_mode_keep_proactive_desc':
         'Naturally mentioning learned habits during conversation.',
-    'memory_files': 'Memory Files',
-    'memory_files_show': 'Show files (\${n})',
     'memory_count': 'Memory Count',
     'clear_memory': 'Clear memory',
     'clear_memory_confirm': 'Are you sure you want to delete all memory files?',
     'clear_memory_title': 'Clear memory',
     'clear_memory_confirm_ext':
         'All memory is deleted for good, "Recently deleted" included. This cannot be undone. Are you sure?',
-    'no_memory_files': 'No memory files yet',
     'delete_file': 'Delete File',
     'memory_retrieval_settings': 'Advanced Retrieval Settings',
     'memory_advanced_hint':
@@ -4879,10 +4871,8 @@ class L10n {
     'memory_conversation_showing': 'Showing \${shown} of \${total}',
     'memory_conversation_load_more': 'Load More',
     'memory_conversation_error': 'Could not load conversation history: \${e}',
-    'memory_tab_settings': 'Settings',
     'memory_tab_facts': 'Known Facts',
     'memory_tab_history': 'Conversation History',
-    'memory_tab_analytics': 'Analytics',
     'memory_tab_debug': 'Debug',
     'memory_stats_title': 'Memory Analytics',
     'memory_stats_total': 'Total',

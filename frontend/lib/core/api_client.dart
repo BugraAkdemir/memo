@@ -2595,6 +2595,18 @@ class MemoApiClient {
     await _dio.put('/api/agent/on-demand-tools', data: {'enabled': enabled});
   }
 
+  /// How long one agent answer may take, in minutes (0 = no limit).
+  Future<int> getAgentTurnLimit() async {
+    final res = await _dio.get('/api/agent/turn-limit');
+    final minutes = _guard<Map<String, dynamic>>(res.data)['minutes'];
+    if (minutes is! int) throw Exception('turn limit missing');
+    return minutes;
+  }
+
+  Future<void> setAgentTurnLimit(int minutes) async {
+    await _dio.put('/api/agent/turn-limit', data: {'minutes': minutes});
+  }
+
   /// Send permission response.
   Future<void> handleAgentPermission(String requestId, String policy) async {
     await _dio.post(

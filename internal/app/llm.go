@@ -441,23 +441,14 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 			taskListID = trc.listID
 		}
 
-		// Aggregate wall-clock ceiling for one interactive agent turn: the
-		// loop otherwise had no total-time guard (only maxIters and a
-		// per-tool 120s), so a wedged turn could run for an hour. On expiry
-		// the pipeline's ctx.Done() branch ends the turn and drainAgentStream
-		// persists whatever was produced (same path as the user hitting
-		// stop). The Self-Driving worker path is exempt — the task loop runs
-		// its own idle/retry timing.
+		// Aggregate wall-clock ceiling for one interactive agent turn (see
+		// withTurnBudget). The Self-Driving worker path is exempt — the task
+		// loop runs its own idle/retry timing.
 		turnCtx := ctx
 		if taskListID == "" {
-			a.cfgMu.RLock()
-			budget := a.cfg.AgentMode.TurnBudgetSecs
-			a.cfgMu.RUnlock()
-			if budget > 0 {
-				var cancel context.CancelFunc
-				turnCtx, cancel = context.WithTimeout(ctx, time.Duration(budget)*time.Second)
-				defer cancel()
-			}
+			var cancel context.CancelFunc
+			turnCtx, cancel = a.withTurnBudget(ctx)
+			defer cancel()
 			// An interactive turn shows the model's text as it is written.
 			turnCtx = agent.WithLiveNarration(turnCtx)
 		}
@@ -628,7 +619,8 @@ func (a *App) callAgentStream(ctx context.Context, messages []api.Message, userM
 		if err != nil {
 			logx.Printf("Agent error (build continuation): %v", err)
 			a.noteProviderFailure(usageMetaVal.Provider, usageMetaVal.Model, err.Error())
-			a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID)
+			// The plan step already ran its tools: they stay on the message.
+			a.recordStreamError(ctx, userMsg, "⚠️ "+err.Error(), sessionID, agentEvents.snapshot())
 			trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + err.Error(), Done: true})
 			return
 		}
@@ -799,20 +791,29 @@ func (a *App) drainAgentStream(ctx context.Context, streamCh <-chan provider.Str
 			completionTokens = u.CompletionTokens
 		}
 	}
+	// soFar is what the turn had produced when it was cut short. Agent turns
+	// mostly write next to their tool calls, so the reply proper is often still
+	// empty then: fall back to the step that was being written, which is what was
+	// on screen.
+	soFar := func() (partial string, events []interface{}) {
+		partial = fullReply.String()
+		live, events := agentEvents.stopState()
+		if strings.TrimSpace(partial) == "" {
+			partial = live
+		}
+		return partial, events
+	}
+	// interrupted ends a turn that was cut from outside: the person pressed stop,
+	// or its time was up.
+	interrupted := func() (string, bool, *api.MessageStats) {
+		partial, events := soFar()
+		a.endInterruptedTurn(withThinking(ctx, fullThinking.String()), outCh, start, completionTokens, partial, fullReply.Len() > 0, userMsg, sessionID, usageMetaVal, events)
+		return "", false, nil
+	}
 	for {
 		chunk, ok, ctxDone := recvChunk(ctx, streamCh)
 		if ctxDone {
-			// Agent turns mostly write next to their tool calls, so the reply
-			// proper is often still empty when the user stops: fall back to the
-			// step that was being written, which is what was on screen.
-			partial := fullReply.String()
-			live, events := agentEvents.stopState()
-			if strings.TrimSpace(partial) == "" {
-				partial = live
-			}
-			a.persistInterruptedTurn(withThinking(ctx, fullThinking.String()), start, completionTokens, partial, userMsg, sessionID, usageMetaVal, events)
-			trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
-			return "", false, nil
+			return interrupted()
 		}
 		if !ok {
 			break
@@ -826,13 +827,16 @@ func (a *App) drainAgentStream(ctx context.Context, streamCh <-chan provider.Str
 			trySend(ctx, outCh, api.StreamChunk{Thinking: chunk.Thinking})
 		}
 		if chunk.Error != "" {
-			a.noteProviderFailure(usageMetaVal.Provider, usageMetaVal.Model, chunk.Error)
-			partial := fullReply.String()
-			if strings.TrimSpace(partial) == "" {
-				partial, _ = agentEvents.stopState()
+			// The pipeline notices the cancelled context too and reports it as an
+			// error of its own ("Agent execution cancelled").
+			if ctx.Err() != nil {
+				return interrupted()
 			}
-			a.recordFailedTurn(ctx, userMsg, partial, "⚠️ "+chunk.Error, sessionID)
-			trySend(ctx, outCh, api.StreamChunk{Error: "⚠️ " + chunk.Error, Done: true})
+			a.noteProviderFailure(usageMetaVal.Provider, usageMetaVal.Model, chunk.Error)
+			errMsg := "⚠️ " + chunk.Error
+			partial, events := soFar()
+			a.recordFailedTurn(withThinking(ctx, fullThinking.String()), userMsg, partial, errMsg, sessionID, events)
+			trySend(ctx, outCh, api.StreamChunk{Error: errMsg, Done: true})
 			return "", false, nil
 		}
 
@@ -850,11 +854,14 @@ func (a *App) drainAgentStream(ctx context.Context, streamCh <-chan provider.Str
 		}
 	}
 
+	if ctx.Err() != nil {
+		return interrupted()
+	}
 	if fullReply.Len() > 0 {
 		st := a.finishStream(withEvalStart(withThinking(ctx, fullThinking.String()), firstGenAt), start, completionTokens, "stop", fullReply.String(), userMsg, sessionID, usageMetaVal, agentEvents.snapshot())
 		return "stop", true, st
 	}
-	a.recordStreamError(ctx, userMsg, a.t("⚠️ Agent boş yanıt döndürdü", "⚠️ Agent returned an empty response"), sessionID)
+	a.recordStreamError(withThinking(ctx, fullThinking.String()), userMsg, a.t("⚠️ Agent boş yanıt döndürdü", "⚠️ Agent returned an empty response"), sessionID, agentEvents.snapshot())
 	trySend(ctx, outCh, api.StreamChunk{Error: a.t("⚠️ Agent boş yanıt döndürdü", "⚠️ Agent returned an empty response"), Done: true})
 	return "", false, nil
 }
@@ -923,7 +930,9 @@ func (a *App) callWebSearchAgentStream(ctx context.Context, messages []api.Messa
 		// RunStreamWithRouter's own doc comment (O5), which already fixed
 		// the identical race for a.agentExecutor; this executor had been
 		// left on the old, still-racy two-step pattern.
-		streamCh, err := a.webSearchExecutor.RunStreamWithRouter(ctx, agentRouter, sessionID, modelName, effortLevel, pMsgs, func(ev agent.AgentEvent) {
+		turnCtx, cancel := a.withTurnBudget(ctx)
+		defer cancel()
+		streamCh, err := a.webSearchExecutor.RunStreamWithRouter(turnCtx, agentRouter, sessionID, modelName, effortLevel, pMsgs, func(ev agent.AgentEvent) {
 			if ev.Type == agent.EventToolExecuting && (ev.ToolName == "web_search" || ev.ToolName == "fetch_page") {
 				trySend(ctx, outCh, api.StreamChunk{FinishReason: "status", Content: ev.ToolName})
 			}
@@ -940,7 +949,7 @@ func (a *App) callWebSearchAgentStream(ctx context.Context, messages []api.Messa
 		// This call path never chains an extra pass (that's Code Mode "plan"
 		// sub-mode-only, in callAgentStream) — a "normal stop" here always
 		// just means send Done immediately, same as every other exit.
-		if finishReason, chainable, stats := a.drainAgentStream(ctx, streamCh, outCh, start, userMsg, sessionID, &usageMetaVal, agentEvents); chainable {
+		if finishReason, chainable, stats := a.drainAgentStream(turnCtx, streamCh, outCh, start, userMsg, sessionID, &usageMetaVal, agentEvents); chainable {
 			trySend(ctx, outCh, api.StreamChunk{Done: true, FinishReason: finishReason, Stats: stats})
 		}
 	}()
@@ -1100,7 +1109,9 @@ func (a *App) callAgentWithOrchestra(ctx context.Context, messages []api.Message
 			return sb.String(), nil
 		}
 
-		orchestraResult, _, err := a.orchestraConductor.RunAgentTasks(ctx, conversationCtx, func(up orchestra.ProgressUpdate) {
+		turnCtx, cancelTurn := a.withTurnBudget(ctx)
+		defer cancelTurn()
+		orchestraResult, _, err := a.orchestraConductor.RunAgentTasks(turnCtx, conversationCtx, func(up orchestra.ProgressUpdate) {
 			select {
 			case <-ctx.Done():
 				return
@@ -1173,7 +1184,18 @@ func (a *App) callAgentWithOrchestra(ctx context.Context, messages []api.Message
 			}
 		}, agentRunner)
 		if err != nil {
-			a.recordStreamError(ctx, userMsg, a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ")+err.Error(), sessionID)
+			fullBufMu.Lock()
+			partial := fullBuf.String()
+			fullBufMu.Unlock()
+			agentEventsMu.Lock()
+			events := append([]interface{}(nil), agentEvents...)
+			agentEventsMu.Unlock()
+			if turnCtx.Err() != nil {
+				meta := usageMeta{Provider: a.turnProviderLabel(ctx), Model: modelName, Category: categoryAgent, PromptTokens: inputTokens}
+				a.endInterruptedTurn(turnCtx, outCh, start, 0, partial, partial != "", userMsg, sessionID, &meta, events)
+				return
+			}
+			a.recordStreamError(ctx, userMsg, a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ")+err.Error(), sessionID, events)
 			trySend(ctx, outCh, api.StreamChunk{Error: a.t("⚠️ Orchestra hatası: ", "⚠️ Orchestra error: ") + err.Error(), Done: true})
 			return
 		}
@@ -1308,6 +1330,10 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			fullBufMu.Lock()
 			fullBufStr := fullBuf.String()
 			fullBufMu.Unlock()
+			if err != nil && ctx.Err() != nil {
+				a.endInterruptedTurn(ctx, outCh, start, 0, fullBufStr, fullBufStr != "", userPrompt, sessionID, &usageMetaVal, nil)
+				return
+			}
 			if err != nil {
 				// O1: this used to call finishStream with fullBufStr (often
 				// empty — the chief/specialist chain can fail before any
@@ -1389,6 +1415,11 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			}
 
 			ch, err := providerRouter.ChatCompletionStream(providerCtx, req)
+			if err != nil && ctx.Err() != nil { // stopped before the first word
+				a.recordStoppedTurn(ctx, userMsg, sessionID, nil)
+				trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
+				return
+			}
 			if err != nil {
 				logx.Printf("Provider stream error: %v", err)
 				if providerCtx.Err() == nil { // not our own cancel or watchdog
@@ -1475,6 +1506,12 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 				// mid-stream still consumed the input it was billed for.
 				applyUsage(chunk.Usage)
 
+				if chunk.Error != "" && ctx.Err() != nil {
+					// The stop surfaced as a read error of the provider's stream.
+					a.persistInterruptedTurn(withThinking(ctx, fullThinking.String()), start, completionCount(providerCompletionTokens, tokenCount), fullReply.String(), userMsg, sessionID, &usageMetaVal)
+					trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
+					return
+				}
 				if chunk.Error != "" {
 					var errMsg string
 					if tm := a.streamTimeoutMsg(ctx, providerCtx); tm != "" {
@@ -1601,6 +1638,11 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 		temperature, topP, maxTokens, effortLevel := a.cfg.Llama.Temperature, a.cfg.Llama.TopP, a.cfg.Llama.MaxTokens, a.cfg.Llama.EffortLevel
 		a.cfgMu.RUnlock()
 		ch, err := streamClient.ChatCompletionStream(api.WithReasoningEffort(streamCtx, effortLevel), messages, temperature, topP, maxTokens)
+		if err != nil && ctx.Err() != nil { // stopped before the first word
+			a.recordStoppedTurn(ctx, userMsg, sessionID, nil)
+			trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
+			return
+		}
 		if err != nil {
 			logx.Printf("LATENCY llm.stream_error total_ms=%d messages=%d", time.Since(requestStart).Milliseconds(), len(messages))
 			logx.Printf("LLM stream error: %v", err)
@@ -1639,6 +1681,12 @@ func (a *App) callLLMStream(ctx context.Context, messages []api.Message, userMsg
 			}
 			touch()
 
+			if chunk.Error != "" && ctx.Err() != nil {
+				// The stop surfaced as a read error of the model's stream.
+				a.persistInterruptedTurn(withThinking(ctx, fullThinking.String()), start, tokenCount, fullReply.String(), userMsg, sessionID, &usageMetaVal)
+				trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
+				return
+			}
 			if chunk.Error != "" {
 				logx.Printf("LATENCY llm.stream_chunk_error total_ms=%d generation_ms=%d tokens=%d", time.Since(requestStart).Milliseconds(), time.Since(start).Milliseconds(), tokenCount)
 				logx.Printf("Stream chunk error: %s", chunk.Error)
@@ -1827,7 +1875,11 @@ func recoverStreamPanic(ctx context.Context, outCh chan<- api.StreamChunk, label
 
 // recordStreamError saves an error reply to the session to prevent dangling user
 // messages. Called on all stream error paths where finishStream is not invoked.
-func (a *App) recordStreamError(ctx context.Context, userMsg, errReply, sessionID string) {
+//
+// events are the tool calls the turn had already made, if any: what an agent
+// did to the person's files must not vanish because its last step failed. The
+// reasoning carried by ctx (withThinking) is kept for the same reason.
+func (a *App) recordStreamError(ctx context.Context, userMsg, errReply, sessionID string, events ...[]interface{}) {
 	if isPrivateTurn(ctx) {
 		a.endIncognitoTurn(ctx, "")
 		return
@@ -1841,10 +1893,14 @@ func (a *App) recordStreamError(ctx context.Context, userMsg, errReply, sessionI
 	if sm == nil {
 		return
 	}
-	if sessionID != "" {
-		sm.AddMessageToSession(sessionID, "assistant", errReply, "", "")
-	} else {
-		sm.AddMessage("assistant", errReply, "", "")
+	events = withSkillEvents(ctx, events)
+	if sessionID == "" {
+		sm.AddMessage("assistant", errReply, "", "", events...)
+		return
+	}
+	sm.AddMessageToSession(sessionID, "assistant", errReply, "", "", events...)
+	if thinking, _ := ctx.Value(thinkingCtxKey{}).(string); thinking != "" {
+		sm.SetLastMessageThinking(sessionID, thinking)
 	}
 }
 
@@ -1859,7 +1915,7 @@ func (a *App) recordStreamError(ctx context.Context, userMsg, errReply, sessionI
 //
 // Deliberately not finishStream: a failed turn should not feed memory/fact
 // extraction or mood with a truncated answer plus an error line.
-func (a *App) recordFailedTurn(ctx context.Context, userMsg, partial, errMsg, sessionID string) {
+func (a *App) recordFailedTurn(ctx context.Context, userMsg, partial, errMsg, sessionID string, events ...[]interface{}) {
 	if isPrivateTurn(ctx) {
 		a.endIncognitoTurn(ctx, partial)
 		return
@@ -1868,7 +1924,7 @@ func (a *App) recordFailedTurn(ctx context.Context, userMsg, partial, errMsg, se
 	if strings.TrimSpace(partial) != "" {
 		errMsg = partial + "\n\n" + errMsg
 	}
-	a.recordStreamError(ctx, userMsg, errMsg, sessionID)
+	a.recordStreamError(ctx, userMsg, errMsg, sessionID, events...)
 }
 
 // emptyReplyMsg is the notice recorded when a provider finished a turn
@@ -1908,23 +1964,33 @@ func (a *App) persistInterruptedTurn(ctx context.Context, start time.Time, token
 // bare "stopped" line is exactly what the user saw. They are kept on the
 // saved message, so the stopped turn reads the way it looked on screen.
 func (a *App) recordStoppedTurn(ctx context.Context, userMsg, sessionID string, events []interface{}) {
-	thinking, _ := ctx.Value(thinkingCtxKey{}).(string)
-	if merged := withSkillEvents(ctx, [][]interface{}{events}); len(merged) == 1 {
-		events = merged[0]
-	}
-	sm := a.getSessionManager()
-	if (len(events) == 0 && thinking == "") || isPrivateTurn(ctx) || sm == nil {
-		a.recordStreamError(ctx, userMsg, a.stopMarker(), sessionID)
+	a.recordStreamError(ctx, userMsg, a.stopMarker(), sessionID, events)
+}
+
+// endInterruptedTurn saves and closes a turn that was cut from outside. Either
+// the person pressed stop, or the turn used up its time (withTurnBudget) — then
+// it says so instead of claiming to have been stopped. shown reports whether
+// partial already reached the client as reply text.
+func (a *App) endInterruptedTurn(ctx context.Context, outCh chan<- api.StreamChunk, start time.Time, tokenCount int, partial string, shown bool, userMsg, sessionID string, meta *usageMeta, events []interface{}) {
+	notice := a.turnBudgetNotice(ctx)
+	if notice == "" {
+		a.persistInterruptedTurn(ctx, start, tokenCount, partial, userMsg, sessionID, meta, events)
+		trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
 		return
 	}
-	if sessionID != "" {
-		sm.AddMessageToSession(sessionID, "assistant", a.stopMarker(), "", "", events)
-		if thinking != "" {
-			sm.SetLastMessageThinking(sessionID, thinking)
+	reply, rest := notice, notice
+	if strings.TrimSpace(partial) != "" {
+		reply = partial + "\n\n" + notice
+		rest = reply
+		if shown {
+			rest = "\n\n" + notice
 		}
-		return
 	}
-	sm.AddMessage("assistant", a.stopMarker(), "", "", events)
+	st := a.finishStream(ctx, start, tokenCount, "stop", reply, userMsg, sessionID, meta, events)
+	// ctx is over, but the client is still there: send on the turn's own context.
+	sendCtx := turnBudgetParent(ctx)
+	trySend(sendCtx, outCh, api.StreamChunk{Content: rest})
+	trySend(sendCtx, outCh, api.StreamChunk{Done: true, FinishReason: "stop", Stats: st})
 }
 
 // recordUsageEvent persists one completed turn to the usage-stats store.

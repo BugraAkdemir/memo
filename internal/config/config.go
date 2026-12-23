@@ -383,6 +383,7 @@ type AgentModeConfig struct {
 	// TurnBudgetSecs is the aggregate wall-clock ceiling for one agent turn.
 	// The agent loop previously had no total-time guard at all (only
 	// maxIterations and a 120s-per-tool timeout). 0 disables it. Default 1200.
+	// A Code Mode turn gets three times as long (internal/app/turn_budget.go).
 	TurnBudgetSecs int `yaml:"turn_budget_secs" json:"turn_budget_secs"`
 	// MaxContinuations bounds how many times a turn that hit MaxIterations
 	// while still making tool calls is auto-restarted with a "keep going"

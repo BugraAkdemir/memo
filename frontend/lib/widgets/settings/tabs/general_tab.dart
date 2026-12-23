@@ -684,6 +684,8 @@ class _GeneralTabState extends ConsumerState<GeneralTab> {
               ref.read(onDemandToolsProvider.notifier).setEnabled(val),
         ),
 
+        const _AgentTurnLimitCard(),
+
         SizedBox(height: 32),
 
         // Web Search Toggle
@@ -1566,5 +1568,91 @@ class _MascotSkinOption extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// How long one agent answer may take. Shows nothing while the value is not
+/// known (an older backend has no such setting).
+class _AgentTurnLimitCard extends ConsumerWidget {
+  const _AgentTurnLimitCard();
+
+  static const _choices = [10, 20, 30, 60, 120, 240, 0];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final minutes = ref.watch(agentTurnLimitProvider).valueOrNull;
+    if (minutes == null) return const SizedBox.shrink();
+    final theme = MemoTheme.of(context);
+    final choices = [if (!_choices.contains(minutes)) minutes, ..._choices];
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            L10n.t('agent_turn_limit_section'),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: theme.textMain,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: theme.bgPanel,
+              borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
+              border: Border.all(color: theme.borderSoft),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  L10n.t('agent_turn_limit_title'),
+                  style: TextStyle(fontSize: 14, color: theme.textMain),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  L10n.t('agent_turn_limit_desc'),
+                  style: TextStyle(fontSize: 12, color: theme.textDim),
+                ),
+                const SizedBox(height: 8),
+                DropdownButton<int>(
+                  value: minutes,
+                  dropdownColor: theme.bgPanel.withValues(alpha: 1.0),
+                  items: [
+                    for (final n in choices)
+                      DropdownMenuItem(
+                        value: n,
+                        child: Text(
+                          n == 0
+                              ? L10n.t('agent_turn_limit_none')
+                              : L10n.t('agent_turn_limit_minutes', {'n': '$n'}),
+                        ),
+                      ),
+                  ],
+                  onChanged: (n) => _set(context, ref, n),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _set(BuildContext context, WidgetRef ref, int? minutes) async {
+    if (minutes == null) return;
+    // Read before the await: the card may be gone when the answer arrives.
+    final errors = ref.read(errorMessageProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    try {
+      await ref.read(apiClientProvider).setAgentTurnLimit(minutes);
+    } catch (e) {
+      errors.state =
+          L10n.t('agent_turn_limit_error', {'e': FriendlyError.describeGeneric(e)});
+    }
+    container.invalidate(agentTurnLimitProvider);
   }
 }

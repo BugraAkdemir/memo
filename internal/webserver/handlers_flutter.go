@@ -2674,6 +2674,40 @@ func (s *Server) handleAgentOnDemandTools(w http.ResponseWriter, r *http.Request
 	}
 }
 
+type agentTurnLimitBridge interface {
+	GetAgentTurnLimit() int
+	SetAgentTurnLimit(minutes int) error
+}
+
+// handleAgentTurnLimit reads or sets how long one agent answer may take, in
+// minutes (0 = no limit).
+func (s *Server) handleAgentTurnLimit(w http.ResponseWriter, r *http.Request) {
+	b, ok := s.fullBridge.(agentTurnLimitBridge)
+	if !ok {
+		http.Error(w, "bridge not available", http.StatusServiceUnavailable)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, map[string]int{"minutes": b.GetAgentTurnLimit()})
+	case http.MethodPut:
+		var req struct {
+			Minutes *int `json:"minutes"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Minutes == nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		if err := b.SetAgentTurnLimit(*req.Minutes); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	default:
+		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
+	}
+}
+
 func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || s.fullBridge == nil {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)

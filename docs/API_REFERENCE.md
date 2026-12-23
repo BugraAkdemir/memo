@@ -104,6 +104,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | :--- | :--- | :--- |
 | `GET` | `/api/agent/enabled` | Get agent mode status |
 | `PUT` | `/api/agent/enabled` | Enable/disable agent mode |
+| `GET`/`PUT` | `/api/agent/turn-limit` | `{minutes}` — how long one agent answer may take (0 = no limit; Code Mode gets three times as long) |
 | `POST` | `/api/agent/permission` | Respond to a permission request |
 | `GET` | `/api/agent/permissions` | List permanent permissions |
 | `DELETE` | `/api/agent/permissions` | Revoke (with `?id=`) or clear all permissions |

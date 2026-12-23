@@ -7,6 +7,7 @@ import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/browser_install_progress.dart';
 import 'package:memo_flutter/models/gpu_info.dart';
+import 'package:memo_flutter/providers/agent_provider.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/models_provider.dart';
@@ -26,6 +27,7 @@ Future<void> _pumpSettingsDialog(
   WidgetTester tester, {
   Size size = const Size(1200, 800),
   Map<String, Object> initialPrefs = const {},
+  List<Override> overrides = const [],
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
   final prefs = await SharedPreferences.getInstance();
@@ -69,6 +71,7 @@ Future<void> _pumpSettingsDialog(
         // too.
         browserInstallProgressProvider.overrideWith(
             (ref) => Stream.value(const BrowserInstallProgress())),
+        ...overrides,
       ],
       child: const MaterialApp(home: Scaffold(body: SettingsDialog())),
     ),
@@ -323,6 +326,26 @@ void main() {
     expect(find.text(L10n.t('agent_mode_active')), findsOneWidget);
     expect(find.text(L10n.t('web_search_section')), findsOneWidget);
     expect(find.text(L10n.t('web_search_on')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('General Features shows how long an agent answer may take', (tester) async {
+    await _pumpSettingsDialog(
+      tester,
+      overrides: [agentTurnLimitProvider.overrideWith((ref) async => 45)],
+    );
+    await tester.tap(find.text(L10n.t('general_tab_features')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text(L10n.t('agent_turn_limit_desc')),
+      200,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    // A value that is not in the list of choices (set by hand) still shows.
+    expect(find.text(L10n.t('agent_turn_limit_minutes', {'n': '45'})), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

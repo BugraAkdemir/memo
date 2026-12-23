@@ -612,6 +612,13 @@ class L10n {
         'Yalnızca temel araçları ve load_tools kataloğunu başlangıçta göndererek her turdaki ~10K araç bağlamı tüketimini düşürür; model gereken ek grupları kendisi yükler.',
     'on_demand_tools_toggle_error':
         'İsteğe bağlı araç ayarı değiştirilemedi: \${e}',
+    'agent_turn_limit_section': 'Ajan Cevabının Süre Sınırı',
+    'agent_turn_limit_title': 'Bir cevap en çok ne kadar sürebilir?',
+    'agent_turn_limit_desc':
+        'Süre dolunca Memo yaptıklarını korur ve durduğunu söyler; "devam et" yazarsan sürdürür. Kod Modu\'nda süre üç katıdır.',
+    'agent_turn_limit_minutes': '\${n} dakika',
+    'agent_turn_limit_none': 'Sınır yok',
+    'agent_turn_limit_error': 'Süre sınırı değiştirilemedi: \${e}',
     'web_search_section': 'Web Araması',
     'web_search_toggle_desc':
         'Açıkken model gerektiğinde web araması yaparak güncel bilgilere erişebilir.',
@@ -3888,6 +3895,13 @@ class L10n {
         'Sends only core tools plus load_tools initially to cut ~10K per-turn tool schema overhead; the model loads extra groups on demand.',
     'on_demand_tools_toggle_error':
         'Failed to toggle on-demand tools: \${e}',
+    'agent_turn_limit_section': 'Time Limit of an Agent Answer',
+    'agent_turn_limit_title': 'How long may one answer take?',
+    'agent_turn_limit_desc':
+        'When the time is up, Memo keeps what it did and says so; write "continue" to go on. Code Mode gets three times as long.',
+    'agent_turn_limit_minutes': '\${n} minutes',
+    'agent_turn_limit_none': 'No limit',
+    'agent_turn_limit_error': 'Could not change the time limit: \${e}',
     'web_search_section': 'Web Search',
     'web_search_toggle_desc':
         'When enabled, the model can search the web whenever up-to-date information is needed.',

@@ -89,6 +89,12 @@ class OnDemandToolsNotifier extends StateNotifier<bool> {
   }
 }
 
+/// How long one agent answer may take, in minutes (0 = no limit).
+final agentTurnLimitProvider = FutureProvider.autoDispose<int>((ref) async {
+  if (authGateBlocked(ref.watch(authGateProvider).valueOrNull)) return 20;
+  return ref.watch(apiClientProvider).getAgentTurnLimit();
+});
+
 /// (effective, pinned) Code Mode state for one chat. `effective` is whether
 /// the coding preset is active for it; `pinned` is whether the user set that
 /// explicitly (vs. the project-chat default).

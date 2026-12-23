@@ -154,6 +154,11 @@ func (a *App) streamImageGeneration(ctx context.Context, gen provider.ImageGener
 	defer cancel()
 
 	resp, err := gen.GenerateImage(genCtx, provider.ImageRequest{Model: model, Prompt: prompt, Images: images})
+	if err != nil && ctx.Err() != nil { // the person pressed stop
+		a.recordStoppedTurn(ctx, userMsg, sessionID, nil)
+		trySend(ctx, outCh, api.StreamChunk{Error: a.stopMarker(), Done: true})
+		return
+	}
 	if err != nil {
 		if genCtx.Err() == nil && a.GetActiveProvider() == subsProviderName {
 			a.noteSubscriptionError(subsProviderName, model, err.Error())

@@ -260,7 +260,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `GET`/`PUT` | `/api/dev-gateway/config` | Get/update the gateway's config (API key requirement, memory integration) — shared by both the Anthropic- and OpenAI-compatible endpoints |
 | `GET` | `/api/dev-gateway/models` | List `type/model-id` selectable models across local + configured providers |
 | `GET` | `/api/dev-gateway/logs` | Live request log |
-| `GET` | `/api/dev-gateway/claude-code-cli` | Claude Code CLI connection helper/status |
+| `GET`/`POST` | `/api/dev-gateway/claude-code-cli` | Claude Code CLI connection: `{connected, model}`; POST `{connect, base_url, model}`, where `model` must be one the gateway lists. Claude Code gets its own settings back while Memo is closed |
 | `POST` | `/api/dev-gateway/token/rotate` | Rotate the gateway's API key |
 
 ### 🔌 MCP server (see [MCP.md](MCP.md))

@@ -343,6 +343,8 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - İki yerel endpoint: bir **Anthropic-uyumlu** olanı (böylece **Claude Code** gibi araçlar, `ANTHROPIC_BASE_URL` üzerinden Memo'ya karşı çalışabilir) ve bir **OpenAI-uyumlu** kardeşi (`GET /v1/models`, `POST /v1/chat/completions`), ikisi de Memo'nun yerel modeline ya da yapılandırılmış herhangi bir sağlayıcı/anahtara yönlendirilebilir.
 - `type/model-id` formatıyla (`local/qwen2.5`, `openai/gpt-4o`, ...) model seçimi. Claude, Gemini ve Ollama dahil bütün API sağlayıcılarıyla tam agentic tool calling.
 - **"API Anahtarı Gerektir" artık her iki gateway'de de loopback-olmayan her çağıran için zorunlu** (v4.5.0 güvenlik düzeltmesi) — önceden, uzaktan erişim açıkken ve anahtar gereksinimi kapalı bırakıldığında, OpenAI-uyumlu çift, portla erişebilen herhangi bir şey tarafından, hiçbir kimlik bilgisi olmadan erişilebilirdi.
+- API anahtarı ayar kartında her zaman görünür: diğer cihazlar onu her zaman ister, düğme yalnızca Memo'nun çalıştığı bilgisayardaki programları da kapsar.
+- **Claude Code'u tek düğmeyle bağla**: önce modeli seç, sonra bağlan. Memo kapalıyken `claude` komutu yine kendi ayarlarıyla çalışır.
 - Opsiyonel hafıza entegrasyonu, canlı istek günlüğü.
 
 ### MCP Sunucusu (Kenar Çubuğu → Developer → MCP sunucusu, geliştiriliyor)

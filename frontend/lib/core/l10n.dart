@@ -1082,10 +1082,11 @@ class L10n {
         'İsteğin "model" alanına bu ID\'lerden birini yaz.',
     'dev_gateway_models_empty':
         'Şu an kullanılabilir model yok — bir yerel model başlat ya da Ayarlar > API Providers\'dan bir sağlayıcı etkinleştir.',
-    'dev_gateway_require_key_label': 'API Key Gerektir',
+    'dev_gateway_require_key_label': 'Bu bilgisayarda da API anahtarı iste',
     'dev_gateway_require_key_desc':
-        'Açıksa istekler bu token\'ı x-api-key veya Authorization: Bearer olarak taşımalı. Kapalıysa herkes bu adrese erişebilen (ör. aynı makinedeki başka bir program) modeli kullanabilir.',
-    'dev_gateway_token_label': 'Token',
+        'Kapalıysa bu bilgisayardaki programlar anahtarsız bağlanır. Diğer cihazlar her zaman aşağıdaki anahtarı x-api-key ya da Authorization: Bearer olarak göndermek zorunda.',
+    'dev_gateway_token_label': 'API anahtarı',
+    'dev_gateway_token_admin_only': 'Anahtarı yalnızca yönetici hesabı görebilir.',
     'dev_gateway_rotate_token_button': 'Token\'ı Yenile',
     'dev_gateway_rotate_token_confirm_title': 'Token yenilensin mi?',
     'dev_gateway_rotate_token_confirm_desc':
@@ -1107,14 +1108,14 @@ class L10n {
         'Kullanılabilir modelleri listeler — birçok istemci bağlanınca bunu otomatik çağırıp model seçiciyi doldurur.',
     'dev_gateway_claude_cli_connect_label': 'Claude Code CLI\'a Otomatik Bağlan',
     'dev_gateway_claude_cli_connect_desc':
-        'claude komutunu her çalıştırdığında bu ağ geçidini kullanır (~/.claude/settings.json\'a yazılır). Sadece CLI — Claude\'un masaüstü uygulamasını etkilemez. Kapatınca önceki ayarların varsa geri getirilir.',
+        'Memo açıkken claude komutu bu ağ geçidini kullanır (~/.claude/settings.json\'a yazılır). Memo\'yu ya da bu ayarı kapatınca kendi ayarların geri gelir. Claude\'un masaüstü uygulamasını etkilemez.',
     'dev_gateway_claude_cli_error': 'Claude Code CLI bağlantısı değiştirilemedi: \${e}',
     'dev_gateway_claude_cli_model_label': 'Claude Code\'un Göreceği Model',
     'dev_gateway_claude_cli_model_hint':
-        'Claude Code kendi varsayılan model adını gönderir ve ağ geçidi onu tanımaz — buradan bir model seçmezsen bağlantı "model must be \'type/model-id\'" hatasıyla başarısız olur.',
+        'Claude Code burada seçtiğin modeli kullanır. Değişiklik, claude bir sonraki açılışında geçerli olur.',
     'dev_gateway_claude_cli_model_none': 'Model seçilmedi',
-    'dev_gateway_claude_cli_model_disabled_hint':
-        'Model seçmeden önce yukarıdan bağlan.',
+    'dev_gateway_claude_cli_model_first_hint':
+        'Önce bir model seç, sonra aşağıdan bağlan.',
     'tab_web_chat': 'Web Sohbet',
     'tab_privacy': 'Gizlilik',
     'privacy_share_usage_title': 'Kullanım istatistiklerini paylaş',
@@ -4556,10 +4557,11 @@ class L10n {
         'Use one of these IDs as the request\'s "model" field.',
     'dev_gateway_models_empty':
         'No models available right now — start a local model or enable a provider under Settings > API Providers.',
-    'dev_gateway_require_key_label': 'Require API Key',
+    'dev_gateway_require_key_label': 'Require the API key on this computer too',
     'dev_gateway_require_key_desc':
-        'When on, requests must carry this token as x-api-key or Authorization: Bearer. When off, anything that can reach this address (e.g. another program on the same machine) can use the model.',
-    'dev_gateway_token_label': 'Token',
+        'When off, programs on this computer connect without a key. Other devices always have to send the key below as x-api-key or Authorization: Bearer.',
+    'dev_gateway_token_label': 'API key',
+    'dev_gateway_token_admin_only': 'Only an admin account can see the key.',
     'dev_gateway_rotate_token_button': 'Regenerate Token',
     'dev_gateway_rotate_token_confirm_title': 'Regenerate token?',
     'dev_gateway_rotate_token_confirm_desc':
@@ -4581,14 +4583,14 @@ class L10n {
         'Lists the available models — many clients call this automatically on connect to populate a model picker.',
     'dev_gateway_claude_cli_connect_label': 'Auto-Connect Claude Code CLI',
     'dev_gateway_claude_cli_connect_desc':
-        'Every `claude` command will use this gateway (written to ~/.claude/settings.json). CLI only — doesn\'t affect Claude\'s desktop app. Turning it off restores whatever was there before, if anything.',
+        'While Memo is running, the `claude` command uses this gateway (written to ~/.claude/settings.json). Close Memo or turn this off and your own settings come back. Claude\'s desktop app is not affected.',
     'dev_gateway_claude_cli_error': 'Failed to change the Claude Code CLI connection: \${e}',
     'dev_gateway_claude_cli_model_label': 'Model Claude Code Sees',
     'dev_gateway_claude_cli_model_hint':
-        'Claude Code sends its own default model name and the gateway won\'t recognize it — pick one here or the connection will fail with "model must be \'type/model-id\'".',
+        'Claude Code uses the model you pick here. A change applies the next time you start claude.',
     'dev_gateway_claude_cli_model_none': 'No model selected',
-    'dev_gateway_claude_cli_model_disabled_hint':
-        'Connect above before picking a model.',
+    'dev_gateway_claude_cli_model_first_hint':
+        'Pick a model first, then connect below.',
     'tab_web_chat': 'Web Chat',
     'tab_privacy': 'Privacy',
     'privacy_share_usage_title': 'Share usage statistics',

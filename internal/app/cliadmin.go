@@ -115,6 +115,11 @@ func (a *App) UninstallMemo(keepMemory bool) error {
 	dataDir := config.DataDir()
 	configDir := config.ConfigDir()
 
+	// Its backup lives in the config folder that is about to go.
+	if err := a.DisconnectClaudeCodeCLI(); err != nil {
+		logx.Printf("WARN: uninstall: Claude Code keeps pointing at Memo: %v", err)
+	}
+
 	if keepMemory {
 		if err := preserveMemoryDir(dataDir); err != nil {
 			logx.Printf("WARN: uninstall: hafıza yedeklenemedi: %v", err)

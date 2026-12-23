@@ -4,11 +4,13 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"memo/internal/config"
+	"memo/internal/logx"
 )
 
 // claudeCodeSettingsPath returns the Claude Code CLI's own settings file —
@@ -195,18 +197,33 @@ func (a *App) GetClaudeCodeCLIModel() string {
 // env.ANTHROPIC_BASE_URL and env.ANTHROPIC_API_KEY in the Claude Code CLI's
 // own settings.json so every future `claude` invocation on this machine
 // talks to this gateway instead of the real Anthropic API, with no manual
-// environment-variable exporting required. If model is non-empty, also
-// writes settings.json's top-level "model" field — Claude Code otherwise
-// sends its own built-in default model name, which this gateway rejects
-// (it only accepts "type/model-id" strings matching a configured Memo
-// model/provider). Backs up whatever was already in those keys (if
-// anything) before overwriting, so DisconnectClaudeCodeCLI can restore the
-// user's own prior configuration exactly rather than just deleting them —
-// important for the (rare but real) case where the user had already
-// pointed Claude Code at some other custom endpoint/model before ever
-// touching Memo. See applyConnectEnv/applyConnectModel for the actual
-// (unit-tested) merge logic — this is just the I/O shell around it.
+// environment-variable exporting required, and the top-level "model" field.
+//
+// The model is required, and it has to be one the gateway can serve: Claude
+// Code otherwise sends its own built-in default model name, which this
+// gateway rejects, so connecting without one broke the claude command until a
+// model was picked.
 func (a *App) ConnectClaudeCodeCLI(baseURL, model string) error {
+	if model == "" {
+		return errors.New(a.t("Önce Claude Code'un kullanacağı modeli seç.", "Pick the model Claude Code will use first."))
+	}
+	known := false
+	for _, m := range a.ListGatewayModels() {
+		known = known || m.ID == model
+	}
+	if !known {
+		return fmt.Errorf(a.t("%s şu an kullanılamıyor. Yerel modelse önce başlat, değilse sağlayıcısını etkinleştir.", "%s is not available right now. Start it first if it is a local model, otherwise enable its provider."), model)
+	}
+	return a.pointClaudeCodeAt(baseURL, model)
+}
+
+// pointClaudeCodeAt writes Memo's address, key and model into Claude Code's
+// settings.json. Whatever was in those places is backed up in config.yaml
+// BEFORE the file is touched, so the person's own configuration can always be
+// restored exactly, not just deleted. That matters in the (rare but real)
+// case where they had pointed Claude Code at some other endpoint themselves.
+// See applyConnectEnv/applyConnectModel for the merge itself.
+func (a *App) pointClaudeCodeAt(baseURL, model string) error {
 	path, err := claudeCodeSettingsPath()
 	if err != nil {
 		return err
@@ -219,39 +236,88 @@ func (a *App) ConnectClaudeCodeCLI(baseURL, model string) error {
 	if env == nil {
 		env = map[string]any{}
 	}
-
 	token := a.GetDevGatewayToken()
 
-	a.cfgMu.Lock()
-	prev := a.cfg.DevGateway.ClaudeCodeCLI
+	before := a.claudeCodeState()
+	prev := before
+	if prev.Suspended {
+		// The person's own values are in the file right now, possibly changed
+		// since the last backup: back them up again.
+		prev.Connected = false
+	}
 	next := applyConnectEnv(env, prev, baseURL, token)
 	modelState := applyConnectModel(doc, prev, model)
 	next.Model, next.PrevModelSet, next.PrevModel = modelState.Model, modelState.PrevModelSet, modelState.PrevModel
-	a.cfg.DevGateway.ClaudeCodeCLI = next
-	a.cfgMu.Unlock()
+	next.BaseURL, next.Suspended = baseURL, false
+	if err := a.setClaudeCodeState(next); err != nil {
+		return err
+	}
 
 	doc["env"] = env
 	if err := writeJSONObject(path, doc); err != nil {
+		if saveErr := a.setClaudeCodeState(before); saveErr != nil {
+			logx.Printf("claude code: could not take the connection back: %v", saveErr)
+		}
 		return err
 	}
-	return a.saveConfig()
+	return nil
 }
 
-// DisconnectClaudeCodeCLI restores whatever ConnectClaudeCodeCLI backed up
-// (or removes the keys/field entirely if there was nothing there before)
-// and clears the connected flag. A no-op if not currently connected. See
-// applyDisconnectEnv/applyDisconnectModel for the actual (unit-tested)
-// merge logic.
+// DisconnectClaudeCodeCLI restores whatever pointClaudeCodeAt backed up (or
+// removes the keys/field entirely if there was nothing there before) and
+// clears the connected flag. A no-op if not currently connected. The state,
+// which holds the only copy of the person's own values, is cleared last: when
+// the file cannot be written the switch stays on and can be tried again.
 func (a *App) DisconnectClaudeCodeCLI() error {
-	a.cfgMu.Lock()
-	st := a.cfg.DevGateway.ClaudeCodeCLI
+	st := a.claudeCodeState()
 	if !st.Connected {
-		a.cfgMu.Unlock()
 		return nil
 	}
-	a.cfg.DevGateway.ClaudeCodeCLI = config.ClaudeCodeCLIState{}
-	a.cfgMu.Unlock()
+	if !st.Suspended {
+		if err := restoreClaudeCodeSettings(st); err != nil {
+			return err
+		}
+	}
+	return a.setClaudeCodeState(config.ClaudeCodeCLIState{})
+}
 
+// suspendClaudeCodeCLI gives Claude Code its own settings back while Memo is
+// closed: they would point at a port nobody answers on, and every claude
+// command would fail. resumeClaudeCodeCLI connects it again at the next start.
+func (a *App) suspendClaudeCodeCLI() {
+	st := a.claudeCodeState()
+	if !st.Connected || st.Suspended {
+		return
+	}
+	if st.BaseURL == "" { // connected by a version that did not write it down
+		if st.BaseURL = a.claudeCodeURLInUse(); st.BaseURL == "" {
+			return
+		}
+	}
+	if err := restoreClaudeCodeSettings(st); err != nil {
+		logx.Printf("claude code: could not restore its settings on exit: %v", err)
+		return
+	}
+	st.Suspended = true
+	if err := a.setClaudeCodeState(st); err != nil {
+		logx.Printf("claude code: suspended state not saved: %v", err)
+	}
+}
+
+func (a *App) resumeClaudeCodeCLI() {
+	st := a.claudeCodeState()
+	if !st.Connected || !st.Suspended {
+		return
+	}
+	if err := a.pointClaudeCodeAt(st.BaseURL, st.Model); err != nil {
+		logx.Printf("claude code: could not connect it again: %v", err)
+	}
+}
+
+// restoreClaudeCodeSettings puts the backed-up values in st back into Claude
+// Code's settings.json. Settings that no longer point at Memo were changed by
+// the person in the meantime and are left alone.
+func restoreClaudeCodeSettings(st config.ClaudeCodeCLIState) error {
 	path, err := claudeCodeSettingsPath()
 	if err != nil {
 		return err
@@ -260,7 +326,11 @@ func (a *App) DisconnectClaudeCodeCLI() error {
 	if err != nil {
 		return err
 	}
-	if env, ok := doc["env"].(map[string]any); ok {
+	env, ok := doc["env"].(map[string]any)
+	if st.BaseURL != "" && (!ok || env["ANTHROPIC_BASE_URL"] != st.BaseURL) {
+		return nil
+	}
+	if ok {
 		applyDisconnectEnv(env, st)
 		if len(env) == 0 {
 			delete(doc, "env")
@@ -269,8 +339,37 @@ func (a *App) DisconnectClaudeCodeCLI() error {
 		}
 	}
 	applyDisconnectModel(doc, st)
-	if err := writeJSONObject(path, doc); err != nil {
-		return err
+	return writeJSONObject(path, doc)
+}
+
+// claudeCodeURLInUse is the address in Claude Code's settings.json, or "" when
+// the key next to it is not this gateway's and the address is thus not Memo's.
+func (a *App) claudeCodeURLInUse() string {
+	path, err := claudeCodeSettingsPath()
+	if err != nil {
+		return ""
 	}
-	return a.saveConfig()
+	doc, err := readJSONObject(path)
+	if err != nil {
+		return ""
+	}
+	env, _ := doc["env"].(map[string]any)
+	if env["ANTHROPIC_API_KEY"] != a.GetDevGatewayToken() {
+		return ""
+	}
+	url, _ := env["ANTHROPIC_BASE_URL"].(string)
+	return url
+}
+
+func (a *App) claudeCodeState() config.ClaudeCodeCLIState {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	if a.cfg == nil {
+		return config.ClaudeCodeCLIState{}
+	}
+	return a.cfg.DevGateway.ClaudeCodeCLI
+}
+
+func (a *App) setClaudeCodeState(st config.ClaudeCodeCLIState) error {
+	return a.updateConfig(func(cfg *config.AppConfig) { cfg.DevGateway.ClaudeCodeCLI = st })
 }

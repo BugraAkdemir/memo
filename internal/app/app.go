@@ -991,6 +991,9 @@ func (a *App) StartWebServerHTTP(port int) error {
 	// auto-start silently never did anything.
 	goRecover("startupTailscale", a.startupTailscale)
 
+	// Only now: Claude Code may use this backend once it answers.
+	a.resumeClaudeCodeCLI()
+
 	return nil
 }
 
@@ -1103,6 +1106,9 @@ func (a *App) shutdownSync(ctx context.Context) {
 	webSrv := a.webServer
 	a.webMu.RUnlock()
 	if webSrv != nil {
+		// Not without a server of our own: a second Memo that lost the race for
+		// the port also shuts down, while the first one goes on serving.
+		a.suspendClaudeCodeCLI()
 		if err := webSrv.Stop(); err != nil {
 			logx.Printf("webserver shutdown: %v", err)
 		}

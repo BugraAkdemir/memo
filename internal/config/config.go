@@ -655,6 +655,11 @@ type ClaudeCodeCLIState struct {
 	Model        string `yaml:"model" json:"model"`
 	PrevModelSet bool   `yaml:"prev_model_set" json:"-"`
 	PrevModel    string `yaml:"prev_model" json:"-"`
+	// BaseURL is the address Memo wrote into settings.json, so that settings
+	// the user has changed since are recognized and left alone. Suspended:
+	// Memo is closed and the user's own values are back in the file.
+	BaseURL   string `yaml:"base_url" json:"-"`
+	Suspended bool   `yaml:"suspended" json:"-"`
 }
 
 type RemoteAccessConfig struct {

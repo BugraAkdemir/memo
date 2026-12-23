@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'l10n.dart';
@@ -69,9 +71,7 @@ class FriendlyError {
         case DioExceptionType.connectionError:
           return L10n.t('friendly_error_network');
         case DioExceptionType.badResponse:
-          final msg = _messageFromResponseBody(error.response?.data);
-          if (msg == null) return L10n.t('friendly_error_generic');
-          return _classifyProviderMessage(msg) ?? msg;
+          return _describeResponse(_decodeBody(error.response?.data));
         case DioExceptionType.cancel:
         case DioExceptionType.badCertificate:
         case DioExceptionType.transformTimeout:
@@ -81,6 +81,103 @@ class FriendlyError {
     }
     final stripped = _stripExceptionPrefix(error.toString());
     return _classifyProviderMessage(stripped) ?? stripped;
+  }
+
+  /// The code of a backend error answer ({"error": ..., "code": ...}, see
+  /// internal/apierr on the Go side), or null. For a caller that offers a way
+  /// on for one certain case instead of only showing the sentence.
+  static String? codeOf(Object error) {
+    if (error is! DioException) return null;
+    final data = _decodeBody(error.response?.data);
+    final code = data is Map ? data['code'] : null;
+    return code is String && code.isNotEmpty ? code : null;
+  }
+
+  /// The sentence for a backend error [code], or null for an unknown one.
+  static String? describeCode(String? code) {
+    final key = _codeKeys[code];
+    return key == null ? null : L10n.t(key);
+  }
+
+  /// Backend codes (internal/apierr) the app has its own sentence for.
+  static const _codeKeys = {
+    'backup_password_wrong': 'friendly_error_backup_password_wrong',
+    'backup_password_short': 'friendly_error_backup_password_short',
+    'backup_invalid': 'friendly_error_backup_invalid',
+    'backup_too_large': 'friendly_error_backup_too_large',
+    'backup_not_found': 'friendly_error_backup_not_found',
+    'backup_other_computer': 'friendly_error_backup_other_computer',
+    'safety_copy_failed': 'friendly_error_safety_copy_failed',
+    'wipe_incomplete': 'friendly_error_wipe_incomplete',
+    'sync_not_configured': 'friendly_error_sync_not_configured',
+    'sync_login_expired': 'friendly_error_sync_login_expired',
+    'sync_drive_full': 'friendly_error_sync_drive_full',
+    'sync_offline': 'friendly_error_sync_offline',
+    'sync_no_backup': 'friendly_error_sync_no_backup',
+    'sync_busy': 'friendly_error_sync_busy',
+    'login_required_for_tunnel': 'friendly_error_login_required_for_tunnel',
+    'username_required': 'friendly_error_username_required',
+    'password_required': 'friendly_error_password_required',
+    'password_wrong': 'friendly_error_password_wrong',
+    'account_exists': 'friendly_error_account_exists',
+    'account_not_found': 'friendly_error_account_not_found',
+    'last_admin': 'accounts_delete_last_admin_error',
+    'setup_done': 'friendly_error_setup_done',
+    'not_admin': 'friendly_error_admin_only',
+    'port_in_use': 'friendly_error_port_in_use',
+  };
+
+  /// Plain texts the backend answers with from many places, without a code.
+  static const _plainTextKeys = {
+    'forbidden: admin only': 'friendly_error_admin_only',
+    'forbidden: missing permission': 'friendly_error_no_permission',
+    'unauthorized: missing or invalid credential': 'friendly_error_signed_out',
+    'too many failed attempts': 'friendly_error_too_many_attempts',
+  };
+
+  static const _maxDetail = 160;
+
+  /// What an error answer of the backend means to the person: the sentence for
+  /// its code, else the message it carries. A plain-text body (Go's
+  /// http.Error) is technical English, so it only follows the general
+  /// sentence as a detail — but it is no longer thrown away: "try again" alone
+  /// never helped anyone with a full disk or a wrong password.
+  static String _describeResponse(Object? data) {
+    if (data is Map) {
+      final known = describeCode(data['code'] is String ? data['code'] as String : null);
+      if (known != null) return known;
+      final msg = _messageFromResponseBody(data);
+      if (msg != null) return _classifyProviderMessage(msg) ?? msg;
+      return L10n.t('friendly_error_generic');
+    }
+    if (data is! String) return L10n.t('friendly_error_generic');
+    final text = data.trim();
+    final key = _plainTextKeys[text];
+    if (key != null) return L10n.t(key);
+    if (text.isEmpty || text.contains('\n') || text.startsWith('<')) {
+      return L10n.t('friendly_error_generic');
+    }
+    final provider = _classifyProviderMessage(text);
+    if (provider != null) return provider;
+    final detail = text.length > _maxDetail
+        ? '${text.substring(0, _maxDetail)}…'
+        : text;
+    return L10n.t('friendly_error_with_detail', {'detail': detail});
+  }
+
+  /// A request that expects bytes (a backup download) gets its error answer
+  /// as bytes too, and an answer without a JSON content type as text.
+  static Object? _decodeBody(Object? data) {
+    var body = data;
+    if (body is List<int>) body = utf8.decode(body, allowMalformed: true);
+    if (body is String && body.trimLeft().startsWith('{')) {
+      try {
+        return jsonDecode(body);
+      } on FormatException {
+        return body;
+      }
+    }
+    return body;
   }
 
   /// Recognizes the handful of raw external-provider failure shapes that

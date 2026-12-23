@@ -481,6 +481,51 @@ class L10n {
         'Sağlayıcı şu anda çok fazla istek aldığı için geçici olarak sınırlıyor — bu Memo\'nun sorunu değil. Birazdan tekrar dene, ya da Ayarlar\'dan başka bir sağlayıcı/model seç.',
     'friendly_error_context_overflow':
         'Bu model için sohbet/hafıza içeriği çok büyüdü. Ayarlar > Model Ayarları\'ndan context boyutunu artırmayı, ya da Hafıza\'yı geçici olarak kapatmayı dene.',
+    'friendly_error_with_detail': 'Bir şeyler ters gitti: \${detail}',
+    'friendly_error_admin_only': 'Bunu yalnızca yönetici hesabı yapabilir.',
+    'friendly_error_no_permission':
+        'Hesabının buna izni yok. Memo\'yu yöneten kişiden iste.',
+    'friendly_error_signed_out': 'Oturumun geçerli değil. Yeniden giriş yap.',
+    'friendly_error_too_many_attempts':
+        'Çok fazla yanlış deneme oldu. Biraz bekleyip yeniden dene.',
+    'friendly_error_backup_password_wrong':
+        'Parola yanlış ya da yedek dosyası bozuk. Yedeği alırken yazdığın parolayı gir.',
+    'friendly_error_backup_password_short':
+        'Yedek parolası en az 8 karakter olmalı.',
+    'friendly_error_backup_invalid':
+        'Bu dosya bir Memo yedeği değil ya da bozuk. Başka bir .memo dosyası seç.',
+    'friendly_error_backup_too_large':
+        'Verin bir yedeğe sığmıyor (dosya başına en çok 200 MB, toplam 500 MB). Modelleri dahil etmeden dene ya da eski sohbetleri sil.',
+    'friendly_error_backup_not_found': 'Bu kopya artık yok.',
+    'friendly_error_backup_other_computer':
+        'Yedekteki resimler başka bir bilgisayara kilitli. O bilgisayarda parolalı bir yedek al ve onu kullan.',
+    'friendly_error_safety_copy_failed':
+        'Şu anki verinin kopyası alınamadı, bu yüzden hiçbir şey değiştirilmedi. Diskte yer aç ve yeniden dene.',
+    'friendly_error_wipe_incomplete':
+        'Bazı dosyalar silinemedi. Memo\'yu yeniden başlatıp bir daha dene.',
+    'friendly_error_sync_not_configured':
+        'Google Drive bağlantısı kurulmamış. Önce aşağıya kendi Google bilgilerini gir.',
+    'friendly_error_sync_login_expired':
+        'Google girişinin süresi dolmuş. Bağlantıyı kesip yeniden bağlan.',
+    'friendly_error_sync_drive_full':
+        'Google Drive dolu. Orada yer aç ve yeniden dene.',
+    'friendly_error_sync_offline':
+        'Google\'a ulaşılamadı. İnternet bağlantını kontrol et.',
+    'friendly_error_sync_no_backup': 'Drive\'da henüz bir Memo yedeği yok.',
+    'friendly_error_sync_busy':
+        'Bir yedekleme ya da geri yükleme zaten sürüyor. Bitmesini bekle.',
+    'friendly_error_login_required_for_tunnel':
+        'Memo internete şifresiz açılmaz. Önce giriş yöntemi olarak cihaz anahtarı veya şifre seç.',
+    'friendly_error_username_required': 'Kullanıcı adını yaz.',
+    'friendly_error_password_required': 'Bir şifre yaz.',
+    'friendly_error_password_wrong': 'Mevcut şifre yanlış.',
+    'friendly_error_account_exists':
+        'Bu adda bir hesap zaten var. Başka bir ad seç.',
+    'friendly_error_account_not_found': 'Bu hesap artık yok. Listeyi yenile.',
+    'friendly_error_setup_done':
+        'İlk kurulum zaten yapılmış. Var olan hesabınla giriş yap.',
+    'friendly_error_port_in_use':
+        'Memo\'nun kullandığı ağ kapısını başka bir program tutuyor. O programı kapat ve yeniden dene.',
     'friendly_error_generic': 'Bir şeyler ters gitti. Lütfen tekrar dene.',
     'gguf_tooltip':
         'GGUF: bu modelin bilgisayarında çalışması için kullanılan dosya formatı.',
@@ -3763,6 +3808,54 @@ class L10n {
         'The provider is temporarily rate-limiting requests — this isn\'t a Memo problem. Try again shortly, or switch providers/models in Settings.',
     'friendly_error_context_overflow':
         'The conversation/memory content got too large for this model. Try raising the context size in Settings > Model Settings, or turn Memory off temporarily.',
+    'friendly_error_with_detail': 'Something went wrong: \${detail}',
+    'friendly_error_admin_only': 'Only an administrator account can do this.',
+    'friendly_error_no_permission':
+        'Your account may not do this. Ask the person who manages this Memo.',
+    'friendly_error_signed_out':
+        'You are not signed in any more. Sign in again.',
+    'friendly_error_too_many_attempts':
+        'Too many wrong attempts. Wait a little and try again.',
+    'friendly_error_backup_password_wrong':
+        'The password is wrong or the backup file is damaged. Enter the password you chose when you made the backup.',
+    'friendly_error_backup_password_short':
+        'The backup password needs at least 8 characters.',
+    'friendly_error_backup_invalid':
+        'This file is not a Memo backup, or it is damaged. Choose another .memo file.',
+    'friendly_error_backup_too_large':
+        'Your data does not fit into a backup (at most 200 MB per file, 500 MB in total). Try without the models or delete old chats.',
+    'friendly_error_backup_not_found': 'This copy no longer exists.',
+    'friendly_error_backup_other_computer':
+        'The pictures in this backup are locked to another computer. Make a backup with a password there and use that one.',
+    'friendly_error_safety_copy_failed':
+        'No copy of your current data could be made, so nothing was changed. Free some disk space and try again.',
+    'friendly_error_wipe_incomplete':
+        'Some files could not be deleted. Restart Memo and try again.',
+    'friendly_error_sync_not_configured':
+        'Google Drive is not set up. Enter your Google credentials below first.',
+    'friendly_error_sync_login_expired':
+        'Your Google sign-in has expired. Disconnect and connect again.',
+    'friendly_error_sync_drive_full':
+        'Your Google Drive is full. Free some space there and try again.',
+    'friendly_error_sync_offline':
+        'Google could not be reached. Check your internet connection.',
+    'friendly_error_sync_no_backup':
+        'There is no Memo backup in your Drive yet.',
+    'friendly_error_sync_busy':
+        'A backup or restore is already running. Wait until it is done.',
+    'friendly_error_login_required_for_tunnel':
+        'Memo is not opened to the internet without a login. First choose device token or password as the sign-in method.',
+    'friendly_error_username_required': 'Enter a user name.',
+    'friendly_error_password_required': 'Enter a password.',
+    'friendly_error_password_wrong': 'The current password is wrong.',
+    'friendly_error_account_exists':
+        'An account with this name already exists. Choose another name.',
+    'friendly_error_account_not_found':
+        'This account no longer exists. Reload the list.',
+    'friendly_error_setup_done':
+        'The first setup is already done. Sign in with your existing account.',
+    'friendly_error_port_in_use':
+        'Another program is using the network port Memo needs. Close it and try again.',
     'friendly_error_generic': 'Something went wrong. Please try again.',
     'gguf_tooltip':
         'GGUF: the file format used to run this model on your computer.',

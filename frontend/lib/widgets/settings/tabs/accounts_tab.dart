@@ -95,13 +95,14 @@ class _AccountsTabState extends ConsumerState<AccountsTab> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      final msg = FriendlyError.describeGeneric(e);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            msg.contains('cannot remove the last admin')
+            FriendlyError.codeOf(e) == 'last_admin'
                 ? L10n.t('accounts_delete_last_admin_error')
-                : L10n.t('accounts_delete_failed', {'err': msg}),
+                : L10n.t('accounts_delete_failed', {
+                    'err': FriendlyError.describeGeneric(e),
+                  }),
           ),
         ),
       );

@@ -1677,26 +1677,17 @@ class MemoApiClient {
     String hostname = '',
     bool funnel = false,
   }) async {
-    try {
-      await _dio.put(
-        '/api/remote-access',
-        data: {
-          'enabled': enabled,
-          'port': port,
-          'tunnel_mode': 'tailscale',
-          'tailscale_key': authKey,
-          'tailscale_hostname': hostname,
-          'tailscale_funnel': funnel,
-        },
-      );
-    } on DioException catch (e) {
-      // Surface the backend's actual error message instead of a generic 500.
-      final body = e.response?.data;
-      final msg = (body is String && body.trim().isNotEmpty)
-          ? body.trim()
-          : (e.message ?? 'bilinmeyen hata');
-      throw Exception(msg);
-    }
+    await _dio.put(
+      '/api/remote-access',
+      data: {
+        'enabled': enabled,
+        'port': port,
+        'tunnel_mode': 'tailscale',
+        'tailscale_key': authKey,
+        'tailscale_hostname': hostname,
+        'tailscale_funnel': funnel,
+      },
+    );
   }
 
   // ─── Sync ───────────────────────────────────────────────────────

@@ -406,6 +406,19 @@ func TestSnippets_UseEachAgentsOwnFormat(t *testing.T) {
 	}
 }
 
+func TestTokens_FindsMemosAndNothingElse(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
+	e := newEnv(t)
+	if _, _, known := e.Tokens("codex"); known {
+		t.Fatal("no file, but known")
+	}
+	e.put("[mcp_servers.other]\nenv = { KEY = \"sk-secret\" }\n[mcp_servers.memo.env]\nMEMO_MCP_TOKEN = \"memo-mcp-0a1b\"\n", ".codex", "config.toml")
+	tokens, file, known := e.Tokens("codex")
+	if !known || !slices.Equal(tokens, []string{"memo-mcp-0a1b"}) || !strings.HasSuffix(file, "config.toml") {
+		t.Fatalf("tokens = %v in %q, %v", tokens, file, known)
+	}
+}
+
 // The agent starts the bridge from any folder; a relative data folder would
 // then mean another one than the user's.
 func TestServer_PinsAnAbsoluteDataDir(t *testing.T) {

@@ -50,6 +50,7 @@ var subcommandDispatch = map[string]func([]string) int{
 	"model":     runModelCommand,
 	"telemetry": runTelemetryCommand, // the optional anonymous daily summary (docs/TELEMETRY.md)
 	"mcp":       runMCPCommand,       // MCP server: stdio bridge for agents + client management (cli_mcp.go)
+	"project":   runProjectCommand,   // Memo projects from the terminal: init, status (cli_project.go)
 	"notes":     runNotesCommand,     // important memory as Markdown notes: where, sync, Obsidian vault (cli_notes.go)
 	// Capability probe for the memo-mcp npm launcher: a flag-shaped token on
 	// purpose, because a Memo without MCP support stops at flag parsing

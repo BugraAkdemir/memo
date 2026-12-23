@@ -621,6 +621,8 @@ type MCPClient struct {
 	// project folders, only the project's own inside one — or "all".
 	MemoryScope string    `yaml:"memory_scope,omitempty" json:"memory_scope"`
 	CreatedAt   time.Time `yaml:"created_at" json:"created_at"`
+	// LastUsedAt is filled in for listings only (App.GetMCPStatus).
+	LastUsedAt *time.Time `yaml:"-" json:"last_used_at,omitempty"`
 }
 
 // ClaudeCodeCLIState is internal bookkeeping for

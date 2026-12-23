@@ -496,6 +496,32 @@ func entryGone(rec Record) bool {
 	return !strings.Contains(string(data), "MEMO_MCP_TOKEN")
 }
 
+var tokenRe = regexp.MustCompile(`memo-mcp-[0-9A-Za-z_-]+`)
+
+// Tokens returns Memo's tokens in the agent's configuration, for checking
+// them. known is false when Memo cannot tell where that configuration is.
+// Nothing else is read out of the file.
+func (in *Installer) Tokens(agent string) (tokens []string, file string, known bool) {
+	switch agent {
+	case "claude-code":
+		file = filepath.Join(firstOf(os.Getenv("CLAUDE_CONFIG_DIR"), in.Home), ".claude.json")
+	case "codex":
+		file = filepath.Join(firstOf(os.Getenv("CODEX_HOME"), filepath.Join(in.Home, ".codex")), "config.toml")
+	default:
+		a, ok := Find(agent)
+		if !ok || a.config == nil {
+			return nil, "", false
+		}
+		cfg, _ := a.config(in)
+		file = cfg.path
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, file, false
+	}
+	return tokenRe.FindAllString(string(data), -1), file, true
+}
+
 // ── the "using Memo" skill ───────────────────────────────────────────────
 
 // skillMarker is how Memo recognises a SKILL.md it wrote.
@@ -625,6 +651,13 @@ func commandLine(words []string) string {
 		out[i] = w
 	}
 	return strings.Join(out, " ")
+}
+
+func firstOf(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }

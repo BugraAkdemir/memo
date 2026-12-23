@@ -309,6 +309,7 @@ func (a *App) GetMCPStatus() (enabled bool, clients []config.MCPClient, groups [
 		if s := clients[i].MemoryScope; s == "" || s == mcpserver.MemoryScopeNone {
 			clients[i].MemoryScope = mcpserver.MemoryScopeGeneral
 		}
+		clients[i].LastUsedAt = a.mcpUsed.last(clients[i].ID)
 	}
 	return a.cfg.MCP.Enabled, clients, mcpserver.KnownGroups()
 }

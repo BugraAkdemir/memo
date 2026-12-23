@@ -16,6 +16,8 @@ type MCPClientInfo struct {
 	Groups      []string  `json:"groups"`
 	MemoryScope string    `json:"memory_scope"`
 	CreatedAt   time.Time `json:"created_at"`
+	// LastUsedAt is nil for a client that never called a tool.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
 
 // MCPStatus is GET /api/mcp/config.
@@ -92,4 +94,39 @@ func (c *Client) ListMCPApprovals(ctx context.Context) ([]MCPApproval, error) {
 // ResolveMCPApproval approves or refuses a waiting call.
 func (c *Client) ResolveMCPApproval(ctx context.Context, id string, approve bool) error {
 	return c.doJSON(ctx, http.MethodPost, "/api/mcp/approvals/"+url.PathEscape(id), map[string]bool{"approve": approve}, nil)
+}
+
+// MCPCheck is GET /api/mcp/check (app.MCPCheck).
+type MCPCheck struct {
+	Version string `json:"version"`
+	Enabled bool   `json:"enabled"`
+	Memory  struct {
+		On        bool `json:"on"`
+		Ready     bool `json:"ready"`
+		ByMeaning bool `json:"by_meaning"`
+	} `json:"memory"`
+	ProjectRoot     string `json:"project_root"`
+	CannotBeProject string `json:"cannot_be_project"`
+}
+
+// CheckMCP asks how Memo's tools would work for an agent in folder.
+func (c *Client) CheckMCP(ctx context.Context, folder string) (MCPCheck, error) {
+	var out MCPCheck
+	err := c.doJSON(ctx, http.MethodGet, "/api/mcp/check?folder="+url.QueryEscape(folder), nil, &out)
+	return out, err
+}
+
+// ProjectSetup is what setting a folder up as a Memo project did.
+type ProjectSetup struct {
+	Root    string   `json:"root"`
+	Created []string `json:"created"`
+	Skipped []string `json:"skipped"`
+}
+
+// SetupProject makes folder a Memo project (`.memo/` and starter files; it
+// never overwrites anything).
+func (c *Client) SetupProject(ctx context.Context, folder string) (ProjectSetup, error) {
+	var out ProjectSetup
+	err := c.doJSON(ctx, http.MethodPost, "/api/projects/setup", map[string]string{"path": folder}, &out)
+	return out, err
 }

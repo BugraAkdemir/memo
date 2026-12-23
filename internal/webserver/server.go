@@ -531,6 +531,11 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 	route("/api/mcp/config", s.adminWrites(s.handleMCPConfig))
 	route("/api/mcp/clients", s.adminOnly(s.handleMCPClients))
 	route("/api/mcp/clients/", s.adminOnly(s.handleMCPClient))
+	// Connecting an agent edits its configuration on this computer: admin
+	// only, and the handlers refuse a caller from another device.
+	route("/api/mcp/agents", s.adminOnly(s.handleMCPAgents))
+	route("/api/mcp/agents/", s.adminOnly(s.handleMCPAgent))
+	route("/api/mcp/check", s.adminOnly(s.handleMCPCheck))
 	// Approving an MCP action (send mail, message) is the user's answer,
 	// so only an admin session — the desktop app — may give it.
 	route("/api/mcp/approvals", s.adminOnly(s.handleMCPApprovals))

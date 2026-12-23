@@ -27,6 +27,8 @@ import (
 //
 //	memo mcp [serve]                 stdio bridge an agent spawns (Codex, agy…)
 //	memo mcp status|enable|disable   the server switch
+//	memo mcp setup|install|uninstall connect agents (cli_mcp_install.go)
+//	memo mcp doctor                  what is wrong and how to fix it
 //	memo mcp client create <name> [--groups web]
 //	memo mcp client list
 //	memo mcp client delete <id>
@@ -74,6 +76,8 @@ func runMCPCommand(args []string) int {
 		return mcpServeCmd(*port, firstNonEmpty(*token, os.Getenv("MEMO_MCP_TOKEN")), !*noStart)
 	case "setup":
 		return mcpSetup(*port, *yes, os.Stdin, os.Stdout)
+	case "doctor":
+		return mcpDoctorCmd(*port)
 	case "install", "uninstall":
 		if verb == "install" && len(positional) == 0 {
 			fmt.Fprintf(os.Stderr, "kullanım / usage: memo mcp install <%s>... [--groups ...] [--memory general|all] [--no-skill]\n", strings.Join(mcpinstall.Names(), "|"))
@@ -193,6 +197,8 @@ func printMCPUsage() {
   memo mcp client delete <id>
   memo mcp setup [--yes]
       ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
+  memo mcp doctor
+      ajan ile Memo arasında ne çalışmıyor, nasıl düzelir / what does not work between an agent and Memo, and the fix
   memo mcp install <claude-code|codex|antigravity|cursor|vscode|gemini|windsurf|opencode|zed>... [--groups ...] [--memory general|all] [--no-skill]
       bağlı ajanda yeniden çalıştırmak bağlantıyı onarır / run it again to repair a connection
   memo mcp uninstall [agent...]
@@ -200,6 +206,21 @@ func printMCPUsage() {
   memo mcp approvals | approve <id> | deny <id>
       actions grubundaki çağrılar için onay / approve calls from the actions group
 `)
+}
+
+func mcpDoctorCmd(port int) int {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	sctx, scancel := context.WithTimeout(ctx, time.Second)
+	wasRunning := replcli.NewClient(fmt.Sprintf("http://127.0.0.1:%d", port)).Status(sctx) == nil
+	scancel()
+	c, err := ensureBackendRunning(port)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hata / error:", err)
+		return 1
+	}
+	folder, _ := os.Getwd()
+	return mcpDoctor(ctx, c, port, folder, wasRunning, os.Stdout)
 }
 
 // mcpServeCmd is the stdio bridge. Everything it prints goes to stderr:
@@ -389,7 +410,11 @@ func mcpStatusCmd(ctx context.Context, c *replcli.Client) int {
 		fmt.Println("istemci yok / no clients")
 	}
 	for _, cl := range st.Clients {
-		fmt.Printf("  %s  %-20s  [%s]  memory:%s  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.MemoryScope, cl.CreatedAt.Local().Format("2006-01-02 15:04"))
+		used := "hiç kullanılmadı / never used"
+		if cl.LastUsedAt != nil {
+			used = "son kullanım / last used " + cl.LastUsedAt.Local().Format("2006-01-02 15:04")
+		}
+		fmt.Printf("  %s  %-20s  [%s]  memory:%s  %s\n", cl.ID, cl.Name, strings.Join(cl.Groups, ","), cl.MemoryScope, used)
 	}
 	return 0
 }

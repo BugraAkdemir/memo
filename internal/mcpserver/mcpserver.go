@@ -118,6 +118,8 @@ type Backend interface {
 	// the tool list it was opened with, so every call looks them up again:
 	// taking a right away has to work for an agent that is already connected.
 	ClientByID(id string) (Client, bool)
+	// ClientUsed notes that a client is calling a tool now.
+	ClientUsed(id string)
 	// ToolSpec looks a tool up in Memo's registry.
 	ToolSpec(name string) (ToolSpec, bool)
 	// CallTool runs a tool on behalf of sessionID and returns its text
@@ -239,6 +241,7 @@ func withCurrentRights(b Backend, c Client, tool string, handler func(Backend, C
 		if !ok {
 			return textResult(true, "%s", noLongerAllowed), nil
 		}
+		b.ClientUsed(cur.ID)
 		return handler(b, cur)(ctx, req)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,6 +33,8 @@ type installEnv struct {
 	cli     [][]string
 	enabled bool
 	clients []replcli.MCPClientInfo
+	port    int
+	check   replcli.MCPCheck // answer of /api/mcp/check
 }
 
 func newInstallEnv(t *testing.T) *installEnv {
@@ -85,12 +88,26 @@ func newInstallEnv(t *testing.T) *installEnv {
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		case r.URL.Path == "/api/mcp/config":
 			_ = json.NewEncoder(w).Encode(replcli.MCPStatus{Enabled: e.enabled, Clients: e.clients})
+		case r.URL.Path == "/api/mcp/check":
+			c := e.check
+			c.Enabled = e.enabled
+			_ = json.NewEncoder(w).Encode(c)
+		case r.URL.Path == "/api/projects/setup":
+			_, _ = w.Write([]byte(`{"root":"/work/shop","id":"p1","created":[".memo/project.json"]}`))
+		case r.URL.Path == "/mcp":
+			name := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer memo-mcp-tok-")
+			if !slices.ContainsFunc(e.clients, func(c replcli.MCPClientInfo) bool { return c.Name == name }) {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest) // no session
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(srv.Close)
 	e.client = replcli.NewClient(srv.URL)
+	e.port = srv.Listener.Addr().(*net.TCPAddr).Port
 	return e
 }
 
@@ -150,5 +167,62 @@ func TestMCPSetup_WithoutAnAnswerNothingIsConnected(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(e.home, ".claude", "skills", "memo", "SKILL.md")); !os.IsNotExist(err) {
 		t.Fatal("skill installed although refused")
+	}
+}
+
+// One screen that says what is wrong, each with its fix.
+func TestMCPDoctor_NamesEachFaultAndItsFix(t *testing.T) {
+	e := newInstallEnv(t)
+	doctor := func() (int, string) {
+		var out bytes.Buffer
+		code := mcpDoctor(context.Background(), e.client, e.port, "/work/shop", true, &out)
+		return code, out.String()
+	}
+	code, text := doctor()
+	for _, want := range []string{"memo mcp enable", "Claude Code: bulundu ama bağlı değil", "memo mcp install claude-code", "memo mcp setup", "memory is off"} {
+		if code != 1 || !strings.Contains(text, want) {
+			t.Errorf("exit %d, lacks %q:\n%s", code, want, text)
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Join(e.home, ".cursor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code := mcpInstallCmd(context.Background(), e.client, e.port, []string{"cursor"}, mcpinstall.Options{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("install: %d", code)
+	}
+	e.check.Memory.On, e.check.Memory.Ready = true, true
+	code, text = doctor()
+	for _, want := range []string{"Cursor: bağlı, token geçerli", "by words only", "memo project init"} {
+		if code != 0 || !strings.Contains(text, want) {
+			t.Errorf("exit %d, lacks %q:\n%s", code, want, text)
+		}
+	}
+
+	// The token in Cursor's file belongs to a client that is gone, while its
+	// record still names one that exists.
+	e.clients[0].Name = "renamed"
+	if code, text = doctor(); code != 1 || !strings.Contains(text, "is not valid any more") || !strings.Contains(text, "memo mcp install cursor") {
+		t.Errorf("wrong token: exit %d\n%s", code, text)
+	}
+	e.check.ProjectRoot = "/work/shop"
+	if _, text = doctor(); !strings.Contains(text, "its own memory: /work/shop") {
+		t.Errorf("project: %s", text)
+	}
+}
+
+func TestProjectCommand_InitAndStatus(t *testing.T) {
+	e := newInstallEnv(t)
+	var out bytes.Buffer
+	if code := projectInitCmd(context.Background(), e.client, "/work/shop", &out); code != 0 || !strings.Contains(out.String(), ".memo/project.json") {
+		t.Fatalf("init: exit %d\n%s", code, out.String())
+	}
+	e.check.CannotBeProject = "it is your home folder"
+	out.Reset()
+	if code := projectStatusCmd(context.Background(), e.client, "/home/u", &out); code != 0 || !strings.Contains(out.String(), "home folder") {
+		t.Fatalf("status: exit %d\n%s", code, out.String())
+	}
+	if code := runProjectCommand([]string{"remove"}); code != 1 {
+		t.Fatalf("unknown verb: %d", code)
 	}
 }

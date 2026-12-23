@@ -50,6 +50,7 @@ type fakeBackend struct {
 	featureSet []string // "name=on|off" per SetFeature
 
 	events []CalendarEntry
+	used   []string // client ids, per call
 }
 
 type fakeCall struct {
@@ -117,6 +118,12 @@ func (f *fakeBackend) ClientByID(id string) (Client, bool) {
 		}
 	}
 	return Client{}, false
+}
+
+func (f *fakeBackend) ClientUsed(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.used = append(f.used, id)
 }
 
 // setClient changes a client the way the user does in Memo's settings.
@@ -546,6 +553,9 @@ func TestServer_CallToolRunsUnderClientSession(t *testing.T) {
 		t.Fatalf("calls = %v", b.calls)
 	}
 	c := b.calls[0]
+	if !slices.Equal(b.used, []string{"c1"}) {
+		t.Fatalf("uses = %v", b.used)
+	}
 	if c.session != "mcp:c1" || c.name != "web_search" || c.args["query"] != "memo" {
 		t.Fatalf("call = %+v", c)
 	}

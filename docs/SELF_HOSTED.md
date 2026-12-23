@@ -126,7 +126,7 @@ With none of them an account can only chat: it cannot read the calendar, the
 memory, task lists, routines or messages, and Memo leaves them out of its
 answers. The chats themselves are the same for every account.
 This is still access control to one shared backend, not per-account
-separate memory/data (see [§5](#5-known-limitations)) — but it's no longer
+separate memory/data (see [§6](#6-known-limitations)) — but it's no longer
 just "how one person authenticates to their own server." Manage accounts
 from Settings → Accounts on desktop, or over SSH:
 
@@ -252,6 +252,11 @@ to — see [Memo on your phone](../obsidian-doc-en/Memo/Mobile%20App.md).
   chat; it can't yet scope down to individual tools (e.g. allow `write_file`
   but not `run_command`). Settings that count for everybody (system prompt,
   skills, Orchestra, web search) are changed by an admin only.
+- **`agent` and `models` reach further than their names.** With `agent` an
+  account can run commands on the computer Memo runs on, and a command reaches
+  everything that is stored there, the calendar and the memory too. With
+  `models` it chooses which service the chats of all accounts go to. Give these
+  two only to people you trust with all of it.
 
 ---
 

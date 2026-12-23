@@ -361,6 +361,10 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 ### Hata Bildir (Ayarlar)
 - Tarayıcınızda bir GitHub issue'sunu önceden doldurur (son 10 arkaplan hata olayının opsiyonel bir eki ile) — siz GitHub'da gözden geçirip göndermeden hiçbir şey hiçbir yere gönderilmez.
 
+### Görünüm: beş tasarım, sekiz renk (v5.3)
+- **Ayarlar › Görünüm** Memo'nun çizimini değiştirir, anında ve ekrandaki hiçbir şeyi kaybetmeden: **Klasik** (balonlar), **Sayfa** (ortada tek okuma sütunu), **Yumuşak** (yuvarlak, renkli balonlu mesajlaşma), **Stüdyo** (sık satırlar, keskin köşeler) ve **Konsol** (terminal gibi, eş aralıklı yazı). Her tasarım küçük, canlı bir çizimle gösterilir.
+- Sekiz renk takımı (Bronz, Kum, Okyanus, Orman, Mürdüm, Gül, Grafit, Gece yarısı), her biri açık ve koyu, ve dört yazı boyutu. Bütün yazılar WCAG AA karşıtlığını (4,5:1) sağlar, bunu bir test denetler. Seçim cihaza aittir, sunucuya değil.
+
 ### Yeniden Düzenlenmiş Ayarlar
 - Ayarlar ~20 düz sekmeden aranabilir, gruplanmış bir rafa, üstte bir arama kutusuyla taşındı. Genel sekmesi Genel, Özellikler, Sıfırlama ve CLI & Kaldırma olarak bölündü.
 

@@ -57,6 +57,25 @@ func copyTree(t *testing.T, src, dst string) {
 	}
 }
 
+// ownPackages names the folders of this module that pkg is built from. Asked
+// of the compiler: a list written by hand goes stale with the next import.
+func ownPackages(t *testing.T, root, pkg string) []string {
+	t.Helper()
+	cmd := exec.Command("go", "list", "-deps", pkg)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list -deps %s: %v", pkg, err)
+	}
+	var dirs []string
+	for _, p := range strings.Fields(string(out)) {
+		if d, ok := strings.CutPrefix(p, "memo/"); ok {
+			dirs = append(dirs, d)
+		}
+	}
+	return dirs
+}
+
 type publishEnv struct {
 	repo, r2, privKey, pubKey string
 }
@@ -80,7 +99,7 @@ func newPublishEnv(t *testing.T) *publishEnv {
 		b, _ := os.ReadFile(filepath.Join(root, f))
 		_ = os.WriteFile(filepath.Join(repo, f), b, 0o644)
 	}
-	for _, d := range []string{"cmd/memo-sign", "internal/updater", "internal/components", "internal/procjob", "scripts"} {
+	for _, d := range append(ownPackages(t, root, "./cmd/memo-sign"), "internal/components", "scripts") {
 		copyTree(t, filepath.Join(root, d), filepath.Join(repo, d))
 	}
 	_ = os.WriteFile(filepath.Join(repo, "version"), []byte("V4.7.0"), 0o644)

@@ -21,8 +21,9 @@ jobs:
         with:
           go-version: "${{ env.GO_VERSION }}"
 
-      - name: Install SQLite
-        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      # rclone: without it the tests of the publish scripts skip themselves.
+      - name: Install SQLite and rclone
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev rclone
 
       - uses: actions/cache@v4
         with:

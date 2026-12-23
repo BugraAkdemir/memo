@@ -235,6 +235,10 @@ func TestMCPCommand_UnknownVerbPrintsUsage(t *testing.T) {
 	if code := runMCPCommand([]string{"client"}); code != 1 {
 		t.Fatalf("bare client: %d", code)
 	}
+	// An empty --groups is a mistake, not a request for the defaults.
+	if code := runMCPCommand([]string{"client", "create", "x", "--groups", ",", "--port", "1"}); code != 1 {
+		t.Fatalf("empty groups: %d", code)
+	}
 	if code := runMCPCommand([]string{"frobnicate"}); code != 1 {
 		t.Fatalf("unknown verb: %d", code)
 	}

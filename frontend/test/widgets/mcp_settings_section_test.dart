@@ -84,7 +84,7 @@ void main() {
     expect(api.created, {
       'name': 'codex',
       'groups': ['web', 'memory', 'calendar', 'skills'],
-      'memory': 'none',
+      'memory': 'general',
     });
     expect(find.text('memo-mcp-secret'), findsOneWidget);
     // Antigravity only accepts serverUrl for remote servers.
@@ -94,6 +94,75 @@ void main() {
     await tester.tap(find.text(L10n.t('mcp_done')));
     await tester.pumpAndSettle();
     expect(find.text('codex'), findsOneWidget);
+  });
+
+  testWidgets('the dialog says what is allowed and never creates a client with nothing chosen', (tester) async {
+    final api = await pump(tester);
+    await tester.tap(find.text(L10n.t('mcp_add_client')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'codex');
+
+    // The preselected scope is what the backend gives, not "none".
+    expect(find.text(L10n.t('mcp_reach_general')), findsOneWidget);
+    await tester.tap(find.text(L10n.t('mcp_memory_all')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('mcp_reach_all')), findsOneWidget);
+
+    Future<void> untick(String group) async {
+      await tester.tap(find.text(L10n.t('mcp_group_${group}_title')));
+      await tester.pumpAndSettle();
+    }
+
+    await untick('memory');
+    expect(find.text(L10n.t('mcp_reach_none')), findsOneWidget);
+    expect(find.text(L10n.t('mcp_memory_all')), findsNothing);
+
+    for (final g in ['web', 'calendar', 'skills']) {
+      await untick(g);
+    }
+    expect(find.text(L10n.t('mcp_groups_required')), findsOneWidget);
+    await tester.tap(find.text(L10n.t('mcp_create')));
+    await tester.pumpAndSettle();
+    expect(api.created, isNull);
+
+    await untick('web'); // ticks it again
+    await tester.tap(find.text(L10n.t('mcp_create')));
+    await tester.pumpAndSettle();
+    expect(api.created?['groups'], ['web']);
+  });
+
+  testWidgets('the client list says in words what a client can do', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final api = _Api()
+      ..clients.addAll([
+        // An older client: 'none' has meant the general memory for a while.
+        McpClientInfo.fromJson(const {
+          'id': 'c1',
+          'name': 'old',
+          'groups': ['memory', 'memory_write'],
+          'memory_scope': 'none',
+        }),
+        McpClientInfo.fromJson(const {
+          'id': 'c2',
+          'name': 'web-only',
+          'groups': ['web'],
+        }),
+      ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+        child: const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: McpSettingsSection())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('mcp_reach_general')), findsOneWidget);
+    expect(find.text(L10n.t('mcp_reach_none')), findsOneWidget);
+    expect(find.textContaining(L10n.t('mcp_group_memory_write_title')), findsNothing);
+    expect(find.textContaining(L10n.t('mcp_group_web_desc')), findsOneWidget);
   });
 
   test('every group the UI offers has both translations', () {

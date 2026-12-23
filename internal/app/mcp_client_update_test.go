@@ -83,6 +83,33 @@ func TestUpdateMCPClient_NilGroupsKeepsThemAndScopeChanges(t *testing.T) {
 	}
 }
 
+// Choosing the least access must not give more than it says.
+func TestCreateMCPClient_NothingChosenIsNotTheDefaults(t *testing.T) {
+	a := newMCPUpdateTestApp(t)
+	if _, _, err := a.CreateMCPClient("agent", []string{}, ""); err == nil {
+		t.Fatal("an empty list of groups was accepted")
+	}
+	if _, _, err := a.CreateMCPClient("agent", nil, mcpserver.MemoryScopeNone); err == nil {
+		t.Fatal(`memory scope "none" was accepted although it opens the general memory`)
+	}
+	created, _, err := a.CreateMCPClient("agent", []string{"web"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.UpdateMCPClient(created.ID, nil, mcpserver.MemoryScopeNone); err == nil {
+		t.Fatal(`"none" was accepted for an existing client`)
+	}
+
+	// A client from before the rule changed is listed with what it gets.
+	a.cfg.MCP.Clients[0].MemoryScope = mcpserver.MemoryScopeNone
+	if _, clients, _ := a.GetMCPStatus(); clients[0].MemoryScope != mcpserver.MemoryScopeGeneral {
+		t.Fatalf("listed scope = %q", clients[0].MemoryScope)
+	}
+	if a.cfg.MCP.Clients[0].MemoryScope != mcpserver.MemoryScopeNone {
+		t.Fatal("listing changed the stored client")
+	}
+}
+
 func TestUpdateMCPClient_RejectsBadInputWithoutChangingAnything(t *testing.T) {
 	a := newMCPUpdateTestApp(t)
 	created, _, err := a.CreateMCPClient("agy", nil, "")

@@ -11,11 +11,22 @@ import '../error_retry.dart';
 
 /// Tool groups a client can be given, in display order. The first four are
 /// the backend's defaults (mcpserver.DefaultGroups); the rest are opt-in.
+/// The old 'memory_write' is not offered: 'memory' reads and writes.
 const mcpGroupOrder = [
   'web', 'memory', 'calendar', 'skills', //
-  'memory_write', 'dev', 'mail', 'messages', 'contacts', 'media', 'ask', 'actions', 'settings',
+  'dev', 'mail', 'messages', 'contacts', 'media', 'ask', 'actions', 'settings',
 ];
 const mcpDefaultGroups = {'web', 'memory', 'calendar', 'skills'};
+
+/// What a client with [groups] and [scope] reaches of the user's memory, in
+/// words. This is what the backend enforces (mcpserver.resolveMemoryAccess).
+String mcpMemoryInWords(Iterable<String> groups, String scope) {
+  if (!groups.contains('memory')) {
+    // The old separate write permission: memory_save and nothing else.
+    return L10n.t(groups.contains('memory_write') ? 'mcp_reach_write' : 'mcp_reach_none');
+  }
+  return L10n.t(scope == 'all' ? 'mcp_reach_all' : 'mcp_reach_general');
+}
 
 /// Settings › Developer › MCP: lets other agents (Claude Code, Codex,
 /// Antigravity…) use Memo's tools. See docs/plans/PLAN_mcp_server.md.
@@ -186,20 +197,19 @@ class _ClientRow extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w600, color: theme.textMain),
                 ),
                 const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final g in client.groups)
-                      Chip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(L10n.t('mcp_group_${g}_title'), style: const TextStyle(fontSize: 11)),
+                for (final g in client.groups)
+                  // 'memory' already says that it reads and writes.
+                  if (g != 'memory_write' || !client.groups.contains('memory'))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        '${L10n.t('mcp_group_${g}_title')}: ${L10n.t('mcp_group_${g}_desc')}',
+                        style: TextStyle(fontSize: 12, color: theme.textMuted),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 4),
+                    ),
+                const SizedBox(height: 2),
                 Text(
-                  L10n.t('mcp_client_memory', {'scope': L10n.t('mcp_memory_${client.memoryScope}')}),
+                  mcpMemoryInWords(client.groups, client.memoryScope),
                   style: TextStyle(fontSize: 12, color: theme.textDim),
                 ),
               ],
@@ -226,7 +236,7 @@ class _AddClientDialog extends ConsumerStatefulWidget {
 class _AddClientDialogState extends ConsumerState<_AddClientDialog> {
   final _name = TextEditingController();
   final _groups = {...mcpDefaultGroups};
-  String _memory = 'none';
+  String _memory = 'general';
   bool _busy = false;
   String? _error;
 
@@ -300,22 +310,34 @@ class _AddClientDialogState extends ConsumerState<_AddClientDialog> {
                   ),
                 ),
               const SizedBox(height: 12),
+              if (_groups.contains('memory')) ...[
+                Text(
+                  L10n.t('mcp_memory_label'),
+                  style: TextStyle(fontWeight: FontWeight.w600, color: theme.textMain),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(value: 'general', label: Text(L10n.t('mcp_memory_general'))),
+                    ButtonSegment(value: 'all', label: Text(L10n.t('mcp_memory_all'))),
+                  ],
+                  selected: {_memory},
+                  onSelectionChanged: (s) => setState(() => _memory = s.first),
+                ),
+                const SizedBox(height: 6),
+              ],
               Text(
-                L10n.t('mcp_memory_label'),
-                style: TextStyle(fontWeight: FontWeight.w600, color: theme.textMain),
+                mcpMemoryInWords(_groups, _memory),
+                style: TextStyle(fontSize: 12, color: theme.textMain),
               ),
-              const SizedBox(height: 6),
-              SegmentedButton<String>(
-                segments: [
-                  ButtonSegment(value: 'none', label: Text(L10n.t('mcp_memory_none'))),
-                  ButtonSegment(value: 'general', label: Text(L10n.t('mcp_memory_general'))),
-                  ButtonSegment(value: 'all', label: Text(L10n.t('mcp_memory_all'))),
-                ],
-                selected: {_memory},
-                onSelectionChanged: (s) => setState(() => _memory = s.first),
-              ),
-              const SizedBox(height: 6),
-              Text(L10n.t('mcp_memory_desc'), style: TextStyle(fontSize: 12, color: theme.textDim)),
+              if (_groups.contains('memory')) ...[
+                const SizedBox(height: 4),
+                Text(L10n.t('mcp_memory_desc'), style: TextStyle(fontSize: 12, color: theme.textDim)),
+              ],
+              if (_groups.isEmpty) ...[
+                const SizedBox(height: 10),
+                Text(L10n.t('mcp_groups_required'), style: TextStyle(color: MemoTheme.warningOrange)),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -326,7 +348,10 @@ class _AddClientDialogState extends ConsumerState<_AddClientDialog> {
       ),
       actions: [
         TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: Text(L10n.t('cancel'))),
-        FilledButton(onPressed: _busy ? null : _create, child: Text(L10n.t('mcp_create'))),
+        FilledButton(
+          onPressed: _busy || _groups.isEmpty ? null : _create,
+          child: Text(L10n.t('mcp_create')),
+        ),
       ],
     );
   }

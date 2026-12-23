@@ -300,6 +300,13 @@ func (a *App) GetMCPStatus() (enabled bool, clients []config.MCPClient, groups [
 	if clients == nil {
 		clients = []config.MCPClient{}
 	}
+	for i := range clients {
+		// Older clients are stored with "none" or nothing, which has meant
+		// the general memory since December 2026. Say what they really get.
+		if s := clients[i].MemoryScope; s == "" || s == mcpserver.MemoryScopeNone {
+			clients[i].MemoryScope = mcpserver.MemoryScopeGeneral
+		}
+	}
 	return a.cfg.MCP.Enabled, clients, mcpserver.KnownGroups()
 }
 
@@ -316,28 +323,52 @@ func (a *App) SetMCPEnabled(enabled bool) error {
 	return config.Save(a.cfg)
 }
 
+// checkMCPMemoryScope accepts the scopes a client can be given now. "none" is
+// refused although stored clients may carry it: it no longer keeps anybody
+// away from the memory, and whoever asks for it wants exactly that.
+func checkMCPMemoryScope(scope string) error {
+	if scope == mcpserver.MemoryScopeNone {
+		return errors.New("memory scope \"none\" does not exist any more; to keep the agent away from your memory, leave out the memory group")
+	}
+	if !mcpserver.ValidMemoryScope(scope) {
+		return fmt.Errorf("unknown memory scope %q (general or all)", scope)
+	}
+	return nil
+}
+
+func checkMCPGroups(groups []string) error {
+	if len(groups) == 0 {
+		return errors.New("a client needs at least one tool group")
+	}
+	for _, g := range groups {
+		if !mcpserver.KnownGroup(g) {
+			return fmt.Errorf("unknown tool group %q", g)
+		}
+	}
+	return nil
+}
+
 // CreateMCPClient registers a new MCP client and returns its token. The
-// token is shown this once; only its hash is persisted. An empty groups
-// list means mcpserver.DefaultGroups; an empty memoryScope means
+// token is shown this once; only its hash is persisted. nil groups mean
+// mcpserver.DefaultGroups, an empty list is an error: somebody who ticked
+// nothing must not get the defaults. An empty memoryScope means
 // mcpserver.MemoryScopeGeneral.
 func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) (config.MCPClient, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return config.MCPClient{}, "", errors.New("client name is required")
 	}
-	if !mcpserver.ValidMemoryScope(memoryScope) {
-		return config.MCPClient{}, "", fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)
+	if err := checkMCPMemoryScope(memoryScope); err != nil {
+		return config.MCPClient{}, "", err
 	}
 	if memoryScope == "" {
 		memoryScope = mcpserver.MemoryScopeGeneral
 	}
-	if len(groups) == 0 {
+	if groups == nil {
 		groups = slices.Clone(mcpserver.DefaultGroups)
 	}
-	for _, g := range groups {
-		if !mcpserver.KnownGroup(g) {
-			return config.MCPClient{}, "", fmt.Errorf("unknown tool group %q", g)
-		}
+	if err := checkMCPGroups(groups); err != nil {
+		return config.MCPClient{}, "", err
 	}
 	token := "memo-mcp-" + strings.TrimPrefix(remoteauth.GenerateDeviceToken(), "memo-")
 	client := config.MCPClient{
@@ -365,17 +396,12 @@ func (a *App) CreateMCPClient(name string, groups []string, memoryScope string) 
 // connected agent (every call looks its rights up, see ClientByID); a new
 // tool shows up when the agent opens its next MCP session.
 func (a *App) UpdateMCPClient(id string, groups []string, memoryScope string) (config.MCPClient, error) {
-	if !mcpserver.ValidMemoryScope(memoryScope) {
-		return config.MCPClient{}, fmt.Errorf("unknown memory scope %q (none, general or all)", memoryScope)
+	if err := checkMCPMemoryScope(memoryScope); err != nil {
+		return config.MCPClient{}, err
 	}
 	if groups != nil {
-		if len(groups) == 0 {
-			return config.MCPClient{}, errors.New("a client needs at least one tool group")
-		}
-		for _, g := range groups {
-			if !mcpserver.KnownGroup(g) {
-				return config.MCPClient{}, fmt.Errorf("unknown tool group %q", g)
-			}
+		if err := checkMCPGroups(groups); err != nil {
+			return config.MCPClient{}, err
 		}
 	}
 	a.cfgMu.Lock()

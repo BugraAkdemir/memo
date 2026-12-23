@@ -60,6 +60,13 @@ func runMCPCommand(args []string) int {
 	if err := fs.Parse(flagArgs); err != nil {
 		return 1
 	}
+	emptyGroups := false
+	fs.Visit(func(f *flag.Flag) { emptyGroups = emptyGroups || f.Name == "groups" && len(splitCSV(*groups)) == 0 })
+	if emptyGroups {
+		// Not the same as leaving it out, which gives the default groups.
+		fmt.Fprintln(os.Stderr, "--groups en az bir grup ister / --groups needs at least one group")
+		return 1
+	}
 
 	switch verb {
 	case "serve":
@@ -68,7 +75,7 @@ func runMCPCommand(args []string) int {
 		return mcpSetup(*port, *yes, os.Stdin, os.Stdout)
 	case "install", "uninstall":
 		if verb == "install" && len(positional) == 0 {
-			fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general|all] [--no-skill]")
+			fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory general|all] [--no-skill]")
 			return 1
 		}
 		c, err := ensureBackendRunning(*port)
@@ -161,7 +168,7 @@ func runMCPCommand(args []string) int {
 		switch sub {
 		case "create":
 			if len(positional) != 1 {
-				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory none|general|all]")
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client create <ad/name> [--groups web,memory] [--memory general|all]")
 				return 1
 			}
 			return mcpClientCreateCmd(ctx, client, positional[0], splitCSV(*groups), *memScope)
@@ -169,7 +176,7 @@ func runMCPCommand(args []string) int {
 			return mcpStatusCmd(ctx, client)
 		case "update":
 			if len(positional) == 0 || (*groups == "" && *addGroups == "" && *memScope == "") {
-				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client update <id|ad/name>... [--groups ...] [--add-groups memory_write] [--memory none|general|all]")
+				fmt.Fprintln(os.Stderr, "kullanım / usage: memo mcp client update <id|ad/name>... [--groups ...] [--add-groups memory_write] [--memory general|all]")
 				return 1
 			}
 			return mcpClientUpdateCmd(ctx, client, positional, splitCSV(*groups), splitCSV(*addGroups), *memScope)
@@ -196,17 +203,18 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory none|general|all]
+  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory general|all]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
+      hafızaya hiç erişmesin / no memory at all: --groups web,calendar,skills
   memo mcp client list
-  memo mcp client update <id|name>... [--groups ...] [--add-groups memory_write] [--memory none|general|all]
+  memo mcp client update <id|name>... [--groups ...] [--add-groups memory_write] [--memory general|all]
       var olan istemcinin izinlerini değiştirir, token aynı kalır / changes an existing client's access, same token
       (kaldırılan izin hemen biter; yeni araçlar ajan yeniden başlayınca gelir /
        a removed right ends at once; new tools appear once the agent restarts)
   memo mcp client delete <id>
   memo mcp setup [--yes]
       ajanları bulup bağlayan sihirbaz / wizard that finds and connects your agents
-  memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory none|general|all] [--no-skill]
+  memo mcp install <claude-code|codex|agy>... [--groups ...] [--memory general|all] [--no-skill]
   memo mcp uninstall [agent...]
       yalnız install'un yazdıklarını geri alır / undoes only what install wrote
   memo mcp approvals | approve <id> | deny <id>

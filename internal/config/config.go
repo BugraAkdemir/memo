@@ -616,9 +616,9 @@ type MCPClient struct {
 	Name      string   `yaml:"name" json:"name"`
 	TokenHash string   `yaml:"token_hash" json:"-"`
 	Groups    []string `yaml:"groups" json:"groups"`
-	// MemoryScope is which memory the client reaches outside a Memo project
-	// folder: "none" (also ""), or "general" — the general pool, never
-	// other projects'. Inside a project only that project's memory is used.
+	// MemoryScope is which memory a client with the memory group reaches:
+	// "general" (also "" and the old "none") — the general pool outside Memo
+	// project folders, only the project's own inside one — or "all".
 	MemoryScope string    `yaml:"memory_scope,omitempty" json:"memory_scope"`
 	CreatedAt   time.Time `yaml:"created_at" json:"created_at"`
 }

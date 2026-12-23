@@ -6,6 +6,8 @@ class McpClientInfo {
   final String id;
   final String name;
   final List<String> groups;
+
+  /// 'general' or 'all'; only means something with the memory group.
   final String memoryScope;
   final DateTime? createdAt;
 
@@ -21,7 +23,9 @@ class McpClientInfo {
     id: j['id'] as String? ?? '',
     name: j['name'] as String? ?? '',
     groups: (j['groups'] as List?)?.cast<String>() ?? const [],
-    memoryScope: j['memory_scope'] as String? ?? 'none',
+    // Anything else (older clients carry 'none' or nothing) is the general
+    // memory for the backend, so it is here too.
+    memoryScope: j['memory_scope'] == 'all' ? 'all' : 'general',
     createdAt: DateTime.tryParse(j['created_at'] as String? ?? ''),
   );
 }

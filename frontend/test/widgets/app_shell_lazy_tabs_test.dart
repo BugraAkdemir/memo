@@ -89,6 +89,7 @@ class _ShellFakeAdapter implements HttpClientAdapter {
         options.path == '/api/tasks/running' ||
         options.path == '/api/mail/accounts' ||
         options.path == '/api/routines' ||
+        options.path == '/api/routines/notices' ||
         options.path == '/api/learning/patterns' ||
         options.path == '/api/memory/files') {
       data = <dynamic>[];
@@ -130,6 +131,7 @@ class _QuietAlert extends DesktopAlert {
 
   @override
   Future<void> raise({
+    required String source,
     required String key,
     required String title,
     required String body,

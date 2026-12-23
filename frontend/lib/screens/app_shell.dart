@@ -37,7 +37,9 @@ import '../widgets/update_prompt.dart';
 import '../widgets/version_banner.dart';
 import '../providers/update_provider.dart';
 import '../widgets/proactive_suggestion_banner.dart';
+import '../widgets/notice_card.dart';
 import '../widgets/reminder_card.dart';
+import '../widgets/routine_notice_card.dart';
 import '../widgets/engine_strip.dart';
 import '../widgets/launchpad_view.dart';
 import '../widgets/spotlight_tour.dart';
@@ -76,6 +78,9 @@ final activeTabProvider = StateProvider<int>((ref) => 0);
 /// activeTabProvider to know when it is on screen; it used to compare with
 /// a literal 4 (Routines), so its refresh never ran while it was visible.
 const calendarTabIndex = 3;
+
+/// RoutinesScreen's slot, for the same reason.
+const routinesTabIndex = 4;
 
 /// Main app shell — NavRail + content area.
 class AppShell extends ConsumerStatefulWidget {
@@ -458,8 +463,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                 const BackendUnreachableOverlay(),
                 const AuthGateOverlay(),
                 const UpdatePrompt(),
-                if (!notificationsSupported)
-                  ReminderCard(onOpenCalendar: () => _handleTabChange(calendarTabIndex)),
+                NoticeStack(
+                  children: [
+                    if (!notificationsSupported)
+                      ReminderCard(onOpenCalendar: () => _handleTabChange(calendarTabIndex)),
+                    RoutineNoticeCard(onOpenRoutines: () => _handleTabChange(routinesTabIndex)),
+                  ],
+                ),
                 const VersionBanner(),
                 const ProactiveSuggestionBanner(),
                 // Phone-only first screen; renders nothing on desktop/web and

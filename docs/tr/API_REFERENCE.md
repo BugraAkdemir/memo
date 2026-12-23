@@ -106,6 +106,19 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/sync/settings` | `GET` | Google Drive senkronizasyon durumunu al. |
 | `/api/sync/start` | `POST` | Manuel bir E2E şifreli senkronizasyon tetikle. |
 
+### ⏰ Rutinler
+Hepsi rutin izni ister, okumak da.
+
+| Endpoint | Metot | Açıklama |
+| :--- | :--- | :--- |
+| `/api/routines` | `GET`/`POST` | Rutinleri listele / oluştur. Her biri `next_run`, `running`, son sonucu (`last_generated_content`, `last_generated_at`) ve `last_error`, `next_attempt_at`, `missed_at` alanlarını taşır. Oluştururken `draft.whatsapp_source_jid` okunan, `whatsapp_target_jid` sonucun gönderildiği sohbettir |
+| `/api/routines/parse` | `POST` | Sade dildeki tarifi rutin taslağına çevirir; `not_connected` istenen ama bağlı olmayan kanalları söyler |
+| `/api/routines/channels` | `GET` | Sonucun uygulama dışında gidebileceği yerler: `{whatsapp, whatsapp_self_jid, telegram}` |
+| `/api/routines/notices` | `GET` | Kişinin henüz görmediği haberi olan rutinler: `notice`, `ready` ya da `failed` |
+| `/api/routines/{id}` | `PUT`/`DELETE` | Yalnız gönderilen alanları değiştirir / rutini siler |
+| `/api/routines/{id}/run` | `POST` | Şimdi çalıştırır (202; zaten çalışıyorsa 409) |
+| `/api/routines/{id}/seen` | `POST` | Haberlerden çıkarır |
+
 ### ⏲️ Takvim hatırlatmaları
 | Endpoint | Metot | Açıklama |
 | :--- | :--- | :--- |

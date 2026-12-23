@@ -192,9 +192,13 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 ### ⏰ Routines
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET`/`POST` | `/api/routines` | List / create routines |
-| `POST` | `/api/routines/parse` | Turn a plain-language description into a routine config |
-| `GET`/`PUT`/`DELETE` | `/api/routines/{id}` | Get/update/delete a routine |
+| `GET`/`POST` | `/api/routines` | List / create routines. Each carries `next_run`, `running`, the last result (`last_generated_content`, `last_generated_at`) and `last_error`, `next_attempt_at`, `missed_at` (routines permission also for reading). When creating, `draft.whatsapp_source_jid` is the chat that is read, `whatsapp_target_jid` the one the result is sent to |
+| `POST` | `/api/routines/parse` | Turn a plain-language description into a routine draft; `not_connected` names channels that were asked for but are not connected |
+| `GET` | `/api/routines/channels` | Where a result can go besides the app: `{whatsapp, whatsapp_self_jid, telegram}` |
+| `GET` | `/api/routines/notices` | The routines with news the person has not seen: `notice` is `ready` or `failed` |
+| `PUT`/`DELETE` | `/api/routines/{id}` | Change the fields that are sent / delete a routine |
+| `POST` | `/api/routines/{id}/run` | Run it now (202; 409 while it is running) |
+| `POST` | `/api/routines/{id}/seen` | Take it off the notices |
 | `POST` | `/api/routines/sync-offset` | Resync a device's timezone offset for its routines |
 
 ### ⏲️ Calendar reminders

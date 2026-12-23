@@ -3336,7 +3336,29 @@ class MemoApiClient {
     return Map<String, dynamic>.from(_guard<Map>(res.data));
   }
 
-  /// Update a routine (e.g. toggling enabled).
+  /// Where a routine can send its result besides the app.
+  Future<Map<String, dynamic>> getRoutineChannels() async {
+    final res = await _dio.get('/api/routines/channels');
+    return Map<String, dynamic>.from(_guard<Map>(res.data));
+  }
+
+  /// The routines with news the person has not seen: a result, or a failure.
+  Future<List<Map<String, dynamic>>> getRoutineNotices() async {
+    final res = await _dio.get('/api/routines/notices');
+    if (res.data is! List) return [];
+    return _guardList<Map<String, dynamic>>(res.data);
+  }
+
+  /// Starts a routine now; its outcome shows up in [getRoutines].
+  Future<void> runRoutineNow(String id) async {
+    await _dio.post('/api/routines/$id/run');
+  }
+
+  Future<void> routineNoticeSeen(String id) async {
+    await _dio.post('/api/routines/$id/seen');
+  }
+
+  /// Update a routine: only the fields in [routine] change.
   Future<Map<String, dynamic>> updateRoutine(
     Map<String, dynamic> routine,
   ) async {

@@ -315,7 +315,9 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - Bir görevi ve bir zamanlamayı sade dilde tarif edin; Memo bunu zamanında ateşlenen, basit bir prompt ya da tam bir tool-kullanan ajan çalıştırması olarak bir rutine çevirir.
 - **Sadece Rutinler sekmesinden değil, sohbetten de oluşturun**: normal bir sohbetten ya da WhatsApp/Telegram kendine-sohbet asistanından sade dilde bir rutin isteyin, `create_routine`/`list_routines`/`cancel_routine` ajan araçları hallederi — özel Rutinler ekranını açmaya gerek yok.
 - Bir rutin, nasıl oluşturulduğundan bağımsız olarak ateşlendiğinde her zaman tam ajan + web-arama tool erişimine sahiptir — önceki bir hata bu erişimi oluşturma anında yapılan tek-seferlik bir sınıflandırmaya bağlıyordu, bu yüzden daha sonra sessizce "kapanabiliyordu"; koşulsuz olacak şekilde düzeltildi.
-- **Masaüstü ve mobilde** çalışır — telefonda hatırlatmalar doğrudan işletim sistemine zamanlanır, böylece uygulama açık olmasa bile gelir.
+- **Sonuç her zaman uygulamada**: Rutinler ekranı son sonucu, sıradaki çalışmayı ve bir şey ters gittiyse nedenini gösterir. Sonuç hazır olunca bir kart haber verir. WhatsApp ve Telegram isteğe bağlıdır.
+- **Kaydetmeden önce onaylarsınız**: ne yapacağı, saat, günler, hangi WhatsApp sohbetini *okuyacağı* ve sonucu nereye *göndereceği* ayrı seçimlerdir; hepsi sonradan düzenlenebilir.
+- **Kurulduğu andan itibaren sayar**: bugünkü saati geçtikten sonra kurulan ya da açılan bir rutin yarın çalışır. Başarısız olursa üç kez daha dener (5, 15 ve 60 dakika sonra), sonra bir kez haber verir. Bilgisayar kapalıysa en çok 10 saat gecikmeyle çalışır (başkasına yazıyorsa 2 saat), sonrası atlandı diye işaretlenir.
 - **Kendi cihazınızın saat diliminde** ateşlenir (oluşturulurken yakalanır, her yeniden bağlantıda yeniden senkronlanır), böylece seyahat/DST dondurulmuş kalmak yerine kendini düzeltir.
 
 ### Proaktif Öğrenme ve Ortamsal Dürtüler

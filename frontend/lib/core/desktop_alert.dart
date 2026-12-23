@@ -20,36 +20,43 @@ class DesktopAlert {
   DesktopAlert(this._ref);
 
   final Ref _ref;
-  bool _raised = false;
 
-  /// [key] identifies what this is about, so that it is shown once.
+  /// What each source has to say, newest last.
+  final Map<String, String> _texts = {};
+
+  /// [key] identifies what this is about, so that it is shown once. The tray
+  /// text and the mascot keep it until [source] clears it.
   Future<void> raise({
+    required String source,
     required String key,
     required String title,
     required String body,
   }) async {
     if (!trayFeatureSupported || await _inView()) return;
-    _raised = true;
-    await _toolTip('$title · $body');
+    final text = '$title · $body';
+    _texts
+      ..remove(source)
+      ..[source] = text;
+    await _toolTip(text);
     final notified = await NotificationService.showNow(
       key: key,
       title: title,
       body: body,
       onTap: () => unawaited(_open()),
     );
-    final said = await _mascot('$title · $body');
+    final said = await _mascot(text);
     if (notified || said) return;
     // Nothing else can be seen from outside the app (Windows without the
     // mascot): show the window. It does not take the keyboard.
     await _attempt('window', () => windowManager.show(inactive: true));
   }
 
-  /// Takes the tray text and the mascot's bubble away again.
-  Future<void> clear() async {
-    if (!_raised) return;
-    _raised = false;
-    await _toolTip('Memo');
-    await _mascot(null);
+  /// Takes what [source] said off the tray and the mascot's bubble again.
+  Future<void> clear(String source) async {
+    if (_texts.remove(source) == null) return;
+    final left = _texts.isEmpty ? null : _texts.values.last;
+    await _toolTip(left ?? 'Memo');
+    await _mascot(left);
   }
 
   Future<bool> _inView() async {

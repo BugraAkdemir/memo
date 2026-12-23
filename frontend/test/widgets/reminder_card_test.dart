@@ -7,6 +7,7 @@ import 'package:memo_flutter/core/l10n.dart';
 import 'package:memo_flutter/models/due_reminder.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
+import 'package:memo_flutter/widgets/notice_card.dart';
 import 'package:memo_flutter/widgets/reminder_card.dart';
 
 class _Api extends MemoApiClient {
@@ -33,6 +34,7 @@ class _Alert extends DesktopAlert {
 
   @override
   Future<void> raise({
+    required String source,
     required String key,
     required String title,
     required String body,
@@ -40,7 +42,7 @@ class _Alert extends DesktopAlert {
       raised.add(title);
 
   @override
-  Future<void> clear() async => cleared++;
+  Future<void> clear(String source) async => cleared++;
 }
 
 Map<String, dynamic> _event(String id, String title, {int left = 20}) => {
@@ -69,7 +71,11 @@ void main() {
         ],
         child: MaterialApp(
           home: Scaffold(
-            body: Stack(children: [ReminderCard(onOpenCalendar: () => opened++)]),
+            body: Stack(
+              children: [
+                NoticeStack(children: [ReminderCard(onOpenCalendar: () => opened++)]),
+              ],
+            ),
           ),
         ),
       ),

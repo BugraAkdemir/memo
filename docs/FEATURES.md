@@ -315,7 +315,9 @@ Multiple AI models collaborate as a team:
 - Describe a task and a schedule in plain language; Memo turns it into a routine that fires on schedule as a simple prompt or a full tool-using agent run.
 - **Create from chat, not just the Routines tab**: ask for a routine in plain language from a normal chat, or from the WhatsApp/Telegram self-chat assistant, and the `create_routine`/`list_routines`/`cancel_routine` agent tools handle it — no need to open the dedicated Routines screen.
 - A routine always has full agent + web-search tool access when it fires, regardless of how it was created — an earlier bug tied that access to a one-shot classification made at creation time, so it could silently "turn off" later; fixed to be unconditional.
-- Works on **desktop and mobile** — on a phone, reminders are scheduled with the OS itself, so they arrive even if the app isn't open.
+- **The result is always in the app**: the Routines screen shows the last result, when it runs next and, if something went wrong, why. A card tells you when a result is ready. WhatsApp and Telegram are optional extras.
+- **You confirm before it is saved**: what it does, the time, the days, which WhatsApp chat it *reads* and where the result is *sent* are separate choices, and all of them can be edited later.
+- **It starts from now**: a routine made or switched on after today's time runs tomorrow. After a failure it tries again three times (5, 15 and 60 minutes later), then tells you once. If the computer was off, it runs up to 10 hours late (2 hours if it writes to somebody else), and is marked as skipped after that.
 - Fires in **your own device's timezone** (captured at creation, resynced on every reconnect), so travel/DST corrects itself instead of staying frozen.
 
 ### Proactive Learning & Ambient Nudges

@@ -784,20 +784,24 @@ class _ChatListItemState extends State<_ChatListItem> {
                   onTap: () => widget.onDelete(widget.chat.id),
                 ),
               if (_isEditing)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _RowIconButton(
-                      icon: Icons.check,
-                      color: MemoTheme.green,
-                      onTap: _finishEditing,
-                    ),
-                    _RowIconButton(
-                      icon: Icons.close,
-                      color: MemoTheme.red,
-                      onTap: _cancelEditing,
-                    ),
-                  ],
+                // Part of the field: a tap outside it saves, so the cross
+                // saved the name instead of dropping it.
+                TextFieldTapRegion(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _RowIconButton(
+                        icon: Icons.check,
+                        color: MemoTheme.green,
+                        onTap: _finishEditing,
+                      ),
+                      _RowIconButton(
+                        icon: Icons.close,
+                        color: MemoTheme.red,
+                        onTap: _cancelEditing,
+                      ),
+                    ],
+                  ),
                 ),
             ],
           ),

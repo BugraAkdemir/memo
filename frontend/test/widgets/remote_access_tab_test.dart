@@ -45,13 +45,17 @@ class _Backend implements HttpClientAdapter {
 void main() {
   setUp(() => L10n.setLocale(MemoLocale.en));
 
-  Future<_Backend> pump(WidgetTester tester, Map<String, dynamic> status) async {
+  Future<_Backend> pump(
+    WidgetTester tester,
+    Map<String, dynamic> status, {
+    double width = 900,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final backend = _Backend();
     final client = MemoApiClient(baseUrl: 'http://memo.test');
     client.dio.httpClientAdapter = backend;
-    tester.view.physicalSize = const Size(900, 3200);
+    tester.view.physicalSize = Size(width, 3200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -217,6 +221,18 @@ void main() {
     expect(puts(backend)['enabled'], isFalse);
     expect(puts(backend)['ngrok_mode'], isTrue);
   });
+
+  for (final locale in MemoLocale.values) {
+    testWidgets('the ngrok field has room on a phone (${locale.name})', (tester) async {
+      L10n.setLocale(locale);
+      await pump(tester, {'enabled': false, 'running': true, 'reach': 'local'}, width: 360);
+      await tester.tap(find.text(L10n.t('remote_ngrok_advanced_title')));
+      await tester.pumpAndSettle();
+      final field = find.widgetWithText(TextField, L10n.t('remote_ngrok_token_field_label'));
+      expect(tester.getSize(field).width, greaterThan(200));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('an unreadable status is not reported as closed', (tester) async {
     await pump(tester, {'enabled': false});

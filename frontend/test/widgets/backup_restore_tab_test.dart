@@ -276,6 +276,20 @@ void main() {
     expect(find.byType(FullRestartDialog), findsOneWidget);
   });
 
+  testWidgets('a page opened after a restore still asks for the restart', (tester) async {
+    await pump(
+      tester,
+      _Backend({
+        '/api/sync/auth': (_) => (200, {'authenticated': true}),
+        '/api/sync/account': (_) => (200, <String, dynamic>{}),
+        '/api/sync/settings': (_) => (200, <String, dynamic>{}),
+        '/api/sync/status': (_) =>
+            (200, {'op': '', 'restored_at': '2026-12-23T10:00:00Z'}),
+      }),
+    );
+    expect(find.byType(FullRestartDialog), findsOneWidget);
+  });
+
   testWidgets('the wipe says what goes and what stays', (tester) async {
     await pump(tester, _Backend({}));
     expect(find.text(L10n.t('backup_wipe_desc')), findsOneWidget);

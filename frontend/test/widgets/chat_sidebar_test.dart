@@ -48,6 +48,7 @@ class _Api extends MemoApiClient {
   final forgotten = <String>[];
   ChatMemories kept = const ChatMemories();
   final searched = <String>[];
+  final renamed = <String>[];
   String open = 'c1';
   bool refuseDelete = false;
 
@@ -85,6 +86,12 @@ class _Api extends MemoApiClient {
     deleted.add(id);
     if (forgetMemories) forgotten.add(id);
     chats.remove(id);
+  }
+
+  @override
+  Future<void> renameChat(String id, String title) async {
+    renamed.add(title);
+    chats[id] = title;
   }
 
   @override
@@ -266,6 +273,30 @@ void main() {
     await tester.tap(find.byTooltip(L10n.t('chat_search_clear')));
     await tester.pumpAndSettle();
     expect(find.text('Old trip'), findsOneWidget);
+    await dispose(tester);
+  });
+
+  testWidgets('while renaming, the cross drops the new name and the check keeps it', (tester) async {
+    await pump(tester);
+    Future<void> type(String name) async {
+      await tester.tap(find.text('Dinner plans'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.t('rename')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Dinner plans'), name);
+      await tester.pumpAndSettle();
+    }
+
+    await type('Wrong name');
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(api.renamed, isEmpty);
+    expect(find.text('Dinner plans'), findsOneWidget);
+
+    await type('Lunch plans');
+    await tester.tap(find.byIcon(Icons.check));
+    await tester.pumpAndSettle();
+    expect(api.renamed, ['Lunch plans']);
     await dispose(tester);
   });
 

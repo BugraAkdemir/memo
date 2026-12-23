@@ -1220,73 +1220,67 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
 
             _label(L10n.t('remote_configure_label')),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _ngrokTokenCtrl,
-                    decoration: InputDecoration(
-                      labelText: L10n.t('remote_ngrok_token_field_label'),
-                      hintText: '2hP2x...',
-                      prefixIcon: const Icon(Icons.vpn_key_outlined, size: 20),
-                      isDense: true,
-                    ),
-                    style: TextStyle(
-                      fontFamily: MemoTheme.monoFont,
-                      fontSize: 14,
-                      color: theme.textMain,
-                    ),
-                  ),
+            _besideOrBelow(
+              TextField(
+                controller: _ngrokTokenCtrl,
+                decoration: InputDecoration(
+                  labelText: L10n.t('remote_ngrok_token_field_label'),
+                  hintText: '2hP2x...',
+                  prefixIcon: const Icon(Icons.vpn_key_outlined, size: 20),
+                  isDense: true,
                 ),
-                const SizedBox(width: 12),
-                if (enabled)
-                  FilledButton.tonalIcon(
-                    onPressed: _enabling ? null : () => _disable(),
-                    icon: _enabling
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.power_off_rounded, size: 18),
-                    label: Text(
-                      _enabling ? '...' : L10n.t('remote_ngrok_stop_btn'),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MemoTheme.red,
-                      foregroundColor: theme.textInverse,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
+                style: TextStyle(
+                  fontFamily: MemoTheme.monoFont,
+                  fontSize: 14,
+                  color: theme.textMain,
+                ),
+              ),
+              enabled
+                  ? FilledButton.tonalIcon(
+                      onPressed: _enabling ? null : () => _disable(),
+                      icon: _enabling
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.power_off_rounded, size: 18),
+                      label: Text(
+                        _enabling ? '...' : L10n.t('remote_ngrok_stop_btn'),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: MemoTheme.red,
+                        foregroundColor: theme.textInverse,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                      ),
+                    )
+                  : FilledButton.icon(
+                      onPressed: _enabling ? null : () => _enable(),
+                      icon: _enabling
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.power_settings_new_rounded,
+                              size: 18,
+                            ),
+                      label: Text(
+                        _enabling ? '...' : L10n.t('remote_enable_start_btn'),
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: MemoTheme.accent,
+                        foregroundColor: theme.textInverse,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
                       ),
                     ),
-                  )
-                else
-                  FilledButton.icon(
-                    onPressed: _enabling ? null : () => _enable(),
-                    icon: _enabling
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(
-                            Icons.power_settings_new_rounded,
-                            size: 18,
-                          ),
-                    label: Text(
-                      _enabling ? '...' : L10n.t('remote_enable_start_btn'),
-                    ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MemoTheme.accent,
-                      foregroundColor: theme.textInverse,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 12,
-                      ),
-                    ),
-                  ),
-              ],
             ),
 
             if (!enabled) ...[
@@ -1301,6 +1295,23 @@ class RemoteAccessTabState extends ConsumerState<RemoteAccessTab> {
       ),
     );
   }
+
+  /// A field with its button beside it, or below it on a phone: there the
+  /// button alone is as wide as the screen and left the field no room at all.
+  Widget _besideOrBelow(Widget field, Widget button) => LayoutBuilder(
+    builder: (context, box) => box.maxWidth < 460
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [field, const SizedBox(height: 8), button],
+          )
+        : Row(
+            children: [
+              Expanded(child: field),
+              const SizedBox(width: 12),
+              button,
+            ],
+          ),
+  );
 
   Widget _buildTailscaleSection(
     BuildContext context,

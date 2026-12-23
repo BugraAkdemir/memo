@@ -97,14 +97,18 @@ class _Header extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          // Bounded so the chip's own Flexible text can ellipsize: as a
-          // non-flex Row child it would otherwise be laid out against
-          // unbounded width and never shorten.
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 200),
-            child: const _HardwareChip(),
-          ),
+          // On a phone the chip of a computer with a graphics card pushed "My
+          // models" out of reach. What fits the computer is said per model.
+          if (MemoTheme.menuInset(context) == 0) ...[
+            const SizedBox(width: 12),
+            // Bounded so the chip's own Flexible text can ellipsize: as a
+            // non-flex Row child it would otherwise be laid out against
+            // unbounded width and never shorten.
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 200),
+              child: const _HardwareChip(),
+            ),
+          ],
         ],
       ),
     );

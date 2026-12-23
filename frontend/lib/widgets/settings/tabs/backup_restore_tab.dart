@@ -267,9 +267,13 @@ class BackupRestoreTabState extends ConsumerState<BackupRestoreTab> {
       _syncTimer = Timer(const Duration(seconds: 2), _loadSyncStatus);
       return;
     }
-    if (_syncOp(before) != 'restore') return;
-    // A restore this page was watching just ended.
-    await _restoreEnded(before, now);
+    if (_syncOp(before) == 'restore') {
+      // A restore this page was watching just ended.
+      await _restoreEnded(before, now);
+    } else if ('${now['restored_at'] ?? ''}'.isNotEmpty) {
+      // Memo only knows this until it restarts, so that is still to come.
+      await _showRestoredDialog();
+    }
   }
 
   Future<void> _restoreEnded(

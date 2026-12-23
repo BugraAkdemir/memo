@@ -114,6 +114,9 @@ func (b mcpBackend) CallTool(ctx context.Context, sessionID, name string, args j
 	// The same service a chat turn carries (routeStreamInner): calendar
 	// availability and the twin's dev/project tools read through it.
 	ctx = tools.WithCommunicationService(ctx, b.a)
+	// Its web access does not reach Memo itself, where it would read what the
+	// client was not given.
+	ctx = tools.WithoutMemo(ctx, b.a.WebServerPort())
 	var onEvent func(agent.AgentEvent)
 	if approved {
 		// The user already approved this exact call. If the executor still

@@ -43,7 +43,7 @@ Her istemci yalnız verdiğin grupları görür; bir de `memo_status`'u: Memo'nu
 
 | Grup | Araçlar | Varsayılan |
 |---|---|---|
-| `web` | `web_search`, `fetch_page` (Markdown, tarayıcı kuruluysa gerçek tarayıcı; uzun sayfalar `offset` ile parça parça) | ✓ |
+| `web` | `web_search`, `fetch_page` (Markdown, tarayıcı kuruluysa gerçek tarayıcı; uzun sayfalar `offset` ile parça parça; bu bilgisayardaki kendi sayfaların da açılır, Memo'nun kendi adresi açılmaz) | ✓ |
 | `memory` | `memory_search`, `memory_known_facts`, `memory_list`, `memory_save`, `memory_update`, `memory_forget` | ✓ |
 | `calendar` | `get_calendar_events`, `check_availability`, `list_routines` | ✓ |
 | `skills` | Memo skill'lerin MCP prompt'u (slash komutu) olarak | ✓ |

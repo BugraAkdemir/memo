@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/idna"
@@ -56,11 +57,48 @@ func browserEngineMissing(ctx context.Context) bool {
 	return !checker.IsInstalled(ctx)
 }
 
-// mayOpen keeps an account without the Agent permission off this computer. Memo
-// takes a request from here for its owner's, so this tool would read out the
-// calendar, the memory and everything else the account itself is refused.
-func mayOpen(ctx context.Context, address string) bool {
-	return AgentAllowed(ctx) || !onThisComputer(address)
+type memoPortKey struct{}
+
+// WithoutMemo keeps a call from opening Memo itself, which listens on port. A
+// connected agent has it: other pages on this computer are the user's own work.
+func WithoutMemo(ctx context.Context, port int) context.Context {
+	return context.WithValue(ctx, memoPortKey{}, port)
+}
+
+// refusal says why address may not be opened in this call, "" when it may. Memo
+// takes a request from this computer for its owner's, so this tool would read out
+// the calendar, the memory and everything else the caller itself is refused.
+func refusal(ctx context.Context, address string) string {
+	if !onThisComputer(address) {
+		return ""
+	}
+	if !AgentAllowed(ctx) {
+		return T(
+			"Bu hesap bu adresi açamaz: adres bu bilgisayara çıkabilir ve bunun için Agent izni gerekir. Kullanıcıya bunu söyle, başka bir adresle deneme.",
+			"This account may not open this address: it can lead to this computer, and that needs the Agent permission. Tell the user so, and do not try another address for it.",
+		)
+	}
+	if port, set := ctx.Value(memoPortKey{}).(int); set && portOf(address) == port {
+		return T(
+			"Bu, Memo'nun kendi adresi. Bağlı bir ajan yalnız kullanıcının izin verdiğini, Memo'nun araçlarıyla alır; Memo'nun sayfalarını açarak değil. Başka bir adresle deneme.",
+			"This is the address of Memo itself. A connected agent gets what the user allowed it through Memo's tools, not by opening Memo's pages. Do not try another address for it.",
+		)
+	}
+	return ""
+}
+
+func portOf(address string) int {
+	u, err := url.Parse(address)
+	if err != nil {
+		return 0
+	}
+	if port, err := strconv.Atoi(u.Port()); err == nil {
+		return port
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return 443
+	}
+	return 80
 }
 
 // onThisComputer reports whether an address can lead to this computer in a way that
@@ -91,12 +129,8 @@ func FetchPage(ctx context.Context, argsJSON json.RawMessage, _ string, _ func(s
 	if args.URL == "" {
 		return "", fmt.Errorf("url is required")
 	}
-	refused := T(
-		"Bu hesap bu adresi açamaz: adres bu bilgisayara çıkabilir ve bunun için Agent izni gerekir. Kullanıcıya bunu söyle, başka bir adresle deneme.",
-		"This account may not open this address: it can lead to this computer, and that needs the Agent permission. Tell the user so, and do not try another address for it.",
-	)
-	if !mayOpen(ctx, args.URL) {
-		return refused, nil
+	if no := refusal(ctx, args.URL); no != "" {
+		return no, nil
 	}
 
 	if ok, tried := reserveFetchDomain(ctx, args.URL); !ok {
@@ -110,8 +144,8 @@ func FetchPage(ctx context.Context, argsJSON json.RawMessage, _ string, _ func(s
 	if err != nil {
 		return "", fmt.Errorf(T("sayfa getirilemedi: %w", "could not fetch page: %w"), err)
 	}
-	if !mayOpen(ctx, page.URL) { // a page elsewhere led here
-		return refused, nil
+	if no := refusal(ctx, page.URL); no != "" { // a page elsewhere led here
+		return no, nil
 	}
 	if page.Content == "" {
 		if browserEngineMissing(ctx) {

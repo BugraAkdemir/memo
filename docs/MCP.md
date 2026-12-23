@@ -43,7 +43,7 @@ Each client sees only the groups you give it, plus `memo_status`: Memo's version
 
 | Group | Tools | Default |
 |---|---|---|
-| `web` | `web_search`, `fetch_page` (Markdown, real browser when one is installed; long pages in parts with `offset`) | ✓ |
+| `web` | `web_search`, `fetch_page` (Markdown, real browser when one is installed; long pages in parts with `offset`; pages of yours on this computer too, but not Memo's own address) | ✓ |
 | `memory` | `memory_search`, `memory_known_facts`, `memory_list`, `memory_save`, `memory_update`, `memory_forget` | ✓ |
 | `calendar` | `get_calendar_events`, `check_availability`, `list_routines` | ✓ |
 | `skills` | your Memo skills as MCP prompts (slash commands) | ✓ |

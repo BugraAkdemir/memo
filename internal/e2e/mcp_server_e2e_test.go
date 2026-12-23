@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -174,5 +175,29 @@ func TestMCPServer_EndToEnd(t *testing.T) {
 	}
 	if _, err := mcpConnect(t, mcpURL, created.Token); err == nil {
 		t.Fatal("revoked token still connects")
+	}
+}
+
+// Memo answers a request from this computer as its owner. An agent that was given web
+// access only must not get the calendar or the memory by opening Memo's own address.
+func TestMCPServer_WebAccessDoesNotOpenMemoItself(t *testing.T) {
+	h := NewHarness(t)
+	h.putJSON("/api/mcp/config", map[string]any{"enabled": true}).Body.Close()
+	const owners = "owners-secret"
+	token := h.createMCPClient(t, map[string]any{"name": owners, "groups": []string{"web"}})
+	cs := mcpConnectWithRoots(t, h.BaseURL+"/mcp", token)
+
+	text, _ := mcpCall(t, cs, "fetch_page", map[string]any{"url": h.BaseURL + "/api/mcp/config"})
+	if strings.Contains(text, owners) || !strings.Contains(text, "Memo") {
+		t.Errorf("Memo's own address was opened: %q", text)
+	}
+
+	// The user's own pages on this computer are what a coding agent works on.
+	shop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "<html><title>Shop</title><body><p>"+strings.Repeat("Everything in the shop is half price. ", 30)+"</p></body></html>")
+	}))
+	defer shop.Close()
+	if text, isErr := mcpCall(t, cs, "fetch_page", map[string]any{"url": shop.URL}); isErr || !strings.Contains(text, "half price") {
+		t.Errorf("a page of the user on this computer cannot be read: %q", text)
 	}
 }

@@ -150,6 +150,42 @@ func TestFetchPage_AnAccountWithoutTheAgentStaysOffThisComputer(t *testing.T) {
 	}
 }
 
+// A connected agent with web access only asked for Memo's own address and got the
+// calendar and the memory it was not given, also with "Only on this computer" on.
+func TestFetchPage_AConnectedAgentDoesNotOpenMemoItself(t *testing.T) {
+	orig := websearchFetch
+	defer func() { websearchFetch = orig }()
+	const secret = "the owner's dentist"
+	read := func(asked, landed string) string {
+		t.Helper()
+		websearchFetch = func(context.Context, string) (*websearch.Page, error) {
+			return &websearch.Page{URL: landed, Content: secret}, nil
+		}
+		args, _ := json.Marshal(FetchPageArgs{URL: asked})
+		out, err := FetchPage(WithoutMemo(context.Background(), 8090), args, "", nil)
+		if err != nil {
+			t.Fatalf("%s: %v", asked, err)
+		}
+		return out
+	}
+	for _, address := range []string{
+		"http://127.0.0.1:8090/api/calendar/events", "http://localhost:8090/", "http://127.0.0.1:08090/", "http://[::1]:8090/", "http://2130706433:8090/",
+	} {
+		if out := read(address, address); strings.Contains(out, secret) {
+			t.Errorf("%s was opened: %q", address, out)
+		}
+		if out := read("https://example.com/", address); strings.Contains(out, secret) {
+			t.Errorf("a page that leads to %s was read out: %q", address, out)
+		}
+	}
+	// The user's own pages on this computer are what a coding agent works on.
+	for _, address := range []string{"http://localhost:3000/", "http://localhost/", "https://127.0.0.1/", "https://example.com:8090/"} {
+		if out := read(address, address); !strings.Contains(out, secret) {
+			t.Errorf("%s can no longer be read: %q", address, out)
+		}
+	}
+}
+
 func TestFetchPage_RequiresURL(t *testing.T) {
 	args, _ := json.Marshal(FetchPageArgs{URL: ""})
 	_, err := FetchPage(context.Background(), args, "", nil)

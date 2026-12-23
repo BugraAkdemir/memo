@@ -19,9 +19,13 @@ import 'package:memo_flutter/screens/task_detail_screen.dart';
 class _FakeRunningTasks extends RunningTasksNotifier {
   _FakeRunningTasks(this._data);
   final List<RunningTaskInfo> _data;
+  int builds = 0;
 
   @override
-  Future<List<RunningTaskInfo>> build() async => _data;
+  Future<List<RunningTaskInfo>> build() async {
+    builds++;
+    return _data;
+  }
 
   /// The next poll finds nothing running.
   void finish() => state = AsyncData(<RunningTaskInfo>[]);
@@ -243,6 +247,15 @@ void main() {
     running.finish();
     await _frames(tester);
     expect(find.text('# my plan'), findsOneWidget);
+
+    // Approving shows the new state at once and leaves the polling alone: a
+    // provider that is built again stops it, and the page would stand still.
+    adapter.status = 'executing';
+    await tester.tap(find.text(L10n.t('taskdetail_plan_approve')));
+    await _frames(tester);
+    expect(adapter.posts, ['/api/tasklists/L1/approve-plan']);
+    expect(find.text(L10n.t('task_pause')), findsOneWidget);
+    expect(running.builds, 1);
   });
 
   testWidgets('a plan that cannot be loaded says so and can be tried again', (tester) async {

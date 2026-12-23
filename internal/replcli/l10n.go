@@ -69,6 +69,7 @@ var tr = map[string]string{
 	"permission_always_command": "k = bu komuta bu projede hep izin ver (Ayarlar > Ajan İzinleri'nden kaldırılır)",
 	"permission_always_tool":    "k = bu araca bu projede hep izin ver (Ayarlar > Ajan İzinleri'nden kaldırılır)",
 	"permission_preview_cut":    "[%d satır daha var]",
+	"permission_closed":         "Bu soru artık açık değil: süresi doldu ya da başka yerden cevaplandı.",
 	"friendly_no_model_error":   "Önce bir model başlatmalısın: /model <isim> ile yerel bir model, ya da /connect ile harici bir sağlayıcı bağla. Yüklü modelleri görmek için /models yaz.",
 
 	// commands.go: the state of a task list
@@ -346,6 +347,7 @@ var en = map[string]string{
 	"permission_always_command": "k = always allow this command in this project (remove it in Settings > Agent Permissions)",
 	"permission_always_tool":    "k = always allow this tool in this project (remove it in Settings > Agent Permissions)",
 	"permission_preview_cut":    "[%d more lines]",
+	"permission_closed":         "This question is no longer open: its time ran out or it was answered elsewhere.",
 	"friendly_no_model_error":   "You need to start a model first: /model <name> for a local model, or /connect for an external provider. Type /models to see what's installed.",
 
 	// commands.go: the state of a task list

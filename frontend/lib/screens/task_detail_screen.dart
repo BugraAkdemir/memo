@@ -160,7 +160,7 @@ class _TaskDetailScreenState extends ConsumerState<TaskDetailScreen> {
                 _PlanApprovalSection(
                   taskListId: widget.taskListId,
                   onApproved: () {
-                    ref.invalidate(runningTasksProvider);
+                    _notifier?.refresh();
                     _load();
                   },
                 ),

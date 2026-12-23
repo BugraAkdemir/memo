@@ -76,15 +76,18 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   ),
                 Icon(Icons.checklist, size: 20, color: c.textSecondary),
                 const SizedBox(width: 8),
-                Text(
-                  L10n.t('taskloop_title'),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: c.textMain,
+                Expanded(
+                  child: Text(
+                    L10n.t('taskloop_title'),
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: c.textMain,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 ElevatedButton.icon(
                   onPressed:
                       agentChats.isEmpty ? null : () => _showCreateDialog(agentChats),

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -433,6 +434,10 @@ func (s *commandScan) step(words []shellToken, op string) {
 			args = args[1:]
 			continue
 		}
+		if name == "function" && len(args) > 1 {
+			args = args[2:] // function up { cd; }
+			continue
+		}
 		if !commandWrappers[name] {
 			break
 		}
@@ -857,13 +862,43 @@ func (s *commandScan) checkRunsText(args []shellToken) {
 		}
 		name := commandName(a.text, s.windows)
 		switch name {
-		case "eval", "trap", "alias", "shopt":
+		case "eval", "trap", "alias", "shopt", "coproc", "watch", "parallel", "script", "at", "batch", "crontab":
+			s.setOpaque(name)
+		}
+		if hidesCommand(name, args[i+1:]) {
 			s.setOpaque(name)
 		}
 		if shellNames[name] && !namesAScript(args[i+1:], s.windows) {
 			s.setOpaque(name)
 		}
 	}
+}
+
+var (
+	awkString = regexp.MustCompile(`"(?:\\.|[^"\\])*"`)
+	awkShell  = regexp.MustCompile(`\bsystem\s*\(|\bgetline\b|[^|]\|\s*""`)
+)
+
+// hidesCommand reports whether a program that is harmless otherwise is given a
+// command as text: awk's system() and pipes, sed's e, a Git alias with "!".
+func hidesCommand(name string, args []shellToken) bool {
+	for _, a := range args {
+		switch {
+		case isAwk(name):
+			if strings.Contains(a.text, "{") && awkShell.MatchString(awkString.ReplaceAllString(a.text, `""`)) {
+				return true
+			}
+		case name == "sed", name == "gsed":
+			if sedRuns.MatchString(a.text) {
+				return true
+			}
+		case name == "git":
+			if strings.Contains(a.text, "=!") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // namesAScript is true for "bash build.sh"; false for "bash", "bash -s" and

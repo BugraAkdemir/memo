@@ -168,6 +168,10 @@ class RunningTasksNotifier extends AsyncNotifier<List<RunningTaskInfo>> {
     _pollTimer = null;
   }
 
+  /// Asks right away instead of with the next poll. Not ref.invalidate: that
+  /// would stop the polling of the screen that is watching.
+  Future<void> refresh() => _silentRefresh();
+
   Future<void> _act(Future<void> Function() action) async {
     try {
       await action();

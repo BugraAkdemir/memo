@@ -13,6 +13,12 @@ class _DisabledAgentApi extends MemoApiClient {
   _DisabledAgentApi() : super(baseUrl: 'http://memo.test');
   @override
   Future<bool> getAgentEnabled() async => false;
+  @override
+  Future<int?> agentPermissionSeen(
+    String requestId, {
+    required bool visible,
+  }) async =>
+      null;
 }
 
 void main() {

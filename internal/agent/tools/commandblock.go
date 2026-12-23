@@ -56,9 +56,8 @@ type wordRule struct {
 // wordRules find a dangerous command anywhere in a text (lower case). They are
 // for lines that hand text to a program that runs it; see runsText.
 var wordRules = []wordRule{
-	{regexp.MustCompile(`\brm\s+-rf\s+/` + rmTargetEnd), false, blockWipe},
-	{regexp.MustCompile(`\brm\s+-rf\s+~` + rmTargetEnd), false, blockWipe},
-	{regexp.MustCompile(`\brm\s+-rf\s+\.` + rmTargetEnd), false, blockWipe},
+	// -rf, -fr, -r -f: only the target counts here.
+	{regexp.MustCompile(`\brm\s+(?:-\S+\s+)+(?:/|~/?|\.\.?/?)` + rmTargetEnd), false, blockWipe},
 	{regexp.MustCompile(`\bdd\s`), false, blockDisk}, // dd (disk destroyer) followed by space
 	{regexp.MustCompile(`\b(?:mkfs|fdisk|parted)\b`), false, blockDisk},
 	{regexp.MustCompile(`\bchmod\s+777\b`), false, blockChmod},
@@ -127,7 +126,7 @@ func findBlocked(line string, windows bool) (blockReason, bool) {
 var shellKeywords = map[string]bool{
 	"{": true, "}": true, "!": true, "if": true, "then": true, "elif": true, "else": true, "fi": true,
 	"do": true, "done": true, "while": true, "until": true, "time": true, "command": true,
-	"builtin": true, "exec": true, "nohup": true, "coproc": true, "esac": true,
+	"builtin": true, "nohup": true, "esac": true,
 }
 
 // simpleCommands splits a line at its operators and drops redirections,
@@ -333,6 +332,8 @@ func wipesAll(target string) bool {
 
 // textRunners take a command, or the text of one, as their argument or input.
 var textRunners = map[string]bool{
+	// A name may stand between these and the command: exec -a x sudo, function f { sudo; }.
+	"exec": true, "coproc": true, "function": true,
 	"eval": true, "trap": true, "alias": true, "xargs": true, "parallel": true, "watch": true,
 	"env": true, "timeout": true, "setsid": true, "stdbuf": true, "nice": true, "ionice": true,
 	"chrt": true, "taskset": true, "strace": true, "ltrace": true, "gdb": true, "unshare": true,

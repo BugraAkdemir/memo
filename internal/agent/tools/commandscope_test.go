@@ -118,6 +118,8 @@ func TestAssessCommand_LeavingTheProjectAsks(t *testing.T) {
 		"for i in 1 2 3; do cd sub/..; cd ..; done",
 		"cd sub/deep && for i in 1 2 3 4; do cd ..; done && ls",
 		"cd sub/deep && up() { cd ..; } && up && up && up && ls",
+		"function up { cd; }; up; ls",
+		"function up { cd ..; }; up; ls",
 		"echo hi # it's fine\ncd ..",
 		"cat > a.sh <<'EOF'\nit's here\nEOF\ncd ..",
 	} {
@@ -157,6 +159,8 @@ func TestAssessCommand_EverydayCommandsDoNotAsk(t *testing.T) {
 		"cat > a.py <<'EOF'\nimport os\nprint('../x')\nEOF\npython3 a.py",
 		"bash build.sh",
 		"source sub/env.sh",
+		"awk '{print $1 \" | \" $2}' sub/x.txt",
+		"awk '$1 == 1 || $2 == 2 {print}' sub/x.txt",
 		"cd " + filepath.Join(base, "sub") + " && ls ..",
 	} {
 		if got := assess(base, command); got.Kind != "" {
@@ -170,6 +174,9 @@ func TestAssessCommand_DestructiveAndOpaque(t *testing.T) {
 		t.Skip("bash syntax")
 	}
 	base, _ := scopeProject(t)
+	if got := assess(base, `awk 'BEGIN{system("cd; ls")}'`); got.Kind != RiskOpaque {
+		t.Errorf("awk with system() = %+v, want kind %q", got, RiskOpaque)
+	}
 	for command, kind := range map[string]string{
 		"rm -rf sub":                    RiskDestructive,
 		"rm -fr sub":                    RiskDestructive,
@@ -197,6 +204,9 @@ func TestAssessCommand_DestructiveAndOpaque(t *testing.T) {
 		"bash -lc 'echo hi'":            RiskOpaque,
 		"bash <<'EOF'\necho hi\nEOF":    RiskOpaque,
 		"echo 'unfinished":              RiskOpaque,
+		"watch 'cd; ls'":                RiskOpaque,
+		"sed '1e ls' x.txt":             RiskOpaque,
+		"git -c 'alias.x=!cd; ls' x":    RiskOpaque,
 		"git checkout main":             "",
 		"git checkout -b feat/x":        "",
 		"git restore --staged sub/a.go": "",

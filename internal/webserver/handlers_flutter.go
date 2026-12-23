@@ -796,11 +796,13 @@ func (s *Server) handleAgentUndo(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, agent.ErrNothingToUndo):
-		http.Error(w, s.t("Bu sohbette geri alınacak bir dosya değişikliği yok.", "There is no file change to undo in this chat."), http.StatusNotFound)
-	case errors.Is(err, agent.ErrUndoChanged), errors.Is(err, agent.ErrUndoStale):
-		http.Error(w, s.t("Dosya ajandan sonra değişti; üzerine yazılmadı.", "The file was changed after the agent; it was not overwritten."), http.StatusConflict)
+		jsonError(w, s.t("Bu sohbette geri alınacak bir dosya değişikliği yok.", "There is no file change to undo in this chat."), http.StatusNotFound)
+	case errors.Is(err, agent.ErrUndoChanged):
+		jsonError(w, s.t("Dosya ajandan sonra değişti; üzerine yazılmadı.", "The file was changed after the agent; it was not overwritten."), http.StatusConflict)
+	case errors.Is(err, agent.ErrUndoStale):
+		jsonError(w, s.t("Ajan bu arada başka bir değişiklik yaptı; hiçbir şey geri alınmadı. Yeniden dene.", "The agent made another change meanwhile; nothing was undone. Try again."), http.StatusConflict)
 	case err != nil:
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		jsonError(w, err.Error(), http.StatusInternalServerError)
 	default:
 		writeJSON(w, info)
 	}
@@ -2714,6 +2716,10 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.fullBridge.AnswerAgentPermission(req.RequestID, req.Policy, req.Reason); err != nil {
+		if errors.Is(err, agent.ErrPermissionClosed) {
+			jsonError(w, s.t("Bu soru artık açık değil: süresi doldu ya da başka yerden cevaplandı.", "This question is no longer open: its time ran out or it was answered elsewhere."), http.StatusConflict)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

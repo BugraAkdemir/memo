@@ -11,8 +11,13 @@ import (
 	"memo/internal/agent/tools"
 )
 
-// ErrPermissionTimeout: the question was not answered in time.
-var ErrPermissionTimeout = errors.New("permission timed out")
+var (
+	// ErrPermissionTimeout: the question was not answered in time.
+	ErrPermissionTimeout = errors.New("permission timed out")
+	// ErrPermissionClosed: the answer came too late; the question ran out or was
+	// answered somewhere else.
+	ErrPermissionClosed = errors.New("not found or already answered")
+)
 
 const (
 	// permissionWait is how long a question waits when no client has shown it to
@@ -131,7 +136,7 @@ func (e *Executor) MarkPermissionSeen(requestID string, visible bool) (time.Dura
 	defer e.mu.Unlock()
 	req, ok := e.pendingPerms[requestID]
 	if !ok {
-		return 0, fmt.Errorf("permission request %s not found or already answered", requestID)
+		return 0, fmt.Errorf("permission request %s: %w", requestID, ErrPermissionClosed)
 	}
 	// Only ever later: hiding the window must not cut the time short.
 	if until := time.Now().Add(wait); until.After(req.deadline) {

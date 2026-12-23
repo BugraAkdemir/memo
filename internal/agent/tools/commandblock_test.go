@@ -50,6 +50,8 @@ func TestBlacklist_AllowsEverydayCommands(t *testing.T) {
 		"for f in halt reboot; do echo x; done",
 		"env NODE_ENV=test npm test",
 		"timeout 60 go test ./...",
+		"exec ./server --port 8080",
+		"env CI=1 rm -rf ./dist .cache",
 	}
 	for _, cmd := range unix {
 		if reason, blocked := blockedOn(cmd, false); blocked {
@@ -131,6 +133,12 @@ func TestBlacklist_StillRefusesDangerousForms(t *testing.T) {
 		"while true; do reboot; done",
 		"time sudo ls",
 		"nohup sudo ls &",
+		"exec sudo ls",
+		"exec -a x sudo ls",
+		"function f { sudo ls; }; f",
+		"coproc X { sudo ls; }",
+		"env rm -fr /",
+		"echo / | xargs rm -r -f ~",
 		"{sudo,reboot}",
 		"/usr/bin/sud? reboot",
 		"bash <<EOF\nsudo ls\nEOF",

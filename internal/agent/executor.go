@@ -513,7 +513,7 @@ func (e *Executor) HandlePermissionResponse(requestID string, policy PermissionP
 	req, ok := e.pendingPerms[requestID]
 	if !ok {
 		e.mu.Unlock()
-		return fmt.Errorf("permission request %s not found or already answered", requestID)
+		return fmt.Errorf("permission request %s: %w", requestID, ErrPermissionClosed)
 	}
 	// Delete before sending: if this function is called a second time for the
 	// same request (e.g. user double-taps), it will get "not found" instead of

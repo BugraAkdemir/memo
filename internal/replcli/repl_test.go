@@ -347,6 +347,31 @@ func TestRun_PermissionRequest_AlwaysOnlyWhenOffered(t *testing.T) {
 	}
 }
 
+// An unanswered question no longer ends the turn, so an answer that comes too
+// late must not end it in the terminal either.
+func TestRun_PermissionRequest_LateAnswerKeepsTheTurn(t *testing.T) {
+	inner, _ := newTestServer(t, []string{
+		`data: {"content":"{\"type\":\"permission_request\",\"request_id\":\"req-6\",\"tool\":\"run_command\",\"danger_level\":\"dangerous\",\"args\":{}}","finish_reason":"agent_event"}`,
+		`data: {"content":"bitti","done":true,"finish_reason":"stop"}`,
+	})
+	defer inner.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/agent/permission" {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		inner.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	if err := Run(srv.URL, "/tmp/project", strings.NewReader("merhaba\ny\n/exit\n"), &out, false); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if !strings.Contains(out.String(), "bitti") {
+		t.Errorf("the rest of the reply is missing: %q", out.String())
+	}
+}
+
 // TestHandleAgentEvent_UpdatesSpinnerLabelInsteadOfPrintingPermanentLines is
 // a regression test: tool_executing/tool_result/tool_error/permission_denied
 // used to each Fprintln a permanent line, so a multi-tool-call turn left a

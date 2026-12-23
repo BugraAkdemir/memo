@@ -990,7 +990,14 @@ func (s *session) askPermission(ev AgentEvent) error {
 			policy = "allow_once"
 		}
 	}
-	return s.client.SendPermission(s.ctx, ev.RequestID, policy)
+	if err := s.client.SendPermission(s.ctx, ev.RequestID, policy); err != nil {
+		if !strings.Contains(err.Error(), "409 Conflict") {
+			return err
+		}
+		// Too late: the agent went on without the answer, and so does the turn.
+		fmt.Fprintln(s.out, yellow(t("permission_closed")))
+	}
+	return nil
 }
 
 // describeToolCall prefers the backend's own curated, human-readable

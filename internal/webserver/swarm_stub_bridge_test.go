@@ -347,8 +347,8 @@ func (b *swarmStubBridge) AgentTurnChanges(chatID, turnID string) ([]agent.FileD
 func (b *swarmStubBridge) UndoAgentTurn(chatID, turnID, name string) (agent.TurnUndo, error) {
 	return agent.TurnUndo{}, agent.ErrNothingToUndo
 }
-func (b *swarmStubBridge) SetAgentAutoPermission(enabled bool) error                   { return nil }
-func (b *swarmStubBridge) GetAgentAutoPermission() bool                                { return false }
+func (b *swarmStubBridge) SetAgentAutoPermission(enabled bool) error { return nil }
+func (b *swarmStubBridge) GetAgentAutoPermission() bool              { return false }
 func (b *swarmStubBridge) SearchModels(query string) ([]modelstore.HFModelResult, error) {
 	return nil, nil
 }

@@ -1,6 +1,7 @@
 package webserver
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -37,7 +38,7 @@ func (b *undoBridge) AgentPermissionSeen(_ string, visible bool) (int, error) {
 
 func (b *undoBridge) AnswerAgentPermission(_, _, reason string) error {
 	b.reason = reason
-	return nil
+	return b.err
 }
 
 func TestAgentUndo_PerChatAndConflicts(t *testing.T) {
@@ -59,8 +60,9 @@ func TestAgentUndo_PerChatAndConflicts(t *testing.T) {
 		t.Errorf("POST without a body (older client): %d %s", w.Code, w.Body)
 	}
 	b.err = agent.ErrUndoChanged
-	if w := call(http.MethodPost, "/api/agent/undo", ""); w.Code != http.StatusConflict {
-		t.Errorf("changed file: %d, want 409", w.Code)
+	// The app shows the sentence, so it has to arrive as JSON.
+	if w := call(http.MethodPost, "/api/agent/undo", ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error"`) {
+		t.Errorf("changed file: %d %s, want 409 with a reason", w.Code, w.Body)
 	}
 	b.err = agent.ErrNothingToUndo
 	if w := call(http.MethodGet, "/api/agent/undo", ""); w.Code != http.StatusNotFound {
@@ -82,5 +84,12 @@ func TestAgentPermission_SeenAndReason(t *testing.T) {
 	s.handleAgentPermission(w, httptest.NewRequest(http.MethodPost, "/api/agent/permission", strings.NewReader(`{"request_id":"r","policy":"deny_once","reason":"use make"}`)))
 	if w.Code != http.StatusOK || b.reason != "use make" {
 		t.Errorf("answer: %d %s reason=%q", w.Code, w.Body, b.reason)
+	}
+
+	b.err = fmt.Errorf("permission request r: %w", agent.ErrPermissionClosed)
+	w = httptest.NewRecorder()
+	s.handleAgentPermission(w, httptest.NewRequest(http.MethodPost, "/api/agent/permission", strings.NewReader(`{"request_id":"r","policy":"allow_once"}`)))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error"`) {
+		t.Errorf("late answer: %d %s, want 409 with a reason", w.Code, w.Body)
 	}
 }

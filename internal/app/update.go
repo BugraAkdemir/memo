@@ -105,6 +105,9 @@ var updatePlatforms = map[string]bool{
 
 // classifyInstall decides how this install can be updated and where it lives.
 func classifyInstall(f installFacts) (mode, dir, launcher string) {
+	if f.Exe != "" && f.Exists(filepath.Join(filepath.Dir(f.Exe), updater.SystemMarker)) {
+		return updater.ModeSystem, "", ""
+	}
 	platform := f.GOOS + "-" + f.GOARCH
 	if !updatePlatforms[platform] || f.Exe == "" {
 		return updater.ModeManual, "", ""
@@ -185,6 +188,9 @@ func (a *App) updateClient() *updater.Client {
 // and the old /api/version/check callers. It is now semver-aware: a beacon that
 // names an OLDER version is not an update.
 func (a *App) CheckLatestVersion() (string, error) {
+	if mode, _, _ := classifyInstall(a.installFacts()); mode == updater.ModeSystem {
+		return "", nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	bc, err := a.updateClient().FetchBeacon(ctx)
@@ -242,9 +248,19 @@ func (a *App) buildUpdateInfo(ctx context.Context) *updater.Info {
 		}
 	}
 	client := a.updateClient()
+	if mode == updater.ModeSystem {
+		info.Latest, info.DownloadURL = info.Current, ""
+		if !a.hasOwnEngine() {
+			return info // nothing here that Memo looks after: no request either
+		}
+	}
 	bc, err := client.FetchBeacon(ctx)
 	if err != nil {
 		info.Error = err.Error()
+		return info
+	}
+	if mode == updater.ModeSystem {
+		info.Components = a.checkComponents(ctx, client, bc)
 		return info
 	}
 	info.Latest, info.NoteTR, info.NoteEN = bc.Version, bc.NoteTR, bc.NoteEN
@@ -347,6 +363,16 @@ func (a *App) fillComponentFromManifest(ctx context.Context, client *updater.Cli
 		}
 	}
 	ci.Available, ci.SizeBytes = true, f.Size
+}
+
+// hasOwnEngine reports whether an engine that Memo looks after is installed.
+func (a *App) hasOwnEngine() bool {
+	for _, name := range componentOrder {
+		if a.engineFolder(name) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // engineFolder returns the engine folder in use for a component, or "" when the

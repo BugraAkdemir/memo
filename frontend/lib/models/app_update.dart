@@ -10,8 +10,9 @@ class AppUpdateInfo {
   final String noteTr;
   final String noteEn;
 
-  /// `auto` (Memo updates itself), `installer` (Windows Setup.exe) or `manual`
-  /// (point the person at the download page).
+  /// `auto` (Memo updates itself), `installer` (Windows Setup.exe), `manual`
+  /// (point the person at the download page) or `system` (the operating system
+  /// updates Memo; only engines can be pending).
   final String mode;
   final int sizeBytes;
   final String downloadUrl;

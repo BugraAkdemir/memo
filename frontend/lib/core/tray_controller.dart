@@ -20,6 +20,7 @@ import '../providers/models_provider.dart';
 import '../providers/pause_provider.dart';
 import '../providers/settings_provider.dart';
 import 'l10n.dart';
+import 'system_install.dart';
 
 /// Whether the system tray / window-close-interception feature can run at
 /// all — window_manager and tray_manager only ship native implementations
@@ -73,6 +74,8 @@ class _TrayControllerState extends ConsumerState<TrayController>
     try {
       await windowManager.ensureInitialized();
       if (!mounted) return;
+      // Memo goes on without its window there, so X simply closes it.
+      if (partOfSystem) return;
       windowManager.addListener(this);
       // Intercept X even when the tray fails. The fallback keeps the window
       // reachable from the taskbar instead of quitting or hiding it.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 
 	"memo/internal/config"
 	"memo/internal/logx"
+	"memo/internal/updater"
 )
 
 // memoHomeDir returns ~/.memo — the writable root run_memo.sh/get-memo.sh
@@ -30,9 +32,23 @@ func memoHomeDir() (string, error) {
 	return filepath.Join(home, ".memo"), nil
 }
 
+// programIsTheSystems refuses what would put a second Memo beside the one the
+// operating system brought, or take that one away.
+func (a *App) programIsTheSystems() error {
+	if mode, _, _ := classifyInstall(a.installFacts()); mode != updater.ModeSystem {
+		return nil
+	}
+	return &WordedError{code: "updated_by_system", cause: errors.New("this Memo came with the system"), text: a.t(
+		"Memo bu bilgisayara sistemle birlikte geldi; programını ve memo komutunu sistem yönetir.",
+		"Memo came to this computer with the system, which looks after the program and the memo command.")}
+}
+
 // RemoveCLI deletes the terminal `memo` entry points (~/.local/bin/memo and
 // ~/.memo/bin/memo) without touching config, data, or the desktop app.
 func (a *App) RemoveCLI() error {
+	if err := a.programIsTheSystems(); err != nil {
+		return err
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -59,6 +75,9 @@ func (a *App) RemoveCLI() error {
 // manual action for when the terminal `memo` command is stale or broken
 // (e.g. it still points at a build from before the last rebuild).
 func (a *App) ReinstallCLI() error {
+	if err := a.programIsTheSystems(); err != nil {
+		return err
+	}
 	memoHome, err := memoHomeDir()
 	if err != nil {
 		return err
@@ -119,6 +138,9 @@ func (a *App) ReinstallCLI() error {
 // is returned ("" when there was none). When it cannot be saved nothing at all is
 // removed: "keep my memory" must never end with the memory gone.
 func (a *App) UninstallMemo(keepMemory bool) (string, error) {
+	if err := a.programIsTheSystems(); err != nil {
+		return "", err
+	}
 	dataDir := config.DataDir()
 	configDir := config.ConfigDir()
 

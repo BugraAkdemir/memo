@@ -19,6 +19,8 @@ const (
 	// ModeManual: AppImage, deb, Docker, a source checkout, a platform with no
 	// published build. The person is told a version exists and where to get it.
 	ModeManual = "manual"
+	// ModeSystem: the operating system brought Memo and updates it (system.go).
+	ModeSystem = "system"
 )
 
 // Status states.

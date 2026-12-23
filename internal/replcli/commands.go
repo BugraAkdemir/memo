@@ -7,6 +7,7 @@ import (
 	"memo/internal/mail"
 	"memo/internal/memory/memcmd"
 	"memo/internal/twin"
+	"memo/internal/updater"
 	"net"
 	"net/url"
 	"os"
@@ -987,6 +988,10 @@ func (s *session) findModel(name string, wantEmbedding bool) (*LocalModel, error
 // /remote's ngrok-token prompt and every agent tool permission prompt in
 // this codebase already treat carefully, never silently.
 func (s *session) cmdUpdate() {
+	if updater.BySystem() {
+		fmt.Fprintln(s.out, dim(t("update_by_system")))
+		return
+	}
 	script, shellCmd, shellArgs := UpdateScript()
 
 	fmt.Fprintln(s.out, dim(script))

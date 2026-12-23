@@ -73,6 +73,9 @@ class _UpdateCheckCardState extends ConsumerState<UpdateCheckCard> {
     final theme = MemoTheme.of(context);
     final info = _answer ?? ref.watch(updateInfoProvider).valueOrNull;
     final skipped = ref.watch(skippedUpdateProvider);
+    if (info != null && info.mode == 'system' && info.components.isEmpty) {
+      return _panel(theme, [Text(L10n.t('about_update_by_system'))]);
+    }
 
     final String text;
     var color = theme.textMain;
@@ -106,63 +109,65 @@ class _UpdateCheckCardState extends ConsumerState<UpdateCheckCard> {
         skipped.isNotEmpty &&
         skipped == info.latest;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.bgPanel,
-        borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
-        border: Border.all(color: theme.borderSoft),
+    return _panel(theme, [
+      Text(
+        text,
+        style: TextStyle(fontWeight: FontWeight.w600, color: color),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      if (checkedAt != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          L10n.t('about_update_checked_at', {'when': _when(checkedAt)}),
+          style: TextStyle(fontSize: 12, color: theme.textDim),
+        ),
+      ],
+      if (skippedThis) ...[
+        const SizedBox(height: 8),
+        Text(
+          L10n.t('about_update_skipped', {'version': skipped}),
+          style: TextStyle(fontSize: 13, color: theme.textDim),
+        ),
+        TextButton(
+          onPressed: () => ref.read(skippedUpdateProvider.notifier).clear(),
+          child: Text(L10n.t('about_update_unskip')),
+        ),
+      ],
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
         children: [
-          Text(
-            text,
-            style: TextStyle(fontWeight: FontWeight.w600, color: color),
+          OutlinedButton.icon(
+            onPressed: _checking ? null : _check,
+            icon: _checking
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(L10n.t('about_update_check')),
           ),
-          if (checkedAt != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              L10n.t('about_update_checked_at', {'when': _when(checkedAt)}),
-              style: TextStyle(fontSize: 12, color: theme.textDim),
+          if (offered != null)
+            FilledButton(
+              onPressed: () => _show(offered),
+              child: Text(L10n.t('about_update_show')),
             ),
-          ],
-          if (skippedThis) ...[
-            const SizedBox(height: 8),
-            Text(
-              L10n.t('about_update_skipped', {'version': skipped}),
-              style: TextStyle(fontSize: 13, color: theme.textDim),
-            ),
-            TextButton(
-              onPressed: () => ref.read(skippedUpdateProvider.notifier).clear(),
-              child: Text(L10n.t('about_update_unskip')),
-            ),
-          ],
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _checking ? null : _check,
-                icon: _checking
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(L10n.t('about_update_check')),
-              ),
-              if (offered != null)
-                FilledButton(
-                  onPressed: () => _show(offered),
-                  child: Text(L10n.t('about_update_show')),
-                ),
-            ],
-          ),
         ],
       ),
-    );
+    ]);
   }
+
+  Widget _panel(ThemeColors theme, List<Widget> children) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: theme.bgPanel,
+          borderRadius: BorderRadius.circular(MemoTheme.radiusMd),
+          border: Border.all(color: theme.borderSoft),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      );
 }

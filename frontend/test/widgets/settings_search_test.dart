@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/core/system_install.dart';
 import 'package:memo_flutter/widgets/settings/settings_search.dart';
 
 SettingsHit? _search(int tab, String titleKey, String query) => searchSettingsTab(
@@ -50,6 +51,16 @@ void main() {
       });
       expect(_search(3, 'memory', 'ngrok'), isNull);
     }
+  });
+
+  test('a Memo of the system has no tray, mascot or uninstalling', () {
+    addTearDown(() => debugPartOfSystem = null);
+    expect(partOfSystem, isFalse);
+    expect(generalSectionAvailable(GeneralSection.desktop), isTrue);
+    debugPartOfSystem = true;
+    expect(generalSectionAvailable(GeneralSection.desktop), isFalse);
+    expect(generalSectionAvailable(GeneralSection.cli), isFalse);
+    expect(generalSectionAvailable(GeneralSection.basics), isTrue);
   });
 
   test('a hit says why, unless the name of the page says it already', () {

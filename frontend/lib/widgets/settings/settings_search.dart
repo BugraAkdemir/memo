@@ -1,16 +1,18 @@
 import '../../core/l10n.dart';
 import '../../core/platform_capabilities.dart';
 import '../../core/search_fold.dart';
+import '../../core/system_install.dart';
 import '../../core/tray_controller.dart';
 
 /// The pill sections of the General tab, so a search hit can open the right one.
 enum GeneralSection { basics, desktop, features, reset, cli }
 
 /// Whether [section] exists in this build. The tray and the mascot need a
-/// desktop; a phone has no terminal command to install or remove.
+/// desktop; a phone has no terminal command to install or remove. A Memo that is
+/// part of the system has none of them (see [partOfSystem]).
 bool generalSectionAvailable(GeneralSection section) => switch (section) {
-      GeneralSection.desktop => trayFeatureSupported,
-      GeneralSection.cli => !isMobilePlatform,
+      GeneralSection.desktop => trayFeatureSupported && !partOfSystem,
+      GeneralSection.cli => !isMobilePlatform && !partOfSystem,
       _ => true,
     };
 

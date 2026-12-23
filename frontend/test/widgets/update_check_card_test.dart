@@ -65,6 +65,15 @@ void main() {
     return backend;
   }
 
+  testWidgets('a Memo of the system says who updates it and asks nobody',
+      (tester) async {
+    final backend = await pump(tester,
+        atStart: const AppUpdateInfo(current: 'V5.3.0', latest: 'V5.3.0', mode: 'system'));
+    expect(find.text(L10n.t('about_update_by_system')), findsOneWidget);
+    expect(find.text(L10n.t('about_update_check')), findsNothing);
+    expect(backend.requests, isEmpty);
+  });
+
   testWidgets('says that Memo is up to date, and asks the server afresh',
       (tester) async {
     final backend = await pump(tester);

@@ -15,6 +15,7 @@ import (
 	"memo/internal/config"
 	"memo/internal/llama"
 	"memo/internal/replcli"
+	"memo/internal/updater"
 )
 
 // Public endpoints the informational flags point at. Kept next to each other
@@ -153,6 +154,10 @@ func runOpenURL(label, u string) int {
 // REPL's own /update command runs; kept here as a flag so it also works
 // without starting a session first.
 func runUpdate() int {
+	if updater.BySystem() {
+		fmt.Println("Memo sistemle birlikte güncellenir / Memo is updated together with the system.")
+		return 0
+	}
 	script, name, args := replcli.UpdateScript()
 
 	fmt.Println(script)

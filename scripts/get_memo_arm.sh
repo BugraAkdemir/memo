@@ -487,10 +487,11 @@ echo ""
 echo -e "  ${BOLD}Web UI:${NC}    ${CYAN}http://$(hostname -I 2>/dev/null | awk '{print $1}'):$SERVICE_PORT${NC} (or this box's IP)"
 echo -e "  ${BOLD}Terminal:${NC}  ${CYAN}memo${NC} (attaches to the running service instead of starting a second one)"
 echo -e "  ${BOLD}Guide:${NC}     ${BLUE}https://memocpp.com/guide${NC}"
-echo ""
-echo -e "  This box now requires a token on every request (LAN mode). Get it with:"
-echo -e "  ${CYAN}journalctl --user -u memo -n 50 --no-pager | grep 'X-Memo-Token'${NC}"
-echo -e "  The web UI's first screen will ask for it."
+if ! $IS_UPDATE; then
+    echo ""
+    echo -e "  ${BOLD}First time:${NC} open that address in a browser on any device in your network and create"
+    echo -e "  your account there. If it asks for a setup code, this shows it: ${CYAN}memo remote status${NC}"
+fi
 
 echo ""
 echo -e "  ${BOLD}Thank you for choosing Memo!${NC}"

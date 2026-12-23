@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 const systemdUnitName = "memo.service"
@@ -15,13 +17,11 @@ const systemdUnitName = "memo.service"
 // systemd --user service management (Faz 3, yapacam.md). A user service
 // rather than a system one deliberately: it needs no root/sudo, matching
 // this being a personal, single-user self-hosted setup, not a
-// multi-tenant system daemon. The one thing a user service can't do on its
-// own — start before any login session exists (relevant right after a
-// headless Raspberry Pi reboot) — needs `loginctl enable-linger`, printed
-// as a one-time follow-up rather than run automatically: it's a
-// system-wide account setting outside a single service's scope, and
-// running it silently on the user's behalf would be a surprising side
-// effect of what looks like a narrowly-scoped install command.
+// multi-tenant system daemon. A user service ends with the last login session
+// and does not start before one, unless the account may "linger". Install turns
+// that on (it needs no root for one's own account) and says so: it used to be
+// printed as a follow-up, and whoever skipped the line had a server that stopped
+// the moment the SSH window was closed.
 func runServiceCommand(args []string) int {
 	if runtime.GOOS != "linux" {
 		fmt.Fprintln(os.Stderr, "`memo service` yalnızca Linux'ta destekleniyor (systemd). / `memo service` is only supported on Linux (systemd).")
@@ -156,10 +156,31 @@ func serviceInstall(port int, lan bool) int {
 	}
 
 	fmt.Printf("✓ Servis kuruldu ve başlatıldı / service installed and started: %s\n", unitPath)
-	fmt.Println("Not: oturum açmadan (ör. yeniden başlatma sonrası) da otomatik başlaması için:")
-	fmt.Println("Note: for it to also auto-start without a login session (e.g. after a reboot), run once:")
-	fmt.Printf("  loginctl enable-linger %s\n", os.Getenv("USER"))
+	fmt.Println(keepServiceAfterLogout())
 	return 0
+}
+
+// runLoginctl is a variable so a test can stand in for the real program.
+var runLoginctl = func(args ...string) (string, error) {
+	out, err := exec.Command("loginctl", append([]string{"--no-ask-password"}, args...)...).CombinedOutput()
+	return string(out), err
+}
+
+// keepServiceAfterLogout lets the services of this account run without a login
+// session and returns what to tell the person.
+func keepServiceAfterLogout() string {
+	name := os.Getenv("USER")
+	if u, err := user.Current(); err == nil {
+		name = u.Username
+	}
+	if out, err := runLoginctl("enable-linger", name); err != nil {
+		return fmt.Sprintf(`⚠ Memo şu an çalışıyor, ama oturumu (SSH) kapatınca duracak. Bir kez şunu çalıştır:
+⚠ Memo is running now, but it will stop when you log out (close SSH). Run this once:
+  sudo loginctl enable-linger %s
+  (%s)`, name, strings.TrimSpace(out+" "+err.Error()))
+	}
+	return "✓ Oturumu kapatsan da çalışır, bilgisayar yeniden başlayınca kendiliğinden açılır / " +
+		"it keeps running after you log out and starts again after a reboot."
 }
 
 func serviceUninstall() int {

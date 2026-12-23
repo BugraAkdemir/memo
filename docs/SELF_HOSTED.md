@@ -146,12 +146,15 @@ memo service uninstall
 
 This installs a **systemd `--user`** service (`~/.config/systemd/user/
 memo.service`) — no root/sudo needed, matching a single-user self-hosted
-setup. It restarts automatically on failure. One thing a user service can't
-do on its own: start before any login session exists at all (relevant right
-after a headless Raspberry Pi reboot). For that, run once:
+setup. It restarts automatically on failure.
+
+Such a service normally ends with your last login session, so closing SSH would
+stop Memo. `memo service install` therefore also turns on *lingering* for your
+account: Memo keeps running after you log out and starts with the machine. If
+that is not allowed on your system it prints the command to run once:
 
 ```bash
-loginctl enable-linger $(whoami)
+sudo loginctl enable-linger $(whoami)
 ```
 
 ---

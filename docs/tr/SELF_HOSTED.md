@@ -133,13 +133,16 @@ memo service uninstall
 
 Bu bir **systemd `--user`** servisi kuruyor (`~/.config/systemd/user/
 memo.service`) — root/sudo gerekmiyor, tek-kullanıcılı self-hosted kuruluma
-uygun. Çökerse otomatik yeniden başlıyor. Bir user servisinin tek başına
-yapamadığı şey: hiçbir oturum açılmadan önce başlamak (headless bir
-Raspberry Pi reboot'undan hemen sonra önemli). Bunun için bir kez şunu
-çalıştır:
+uygun. Çökerse otomatik yeniden başlıyor.
+
+Böyle bir servis normalde son oturumunla birlikte biter; yani SSH'ı kapatmak
+Memo'yu da durdururdu. Bu yüzden `memo service install` hesabın için
+*lingering* özelliğini de açar: oturumu kapatsan da Memo çalışır ve makineyle
+birlikte başlar. Sistemin buna izin vermiyorsa bir kez çalıştırman gereken
+komutu yazar:
 
 ```bash
-loginctl enable-linger $(whoami)
+sudo loginctl enable-linger $(whoami)
 ```
 
 ---

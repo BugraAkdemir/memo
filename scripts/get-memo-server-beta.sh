@@ -425,6 +425,10 @@ if [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && $IS_UPDATE && 
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     if systemctl --user restart memo.service >/dev/null 2>&1; then
         echo -e "  ${GREEN}▸${NC} Restarted — now running the updated version."
+        if ! loginctl --no-ask-password enable-linger "$(whoami)" >/dev/null 2>&1; then
+            echo -e "  ${YELLOW}⚠${NC}  It stops when you log out (close SSH). Run this once to keep it running:"
+            echo -e "    ${CYAN}sudo loginctl enable-linger $(whoami)${NC}"
+        fi
     else
         echo -e "  ${YELLOW}⚠${NC}  Could not restart it automatically — run this yourself:"
         echo -e "    ${CYAN}systemctl --user restart memo${NC}"
@@ -432,7 +436,7 @@ if [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && $IS_UPDATE && 
     echo ""
 elif [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && ! $IS_UPDATE; then
     echo -e "${BOLD}Run Memo as a background service (systemd --user)?${NC}"
-    echo -e "It'll auto-restart if it crashes, and can be set to survive a reboot."
+    echo -e "It restarts if it crashes, keeps running after you log out and starts with the machine."
     echo ""
     answer=""
     # Reading from /dev/tty, not stdin: this script is normally invoked as
@@ -461,7 +465,6 @@ elif [ "$os" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && ! $IS_UPDATE
             echo -e "  Or skip tokens entirely and set a password:"
             echo -e "    ${CYAN}memo remote set-mode password --username you --password ...${NC}"
         fi
-        echo -e "  For it to also start on boot without a login session: ${CYAN}loginctl enable-linger $(whoami)${NC}"
     else
         echo -e "  ${YELLOW}Skipped — you can run this manually anytime: memo service install${NC}"
     fi

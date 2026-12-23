@@ -1787,8 +1787,28 @@ class L10n {
     'remote_disabled': 'Uzaktan Erişim Kapalı',
     'remote_disabled_msg':
         'Bu özellik v3.0.0\'da devre dışı bırakılmıştır. Gelecek bir sürümde tekrar eklenecek.',
-    'remote_status_active': 'Uzaktan erişim aktif',
-    'remote_status_off': 'Uzaktan erişim kapalı',
+    'remote_reach_local': 'Memo\'ya yalnızca bu bilgisayardan ulaşılabilir.',
+    'remote_reach_network': 'Bu ağdaki cihazlar Memo\'ya ulaşabilir.',
+    'remote_reach_tailnet':
+        'Kendi Tailscale ağındaki cihazlar Memo\'ya ulaşabilir.',
+    'remote_reach_internet':
+        'Adresi bilen herkes internetten Memo\'nun giriş ekranına ulaşabilir.',
+    'remote_reach_unknown': 'Memo\'ya kimin ulaşabildiği şu an okunamadı.',
+    'remote_reach_also_network': 'Bu ağdaki cihazlar da ulaşabilir.',
+    'remote_reach_on_but_closed':
+        'Uzaktan erişim ayarı açık duruyor ama şu an hiçbir kapı açık değil.',
+    'remote_signin_none':
+        'Giriş istenmiyor: ulaşan herkes sohbetlerini görür ve Memo\'yu kullanır.',
+    'remote_signin_nobody':
+        'Henüz kimse giremez. Telefonun ya da başka bir bilgisayar için aşağıdan "Cihaz Ekle" de.',
+    'remote_signin_token':
+        'Girmek için cihaz anahtarı gerekir. Yeni bir cihaz için aşağıdan "Cihaz Ekle" de.',
+    'remote_signin_password': 'Girmek için kullanıcı adı ve şifre gerekir.',
+    'remote_signin_either':
+        'Girmek için cihaz anahtarı ya da kullanıcı adı ve şifre gerekir.',
+    'remote_turn_off_btn': 'Uzaktan erişimi kapat',
+    'remote_turn_off_note':
+        'Tailscale ve ngrok\'u durdurur, ağı kapatır. Başka bir cihazdan bağlıysan bağlantın kopar.',
     'remote_access_token_label': 'Erişim Token\'ı',
     'remote_token_copied': 'Token kopyalandı',
     'remote_beta_features': 'Beta Özellikler',
@@ -1971,19 +1991,13 @@ class L10n {
         'Beta özellikler kırılabilir, veri kaybına veya beklenmedik ağ davranışına yol açabilir. Üretim / kritik kullanım için kapalı tut.',
     'remote_ngrok_advanced_title': 'Gelişmiş: ngrok',
     'remote_ngrok_advanced_desc':
-        'Tailscale kullanmak istemiyorsan alternatif tünel. Farklı bir hesap ve token gerektirir, URL her yeniden başlatmada değişebilir.',
+        'Tailscale kullanmak istemiyorsan alternatif tünel. Farklı bir hesap ve token gerektirir, URL her yeniden başlatmada değişebilir. Sen durdurana kadar her açılışta yeniden başlar.',
     'remote_ngrok_tunnel_url_label': 'Ngrok Tünel URL\'i',
     'remote_url_copied': 'URL kopyalandı',
     'remote_ngrok_token_saved_label': 'Ngrok Auth Token (kaydedildi)',
-    'remote_local_addresses_label': 'Yerel Adresler',
-    'remote_autostart_label': 'Backend Başlarken Otomatik Başlat',
-    'remote_autostart_ngrok_title': 'Ngrok tünelini otomatik başlat',
-    'remote_autostart_will_start':
-        'Bir sonraki backend başlangıcında başlayacak',
-    'remote_autostart_manual': 'Bu panelden elle başlat',
     'remote_configure_label': 'Uzaktan Erişimi Yapılandır',
     'remote_ngrok_token_field_label': 'Ngrok Yetki Anahtarı (Auth Token)',
-    'remote_disable_btn': 'Devre Dışı Bırak',
+    'remote_ngrok_stop_btn': 'ngrok\'u durdur',
     'remote_enable_start_btn': 'Etkinleştir ve Başlat',
     'remote_ngrok_hint_text':
         'Herkese açık bir tünel başlatmak için ngrok auth token\'ını gir.\nhttps://dashboard.ngrok.com adresinden alabilirsin',
@@ -5129,8 +5143,28 @@ class L10n {
     'remote_disabled': 'Remote Access Disabled',
     'remote_disabled_msg':
         'This feature is disabled in v3.0.0. It will be re-added in a future release.',
-    'remote_status_active': 'Remote access active',
-    'remote_status_off': 'Remote access off',
+    'remote_reach_local': 'Only this computer can reach Memo.',
+    'remote_reach_network': 'Devices on this network can reach Memo.',
+    'remote_reach_tailnet':
+        'Devices in your own Tailscale network can reach Memo.',
+    'remote_reach_internet':
+        'Anyone on the internet who knows the address can reach Memo\'s sign-in.',
+    'remote_reach_unknown': 'Who can reach Memo could not be read right now.',
+    'remote_reach_also_network': 'Devices on this network can reach it too.',
+    'remote_reach_on_but_closed':
+        'The remote access setting is on, but nothing is open right now.',
+    'remote_signin_none':
+        'No sign-in is asked for: whoever reaches it sees your chats and can use Memo.',
+    'remote_signin_nobody':
+        'Nobody can get in yet. For your phone or another computer, choose "Add Device" below.',
+    'remote_signin_token':
+        'A device token is needed to get in. For a new device, choose "Add Device" below.',
+    'remote_signin_password': 'A user name and password are needed to get in.',
+    'remote_signin_either':
+        'A device token, or a user name and password, is needed to get in.',
+    'remote_turn_off_btn': 'Turn remote access off',
+    'remote_turn_off_note':
+        'Stops Tailscale and ngrok and closes the network. If you are connected from another device, your connection ends.',
     'remote_access_token_label': 'Access Token',
     'remote_token_copied': 'Token copied',
     'remote_beta_features': 'Beta Features',
@@ -5310,18 +5344,13 @@ class L10n {
         'Beta features can break, risk data loss, or behave unexpectedly on the network. Keep them off for production / critical use.',
     'remote_ngrok_advanced_title': 'Advanced: ngrok',
     'remote_ngrok_advanced_desc':
-        'Alternative tunnel if you\'d rather not use Tailscale. Needs its own account and token, and the URL can change on every restart.',
+        'Alternative tunnel if you\'d rather not use Tailscale. Needs its own account and token, and the URL can change on every restart. It comes back at every start until you stop it.',
     'remote_ngrok_tunnel_url_label': 'Ngrok Tunnel URL',
     'remote_url_copied': 'URL copied',
     'remote_ngrok_token_saved_label': 'Ngrok Auth Token (saved)',
-    'remote_local_addresses_label': 'Local Addresses',
-    'remote_autostart_label': 'Auto-Start on Backend Launch',
-    'remote_autostart_ngrok_title': 'Start ngrok tunnel automatically',
-    'remote_autostart_will_start': 'Will start on next backend launch',
-    'remote_autostart_manual': 'Start manually from this panel',
     'remote_configure_label': 'Configure Remote Access',
     'remote_ngrok_token_field_label': 'Ngrok Auth Token',
-    'remote_disable_btn': 'Disable',
+    'remote_ngrok_stop_btn': 'Stop ngrok',
     'remote_enable_start_btn': 'Enable & Start',
     'remote_ngrok_hint_text':
         'Enter your ngrok auth token to start a public tunnel.\nGet it from https://dashboard.ngrok.com',

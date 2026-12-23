@@ -19,6 +19,7 @@ type fakeTunnel struct {
 	mu      sync.Mutex
 	running bool
 	starts  int
+	url     string // "" = a public (Funnel) address
 	onStart func()
 }
 
@@ -46,10 +47,13 @@ func (f *fakeTunnel) IsRunning() bool {
 }
 
 func (f *fakeTunnel) PublicURL() string {
-	if f.IsRunning() {
-		return "https://memo.example.ts.net"
+	if !f.IsRunning() {
+		return ""
 	}
-	return ""
+	if f.url != "" {
+		return f.url
+	}
+	return "https://memo.example.ts.net"
 }
 func (f *fakeTunnel) IPURL() string     { return "" }
 func (f *fakeTunnel) LastError() string { return "" }
@@ -312,4 +316,39 @@ func TestEnsureTailscaleWebServerBind_NilWebServerIsNoop(t *testing.T) {
 	if err := a.ensureTailscaleWebServerBind(12345); err != nil {
 		t.Fatalf("ensureTailscaleWebServerBind with nil web server: %v", err)
 	}
+}
+
+// TestRemoteAccessStatus_Reach: the status used to read "active" on every
+// installation, because it asked whether the web server runs.
+func TestRemoteAccessStatus_Reach(t *testing.T) {
+	a, ft := newRemoteSwitchTestApp(t)
+	check := func(when, reach string, networkOpen, canSignIn bool) {
+		t.Helper()
+		s := a.PeekRemoteAccessStatus().(RemoteAccessStatus)
+		if s.Reach != reach || s.NetworkOpen != networkOpen || s.CanSignIn != canSignIn {
+			t.Errorf("%s: reach %q, network open %v, can sign in %v; want %q, %v, %v",
+				when, s.Reach, s.NetworkOpen, s.CanSignIn, reach, networkOpen, canSignIn)
+		}
+	}
+	check("fresh installation", "local", false, false)
+
+	if err := a.SetTailscaleMode(true, "", "", true, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("public Tailscale address, nobody paired", "internet", true, false)
+	ft.url = "http://memo.example.ts.net"
+	check("Tailscale without Funnel", "tailnet", true, false)
+	if err := a.SetTailscaleMode(false, "", "", false, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("Tailscale stopped", "local", false, false)
+
+	if err := a.SetRemoteAccess(true, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("network access", "network", true, true) // a first device was paired
+	if err := a.SetRemoteAccess(false, 0); err != nil {
+		t.Fatal(err)
+	}
+	check("turned off", "local", false, true)
 }

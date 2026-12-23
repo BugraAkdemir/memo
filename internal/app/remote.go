@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"memo/internal/logx"
+	"strings"
 
 	"memo/internal/apierr"
 	"memo/internal/config"
@@ -56,7 +57,27 @@ type RemoteAccessStatus struct {
 	TailscaleAuthURL  string `json:"tailscale_auth_url"` // set while an interactive login awaits browser approval
 
 	Beta bool `json:"beta"`
+
+	// Reach says who can reach Memo right now, from what is actually open and
+	// not from the switches: "local" (only this computer), "network" (devices
+	// on this network), "tailnet" (the person's Tailscale devices) or
+	// "internet" (anyone who knows the address gets to the sign-in). A wider
+	// one includes the narrower ones that NetworkOpen tells apart.
+	Reach string `json:"reach"`
+	// NetworkOpen reports whether the web server listens beyond this computer.
+	NetworkOpen bool `json:"network_open"`
+	// CanSignIn is false while nobody outside could get in: sign-in is asked
+	// for, but there is no device token or password yet that would pass.
+	CanSignIn bool `json:"can_sign_in"`
 }
+
+// The values of RemoteAccessStatus.Reach.
+const (
+	reachLocal    = "local"
+	reachNetwork  = "network"
+	reachTailnet  = "tailnet"
+	reachInternet = "internet"
+)
 
 // GetRemoteAccessStatus returns the current state of the remote access
 // server, handing over (and clearing) a freshly minted device token if one
@@ -124,6 +145,18 @@ func (a *App) remoteAccessStatus(takePending bool) RemoteAccessStatus {
 		}
 		status.TailscaleAuthURL = ts.AuthURL()
 	}
+	status.NetworkOpen = !a.networkClosed()
+	switch {
+	case status.NgrokURL != "" || (status.TailscaleRunning && strings.HasPrefix(status.TailscaleURL, "https://")):
+		status.Reach = reachInternet
+	case status.TailscaleRunning:
+		status.Reach = reachTailnet
+	case status.NetworkOpen:
+		status.Reach = reachNetwork
+	default:
+		status.Reach = reachLocal
+	}
+	status.CanSignIn = a.canSignInRemotely()
 	if status.Enabled && status.AuthMode == "none" {
 		// Surfaced here (not just the --lan CLI startup log) so any
 		// client polling this status — Settings' Remote Access tab in
@@ -293,6 +326,26 @@ func (a *App) requireLoginForTunnel() error {
 		"Memo internete şifresiz açılmaz. Önce Uzaktan Erişim'de giriş yöntemi olarak cihaz anahtarı veya şifre seç.",
 		"Memo is not opened to the internet without a login. First choose device token or password as the sign-in method in Remote Access.",
 	)))
+}
+
+// canSignInRemotely reports whether any credential exists that the configured
+// auth mode accepts.
+func (a *App) canSignInRemotely() bool {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	ra := a.cfg.RemoteAccess
+	device := len(ra.Devices) > 0
+	password := len(ra.Accounts) > 0 || (ra.Username != "" && ra.PasswordHash != "")
+	switch ra.AuthMode {
+	case "none":
+		return true
+	case "token":
+		return device
+	case "password":
+		return password
+	default:
+		return device || password
+	}
 }
 
 // networkClosed reports whether the web server can only be reached from this

@@ -17,8 +17,9 @@ import (
 const briefingDeliveryWindow = 6 * time.Hour
 
 // deliverBriefings sends every recent morning briefing to the channels the owner
-// chose, and meeting notes as well when they asked for that. The recipient is always the owner's own account on that
-// channel; no address ever comes from the settings text or from a mail.
+// chose, and meeting notes as well when they asked for that. The recipient is
+// always the owner's own account on that channel; no address ever comes from the
+// settings text or from a mail.
 //
 // Each (briefing, channel) send is claimed before it starts, so a second tick, a
 // restart or a crash cannot send it twice, and only a send known to have failed

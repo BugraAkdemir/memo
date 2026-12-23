@@ -111,6 +111,22 @@ void main() {
     expect(find.text(L10n.t('phone_pair_stays_open')), findsOneWidget);
   });
 
+  // Both windows promised a sign-in that nobody is asked for in this mode, for a
+  // network that stays open.
+  testWidgets('without sign-in it says that everybody gets in', (tester) async {
+    final backend =
+        await pump(tester, {'network_open': false, 'auth_mode': 'none'});
+    await tester.tap(find.text(L10n.t('phone_pair_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text(L10n.t('phone_pair_ask_body_no_signin')), findsOneWidget);
+    expect(find.text(L10n.t('phone_pair_ask_body')), findsNothing);
+    await tester.tap(find.text(L10n.t('phone_pair_ask_yes')));
+    await tester.pumpAndSettle();
+    expect(backend.calls, ['PUT /api/remote-access', 'GET /api/remote-access']);
+    expect(find.text(L10n.t('remote_signin_none')), findsOneWidget);
+    expect(find.text(L10n.t('phone_pair_password_note')), findsNothing);
+  });
+
   testWidgets('a restricted account still gets the address', (tester) async {
     final backend =
         await pump(tester, {'network_open': true, 'auth_mode': 'password'});

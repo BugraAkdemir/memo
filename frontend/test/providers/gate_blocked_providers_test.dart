@@ -108,7 +108,6 @@ void main() {
 
     final llama = await container.read(llamaSettingsProvider.future);
     final systemPrompt = await container.read(systemPromptProvider.future);
-    final memoryFiles = await container.read(memoryFilesProvider.future);
     final memorySettings = await container.read(memorySettingsProvider.future);
     final usageStats = await container.read(usageStatsProvider.future);
     final devGateway = await container.read(devGatewayConfigProvider.future);
@@ -141,7 +140,6 @@ void main() {
     // Safe defaults, not errors.
     expect(llama.engineMode, 'auto');
     expect(systemPrompt, '');
-    expect(memoryFiles, isEmpty);
     expect(memorySettings.topK, 5);
     expect(usageStats.totalRequests, 0);
     expect(devGateway.requireAPIKey, false);

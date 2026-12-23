@@ -16,11 +16,13 @@ Memo isn't just a chat; it's a "Second Brain."
 - **Infinite Context**: Long-term memory allows the AI to remember details from weeks or months ago, regardless of the current model's window.
 
 ### Memory Settings — see, edit and delete what Memo remembers (v4.6.0)
-Settings › Memory is six focused sections switched with a pill bar (each pill carries a live count): **Settings** (retrieval options and memory files), **Known Facts**, **Conversation History**, **Recently Deleted**, **Analytics** and **Debug**.
-- **Known Facts** — every pinned fact Memo holds about you, always visible. Edit one in place, or delete one or several with checkboxes and a select-all / deselect-all bar.
+Settings › Memory opens on what Memo knows about you, with the two switches (memory, and learning facts from conversations) on top: **Known Facts**, **Recently Learned**, **Recently Deleted**, **Conversation History**, **Storage and Settings** (numbers, memory notes, export and import, retrieval options, clear) and **Debug**.
+- **Known Facts** — every fact Memo holds about you, searchable, with a filter per project. Edit one in place, or delete one or several with checkboxes and a select-all / deselect-all bar.
+- **Learning by itself** — Memo picks lasting facts out of conversations with one extra model call every few messages, in the language you wrote. A small local model is asked only when it has been idle for a few minutes. The chat shows "Memo learned: …" with an undo, and what you undo is not learned again. One switch turns it off.
+- **Deleting a chat** can also forget what Memo learned in it; what you saved yourself stays.
 - **Conversation History** — the ordinary (non-pinned) conversation memories, paginated, with the same selection tools. Pinned facts and chat history are managed completely independently: clear one and keep the other.
 - Every delete — one row or a selection — asks for confirmation first and reports how many records it removed. Deletion is by exact record id, never by pattern.
-- **Recently Deleted** — everything deleted, replaced or merged stays restorable for 30 days, with the reason it left. Only "Clear all memory" is final.
+- **Recently Deleted** — everything deleted, replaced or merged stays restorable for 30 days, with the reason it left. Only clearing "Everything" is final; clearing just the chat history can be restored.
 - **`/forget <word>`** first shows what contains that whole word and deletes only what you confirm: a checklist in the app; in the terminal, Telegram and WhatsApp a list, then `/forget! <word>` to delete and `/unforget` to undo. Old chat messages are searched only when you add `+chats`.
 - **Dream** is the background pass that merges facts Memo saved twice in different words. The model has to name the lines each merged line replaces; everything else stays as it is, and an answer that is empty, cut off or loses a name or number changes nothing. Lines you wrote or edited, rules, decisions and sources are never offered to it. Settings › Dream lists what every run changed and can undo it.
 - "Remember this" works on every setup, including a cloud-only one with no embedding model. Conversations are kept there too: keyword search finds them, and they are embedded in the background once a model runs.

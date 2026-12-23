@@ -8,7 +8,7 @@ import '../../providers/settings_provider.dart';
 import 'setup_widgets.dart';
 
 /// Memory and learning in one place: remembering the user (needs the embedding
-/// model), the nightly "dream" consolidation, proactive suggestions and minimal
+/// model), learning facts from conversations, the nightly "dream" consolidation, proactive suggestions and minimal
 /// mode. Each switch writes the same setting as in Settings.
 class SetupMemoryStep extends ConsumerWidget {
   final ThemeColors color;
@@ -23,6 +23,7 @@ class SetupMemoryStep extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final memory = ref.watch(memoryEnabledProvider);
+    final settings = ref.watch(memorySettingsProvider);
     final dream = ref.watch(dreamSettingsProvider);
     final learning = ref.watch(learningSettingsProvider);
     final minimal = ref.watch(minimalModeProvider);
@@ -44,6 +45,18 @@ class SetupMemoryStep extends ConsumerWidget {
           onChanged: memory.isLoading
               ? null
               : (_) => ref.read(memoryEnabledProvider.notifier).toggle(),
+        ),
+        const SizedBox(height: 10),
+        SetupPreferenceToggle(
+          icon: Icons.lightbulb_outline,
+          title: L10n.t('memory_learn_title'),
+          desc: L10n.t('memory_learn_desc'),
+          value: memoryOn && (settings.valueOrNull?.learnFacts ?? true),
+          color: color,
+          onChanged: !memoryOn || settings.valueOrNull == null
+              ? null
+              : (v) =>
+                    ref.read(memorySettingsProvider.notifier).setLearnFacts(v),
         ),
         const SizedBox(height: 10),
         SetupPreferenceToggle(

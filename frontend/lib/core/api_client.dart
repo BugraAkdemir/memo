@@ -702,9 +702,22 @@ class MemoApiClient {
     await _dio.post('/api/chats/switch', data: {'id': id});
   }
 
-  /// Delete a chat by ID.
-  Future<void> deleteChat(String id) async {
-    await _dio.post('/api/chats/delete', data: {'id': id});
+  /// Delete a chat by ID. [forgetMemories] also deletes what Memo learned in
+  /// it ([memoriesFromChat]).
+  Future<void> deleteChat(String id, {bool forgetMemories = false}) async {
+    await _dio.post(
+      '/api/chats/delete',
+      data: {'id': id, if (forgetMemories) 'forget_memories': true},
+    );
+  }
+
+  /// What Memo keeps of a chat: facts it learned there and messages.
+  Future<ChatMemories> memoriesFromChat(String chatId) async {
+    final res = await _dio.get(
+      '/api/memory/from-chat',
+      queryParameters: {'chat_id': chatId},
+    );
+    return ChatMemories.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
   /// Rename a chat by ID.
@@ -975,20 +988,6 @@ class MemoApiClient {
 
   // ─── Memory ─────────────────────────────────────────────────────
 
-  Future<List<MemoryFileInfo>> listMemoryFiles() async {
-    final res = await _dio.get('/api/memory/files');
-    if (res.data is List) {
-      return (_guard<List>(res.data))
-          .map((e) => MemoryFileInfo.fromJson(e as Map<String, dynamic>))
-          .toList();
-    }
-    return [];
-  }
-
-  Future<void> deleteMemoryFile(String path) async {
-    await _dio.delete('/api/memory/files', data: {'path': path});
-  }
-
   Future<void> clearAllMemory() async {
     await _dio.post('/api/memory/clear');
   }
@@ -1178,6 +1177,50 @@ class MemoApiClient {
     );
   }
 
+  /// "/remember" typed in [chatId]: saved into the memory that chat reads.
+  Future<RememberResult> rememberInChat(String content, String chatId) async {
+    final res = await _dio.post(
+      '/api/memory/explicit/save',
+      data: {'content': content, 'chat_id': chatId},
+    );
+    return RememberResult.fromJson(_guard<Map<String, dynamic>>(res.data));
+  }
+
+  /// The facts Memo learned by itself, newest first.
+  Future<List<MemorySearchResult>> listLearnedFacts({int limit = 20}) async {
+    final res = await _dio.get(
+      '/api/memory/learned',
+      queryParameters: {'limit': limit},
+    );
+    if (res.data is! List) return const [];
+    return _guard<List>(res.data)
+        .whereType<Map<String, dynamic>>()
+        .map(MemorySearchResult.fromJson)
+        .toList();
+  }
+
+  /// Takes back a fact Memo learned by itself; the fact it had replaced comes
+  /// back. False when it is gone already.
+  Future<bool> undoLearnedFact(String id) async {
+    final res = await _dio.post('/api/memory/learned/undo', data: {'id': id});
+    final data = _guard<Map<String, dynamic>>(res.data);
+    return data['undone'] == true;
+  }
+
+  /// Switches learning facts from conversations on or off.
+  Future<void> setFactLearning(bool on) async {
+    await _dio.put(
+      '/api/memory/settings',
+      data: {'auto_fact_extraction': on},
+    );
+  }
+
+  /// Deletes the kept conversations; the saved facts stay. Can be restored,
+  /// unlike [clearAllMemory].
+  Future<void> clearMemoryHistory() async {
+    await _dio.post('/api/memory/clear', data: {'only': 'history'});
+  }
+
   /// What "/forget [words]" would delete: the saved facts that contain every
   /// word, or old chat messages with [chats]. Deletes nothing.
   Future<ConversationMemoriesPage> searchMemoriesToForget(
@@ -1200,19 +1243,23 @@ class MemoApiClient {
     );
   }
 
-  Future<String> exportMemories() async {
-    final res = await _dio.get('/api/memory/export');
-    if (res.data is String) return res.data as String;
-    return '';
+  /// Every memory as one JSON file.
+  Future<List<int>> exportMemories() async {
+    final res = await _dio.get(
+      '/api/memory/export',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return _guard<List<int>>(res.data);
   }
 
-  Future<int> importMemories(String jsonData) async {
+  /// Adds the memories of a file [exportMemories] wrote.
+  Future<MemoryImportResult> importMemories(String jsonData) async {
     final res = await _dio.post(
       '/api/memory/import',
       data: jsonData,
       options: Options(headers: {'Content-Type': 'application/json'}),
     );
-    return (res.data['imported'] as int?) ?? 0;
+    return MemoryImportResult.fromJson(_guard<Map<String, dynamic>>(res.data));
   }
 
   Future<MemoryStats> getMemoryStats() async {

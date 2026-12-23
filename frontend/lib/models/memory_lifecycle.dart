@@ -54,6 +54,68 @@ class DeletedMemoriesPage {
   }
 }
 
+/// What Memo keeps of one chat (GET /api/memory/from-chat).
+class ChatMemories {
+  final int facts;
+  final int messages;
+
+  const ChatMemories({this.facts = 0, this.messages = 0});
+
+  bool get isEmpty => facts == 0 && messages == 0;
+
+  factory ChatMemories.fromJson(Map<String, dynamic> json) => ChatMemories(
+        facts: (json['facts'] as num?)?.toInt() ?? 0,
+        messages: (json['messages'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Where a "/remember" went, or why nothing was saved.
+class RememberResult {
+  final bool saved;
+
+  /// The project whose memory it went into, empty for the general memory.
+  final String project;
+
+  /// "memory_off" or "no_project" when nothing was saved.
+  final String reason;
+
+  const RememberResult({
+    required this.saved,
+    this.project = '',
+    this.reason = '',
+  });
+
+  factory RememberResult.fromJson(Map<String, dynamic> json) => RememberResult(
+        saved: json['ok'] == true,
+        project: json['project'] as String? ?? '',
+        reason: json['reason'] as String? ?? '',
+      );
+}
+
+/// What became of the memories of an imported file.
+class MemoryImportResult {
+  final int imported;
+
+  /// Already here.
+  final int skipped;
+
+  /// Not usable.
+  final int failed;
+
+  const MemoryImportResult({
+    this.imported = 0,
+    this.skipped = 0,
+    this.failed = 0,
+  });
+
+  factory MemoryImportResult.fromJson(Map<String, dynamic> json) =>
+      MemoryImportResult(
+        imported: (json['imported'] as num?)?.toInt() ?? 0,
+        skipped: (json['skipped'] as num?)?.toInt() ?? 0,
+        failed: (json['failed'] as num?)?.toInt() ?? 0,
+      );
+}
+
 /// A stored RFC 3339 time as a short local date and time, the raw text when it
 /// cannot be read.
 String memoryDate(String raw) {

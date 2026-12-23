@@ -5,11 +5,15 @@ import '../../../core/l10n.dart';
 import '../../../core/api_client.dart';
 import 'package:flutter/services.dart';
 import '../../../models/gpu_info.dart';
+import '../../../models/memory_lifecycle.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../providers/chat_provider.dart';
 import '../../../core/friendly_error.dart';
 import '../section_tab_bar.dart';
+import '../../memory/learned_section.dart';
 import '../../memory/memory_notes_card.dart';
+import '../../memory/memory_storage_cards.dart';
+import '../../memory/memory_switches_card.dart';
 import '../../memory/recently_deleted_section.dart';
 
 String _formatCompactCount(int n) {
@@ -43,6 +47,10 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
   String? _knownFactsError;
   final Set<String> _selectedFactIds = {};
   bool _factsBusy = false;
+  final _factSearchController = TextEditingController();
+
+  /// Which facts to show: null all, '' the general memory, else a project id.
+  String? _factProject;
 
   static const _convPageSize = 30;
   List<MemorySearchResult> _convMemories = [];
@@ -58,6 +66,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
     _topKController.dispose();
     _minSimilarityController.dispose();
     _debugQueryController.dispose();
+    _factSearchController.dispose();
     super.dispose();
   }
 
@@ -241,9 +250,33 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
 
   void _reloadLists() {
     if (!mounted) return;
+    _loadStats();
     _loadKnownFacts();
     _loadConversationMemories();
   }
+
+  /// Lower case with every Turkish i the same letter, for searching.
+  static String _fold(String s) =>
+      s.replaceAll(RegExp('[İIı]'), 'i').toLowerCase();
+
+  List<MemorySearchResult> get _visibleFacts {
+    final query = _fold(_factSearchController.text.trim());
+    return _knownFacts
+        .where((f) => _factProject == null || f.projectId == _factProject)
+        .where((f) => query.isEmpty || _fold(f.content).contains(query))
+        .toList();
+  }
+
+  String _projectLabel(MemorySearchResult m) => m.projectName.isNotEmpty
+      ? m.projectName
+      : L10n.t('memory_project_unknown');
+
+  /// Changes what the list shows. The ticks go with it: "delete selected" must
+  /// never take a row that is not on screen.
+  void _filterFacts(VoidCallback change) => setState(() {
+    change();
+    _selectedFactIds.clear();
+  });
 
   Future<void> _showAddFactDialog() async {
     final controller = TextEditingController();
@@ -402,7 +435,6 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
   @override
   Widget build(BuildContext context) {
     final theme = MemoTheme.of(context);
-    final memoryAsync = ref.watch(memoryFilesProvider);
     final settingsAsync = ref.watch(memorySettingsProvider);
 
     return Column(
@@ -422,7 +454,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
               ),
               const SizedBox(height: 6),
               Text(
-                L10n.t('memory_advanced_hint'),
+                L10n.t('memory_tab_intro'),
                 style: TextStyle(color: theme.textDim, fontSize: 13),
               ),
               if ((_memoryStats?.unembedded ?? 0) > 0) ...[
@@ -448,14 +480,17 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                 onSelected: (i) => setState(() => _activeSection = i),
                 items: [
                   SectionTabItem(
-                    Icons.tune,
-                    L10n.t('memory_tab_settings'),
-                    count: memoryAsync.valueOrNull?.length,
-                  ),
-                  SectionTabItem(
                     Icons.fact_check_outlined,
                     L10n.t('memory_tab_facts'),
                     count: _knownFacts.length,
+                  ),
+                  SectionTabItem(
+                    Icons.lightbulb_outline,
+                    L10n.t('memory_tab_learned'),
+                  ),
+                  SectionTabItem(
+                    Icons.restore_from_trash_outlined,
+                    L10n.t('memory_tab_deleted'),
                   ),
                   SectionTabItem(
                     Icons.history,
@@ -463,12 +498,8 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                     count: _convTotal,
                   ),
                   SectionTabItem(
-                    Icons.restore_from_trash_outlined,
-                    L10n.t('memory_tab_deleted'),
-                  ),
-                  SectionTabItem(
-                    Icons.insights_outlined,
-                    L10n.t('memory_tab_analytics'),
+                    Icons.storage_outlined,
+                    L10n.t('memory_tab_storage'),
                   ),
                   SectionTabItem(
                     Icons.bug_report_outlined,
@@ -482,7 +513,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
         const SizedBox(height: 14),
         Divider(height: 1, color: theme.borderSoft),
         Expanded(
-          child: _buildActiveSection(context, settingsAsync, memoryAsync),
+          child: _buildActiveSection(context, settingsAsync),
         ),
       ],
     );
@@ -491,23 +522,20 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
   Widget _buildActiveSection(
     BuildContext context,
     AsyncValue<MemorySettings> settingsAsync,
-    AsyncValue<List<MemoryFileInfo>> memoryAsync,
   ) {
     switch (_activeSection) {
       case 0:
-        return _sectionScroll(
-          _buildSettingsSection(context, settingsAsync, memoryAsync),
-        );
-      case 1:
         return _sectionScroll(_buildFactsSection(context));
+      case 1:
+        return _sectionScroll(LearnedSection(onChanged: _reloadLists));
       case 2:
-        return _sectionScroll(_buildHistorySection(context));
-      case 3:
         return _sectionScroll(
           RecentlyDeletedSection(onRestored: _reloadLists),
         );
+      case 3:
+        return _sectionScroll(_buildHistorySection(context));
       case 4:
-        return _sectionScroll(_buildAnalyticsSection(context));
+        return _sectionScroll(_buildStorageSection(context, settingsAsync));
       default:
         return _sectionScroll(_buildDebugSection(context));
     }
@@ -520,15 +548,20 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
     );
   }
 
-  Widget _buildSettingsSection(
+  Widget _buildStorageSection(
     BuildContext context,
     AsyncValue<MemorySettings> settingsAsync,
-    AsyncValue<List<MemoryFileInfo>> memoryAsync,
   ) {
     final theme = MemoTheme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _buildAnalyticsSection(context),
+        const SizedBox(height: 28),
+        const MemoryNotesCard(),
+        const SizedBox(height: 18),
+        MemoryTransferCard(onChanged: _reloadLists),
+        const SizedBox(height: 28),
         Text(
           L10n.t('memory_retrieval_settings'),
           style: TextStyle(
@@ -536,6 +569,11 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
             fontWeight: FontWeight.w600,
             color: theme.textMain,
           ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          L10n.t('memory_advanced_hint'),
+          style: TextStyle(color: theme.textDim, fontSize: 13),
         ),
         const SizedBox(height: 12),
         settingsAsync.when(
@@ -647,159 +685,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
           },
         ),
         const SizedBox(height: 28),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                L10n.t('memory_files'),
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: theme.textMain,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.delete_sweep, size: 18),
-              label: Text(L10n.t('clear_memory')),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: MemoTheme.red,
-                side: BorderSide(color: MemoTheme.red),
-              ),
-              onPressed: () async {
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    backgroundColor: MemoTheme.of(context).bgPanel,
-                    title: Text(L10n.t('clear_memory_title')),
-                    content: Text(L10n.t('clear_memory_confirm_ext')),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: Text(L10n.t('cancel')),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        style: TextButton.styleFrom(
-                          foregroundColor: MemoTheme.red,
-                        ),
-                        child: Text(L10n.t('clear_memory')),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed == true) {
-                  try {
-                    await ref.read(memoryFilesProvider.notifier).clearAll();
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}')),
-                      );
-                    }
-                  }
-                }
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        memoryAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}')),
-          data: (files) {
-            if (files.isEmpty) {
-              return Padding(
-                padding: const EdgeInsets.only(top: 40),
-                child: Center(
-                  child: Text(
-                    L10n.t('no_memory_files'),
-                    style: TextStyle(color: theme.textDim),
-                  ),
-                ),
-              );
-            }
-
-            // Collapsed by default, and the list itself is a bounded-
-            // height ListView.builder rather than an eager Column — a
-            // memory store with hundreds of entries used to build every
-            // ListTile/Divider up front (rebuilt on every setState in this
-            // tab, e.g. _loadStats/_runDebugSearch), which is what caused
-            // the RAM/lag complaint. Collapsed, zero row widgets exist at
-            // all; expanded, only the rows actually visible in the fixed-
-            // height viewport are built (ListView.builder's laziness only
-            // works with a bounded height).
-            return Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: EdgeInsets.zero,
-                title: Text(
-                  L10n.t('memory_files_show', {'n': '${files.length}'}),
-                  style: TextStyle(fontSize: 13, color: theme.textMain),
-                ),
-                children: [
-                  SizedBox(
-                    height: 420,
-                    child: ListView.builder(
-                      itemCount: files.length,
-                      itemBuilder: (context, i) {
-                        final file = files[i];
-                        return Column(
-                          children: [
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                file.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${file.sizeKb} KB • ${file.modified}',
-                                style: TextStyle(
-                                  color: theme.textDim,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.delete_outline),
-                                color: MemoTheme.red,
-                                onPressed: () async {
-                                  try {
-                                    await ref
-                                        .read(memoryFilesProvider.notifier)
-                                        .deleteFile(file.path);
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            '${L10n.t('error')}: ${FriendlyError.describeGeneric(e)}',
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  }
-                                },
-                              ),
-                            ),
-                            const Divider(height: 1),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+        ClearMemoryCard(stats: _memoryStats, onChanged: _reloadLists),
       ],
     );
   }
@@ -909,9 +795,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              r.content.length > 80
-                                  ? '${r.content.substring(0, 80)}…'
-                                  : r.content,
+                              r.text,
                               style: TextStyle(
                                 fontSize: 12,
                                 color: theme.textMain,
@@ -946,12 +830,56 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
     );
   }
 
-  Widget _buildFactsSection(BuildContext context) {
-    final theme = MemoTheme.of(context);
+  /// Search and project filter of the facts list; the chips only when a
+  /// project has facts of its own.
+  Widget _buildFactFilters(ThemeColors theme) {
+    final projects = <String, String>{
+      for (final f in _knownFacts)
+        if (f.projectId.isNotEmpty) f.projectId: _projectLabel(f),
+    };
+    Widget chip(String label, String? project) => ChoiceChip(
+      label: Text(label),
+      selected: _factProject == project,
+      onSelected: (_) => _filterFacts(() => _factProject = project),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const MemoryNotesCard(),
+        TextField(
+          controller: _factSearchController,
+          style: const TextStyle(fontSize: 13),
+          onChanged: (_) => _filterFacts(() {}),
+          decoration: InputDecoration(
+            isDense: true,
+            prefixIcon: const Icon(Icons.search, size: 18),
+            hintText: L10n.t('memory_facts_search'),
+            filled: true,
+            fillColor: theme.bgApp,
+          ),
+        ),
+        if (projects.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              chip(L10n.t('memory_filter_all'), null),
+              chip(L10n.t('memory_filter_general'), ''),
+              for (final p in projects.entries) chip(p.value, p.key),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFactsSection(BuildContext context) {
+    final theme = MemoTheme.of(context);
+    final facts = _visibleFacts;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const MemorySwitchesCard(),
         const SizedBox(height: 18),
         Row(
           children: [
@@ -999,11 +927,28 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
             style: TextStyle(color: theme.textDim, fontSize: 13),
           )
         else if (_knownFacts.isNotEmpty) ...[
+          _buildFactFilters(theme),
+          const SizedBox(height: 8),
+          if (facts.isEmpty)
+            Text(
+              L10n.t('memory_facts_no_match'),
+              style: TextStyle(color: theme.textDim, fontSize: 13),
+            )
+          else if (facts.length < _knownFacts.length)
+            Text(
+              L10n.t('memory_facts_showing', {
+                'shown': '${facts.length}',
+                'total': '${_knownFacts.length}',
+              }),
+              style: TextStyle(color: theme.textDim, fontSize: 12),
+            ),
+        ],
+        if (_knownFactsError == null && facts.isNotEmpty) ...[
           _SelectionBar(
             selectedCount: _selectedFactIds.length,
             busy: _factsBusy,
             onSelectAll: () => setState(
-              () => _selectedFactIds.addAll(_knownFacts.map((f) => f.id)),
+              () => _selectedFactIds.addAll(facts.map((f) => f.id)),
             ),
             onDeselectAll: () => setState(() => _selectedFactIds.clear()),
             onDeleteSelected: () =>
@@ -1016,9 +961,9 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
           SizedBox(
             height: 420,
             child: ListView.builder(
-              itemCount: _knownFacts.length,
+              itemCount: facts.length,
               itemBuilder: (context, i) {
-                final f = _knownFacts[i];
+                final f = facts[i];
                 return _SelectableMemoryTile(
                   selected: _selectedFactIds.contains(f.id),
                   onSelectedChanged: (v) => setState(() {
@@ -1030,6 +975,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                   }),
                   content: f.content,
                   timestamp: f.timestamp,
+                  project: f.projectId.isEmpty ? null : _projectLabel(f),
                   busy: _factsBusy,
                   onEdit: () => _showEditFactDialog(f),
                   onDelete: () => _deleteIds([f.id], isFacts: true),
@@ -1115,8 +1061,9 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                       _selectedConvIds.remove(m.id);
                     }
                   }),
-                  content: m.content,
+                  content: m.text,
                   timestamp: m.timestamp,
+                  project: m.projectId.isEmpty ? null : _projectLabel(m),
                   busy: _convBusy,
                   onDelete: () => _deleteIds([m.id], isFacts: false),
                 );
@@ -1324,7 +1271,7 @@ class MemoryTabState extends ConsumerState<MemoryTab> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          r.timestamp,
+                          memoryDate(r.timestamp),
                           style: TextStyle(
                             fontSize: 11,
                             color: theme.textDim,
@@ -1423,6 +1370,9 @@ class _SelectableMemoryTile extends StatelessWidget {
   final ValueChanged<bool?> onSelectedChanged;
   final String content;
   final String timestamp;
+
+  /// The project it belongs to, null for the general memory.
+  final String? project;
   final bool busy;
   final VoidCallback? onEdit;
   final VoidCallback onDelete;
@@ -1432,6 +1382,7 @@ class _SelectableMemoryTile extends StatelessWidget {
     required this.onSelectedChanged,
     required this.content,
     required this.timestamp,
+    this.project,
     required this.busy,
     this.onEdit,
     required this.onDelete,
@@ -1474,7 +1425,7 @@ class _SelectableMemoryTile extends StatelessWidget {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    timestamp,
+                    [memoryDate(timestamp), ?project].join('  ·  '),
                     style: TextStyle(fontSize: 11, color: theme.textDim),
                   ),
                 ],

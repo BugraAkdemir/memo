@@ -295,7 +295,6 @@ class _AppShellState extends ConsumerState<AppShell> {
         }
         ref.invalidate(llamaSettingsProvider);
         ref.invalidate(systemPromptProvider);
-        ref.invalidate(memoryFilesProvider);
         ref.invalidate(memorySettingsProvider);
         ref.invalidate(usageStatsProvider);
         ref.invalidate(devGatewayConfigProvider);

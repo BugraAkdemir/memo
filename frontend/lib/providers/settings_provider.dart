@@ -12,7 +12,6 @@ import '../core/l10n.dart';
 import '../core/platform_capabilities.dart';
 import '../models/browser_install_progress.dart';
 import '../models/dev_gateway.dart';
-import '../models/gpu_info.dart';
 import '../models/live_mode_config.dart';
 import '../models/live_mode_engine_config.dart';
 import '../models/minimal_mode_overrides.dart';
@@ -31,7 +30,14 @@ class MemorySettings {
   final int topK;
   final double minSimilarity;
 
-  const MemorySettings({required this.topK, required this.minSimilarity});
+  /// Memo picks facts about the person out of conversations by itself.
+  final bool learnFacts;
+
+  const MemorySettings({
+    required this.topK,
+    required this.minSimilarity,
+    this.learnFacts = true,
+  });
 
   factory MemorySettings.fromJson(Map<String, dynamic> json) {
     final topKValue = json['top_k'] ?? json['TopK'];
@@ -42,6 +48,7 @@ class MemorySettings {
       minSimilarity: minSimilarityValue is num
           ? minSimilarityValue.toDouble()
           : 0.1,
+      learnFacts: json['auto_fact_extraction'] as bool? ?? true,
     );
   }
 }
@@ -449,38 +456,6 @@ class CodeBuildPromptNotifier extends AsyncNotifier<String> {
   }
 }
 
-// ─── Memory Files ───────────────────────────────────────────────
-
-final memoryFilesProvider =
-    AsyncNotifierProvider<MemoryFilesNotifier, List<MemoryFileInfo>>(
-      MemoryFilesNotifier.new,
-    );
-
-class MemoryFilesNotifier extends AsyncNotifier<List<MemoryFileInfo>> {
-  @override
-  Future<List<MemoryFileInfo>> build() async {
-    // BUG-ONB6: see LlamaSettingsNotifier's comment above.
-    if (authGateBlocked(ref.read(authGateProvider).valueOrNull)) return const [];
-    return ref.read(apiClientProvider).listMemoryFiles();
-  }
-
-  Future<void> refresh() async {
-    state = await AsyncValue.guard(
-      () => ref.read(apiClientProvider).listMemoryFiles(),
-    );
-  }
-
-  Future<void> deleteFile(String path) async {
-    await ref.read(apiClientProvider).deleteMemoryFile(path);
-    await refresh();
-  }
-
-  Future<void> clearAll() async {
-    await ref.read(apiClientProvider).clearAllMemory();
-    await refresh();
-  }
-}
-
 final memorySettingsProvider =
     AsyncNotifierProvider<MemorySettingsNotifier, MemorySettings>(
       MemorySettingsNotifier.new,
@@ -502,10 +477,33 @@ class MemorySettingsNotifier extends AsyncNotifier<MemorySettings> {
       await ref
           .read(apiClientProvider)
           .updateMemorySettings(topK: topK, minSimilarity: minSimilarity);
-      state = AsyncData(MemorySettings(topK: topK, minSimilarity: minSimilarity));
+      state = AsyncData(MemorySettings(
+        topK: topK,
+        minSimilarity: minSimilarity,
+        learnFacts: state.valueOrNull?.learnFacts ?? true,
+      ));
     } catch (e) {
       ref.read(errorMessageProvider.notifier).state =
-          '${L10n.t('error')}: Hafıza ayarları kaydedilemedi (${FriendlyError.describeGeneric(e)})';
+          '${L10n.t('error')}: ${L10n.t('memory_settings_save_failed')} (${FriendlyError.describeGeneric(e)})';
+    }
+  }
+
+  /// Shows [on] right away and goes back if it could not be saved.
+  Future<void> setLearnFacts(bool on) async {
+    final before = state.valueOrNull;
+    if (before == null || before.learnFacts == on) return;
+    MemorySettings withLearn(bool v) => MemorySettings(
+      topK: before.topK,
+      minSimilarity: before.minSimilarity,
+      learnFacts: v,
+    );
+    state = AsyncData(withLearn(on));
+    try {
+      await ref.read(apiClientProvider).setFactLearning(on);
+    } catch (e) {
+      state = AsyncData(withLearn(!on));
+      ref.read(errorMessageProvider.notifier).state =
+          '${L10n.t('error')}: ${L10n.t('memory_settings_save_failed')} (${FriendlyError.describeGeneric(e)})';
     }
   }
 }

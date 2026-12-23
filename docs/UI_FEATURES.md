@@ -255,11 +255,12 @@
 - Temperature (slider)
 
 ### Memory
-Five sections switched with a pill bar, each pill carrying a live count (v4.6.0):
-- **Settings** — memory enabled toggle, Top K results, min similarity, memory files list + delete
-- **Known Facts** — every pinned fact, editable in place; checkboxes plus a select-all / deselect-all bar for bulk delete
+Six sections switched with a pill bar:
+- **Known Facts** — the memory and learning switches; every fact, with search, a project filter and editing in place; checkboxes plus a select-all / deselect-all bar for bulk delete
+- **Recently Learned** — what Memo picked out of chats by itself, each with an undo
+- **Recently Deleted** — everything that left in the last 30 days, with restore
 - **Conversation History** — the ordinary (non-pinned) memories, paginated, same selection tools
-- **Analytics** — usage analytics
+- **Storage and Settings** — numbers, memory notes, export and import, Top K results, min similarity, clear
 - **Debug** — debug search
 - Every delete asks for confirmation and reports how many records it removed
 

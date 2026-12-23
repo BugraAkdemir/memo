@@ -580,22 +580,19 @@ void main() {
     });
   });
 
-  group('MemoryFileInfo', () {
-    test('fromJson parses all fields', () {
-      final info = MemoryFileInfo.fromJson({
-        'path': '/data/memory/mem1.gob',
-        'name': 'mem1.gob',
-        'size_kb': 1024,
-        'modified': '2024-01-01',
-      });
-      expect(info.path, '/data/memory/mem1.gob');
-      expect(info.name, 'mem1.gob');
-      expect(info.sizeKb, 1024);
-      expect(info.modified, '2024-01-01');
-    });
-  });
-
   group('MemorySearchResult', () {
+    test('text is what the person said, not the stored transcript', () {
+      String text(String content, [String said = '']) =>
+          MemorySearchResult.fromJson({
+            'content': content,
+            'user_msg': said,
+          }).text;
+      expect(text('[2026-01-01T00:00:00Z] User: hi\nAssistant: hello'), 'hi');
+      expect(text('[2026-01-01T00:00:00Z] User: hi'), 'hi');
+      expect(text('User likes tea'), 'User likes tea');
+      expect(text('[t] User: x', 'typed'), 'typed');
+    });
+
     test('fromJson parses all fields', () {
       final result = MemorySearchResult.fromJson({
         'id': 'mem-1',

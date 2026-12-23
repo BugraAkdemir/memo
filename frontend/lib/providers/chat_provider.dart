@@ -240,9 +240,9 @@ class ChatListNotifier extends AsyncNotifier<List<ChatSession>> {
     return id;
   }
 
-  Future<void> delete(String id) async {
+  Future<void> delete(String id, {bool forgetMemories = false}) async {
     final api = ref.read(apiClientProvider);
-    await api.deleteChat(id);
+    await api.deleteChat(id, forgetMemories: forgetMemories);
     await refresh();
     // If the deleted chat was active, invalidate activeChatId so it reloads
     final activeId = ref.read(activeChatIdProvider).valueOrNull;
@@ -719,7 +719,22 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
       final content = trimmed.substring('/remember '.length).trim();
       if (content.isEmpty) return false;
       try {
-        await api.saveExplicitMemory(content);
+        final saved = await api.rememberInChat(content, _chatId);
+        final String answer;
+        if (!saved.saved) {
+          answer = L10n.t(
+            saved.reason == 'memory_off'
+                ? 'memory_remember_off'
+                : 'memory_remember_no_project',
+          );
+        } else if (saved.project.isNotEmpty) {
+          answer = L10n.t('memory_remembered_project', {
+            'text': content,
+            'project': saved.project,
+          });
+        } else {
+          answer = L10n.t('memory_remembered', {'text': content});
+        }
         final ts = DateTime.now().toIso8601String().substring(11, 19);
         final current = state.valueOrNull ?? [];
         state = AsyncData([
@@ -727,7 +742,7 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
           ChatMessage(role: 'user', content: trimmed, timestamp: ts),
           ChatMessage(
             role: 'assistant',
-            content: L10n.t('memory_remembered', {'text': content}),
+            content: answer,
             timestamp: ts,
           ),
         ]);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -209,6 +211,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.listen(connectionStatusProvider, (prev, next) {
       next.whenData((connected) {
         if (connected) {
+          if (!_hasEverConnectedToBackend) {
+            unawaited(ref.read(localeProvider.notifier).shareChoiceWithBackend());
+          }
           _hasEverConnectedToBackend = true;
           _consecutiveBackendFailures = 0;
         } else if (_hasEverConnectedToBackend) {

@@ -1,7 +1,13 @@
 package replcli
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -10,8 +16,8 @@ import (
 // and a parameter named t would shadow it for the whole test body, turning
 // every t("key") call into a compile error ("cannot call non-function t").
 
-func TestT_DefaultsToTurkish(tt *testing.T) {
-	activeLang = "tr"
+func TestT_SetLanguageTr_SwitchesToTurkish(tt *testing.T) {
+	SetLanguage("tr")
 	if got := t("welcome_back"); got != tr["welcome_back"] {
 		tt.Errorf("t(welcome_back) = %q, want the Turkish value %q", got, tr["welcome_back"])
 	}
@@ -25,12 +31,84 @@ func TestT_SetLanguageEn_SwitchesActiveLanguage(tt *testing.T) {
 	}
 }
 
-func TestSetLanguage_AnythingOtherThanEnIsTurkish(tt *testing.T) {
-	SetLanguage("en")
-	SetLanguage("fr") // not "en" — must fall back to "tr", not stay "en"
+// Turkish only for exactly "tr", like App.t in the backend. "" is what a
+// backend reports when nobody chose a language.
+func TestSetLanguage_AnythingOtherThanTrIsEnglish(tt *testing.T) {
 	defer SetLanguage("tr")
-	if got := t("welcome_back"); got != tr["welcome_back"] {
-		tt.Errorf("SetLanguage(fr) left active language as %q, want tr's value; got %q", activeLang, got)
+	for _, lang := range []string{"", "fr", "en"} {
+		SetLanguage("tr")
+		SetLanguage(lang)
+		if got := t("welcome_back"); got != en["welcome_back"] {
+			tt.Errorf("SetLanguage(%q): t(welcome_back) = %q, want the English text", lang, got)
+		}
+	}
+}
+
+func TestResolveLanguage_FlagThenChoiceThenSystemThenEnglish(tt *testing.T) {
+	defer func() { langOverride = ""; SetLanguage("tr") }()
+	cases := []struct {
+		name, flag, saved, locale, want string
+	}{
+		{"the flag wins", "en", "tr", "tr_TR.UTF-8", "en"},
+		{"the language chosen in Memo", "", "tr", "en_US.UTF-8", "tr"},
+		{"chosen English on a Turkish system", "", "en", "tr_TR.UTF-8", "en"},
+		{"nothing chosen, Turkish system", "", "", "tr_TR.UTF-8", "tr"},
+		{"nothing chosen, English system", "", "", "en_US.UTF-8", "en"},
+		{"a system language Memo does not speak", "", "", "de_DE.UTF-8", "en"},
+		{"a bare server", "", "", "C.UTF-8", "en"},
+	}
+	for _, c := range cases {
+		langOverride = ""
+		tt.Setenv("LC_ALL", c.locale)
+		if c.flag != "" && !SetLanguageOverride(c.flag) {
+			tt.Fatalf("%s: SetLanguageOverride(%q) refused", c.name, c.flag)
+		}
+		if got := ResolveLanguage(c.saved); got != c.want {
+			tt.Errorf("%s: ResolveLanguage(%q) = %q, want %q", c.name, c.saved, got, c.want)
+		}
+	}
+	if SetLanguageOverride("de") {
+		tt.Error("--lang de must be refused, not silently ignored")
+	}
+}
+
+// Someone who installed Memo from the English README and never opened the
+// desktop app got a Turkish prompt and Turkish permission questions.
+func TestRun_SpeaksTheSystemLanguageWhenNoneWasChosen(tt *testing.T) {
+	defer SetLanguage("tr")
+	tt.Setenv("LC_ALL", "en_US.UTF-8")
+	got := runWelcomeOnce(tt, false)
+	if !strings.Contains(got, en["memory_off_hint"]) {
+		tt.Errorf("welcome is not in English:\n%s", got)
+	}
+}
+
+func TestCmdLang_ChangesTheTerminalAndMemo(tt *testing.T) {
+	defer SetLanguage("tr")
+	var saved []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/system-prompt/ui-language", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		saved = append(saved, r.Method+" "+body["language"])
+		_ = json.NewEncoder(w).Encode(map[string]string{"ok": "true"})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	var out bytes.Buffer
+	s := &session{client: NewClient(srv.URL), ctx: context.Background(), out: &out}
+	s.handleCommand("/lang en")
+	if len(saved) != 1 || saved[0] != "PUT en" {
+		tt.Errorf("requests = %v, want one PUT en", saved)
+	}
+	if !strings.Contains(out.String(), en["lang_switched"]) {
+		tt.Errorf("the answer is not in the new language: %q", out.String())
+	}
+
+	s.handleCommand("/lang de")
+	if len(saved) != 1 || activeLang != "en" {
+		tt.Errorf("an unknown language must change nothing: requests %v, language %q", saved, activeLang)
 	}
 }
 

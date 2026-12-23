@@ -85,13 +85,10 @@ func Run(baseURL, projectPath string, in io.Reader, out io.Writer, ownBackend bo
 	ctx := context.Background()
 	client := NewClient(baseURL)
 
-	// Follow the GUI's display language, if it's ever been set — best-effort,
-	// an unreachable/older backend or an unset value both just mean
-	// SetLanguage's own default (Turkish) applies, same as before this
-	// existed.
-	if lang, err := client.GetUILanguage(ctx); err == nil {
-		SetLanguage(lang)
-	}
+	// Follow the language chosen in Memo. Best-effort: an unreachable or older
+	// backend counts as "nobody chose one yet" (see ResolveLanguage).
+	savedLang, _ := client.GetUILanguage(ctx)
+	SetLanguage(ResolveLanguage(savedLang))
 
 	// Attach to the backend's client registry (internal/app/clients.go) so
 	// a backend spawned on demand for this session knows to stay up while

@@ -98,8 +98,15 @@ func main() {
 	openBugRep := flag.Bool("bugrep", false, "Alias for --bugreport")
 	openDocs := flag.Bool("docs", false, "Open the user guide in a browser")
 
+	lang := flag.String("lang", "", "Language of the terminal: tr or en. Without it: the language chosen in Memo, then the system's language, then English")
+
 	flag.Usage = func() { printHelp(versionFile) }
 	flag.Parse()
+
+	if *lang != "" && !replcli.SetLanguageOverride(*lang) {
+		fmt.Fprintf(os.Stderr, "Bilinmeyen dil / unknown language: %s (tr, en)\n", *lang)
+		os.Exit(2)
+	}
 
 	if *osMode || *oobeMode {
 		_ = os.Setenv("KORTEKS_OS_MODE", "1")

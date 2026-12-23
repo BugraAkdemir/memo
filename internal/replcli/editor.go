@@ -35,6 +35,7 @@ func slashCommands() []commandSpec {
 		{"/twin", t("cmd_twin_hint")},
 		{"/remote", t("cmd_remote_hint")},
 		{"/update", t("cmd_update_hint")},
+		{"/lang", t("cmd_lang_hint")},
 		{"/theme", t("cmd_theme_hint")},
 		{"/exit", t("cmd_exit_hint")},
 	}

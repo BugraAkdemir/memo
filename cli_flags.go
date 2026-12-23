@@ -80,6 +80,10 @@ KULLANIM / USAGE
                               -list/-memory only work together with -chat — there is
                               no standalone "memo -list".)
 
+  memo --lang tr|en           Terminalin dili; yoksa Memo'da seçilen dil, sonra sistemin dili
+                              the terminal's language; without it the one chosen in Memo,
+                              then the system's (inside the chat: /lang)
+
 KOMUTLAR / COMMANDS
   --help, -h                  Bu yardımı göster / show this help
   --version, -v               Sürümü göster / show the version
@@ -162,6 +166,7 @@ func runUpdate() int {
 // runGUI opens the bundled desktop app, reusing the REPL's own /gui
 // discovery rules rather than duplicating them here.
 func runGUI() int {
+	chooseLanguage()
 	if err := replcli.LaunchGUI(); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
 		return 1

@@ -142,6 +142,11 @@ func (c *Client) GetUILanguage(ctx context.Context) (string, error) {
 	return resp.Language, nil
 }
 
+// SetUILanguage records lang ("tr" or "en") as the language Memo speaks.
+func (c *Client) SetUILanguage(ctx context.Context, lang string) error {
+	return c.doJSON(ctx, http.MethodPut, "/api/system-prompt/ui-language", map[string]string{"language": lang}, nil)
+}
+
 // Version returns the connected backend's version string (e.g. "3.1.2"),
 // shown in the welcome panel's title line.
 func (c *Client) Version(ctx context.Context) (string, error) {

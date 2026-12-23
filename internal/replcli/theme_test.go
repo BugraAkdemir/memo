@@ -18,6 +18,11 @@ import (
 // always this safe temp directory regardless of test/file ordering.
 func TestMain(m *testing.M) {
 	os.Setenv("MEMO_DATA_DIR", filepath.Join(os.TempDir(), "memo-replcli-test-data"))
+	// The assertions on visible text in this package are written against the
+	// Turkish table. Run() asks the test backend first, which knows no
+	// language, and then the system locale.
+	os.Setenv("LC_ALL", "tr_TR.UTF-8")
+	SetLanguage("tr")
 	os.Exit(m.Run())
 }
 

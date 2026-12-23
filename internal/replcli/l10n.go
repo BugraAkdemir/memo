@@ -1,15 +1,19 @@
 package replcli
 
+import (
+	"os"
+	"strings"
+)
+
 // t returns the localized template for key in the CLI's active language —
 // mirroring the GUI's language choice (frontend/lib/core/l10n.dart's
 // MemoLocale, synced backend-side via Identity.UILanguage). Templates keep
 // Go's fmt verbs (%s, %v, %d, %q) rather than l10n.dart's ${arg} style,
 // since every call site already builds its output with
 // fmt.Sprintf/Fprintf/Errorf and there's no reason to duplicate that
-// machinery here. A key missing from the active language falls back to
-// Turkish, then to the raw key itself — the same fallback order l10n.dart
-// uses, so an unfinished translation degrades to *something* readable
-// instead of a blank line.
+// machinery here. A key missing from the active language falls back to the
+// other one, then to the raw key itself, so an unfinished translation
+// degrades to *something* readable instead of a blank line.
 //
 // Every tr/en pair below was written to share the same argument order and
 // count, even where that reads a little less idiomatically in English —
@@ -17,33 +21,86 @@ package replcli
 // indexed-verb convention (l10n.dart doesn't either), so reordering
 // arguments per language isn't an option without inventing one.
 func t(key string) string {
-	if activeLang == "en" {
-		if v, ok := en[key]; ok {
-			return v
-		}
+	first, second := en, tr
+	if activeLang == "tr" {
+		first, second = tr, en
 	}
-	if v, ok := tr[key]; ok {
+	if v, ok := first[key]; ok {
+		return v
+	}
+	if v, ok := second[key]; ok {
 		return v
 	}
 	return key
 }
 
-// activeLang is "tr" or "en", set once at Run() startup via SetLanguage
-// (best-effort fetch of the backend's Identity.UILanguage). Defaults to
-// "tr" — this codebase's existing convention (see AGENTS.md's "Turkish +
-// English mixed user-facing text is intentional" note) — so an
-// unreachable/older backend or an unset setting changes nothing for anyone
-// who has never touched the GUI's language toggle.
-var activeLang = "tr"
+// activeLang is "tr" or "en", set via SetLanguage once the language is known
+// (see ResolveLanguage). English until then, like the app and the backend's
+// own App.t: the terminal used to start in Turkish for everybody whose
+// backend had no language recorded, which is every install where nobody ever
+// touched the app's language switch.
+var activeLang = "en"
 
 // SetLanguage sets the CLI's active language for every t() call for the
-// rest of the process. Anything other than exactly "en" is treated as "tr".
+// rest of the process. Turkish is exactly "tr", anything else is English.
 func SetLanguage(lang string) {
-	if lang == "en" {
-		activeLang = "en"
+	if lang == "tr" {
+		activeLang = "tr"
 		return
 	}
-	activeLang = "tr"
+	activeLang = "en"
+}
+
+// langOverride is what `memo --lang` asked for, "" without the flag. It wins
+// over the language recorded in Memo, for this process only.
+var langOverride string
+
+// SetLanguageOverride applies --lang. It reports whether lang is a language
+// Memo speaks; an unknown one changes nothing.
+func SetLanguageOverride(lang string) bool {
+	code := parseLanguage(lang)
+	if code == "" {
+		return false
+	}
+	langOverride = code
+	SetLanguage(code)
+	return true
+}
+
+// ResolveLanguage picks the terminal's language, given the one recorded in
+// Memo ("" when nobody chose one yet): --lang, then that choice, then the
+// system's language, then English.
+func ResolveLanguage(saved string) string {
+	for _, candidate := range []string{langOverride, saved, systemLocale()} {
+		if code := parseLanguage(candidate); code != "" {
+			return code
+		}
+	}
+	return "en"
+}
+
+// parseLanguage reads "tr", "en" or a locale such as "tr_TR.UTF-8", and
+// returns "" for a language Memo has no texts in.
+func parseLanguage(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if i := strings.IndexAny(s, "_-.@"); i > 0 {
+		s = s[:i]
+	}
+	if s == "tr" || s == "en" {
+		return s
+	}
+	return ""
+}
+
+// systemLocale is the computer's language setting: the POSIX variables, first
+// one set wins as POSIX has it, then whatever the platform offers besides.
+func systemLocale() string {
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return platformLocale()
 }
 
 var tr = map[string]string{
@@ -91,6 +148,7 @@ var tr = map[string]string{
 	"cmd_remote_hint":           "ngrok ile uzak erişim tüneli aç",
 	"cmd_update_hint":           "Memo'yu en son sürüme güncelle",
 	"cmd_theme_hint":            "arayüz temasını değiştir/seç",
+	"cmd_lang_hint":             "Memo'nun dilini değiştir (Türkçe/İngilizce)",
 	"cmd_exit_hint":             "çık",
 	"status_bar_text":           "/ komutlar  ·  @ dosya  ·  Esc durdur  ·  Ctrl+D çık",
 	"auto_permission_status_on": "⏵⏵ otomatik onay açık (kapatmak için Shift+Tab)",
@@ -103,6 +161,11 @@ var tr = map[string]string{
 	"theme_current":             "Mevcut tema: %s (değiştirmek için: /theme, veya /theme default|claude-code)",
 	"theme_unknown":             "Bilinmeyen tema: %s (default veya claude-code yaz)",
 	"theme_switched":            "✓ Tema değiştirildi: %s",
+	"menu_title_lang":           "Dil Seç",
+	"lang_current":              "Memo Türkçe konuşuyor. Değiştirmek için: /lang en",
+	"lang_unknown":              "Bu dil yok: %s. /lang tr ya da /lang en yaz.",
+	"lang_switched":             "✓ Memo artık Türkçe. WhatsApp ve Telegram yanıtları da öyle.",
+	"lang_save_failed":          "Dil bu oturumda değişti ama kaydedilemedi: %v",
 	"ctrl_c_again_to_exit":      "çıkmak için tekrar Ctrl+C",
 	"dropdown_hint_slash":       "↑↓ gezin · Tab tamamla · Enter çalıştır · Esc kapat",
 	"dropdown_hint_at":          "↑↓ gezin · Tab/Enter seç · Esc kapat",
@@ -299,6 +362,7 @@ var tr = map[string]string{
   /twin [status|contacts|commitments|...] dijital ikiz durumunu, onayları ve günlüğü yönetir
   /remote                                 ngrok ile uzak erişim tüneli açar ve linkini gösterir
   /update                                 Memo'yu en son sürüme günceller
+  /lang [tr|en]                           Memo'nun dilini değiştirir
   /theme [default|claude-code]            arayüz temasını değiştirir (boşsa seçtirir; varsayılan: default)
   /exit                                   çıkar
 `,
@@ -348,6 +412,7 @@ var en = map[string]string{
 	"cmd_remote_hint":           "open a remote-access tunnel via ngrok",
 	"cmd_update_hint":           "update Memo to the latest release",
 	"cmd_theme_hint":            "switch/pick the interface theme",
+	"cmd_lang_hint":             "change Memo's language (Turkish/English)",
 	"cmd_exit_hint":             "exit",
 	"status_bar_text":           "/ commands  ·  @ file  ·  Esc stop  ·  Ctrl+D quit",
 	"auto_permission_status_on": "⏵⏵ auto-accept on (Shift+Tab to turn off)",
@@ -360,6 +425,11 @@ var en = map[string]string{
 	"theme_current":             "Current theme: %s (to change: /theme, or /theme default|claude-code)",
 	"theme_unknown":             "Unknown theme: %s (use default or claude-code)",
 	"theme_switched":            "✓ Theme switched: %s",
+	"menu_title_lang":           "Pick a language",
+	"lang_current":              "Memo speaks English. To change it: /lang tr",
+	"lang_unknown":              "No such language: %s. Type /lang tr or /lang en.",
+	"lang_switched":             "✓ Memo now speaks English, in its WhatsApp and Telegram replies too.",
+	"lang_save_failed":          "The language changed for this session but could not be saved: %v",
 	"ctrl_c_again_to_exit":      "press Ctrl+C again to exit",
 	"dropdown_hint_slash":       "↑↓ navigate · Tab complete · Enter run · Esc close",
 	"dropdown_hint_at":          "↑↓ navigate · Tab/Enter select · Esc close",
@@ -553,6 +623,7 @@ var en = map[string]string{
   /twin [status|contacts|commitments|...] manages digital twin status, approvals, and audit log
   /remote                                 opens a remote-access tunnel via ngrok and shows its link
   /update                                 updates Memo to the latest release
+  /lang [tr|en]                           changes the language Memo speaks
   /theme [default|claude-code]            switches the interface theme (prompts you to pick one if empty; default: default)
   /exit                                   exits
 `,

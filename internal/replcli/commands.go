@@ -62,6 +62,8 @@ func (s *session) handleCommand(line string) bool {
 		s.cmdTwin(args)
 	case "/update":
 		s.cmdUpdate()
+	case "/lang":
+		s.cmdLang(args)
 	case "/theme":
 		s.cmdTheme(args)
 	default:
@@ -132,6 +134,8 @@ func (s *session) showCommandMenu() bool {
 		s.cmdTwin(nil)
 	case "/update":
 		s.cmdUpdate()
+	case "/lang":
+		s.cmdLang(nil)
 	case "/theme":
 		s.pickTheme()
 	case "/exit":
@@ -306,6 +310,40 @@ func (s *session) applyTheme(th replTheme) {
 	_ = saveTheme(th)
 	fmt.Fprintln(s.out, green(fmt.Sprintf(t("theme_switched"), th)))
 	s.printWelcome()
+}
+
+// cmdLang shows or changes the language Memo speaks. Unlike /theme this is
+// Memo's own setting, not the terminal's: it is saved in the backend, because
+// on a server without the desktop app there is no other place to choose it.
+func (s *session) cmdLang(args []string) {
+	choice := ""
+	switch {
+	case len(args) > 0:
+		choice = parseLanguage(args[0])
+		if choice == "" {
+			fmt.Fprintln(s.out, yellow(fmt.Sprintf(t("lang_unknown"), args[0])))
+			return
+		}
+	case s.keys != nil:
+		codes := []string{"en", "tr"}
+		idx := selectFromMenu(s.out, s.keys, t("menu_title_lang"), []menuItem{{Label: "English"}, {Label: "Türkçe"}})
+		if idx < 0 {
+			return
+		}
+		choice = codes[idx]
+	default:
+		fmt.Fprintln(s.out, t("lang_current"))
+		return
+	}
+
+	err := s.client.SetUILanguage(s.ctx, choice)
+	SetLanguage(choice)
+	if err != nil {
+		fmt.Fprintln(s.out, errorf(t("lang_save_failed"), err))
+	} else {
+		fmt.Fprintln(s.out, green(t("lang_switched")))
+	}
+	s.refreshLiveStatus()
 }
 
 // cmdSession dispatches /session's subcommands: bare (interactive picker on

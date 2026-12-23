@@ -1353,6 +1353,22 @@ class LocaleNotifier extends StateNotifier<MemoLocale> {
           .catchError((_) {}),
     );
   }
+
+  /// Tells the backend a language the person chose here while it could not
+  /// hear it (not running, or a version that did not keep one yet). Only a
+  /// real choice, and only when the backend has none: the default of a fresh
+  /// browser or phone must not decide the language of the terminal, the
+  /// Telegram replies and the memory notes.
+  Future<void> shareChoiceWithBackend() async {
+    final saved = _prefs.getString('memo_locale');
+    if (saved == null) return;
+    try {
+      if ((await _apiClient.getUILanguage()).isNotEmpty) return;
+      await _apiClient.setUILanguage(saved == 'tr' ? 'tr' : 'en');
+    } catch (_) {
+      // Next launch tries again.
+    }
+  }
 }
 
 // ─── Backend URL ────────────────────────────────────────────────

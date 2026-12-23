@@ -936,9 +936,17 @@ class MemoApiClient {
   /// The backend has no display language of its own — this exists purely so
   /// a second client with no SharedPreferences of its own (the terminal
   /// REPL, internal/replcli) can follow whatever L10n.locale the GUI is
-  /// currently set to, instead of always defaulting to Turkish.
+  /// currently set to.
   Future<void> setUILanguage(String lang) async {
     await _dio.put('/api/system-prompt/ui-language', data: {'language': lang});
+  }
+
+  /// The language recorded by [setUILanguage], '' when nobody chose one yet.
+  Future<String> getUILanguage() async {
+    final res = await _dio.get('/api/system-prompt/ui-language');
+    final data = res.data;
+    final lang = data is Map ? data['language'] : null;
+    return lang is String ? lang : '';
   }
 
   /// Whether identity/persona/mood/web-search prompt injection is disabled

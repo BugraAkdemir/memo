@@ -484,7 +484,11 @@ func toMCPItems(rs []memory.MemoryResult, limit int) []mcpserver.MemoryItem {
 		if len(out) == limit {
 			break
 		}
-		out = append(out, mcpserver.MemoryItem{Content: r.Content, Date: r.Timestamp, Tags: r.Tags, Kind: mcpMemoryKind(r), Match: mcpMemoryMatch(r)})
+		it := mcpserver.MemoryItem{Content: r.Content, Date: r.Timestamp, Tags: r.Tags, Kind: mcpMemoryKind(r), Match: mcpMemoryMatch(r)}
+		if r.Source == "explicit" && r.Importance == 5 {
+			it.ID = mcpserver.MemoryID(r.ID) // pinned: what ListPinned lists
+		}
+		out = append(out, it)
 	}
 	return out
 }
@@ -533,25 +537,6 @@ func (b mcpBackend) pinnedFacts(ctx context.Context, sc memory.Scope) ([]memory.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return b.a.store.GetPinnedFacts(ctx, sc)
-}
-
-func (b mcpBackend) SaveMemory(ctx context.Context, acc mcpserver.MemoryAccess, content string, tags []string) error {
-	sc, err := mcpMemoryScope(acc)
-	if err != nil {
-		return err
-	}
-	b.a.storeMu.Lock()
-	defer b.a.storeMu.Unlock()
-	if b.a.store == nil {
-		return errMCPMemoryNotReady
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if err := b.a.store.SaveExplicit(ctx, sc, content, strings.Join(tags, ",")); err != nil {
-		return err
-	}
-	b.a.notifyMemoryNotes()
-	return nil
 }
 
 // ── media and ask_memo (mcpserver.MediaBackend) ──────────────────────────

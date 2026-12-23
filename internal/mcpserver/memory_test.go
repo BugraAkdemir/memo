@@ -154,12 +154,13 @@ func TestMemory_GroupIncludesSave(t *testing.T) {
 	var names []string
 	for _, tool := range res.Tools {
 		names = append(names, tool.Name)
-		if tool.Name != "memory_save" && !tool.Annotations.ReadOnlyHint {
-			t.Fatalf("%s not marked read-only", tool.Name)
+		changes := slices.Contains([]string{"memory_save", "memory_update", "memory_forget"}, tool.Name)
+		if tool.Annotations.ReadOnlyHint == changes {
+			t.Fatalf("%s: readOnlyHint = %v", tool.Name, tool.Annotations.ReadOnlyHint)
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"memory_known_facts", "memory_save", "memory_search"}) {
+	if !slices.Equal(names, []string{"memory_forget", "memory_known_facts", "memory_list", "memory_save", "memory_search", "memory_update"}) {
 		t.Fatalf("tools = %v", names)
 	}
 }
@@ -319,7 +320,7 @@ func TestMemory_AllScopeLabelsEveryPoolCurrentProjectFirst(t *testing.T) {
 	}
 
 	// Saving still lands in the current project, never in another one.
-	if text, isErr := call(t, cs, "memory_save", map[string]any{"content": "release from main only"}); isErr || text != "Saved to Memo project /work/memo-project." {
+	if text, isErr := call(t, cs, "memory_save", map[string]any{"content": "release from main only"}); isErr || !strings.HasPrefix(text, "Saved to Memo project /work/memo-project as #") {
 		t.Fatalf("save = %q", text)
 	}
 	b.mu.Lock()
@@ -337,7 +338,7 @@ func TestMemory_AllScopeOutsideProjectsSavesToGeneral(t *testing.T) {
 	if strings.Contains(text, "## This project") || !strings.Contains(text, "## Another project: p1") {
 		t.Fatalf("outside a project = %q", text)
 	}
-	if text, isErr := call(t, cs, "memory_save", map[string]any{"content": "likes short answers"}); isErr || text != "Saved to general memory." {
+	if text, isErr := call(t, cs, "memory_save", map[string]any{"content": "likes short answers"}); isErr || !strings.HasPrefix(text, "Saved to general memory as #") {
 		t.Fatalf("save = %q", text)
 	}
 	if !ValidMemoryScope(MemoryScopeAll) {

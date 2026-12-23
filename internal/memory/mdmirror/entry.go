@@ -230,7 +230,8 @@ func originTags(tags string) []string {
 	var out []string
 	for _, t := range splitTags(tags) {
 		if t == "auto-extracted" || t == "imported" || t == "explicit" || t == "dream" || t == "ai" ||
-			t == "mcp" || strings.HasPrefix(t, "mcp:") || strings.HasPrefix(t, "agent:") || strings.HasPrefix(t, "source:") {
+			t == "mcp" || strings.HasPrefix(t, "mcp:") || strings.HasPrefix(t, "agent:") || strings.HasPrefix(t, "source:") ||
+			strings.HasPrefix(t, "dir:") { // the folder an agent saved it from
 			out = append(out, t)
 		}
 	}

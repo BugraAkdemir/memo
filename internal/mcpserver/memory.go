@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -58,6 +60,18 @@ type MemoryAccess struct {
 	// All: every pool, results labelled by pool. ProjectID, when set, is
 	// the current project — listed first and where saves go.
 	All bool
+	// Folder is the agent's workspace when it is not a Memo project. It
+	// decides nothing; a saved fact remembers it, so that "use pnpm here"
+	// is not taken for a rule about every other folder.
+	Folder string
+}
+
+// writable is the one pool a call may change: the current project's, or the
+// general memory outside projects.
+func (m MemoryAccess) writable() MemoryAccess {
+	m.All = false
+	m.General = m.ProjectID == ""
+	return m
 }
 
 // Allowed reports whether the access grants anything at all.
@@ -79,6 +93,9 @@ func (m MemoryAccess) describe() string {
 
 // MemoryItem is one memory as the MCP tools return it.
 type MemoryItem struct {
+	// ID (MemoryID) names a saved fact the client may change; empty for
+	// conversations, mails and other pools.
+	ID      string
 	Content string
 	Date    string
 	Tags    string
@@ -90,9 +107,13 @@ type MemoryItem struct {
 	Pool PoolLabel
 }
 
-// What a memory is, as the search results name it.
+// What a memory is, as the results name it. Rules, decisions and sources are
+// saved facts of a certain kind; only memory_list tells them apart.
 const (
 	MemoryKindFact         = "saved fact"
+	MemoryKindRule         = "rule"
+	MemoryKindDecision     = "decision"
+	MemoryKindSource       = "source"
 	MemoryKindConversation = "conversation"
 	MemoryKindMail         = "mail"
 )
@@ -137,7 +158,15 @@ type MemoryBackend interface {
 	// past conversations ranked together, never facts that do not match.
 	SearchMemory(ctx context.Context, a MemoryAccess, query string, limit int) ([]MemoryItem, error)
 	KnownFacts(ctx context.Context, a MemoryAccess, limit int) ([]MemoryItem, error)
-	SaveMemory(ctx context.Context, a MemoryAccess, content string, tags []string) error
+	// ListMemories, SaveMemory, UpdateMemory and ForgetMemory work on
+	// a.writable() only (memory_manage.go).
+	ListMemories(ctx context.Context, a MemoryAccess, kind string, offset, limit int) ([]MemoryItem, error)
+	// SaveMemory saves a fact unless the pool already has it, or, without
+	// separate, one that says nearly the same.
+	SaveMemory(ctx context.Context, a MemoryAccess, content string, tags []string, separate bool) (SavedMemory, error)
+	// UpdateMemory and ForgetMemory return the fact as it was.
+	UpdateMemory(ctx context.Context, a MemoryAccess, id, content string) (MemoryItem, error)
+	ForgetMemory(ctx context.Context, a MemoryAccess, id string) (MemoryItem, error)
 }
 
 // nativeTool is a tool implemented by the MCP layer itself rather than taken
@@ -163,7 +192,7 @@ var nativeTools = map[string]nativeTool{
 	"memory_known_facts": {
 		tool: mcp.Tool{
 			Name:        "memory_known_facts",
-			Description: "List the facts the user explicitly asked Memo to remember (name, language, preferences, standing decisions). Cheap; call it before user-specific work.",
+			Description: "List the facts the user explicitly asked Memo to remember (name, language, preferences, standing decisions). Cheap; call it before user-specific work. The #id of a fact is for memory_update and memory_forget.",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"limit":{"type":"integer","description":"Max facts (default 30, max 100)"}}}`),
 		},
 		handler: memoryKnownFactsHandler,
@@ -172,9 +201,9 @@ var nativeTools = map[string]nativeTool{
 		tool: mcp.Tool{
 			Name: "memory_save",
 			Description: "Save a lasting fact, rule, decision or important source to Memo's memory so the user's other assistants know it too. " +
-				"It appears in the user's memory notes (Markdown) under its kind. Only stable preferences, rules and decisions the user stated, " +
+				"It appears in the user's memory notes (Markdown) under its kind. If a fact changed, use memory_update instead of saving a second one. Only stable preferences, rules and decisions the user stated, " +
 				"or a source worth keeping (summary + url); never secrets, tokens, passwords or temporary task details.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"content":{"type":"string","description":"The fact, one or two sentences; for a source, a short summary of what it says"},"kind":{"type":"string","enum":["fact","rule","decision","source"],"description":"fact (default), rule (how things must be done), decision (what was chosen), source (a page worth keeping; needs url)"},"url":{"type":"string","description":"The source's address (kind=source only)"},"tags":{"type":"array","items":{"type":"string"}}},"required":["content"]}`),
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"content":{"type":"string","description":"The fact, one or two sentences; for a source, a short summary of what it says"},"kind":{"type":"string","enum":["fact","rule","decision","source"],"description":"fact (default), rule (how things must be done), decision (what was chosen), source (a page worth keeping; needs url)"},"url":{"type":"string","description":"The source's address (kind=source only)"},"tags":{"type":"array","items":{"type":"string"}},"separate":{"type":"boolean","description":"Save it although a very similar fact exists, because it is a different one"}},"required":["content"]}`),
 		},
 		handler: memorySaveHandler,
 	},
@@ -182,12 +211,13 @@ var nativeTools = map[string]nativeTool{
 
 func init() {
 	no := false
-	for name, nt := range nativeTools {
+	for _, name := range []string{"memory_search", "memory_known_facts", "memory_save"} {
+		nt := nativeTools[name]
 		// Saving adds a fact; it replaces and removes nothing.
 		nt.tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: name != "memory_save", DestructiveHint: &no, OpenWorldHint: &no}
 		nativeTools[name] = nt
 	}
-	groupTools[GroupMemory] = []string{"memory_search", "memory_known_facts", "memory_save"}
+	groupTools[GroupMemory] = []string{"memory_search", "memory_known_facts", "memory_list", "memory_save", "memory_update", "memory_forget"}
 	groupTools[GroupMemoryWrite] = []string{"memory_save"} // legacy alias
 }
 
@@ -207,12 +237,26 @@ func resolveMemoryAccess(ctx context.Context, b Backend, c Client, ss *mcp.Serve
 	if id, root, ok := b.ProjectForPaths(paths); ok {
 		return MemoryAccess{ProjectID: id, ProjectRoot: root, All: all}
 	}
+	folder := workFolder(paths)
 	if all {
-		return MemoryAccess{All: true}
+		return MemoryAccess{All: true, Folder: folder}
 	}
 	// Outside a project every client gets the general memory: no scope
 	// (including the legacy "none") ever answers "not allowed".
-	return MemoryAccess{General: true}
+	return MemoryAccess{General: true, Folder: folder}
+}
+
+// workFolder is the folder an agent works in, "" when that says nothing: an
+// agent opened from the start menu runs in the home folder or in /.
+func workFolder(paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	p := filepath.Clean(paths[0])
+	if home, err := os.UserHomeDir(); (err == nil && p == filepath.Clean(home)) || filepath.Dir(p) == p {
+		return ""
+	}
+	return p
 }
 
 // clientRoots asks the client for its workspace folders. A client without
@@ -348,8 +392,21 @@ func formatItems(a MemoryAccess, items []MemoryItem, empty string) string {
 		}
 		if it.Match != "" {
 			about = append(about, it.Kind, "matched by "+it.Match)
+		} else if it.Kind != "" && it.Kind != MemoryKindFact {
+			about = append(about, it.Kind)
+		}
+		tags, folder := cutFolderTag(it.Tags)
+		switch folder {
+		case "":
+		case a.Folder:
+			about = append(about, "saved in this folder")
+		default:
+			about = append(about, "saved in "+folder+", may only be true there")
 		}
 		fmt.Fprintf(&sb, "%d. ", i+1)
+		if it.ID != "" {
+			fmt.Fprintf(&sb, "#%s ", it.ID)
+		}
 		if len(about) > 0 {
 			fmt.Fprintf(&sb, "(%s) ", strings.Join(about, ", "))
 		}
@@ -357,8 +414,8 @@ func formatItems(a MemoryAccess, items []MemoryItem, empty string) string {
 			content = fenced("mail", content)
 		}
 		sb.WriteString(content)
-		if it.Tags != "" {
-			fmt.Fprintf(&sb, " [%s]", it.Tags)
+		if tags != "" {
+			fmt.Fprintf(&sb, " [%s]", tags)
 		}
 		sb.WriteByte('\n')
 	}
@@ -417,6 +474,8 @@ func memorySaveHandler(b Backend, c Client) mcp.ToolHandler {
 			Kind    string   `json:"kind"`
 			URL     string   `json:"url"`
 			Tags    []string `json:"tags"`
+
+			Separate bool `json:"separate"`
 		}
 		if err := json.Unmarshal(orEmpty(req.Params.Arguments), &args); err != nil || strings.TrimSpace(args.Content) == "" {
 			return textResult(true, "content is required"), nil
@@ -432,21 +491,28 @@ func memorySaveHandler(b Backend, c Client) mcp.ToolHandler {
 		if r := memoryPrecheck(b, a); r != nil {
 			return r, nil
 		}
+		a = a.writable()
 		tags := saveTags(c, args.Tags)
 		if kindTag != "" {
 			tags = append(tags, kindTag)
 		}
-		if err := b.SaveMemory(ctx, a, content, tags); err != nil {
+		if a.Folder != "" {
+			tags = append(tags, folderTag+strings.ReplaceAll(a.Folder, ",", " "))
+		}
+		// The answer about a similar fact quotes it, which a client that may
+		// only write must not see.
+		saved, err := b.SaveMemory(ctx, a, content, tags, args.Separate || !hasGroup(c, GroupMemory))
+		switch {
+		case err != nil:
 			return textResult(true, "saving failed: %v", err), nil
+		case saved.New && a.Folder != "":
+			return textResult(false, "Saved to %s as #%s, marked as saved in %s. That folder is not a Memo project, so agents in other folders see it too; `memo project init` there gives it a memory of its own.", a.describe(), saved.ID, a.Folder), nil
+		case saved.New:
+			return textResult(false, "Saved to %s as #%s.", a.describe(), saved.ID), nil
+		case saved.Similar == "":
+			return textResult(false, "Already saved in %s as #%s; nothing changed.", a.describe(), saved.ID), nil
 		}
-		where := a.describe()
-		if a.All {
-			where = "general memory"
-			if a.ProjectID != "" {
-				where = "Memo project " + a.ProjectRoot
-			}
-		}
-		return textResult(false, "Saved to %s.", where), nil
+		return textResult(true, "Not saved: #%s already says nearly the same: %q. If that has changed, call memory_update with id %s. If yours is a different fact, save it again with separate=true.", saved.ID, saved.Similar, saved.ID), nil
 	}
 }
 
@@ -489,7 +555,7 @@ func saveTags(c Client, tags []string) []string {
 	}
 	for _, t := range tags {
 		t = strings.TrimSpace(strings.ReplaceAll(t, ",", " "))
-		if t != "" && !strings.HasPrefix(t, "mcp") && !strings.HasPrefix(t, "agent:") && len(out) < 10 {
+		if t != "" && !strings.HasPrefix(t, "mcp") && !strings.HasPrefix(t, "agent:") && !strings.HasPrefix(t, folderTag) && len(out) < 10 {
 			out = append(out, t)
 		}
 	}

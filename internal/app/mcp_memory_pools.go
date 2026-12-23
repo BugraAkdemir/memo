@@ -67,13 +67,16 @@ func (b mcpBackend) searchPools(acc mcpserver.MemoryAccess, limit int, fetch fun
 	}
 
 	var out []mcpserver.MemoryItem
-	for _, p := range pools {
+	for i, p := range pools {
 		rs, err := fetch(p.scope)
 		if err != nil {
 			return nil, err
 		}
 		for _, it := range toMCPItems(rs, p.limit) {
 			it.Pool = p.label
+			if i > 0 {
+				it.ID = "" // only the first pool can be changed from here
+			}
 			out = append(out, it)
 		}
 	}

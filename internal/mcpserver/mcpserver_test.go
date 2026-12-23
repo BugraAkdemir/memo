@@ -33,6 +33,7 @@ type fakeBackend struct {
 	projects  map[string]string       // root path -> project id
 	memories  map[string][]MemoryItem // pool ("" = general) -> items
 	memAccess []MemoryAccess
+	nextID    int
 
 	approveAnswer bool
 	nobodyAnswers bool // RequestApproval waits until its time is up
@@ -293,12 +294,61 @@ func (f *fakeBackend) KnownFacts(_ context.Context, a MemoryAccess, limit int) (
 	return items[:min(len(items), limit)], nil
 }
 
-func (f *fakeBackend) SaveMemory(_ context.Context, a MemoryAccess, content string, tags []string) error {
+// SaveMemory calls two facts similar when they start with the same word.
+func (f *fakeBackend) SaveMemory(_ context.Context, a MemoryAccess, content string, tags []string, separate bool) (SavedMemory, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.memAccess = append(f.memAccess, a)
-	f.memories[f.pool(a)] = append(f.memories[f.pool(a)], MemoryItem{Content: content, Tags: strings.Join(tags, ",")})
-	return nil
+	first, _, _ := strings.Cut(content, " ")
+	for _, it := range f.memories[f.pool(a)] {
+		switch {
+		case it.Content == content:
+			return SavedMemory{ID: it.ID}, nil
+		case !separate && strings.HasPrefix(it.Content, first+" "):
+			return SavedMemory{ID: it.ID, Similar: it.Content}, nil
+		}
+	}
+	f.nextID++
+	it := MemoryItem{ID: MemoryID(fmt.Sprint(f.nextID)), Content: content, Tags: strings.Join(tags, ","), Kind: MemoryKindFact}
+	f.memories[f.pool(a)] = append(f.memories[f.pool(a)], it)
+	return SavedMemory{ID: it.ID, New: true}, nil
+}
+
+func (f *fakeBackend) ListMemories(_ context.Context, a MemoryAccess, kind string, offset, limit int) ([]MemoryItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memAccess = append(f.memAccess, a)
+	var out []MemoryItem
+	for _, it := range slices.Backward(f.memories[f.pool(a)]) {
+		if kind == "" || it.Kind == kind {
+			out = append(out, it)
+		}
+	}
+	out = out[min(offset, len(out)):]
+	return out[:min(limit, len(out))], nil
+}
+
+// change edits the fact with that id in the pool of a.
+func (f *fakeBackend) change(a MemoryAccess, id string, edit func(pool []MemoryItem, i int) []MemoryItem) (MemoryItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.memAccess = append(f.memAccess, a)
+	pool := f.memories[f.pool(a)]
+	i := slices.IndexFunc(pool, func(it MemoryItem) bool { return it.ID != "" && it.ID == id })
+	if i < 0 {
+		return MemoryItem{}, ErrUnknownMemory
+	}
+	old := pool[i]
+	f.memories[f.pool(a)] = edit(pool, i)
+	return old, nil
+}
+
+func (f *fakeBackend) UpdateMemory(_ context.Context, a MemoryAccess, id, content string) (MemoryItem, error) {
+	return f.change(a, id, func(pool []MemoryItem, i int) []MemoryItem { pool[i].Content = content; return pool })
+}
+
+func (f *fakeBackend) ForgetMemory(_ context.Context, a MemoryAccess, id string) (MemoryItem, error) {
+	return f.change(a, id, func(pool []MemoryItem, i int) []MemoryItem { return slices.Delete(pool, i, i+1) })
 }
 
 // bearer adds a fixed Authorization header to every request.

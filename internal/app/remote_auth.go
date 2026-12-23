@@ -779,7 +779,7 @@ func (a *App) ChangeAccountPassword(sessionToken, id, currentPassword, newPasswo
 	}
 	subject, subjectRole, ok := a.sessionSubjectRole(sessionToken)
 	if !ok {
-		return fmt.Errorf("valid session token is required")
+		return apierr.Newf(apierr.SessionRequired, "valid session token is required")
 	}
 
 	a.remoteAccountsMu.Lock()
@@ -813,6 +813,29 @@ func (a *App) ChangeAccountPassword(sessionToken, id, currentPassword, newPasswo
 	} else if subjectRole != "admin" {
 		return apierr.Newf(apierr.NotAdmin, "only admins can change another account's password")
 	}
+	return a.storeAccountPassword(acc, newPassword)
+}
+
+// SetAccountPassword gives an account a new password without a session, for
+// the person at the computer Memo runs on: a family member who forgot the
+// password needs no other way back in. The handler decides who that is
+// (handleAccountByID); this method checks nothing, like CreateAccount.
+func (a *App) SetAccountPassword(id, newPassword string) error {
+	if newPassword == "" {
+		return apierr.Newf(apierr.PasswordRequired, "new password is required")
+	}
+	a.remoteAccountsMu.Lock()
+	defer a.remoteAccountsMu.Unlock()
+	for i := range a.cfg.RemoteAccess.Accounts {
+		if acc := &a.cfg.RemoteAccess.Accounts[i]; acc.ID == id {
+			return a.storeAccountPassword(acc, newPassword)
+		}
+	}
+	return apierr.Newf(apierr.AccountNotFound, "account not found: %s", id)
+}
+
+// storeAccountPassword hashes and saves; callers hold remoteAccountsMu.
+func (a *App) storeAccountPassword(acc *config.Account, newPassword string) error {
 	hash, err := remoteauth.HashPassword(newPassword)
 	if err != nil {
 		return fmt.Errorf("hash password: %w", err)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"memo/internal/apierr"
 	"memo/internal/config"
 	"memo/internal/remoteauth"
 )
@@ -921,5 +922,26 @@ func TestCreateAccount_UserRoleStoresPermissions(t *testing.T) {
 	}
 	if acc.Permissions != want {
 		t.Errorf("stored permissions = %+v, want %+v", acc.Permissions, want)
+	}
+}
+
+// TestSetAccountPassword_OwnerWithoutASession: the owner gives a family member
+// a new password at the computer itself, where nobody is signed in.
+func TestSetAccountPassword_OwnerWithoutASession(t *testing.T) {
+	a := accountsApp(t)
+	if err := a.SetAccountPassword("a-user", "freshpw"); err != nil {
+		t.Fatalf("SetAccountPassword: %v", err)
+	}
+	if ok, err := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[1].PasswordHash, "freshpw"); err != nil || !ok {
+		t.Errorf("the new password does not work: ok=%v err=%v", ok, err)
+	}
+	if ok, _ := remoteauth.VerifyPassword(a.cfg.RemoteAccess.Accounts[0].PasswordHash, "adminpw"); !ok {
+		t.Error("another account's password changed")
+	}
+	if err := a.SetAccountPassword("nope", "x"); apierr.Code(err) != apierr.AccountNotFound {
+		t.Errorf("unknown account: %v", err)
+	}
+	if err := a.SetAccountPassword("a-user", ""); apierr.Code(err) != apierr.PasswordRequired {
+		t.Errorf("empty password: %v", err)
 	}
 }

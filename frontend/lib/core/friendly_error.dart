@@ -123,6 +123,7 @@ class FriendlyError {
     'account_not_found': 'friendly_error_account_not_found',
     'last_admin': 'accounts_delete_last_admin_error',
     'setup_done': 'friendly_error_setup_done',
+    'session_required': 'friendly_error_session_required',
     'not_admin': 'friendly_error_admin_only',
     'port_in_use': 'friendly_error_port_in_use',
   };

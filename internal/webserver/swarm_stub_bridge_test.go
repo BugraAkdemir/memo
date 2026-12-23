@@ -92,6 +92,7 @@ type swarmStubBridge struct {
 	updateAccountPermissions func(id string, perms config.AccountPermissions) error
 	deleteAccount            func(id string) error
 	changeAccountPassword    func(sessionToken, id, currentPassword, newPassword string) error
+	passwordsSet             []string // "id=password" of SetAccountPassword calls
 	browseServerPath         func(path string) (interface{}, error)
 	getOutboxFile            func(token string) (string, string, bool)
 
@@ -770,4 +771,9 @@ func (b *swarmStubBridge) ListBackupCopies() []models.BackupCopy { return b.back
 func (b *swarmStubBridge) RestoreBackupCopy(name string, withoutCopy bool) error {
 	b.restoredCopy = name
 	return b.restoreErr
+}
+
+func (b *swarmStubBridge) SetAccountPassword(id, newPassword string) error {
+	b.passwordsSet = append(b.passwordsSet, id+"="+newPassword)
+	return nil
 }

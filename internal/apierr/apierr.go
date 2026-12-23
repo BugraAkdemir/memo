@@ -37,6 +37,7 @@ const (
 	AccountNotFound        = "account_not_found"
 	LastAdmin              = "last_admin"
 	SetupDone              = "setup_done"
+	SessionRequired        = "session_required"
 	NotAdmin               = "not_admin"
 	PortInUse              = "port_in_use"
 )

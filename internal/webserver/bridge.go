@@ -255,6 +255,9 @@ type FullBridge interface {
 	UpdateAccountPermissions(id string, perms config.AccountPermissions) error
 	DeleteAccount(id string) error
 	ChangeAccountPassword(sessionToken, id, currentPassword, newPassword string) error
+	// SetAccountPassword is the same without a session, for the person at the
+	// computer Memo runs on (isLocalOwner).
+	SetAccountPassword(id, newPassword string) error
 
 	// Server-side file browser (Faz 5.1 follow-up) — lets the Flutter
 	// client browse the *backend's* filesystem instead of its own

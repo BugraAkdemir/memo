@@ -96,7 +96,7 @@ A streamed chunk is ordinary reply text unless its `finish_reason` names one of 
 | `POST` | `/api/setup/create-device` | Pair a new device/token under an account |
 | `GET`/`POST` | `/api/accounts` | List accounts / create a new account |
 | `GET`/`PUT`/`DELETE` | `/api/accounts/{id}` | Get/update/delete one account |
-| `PUT` | `/api/accounts/{id}/password` | Change an account's password |
+| `POST` | `/api/accounts/{id}/password` | Change an account's password. Your own needs `current_password`; an admin session changes any other account; on the computer Memo runs on no session is needed |
 | `GET`/`PUT` | `/api/accounts/{id}/permissions` | Get/update an account's 7 granular permissions |
 
 ### 🤖 Agent Mode

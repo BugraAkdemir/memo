@@ -524,6 +524,8 @@ class L10n {
     'friendly_error_account_not_found': 'Bu hesap artık yok. Listeyi yenile.',
     'friendly_error_setup_done':
         'İlk kurulum zaten yapılmış. Var olan hesabınla giriş yap.',
+    'friendly_error_session_required':
+        'Şifreyi değiştirmek için bir hesapla giriş yap ya da bunu Memo\'nun çalıştığı bilgisayarda yap.',
     'friendly_error_port_in_use':
         'Memo\'nun kullandığı ağ kapısını başka bir program tutuyor. O programı kapat ve yeniden dene.',
     'friendly_error_generic': 'Bir şeyler ters gitti. Lütfen tekrar dene.',
@@ -3895,6 +3897,8 @@ class L10n {
         'This account no longer exists. Reload the list.',
     'friendly_error_setup_done':
         'The first setup is already done. Sign in with your existing account.',
+    'friendly_error_session_required':
+        'To change a password, sign in with an account or do it on the computer Memo runs on.',
     'friendly_error_port_in_use':
         'Another program is using the network port Memo needs. Close it and try again.',
     'friendly_error_generic': 'Something went wrong. Please try again.',

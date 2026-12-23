@@ -277,6 +277,22 @@ func (s *Server) callerIsAdmin(r *http.Request) bool {
 	return role == "admin"
 }
 
+// isLocalOwner reports whether r comes from the app or terminal on the
+// computer Memo runs on, with nobody signed in to an account. Narrower than
+// callerIsAdmin on purpose: a paired phone passes that one too, but a device
+// token found on a lost phone must not be enough to take over the accounts.
+func (s *Server) isLocalOwner(r *http.Request) bool {
+	if !isLoopbackIP(requestIP(r)) || isForwardedRequest(r) {
+		return false
+	}
+	cred := remoteCredential(r)
+	if cred == "" {
+		return true
+	}
+	_, signedIn := s.fullBridge.SessionRole(cred)
+	return !signedIn
+}
+
 // callerHasPermission reports whether r's caller may proceed on an action
 // gated by one of AccountPermissions' checkboxes (Faz 5.1.1, yapacam.md).
 // check picks which field matters for this call site. Same fail-open shape
@@ -636,7 +652,8 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 
 // handleAccountByID implements DELETE /api/accounts/{id} (admin-only) and
 // POST /api/accounts/{id}/password (password change — role logic lives in
-// ChangeAccountPassword, see its doc comment).
+// ChangeAccountPassword, see its doc comment; the owner at the computer itself
+// has no session and sets it directly, see isLocalOwner).
 func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 	if s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusNotImplemented)
@@ -665,6 +682,14 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		if s.isLocalOwner(r) {
+			if err := s.fullBridge.SetAccountPassword(id, req.NewPassword); err != nil {
+				writeAPIError(w, changePasswordStatus(err), err)
+				return
+			}
+			writeJSON(w, map[string]bool{"ok": true})
 			return
 		}
 		if err := s.fullBridge.ChangeAccountPassword(remoteCredential(r), id, req.CurrentPassword, req.NewPassword); err != nil {

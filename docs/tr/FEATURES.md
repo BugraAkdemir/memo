@@ -373,6 +373,7 @@ Hesabını bağladığın anda maillerini kendin okuyup yazabilirsin. Memo'nun m
 
 ### Mail bağlama ve okuma
 - **Sıfır ayarlı giriş.** Gmail ve Outlook OAuth ile (XOAUTH2, uygulama şifresi yok); diğer her sağlayıcı, hazır ayarlardan ya da Thunderbird autoconfig veritabanından bulunan ayarlarla IMAP/SMTP üzerinden. Kimlik bilgileri makinede şifreli bir kasada tutulur.
+- **Ekler ve gönderilenler.** Bir eki kaydetmek için tıkla (en çok 50 MB, sade bir dosya adıyla; Memo hiçbirini çalıştırmaz). Gönderilen maili kendi saklamayan sunucularda Memo bir kopyasını Gönderilenler klasörüne koyar.
 - **60 saniyelik izleyici.** Yeni mail arka planda yoklanır. Yalnız bağlandıktan *sonra* gelen mail işlenir; eski gelen kutusu geriye dönük okunmaz ve soğuk başlangıç modeli asla boğmaz.
 - **Üç katmanlı sınıflandırma (Gatekeeper).** 1. katman yapısal veri ve kendi kişilerin (davetler, uçuşlar, faturalar, tek kullanımlık kodlar, zaten yazıştığın kişiler, süren yanıt zincirleri); 2. katman standart başlıklar (`List-Unsubscribe`, `Auto-Submitted`, `Precedence`, `noreply` benzeri göndericiler); 3. katman bir model, yalnız geriye kalanlar için ve yalnız gelen mailleri yapay zekânın okumasına izin verdiysen (Ayarlar → Mail ve Otonomi, varsayılan kapalı; yanıt otomasyonu bunu içerir). Mail beş kategoriden birine düşer; toplu, bülten ve tek kullanımlık kod mailleri hafızaya girmez ve yanıt almaz.
 

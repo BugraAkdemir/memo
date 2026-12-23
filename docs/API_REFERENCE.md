@@ -328,10 +328,10 @@ Every mail route needs an admin session except `stats`; `settings` is readable b
 | `POST` | `/api/mail/oauth/manual` | `{state, callback_url, email}` — finish a sign-in by pasting the redirect URL (headless and remote setups) |
 | `POST` | `/api/mail/accounts/password` | Connect any IMAP/SMTP account with a password |
 | `GET` | `/api/mail/inbox` | `?account_id=&limit=` → the account's recent message summaries |
-| `GET` | `/api/mail/message` | `?account_id=&seq_num=` → one full message |
-| `GET` | `/api/mail/attachment` | `?account_id=&seq_num=&part=&filename=` → the attachment bytes |
+| `GET` | `/api/mail/message` | `?account_id=&seq_num=&uid=` → one full message. `uid` stays with the mail, `seq_num` moves when others are deleted; `404 mail_message_gone` when it is no longer there |
+| `GET` | `/api/mail/attachment` | `?account_id=&seq_num=&uid=&part=&filename=` → the attachment bytes (50 MB at most) |
 | `GET` | `/api/mail/search` | `?account_id=&q=&limit=` → search the mailbox |
-| `POST` | `/api/mail/send` | Send a message. The outgoing secret scan runs first; a match answers `422` with a reason code, never the secret |
+| `POST` | `/api/mail/send` | Send a message. The outgoing secret scan runs first; a match answers `422` with a reason code, never the secret. `mail_send_uncertain`: the server took it but did not confirm, so it may have been delivered |
 | `POST` | `/api/mail/draft` | Save a draft in the account's Drafts folder (same secret scan) |
 | `POST` | `/api/mail/sync` | Poll the connected accounts now instead of waiting for the next 60-second poll. Returns `{ok, stats}` |
 | `GET` | `/api/mail/stats` | The watcher's counters (messages evaluated, filtered, blocked by the security shield). Reason codes only, never message text |

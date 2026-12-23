@@ -15,9 +15,12 @@ class MailReaderPane extends StatelessWidget {
     required this.loading,
     required this.error,
     required this.onReply,
+    this.onAttachment,
     this.onBack,
   });
 
+  /// Downloads and saves an attachment.
+  final Future<void> Function(MailAttachmentInfo attachment)? onAttachment;
   final MailMessageDetail? detail;
   final bool loading;
   final String? error;
@@ -45,7 +48,12 @@ class MailReaderPane extends StatelessWidget {
         color: c.textDim,
       );
     } else {
-      child = _ReaderContent(detail: detail!, onReply: onReply, onBack: onBack);
+      child = _ReaderContent(
+        detail: detail!,
+        onReply: onReply,
+        onAttachment: onAttachment,
+        onBack: onBack,
+      );
     }
     return Container(
       decoration: BoxDecoration(
@@ -63,8 +71,11 @@ class _ReaderContent extends StatelessWidget {
   const _ReaderContent({
     required this.detail,
     required this.onReply,
+    required this.onAttachment,
     required this.onBack,
   });
+
+  final Future<void> Function(MailAttachmentInfo attachment)? onAttachment;
 
   final MailMessageDetail detail;
   final VoidCallback onReply;
@@ -189,7 +200,11 @@ class _ReaderContent extends StatelessWidget {
                   runSpacing: 8,
                   children: [
                     for (final att in detail.attachments)
-                      _AttachmentChip(attachment: att),
+                      _AttachmentChip(
+                        key: ValueKey('${detail.uid}:${att.partId}'),
+                        attachment: att,
+                        onOpen: onAttachment,
+                      ),
                   ],
                 ),
               ],
@@ -314,10 +329,30 @@ class _Fact extends StatelessWidget {
   }
 }
 
-class _AttachmentChip extends StatelessWidget {
-  const _AttachmentChip({required this.attachment});
+class _AttachmentChip extends StatefulWidget {
+  const _AttachmentChip({super.key, required this.attachment, required this.onOpen});
 
   final MailAttachmentInfo attachment;
+  final Future<void> Function(MailAttachmentInfo attachment)? onOpen;
+
+  @override
+  State<_AttachmentChip> createState() => _AttachmentChipState();
+}
+
+class _AttachmentChipState extends State<_AttachmentChip> {
+  bool _loading = false;
+
+  MailAttachmentInfo get attachment => widget.attachment;
+
+  Future<void> _open() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      await widget.onOpen!(attachment);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   String _size(int bytes) {
     if (bytes <= 0) return '';
@@ -330,7 +365,7 @@ class _AttachmentChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = MemoTheme.of(context);
     final size = _size(attachment.size);
-    return Container(
+    final chip = Container(
       constraints: const BoxConstraints(maxWidth: 280),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
@@ -341,7 +376,14 @@ class _AttachmentChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.attach_file, size: 15, color: c.textDim),
+          if (_loading)
+            const SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            Icon(Icons.attach_file, size: 15, color: c.textDim),
           const SizedBox(width: 6),
           Flexible(
             child: Text(
@@ -356,6 +398,15 @@ class _AttachmentChip extends StatelessWidget {
             Text(size, style: TextStyle(fontSize: 11, color: c.textDim)),
           ],
         ],
+      ),
+    );
+    if (widget.onOpen == null) return chip;
+    return Tooltip(
+      message: L10n.t('mail_attachment_save'),
+      child: InkWell(
+        onTap: _loading ? null : _open,
+        borderRadius: BorderRadius.circular(MemoTheme.radiusSm),
+        child: chip,
       ),
     );
   }

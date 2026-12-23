@@ -124,10 +124,10 @@ Sohbetin yanındaki canlı tarayıcı paneli tek bir yalıtılmış Chromium otu
 | `/api/mail/oauth/manual` | `POST` | `{state, callback_url, email}` — yönlendirme URL'sini yapıştırarak girişi tamamla (başsız ve uzak kurulumlar) |
 | `/api/mail/accounts/password` | `POST` | Parolayla herhangi bir IMAP/SMTP hesabı bağla |
 | `/api/mail/inbox` | `GET` | `?account_id=&limit=` → hesabın son mesaj özetleri |
-| `/api/mail/message` | `GET` | `?account_id=&seq_num=` → tek bir tam mesaj |
-| `/api/mail/attachment` | `GET` | `?account_id=&seq_num=&part=&filename=` → ek dosyanın baytları |
+| `/api/mail/message` | `GET` | `?account_id=&seq_num=&uid=` → tek bir tam mesaj. `uid` maille birlikte kalır, `seq_num` başka mail silinince kayar; mail artık yoksa `404 mail_message_gone` |
+| `/api/mail/attachment` | `GET` | `?account_id=&seq_num=&uid=&part=&filename=` → ek dosyanın baytları (en çok 50 MB) |
 | `/api/mail/search` | `GET` | `?account_id=&q=&limit=` → posta kutusunda ara |
-| `/api/mail/send` | `POST` | Mesaj gönder. Önce giden sır taraması çalışır; eşleşme `422` ve bir neden kodu döner, sırrı asla |
+| `/api/mail/send` | `POST` | Mesaj gönder. Önce giden sır taraması çalışır; eşleşme `422` ve bir neden kodu döner, sırrı asla. `mail_send_uncertain`: sunucu mesajı aldı ama onaylamadı, gitmiş olabilir |
 | `/api/mail/draft` | `POST` | Hesabın Taslaklar klasörüne taslak kaydet (aynı sır taraması) |
 | `/api/mail/sync` | `POST` | Sonraki 60 saniyelik yoklamayı beklemeden hesapları şimdi yokla. `{ok, stats}` döner |
 | `/api/mail/stats` | `GET` | İzleyicinin sayaçları (değerlendirilen, süzülen, güvenlik kalkanının engellediği). Yalnız neden kodları, mesaj metni asla |

@@ -3726,14 +3726,36 @@ class MemoApiClient {
     return (total: total, messages: list);
   }
 
-  Future<MailMessageDetail> getMailMessage(String accountId, int seqNum) async {
+  /// [uid] is the number that stays with a mail; [seqNum] can point at another
+  /// one as soon as a mail is deleted somewhere else.
+  Future<MailMessageDetail> getMailMessage(String accountId, int seqNum, {int uid = 0}) async {
     final res = await _dio.get(
       '/api/mail/message',
-      queryParameters: {'account_id': accountId, 'seq_num': seqNum},
+      queryParameters: {'account_id': accountId, 'seq_num': seqNum, if (uid > 0) 'uid': uid},
     );
     return MailMessageDetail.fromJson(
       Map<String, dynamic>.from(_guard<Map>(res.data)),
     );
+  }
+
+  /// The bytes of one attachment. Send its part id: names can repeat.
+  Future<Uint8List> downloadMailAttachment(
+    String accountId,
+    int seqNum,
+    String part, {
+    int uid = 0,
+  }) async {
+    final res = await _dio.get(
+      '/api/mail/attachment',
+      queryParameters: {
+        'account_id': accountId,
+        'seq_num': seqNum,
+        if (uid > 0) 'uid': uid,
+        'part': part,
+      },
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return Uint8List.fromList(_guard<List<int>>(res.data));
   }
 
   Future<List<MailMessageSummary>> searchMail(
@@ -3777,6 +3799,9 @@ class MemoApiClient {
         'body': body,
         'in_reply_to': inReplyTo,
       },
+      // Delivery and the copy in the Sent folder can take a while. Giving up here
+      // would leave the person not knowing whether the mail went out.
+      options: Options(receiveTimeout: const Duration(minutes: 4)),
     );
   }
 

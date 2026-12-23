@@ -409,6 +409,24 @@ func (a *App) MailFetchAttachment(ctx context.Context, accountID string, seqNum 
 	return mgr.FetchAttachment(ctx, accountID, seqNum, partOrName)
 }
 
+// MailFetchMessageByUID and MailFetchAttachmentByUID are what the app uses: the
+// number stays with the mail when others are deleted meanwhile.
+func (a *App) MailFetchMessageByUID(ctx context.Context, accountID string, uid uint32) (*mail.MessageDetail, error) {
+	mgr := a.ensureMailManager()
+	if mgr == nil {
+		return nil, fmt.Errorf("mail subsystem not initialized")
+	}
+	return mgr.FetchMessageByUID(ctx, accountID, uid)
+}
+
+func (a *App) MailFetchAttachmentByUID(ctx context.Context, accountID string, uid uint32, partOrName string) (*mail.AttachmentInfo, error) {
+	mgr := a.ensureMailManager()
+	if mgr == nil {
+		return nil, fmt.Errorf("mail subsystem not initialized")
+	}
+	return mgr.FetchAttachmentByUID(ctx, accountID, uid, partOrName)
+}
+
 func (a *App) MailSearch(ctx context.Context, accountID, query string, limit int) ([]mail.MessageSummary, error) {
 	mgr := a.ensureMailManager()
 	if mgr == nil {

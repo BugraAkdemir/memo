@@ -3,16 +3,26 @@
 package mail
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
-	"mime"
 	"net"
 	netmail "net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// ErrSendUncertain means that the whole message was handed over, but the server
+// never answered. It may have been delivered, so it must not simply be sent again.
+var ErrSendUncertain = errors.New("the mail server did not confirm the message; it may have been sent")
+
+// smtpTimeout bounds one delivery. Without it a silent server kept the compose
+// window waiting for ever.
+const smtpTimeout = 90 * time.Second
 
 type xoauth2SMTPAuth struct {
 	user  string
@@ -32,16 +42,17 @@ func (a *xoauth2SMTPAuth) Next(fromServer []byte, more bool) ([]byte, error) {
 }
 
 // SendEmail sends an email message via SMTP (STARTTLS on 587 or implicit TLS on 465)
-// using either XOAUTH2 or PLAIN authentication.
-func SendEmail(acct *Account, accessToken string, req SendRequest) error {
+// using either XOAUTH2 or PLAIN authentication. It returns the message as it was
+// sent, for the copy in the Sent folder.
+func SendEmail(ctx context.Context, acct *Account, accessToken string, req SendRequest) ([]byte, error) {
 	if len(req.To) == 0 {
-		return fmt.Errorf("recipient (To) is required")
+		return nil, fmt.Errorf("recipient (To) is required")
 	}
 	// SMTP envelopes contain mailbox addresses, never display names. Validate
 	// before opening a connection and encode names only in the MIME headers.
 	from, err := netmail.ParseAddress(acct.Email)
 	if err != nil {
-		return fmt.Errorf("invalid sender address: %w", err)
+		return nil, fmt.Errorf("invalid sender address: %w", err)
 	}
 	parseRecipients := func(values []string) ([]string, []string, error) {
 		addresses, headers := []string{}, []string{}
@@ -60,14 +71,14 @@ func SendEmail(acct *Account, accessToken string, req SendRequest) error {
 	}
 	to, toHeaders, err := parseRecipients(req.To)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cc, ccHeaders, err := parseRecipients(req.Cc)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if strings.ContainsAny(acct.Email+req.Subject+req.InReplyTo, "\r\n") {
-		return fmt.Errorf("invalid mail header")
+		return nil, fmt.Errorf("invalid mail header")
 	}
 	host := acct.Server.SMTPHost
 	port := acct.Server.SMTPPort
@@ -86,32 +97,39 @@ func SendEmail(acct *Account, accessToken string, req SendRequest) error {
 		}
 	}
 
+	deadline := time.Now().Add(smtpTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
 	dialer := &net.Dialer{Timeout: 15 * time.Second}
 	var client *smtp.Client
 
 	if port == 465 {
-		tlsConn, tlsErr := tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
+		tlsDialer := &tls.Dialer{NetDialer: dialer, Config: tlsCfg}
+		tlsConn, tlsErr := tlsDialer.DialContext(ctx, "tcp", addr)
 		if tlsErr != nil {
-			return fmt.Errorf("SMTPS dial (%s): %w", addr, tlsErr)
+			return nil, fmt.Errorf("SMTPS dial (%s): %w", addr, tlsErr)
 		}
+		_ = tlsConn.SetDeadline(deadline)
 		client, err = smtp.NewClient(tlsConn, host)
 	} else {
-		conn, dialErr := dialer.Dial("tcp", addr)
+		conn, dialErr := dialer.DialContext(ctx, "tcp", addr)
 		if dialErr != nil {
-			return fmt.Errorf("SMTP dial (%s): %w", addr, dialErr)
+			return nil, fmt.Errorf("SMTP dial (%s): %w", addr, dialErr)
 		}
+		_ = conn.SetDeadline(deadline)
 		client, err = smtp.NewClient(conn, host)
 		if err == nil {
 			if ok, _ := client.Extension("STARTTLS"); ok {
 				if err = client.StartTLS(tlsCfg); err != nil {
 					_ = client.Close()
-					return fmt.Errorf("SMTP STARTTLS failed: %w", err)
+					return nil, fmt.Errorf("SMTP STARTTLS failed: %w", err)
 				}
 			}
 		}
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer client.Close()
 
@@ -123,48 +141,37 @@ func SendEmail(acct *Account, accessToken string, req SendRequest) error {
 	}
 
 	if err := client.Auth(auth); err != nil {
-		return fmt.Errorf("SMTP auth failed: %w", err)
+		return nil, fmt.Errorf("SMTP auth failed: %w", err)
 	}
 
 	if err := client.Mail(from.Address); err != nil {
-		return err
+		return nil, err
 	}
 	allRcpts := append(to, cc...)
 	for _, rcpt := range allRcpts {
 		if err := client.Rcpt(rcpt); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	w, err := client.Data()
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	encodedSubject := mime.QEncoding.Encode("utf-8", req.Subject)
-	var msg strings.Builder
-	msg.WriteString(fmt.Sprintf("From: %s\r\n", from.String()))
-	msg.WriteString(fmt.Sprintf("To: %s\r\n", strings.Join(toHeaders, ", ")))
-	if len(ccHeaders) > 0 {
-		msg.WriteString(fmt.Sprintf("Cc: %s\r\n", strings.Join(ccHeaders, ", ")))
-	}
-	msg.WriteString(fmt.Sprintf("Subject: %s\r\n", encodedSubject))
-	msg.WriteString(fmt.Sprintf("Date: %s\r\n", time.Now().Format(time.RFC1123Z)))
-	msg.WriteString("MIME-Version: 1.0\r\n")
-	msg.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
-	if req.InReplyTo != "" {
-		msg.WriteString(fmt.Sprintf("In-Reply-To: %s\r\n", req.InReplyTo))
-		msg.WriteString(fmt.Sprintf("References: %s\r\n", req.InReplyTo))
-	}
-	msg.WriteString("\r\n")
-	msg.WriteString(req.Body)
-	msg.WriteString("\r\n")
-
-	if _, err := w.Write([]byte(msg.String())); err != nil {
-		return err
+	raw := composeMIME(from.String(), toHeaders, ccHeaders, newMessageID(from.Address), req)
+	if _, err := w.Write(raw); err != nil {
+		return nil, err // the end of the message was never sent, so nothing was
 	}
 	if err := w.Close(); err != nil {
-		return err
+		var refused *textproto.Error
+		if errors.As(err, &refused) {
+			return nil, err // the server said no
+		}
+		return nil, fmt.Errorf("%w: %v", ErrSendUncertain, err)
 	}
-	return client.Quit()
+	// Accepted. What happens to the connection now changes nothing: reporting it
+	// as a failure made people send the same mail twice.
+	_ = client.Quit()
+	return raw, nil
 }

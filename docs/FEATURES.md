@@ -373,6 +373,7 @@ Reading and writing mail yourself works as soon as you connect an account. Every
 
 ### Connecting and reading mail
 - **Zero-config sign-in.** Gmail and Outlook through OAuth (XOAUTH2, no app passwords); any other provider through IMAP/SMTP with settings found from built-in presets or Thunderbird's autoconfig database. Credentials are kept in an encrypted vault on the machine.
+- **Attachments and sent mail.** Click an attachment to save it (up to 50 MB, with a plain file name; Memo never starts one). With a server that does not file sent mail itself, Memo puts a copy into your Sent folder.
 - **A 60-second watcher.** New mail is polled in the background. Only mail that arrives *after* you connect is handled; the old inbox is never backfilled and a cold start never floods the model.
 - **Three-layer triage (the Gatekeeper).** Layer 1 is structured data and your own contacts (invitations, flights, invoices, one-time codes, people you already write to, active reply threads); layer 2 is standard headers (`List-Unsubscribe`, `Auto-Submitted`, `Precedence`, `noreply`-style senders); layer 3 is a model, only for what is left and only when you let AI read incoming mail (Settings → Mail and Autonomy, off by default; reply automation includes it). Mail lands in one of five categories and bulk, newsletter and one-time-code mail never enter memory or get a reply.
 

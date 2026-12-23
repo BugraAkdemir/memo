@@ -51,6 +51,7 @@ type mailRig struct {
 	mu        sync.Mutex
 	inbox     []rigMessage
 	drafts    []string
+	sentCopy  []string // what Memo itself put into the Sent folder
 	smtpBody  []string
 	smtpConns atomic.Int32
 	imapPort  int
@@ -161,7 +162,7 @@ func (r *mailRig) serveIMAP(conn net.Conn) {
 			}
 			fmt.Fprintf(conn, "%s OK FETCH done\r\n", tag)
 		case "LIST":
-			fmt.Fprintf(conn, "* LIST (\\HasNoChildren \\Drafts) \"/\" \"[Gmail]/Drafts\"\r\n%s OK LIST done\r\n", tag)
+			fmt.Fprintf(conn, "* LIST (\\HasNoChildren \\Drafts) \"/\" \"[Gmail]/Drafts\"\r\n* LIST (\\Sent) \"/\" \"Sent Items\"\r\n%s OK LIST done\r\n", tag)
 		case "APPEND":
 			n := 0
 			if m := rigLiteral.FindStringSubmatch(line); len(m) == 2 {
@@ -173,7 +174,11 @@ func (r *mailRig) serveIMAP(conn net.Conn) {
 				return
 			}
 			r.mu.Lock()
-			r.drafts = append(r.drafts, string(buf))
+			if strings.Contains(line, "Sent Items") {
+				r.sentCopy = append(r.sentCopy, string(buf))
+			} else {
+				r.drafts = append(r.drafts, string(buf))
+			}
 			r.mu.Unlock()
 			fmt.Fprintf(conn, "%s OK APPEND done\r\n", tag)
 		case "LOGOUT":

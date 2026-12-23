@@ -25,7 +25,9 @@ class _Api extends MemoApiClient {
   final List<LocalModel> localModels;
   String active = '', prompt = '';
   Map<String, dynamic> replyModel = {};
-  bool completed = false, loginStarted = false;
+  bool completed = false, loginStarted = false, memoryDeclined = false;
+  @override
+  Future<void> stopEmbeddingModel() async => memoryDeclined = true;
 
   /// Every provider switch, '' being the local model (which the backend starts).
   final activated = <String>[];
@@ -634,6 +636,8 @@ void main() {
           await next(); // privacy skipped -> summary
           await next(); // finish
           expect(api.completed, true);
+          // The memory model was skipped, so Memo must not fetch it anyway.
+          expect(api.memoryDeclined, true);
           expect(api.prompt, contains('Ada'));
           expect(prefs.getBool('memo_setup_complete'), true);
           expect(find.byKey(const Key('setup_next')), findsNothing);

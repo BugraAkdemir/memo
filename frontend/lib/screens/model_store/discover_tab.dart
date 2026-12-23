@@ -9,6 +9,7 @@ import '../../models/curated_models.dart';
 import '../../models/gpu_info.dart';
 import '../../providers/chat_provider.dart';
 import '../../providers/models_provider.dart';
+import '../../widgets/error_retry.dart';
 
 import 'discover_item.dart';
 import 'model_detail_panel.dart';
@@ -127,6 +128,7 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
 
     final List<DiscoverItem> rawItems;
     final bool isLoading;
+    Object? searchError;
     var forThisSystem = false;
     if (query.isEmpty) {
       // Official models that fit this machine, its recommended one first
@@ -142,6 +144,8 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
       rawItems =
           resultsAsync.valueOrNull?.map(DiscoverItem.fromHF).toList() ?? [];
       isLoading = resultsAsync.isLoading;
+      // Not being able to ask is not the same as "nothing found".
+      if (resultsAsync.hasError) searchError = resultsAsync.error;
     }
 
     final items = _applyFiltersSort(rawItems);
@@ -152,6 +156,8 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
       isCurated: query.isEmpty,
       forThisSystem: forThisSystem,
       isLoading: isLoading,
+      searchError: searchError,
+      onRetrySearch: () => ref.invalidate(modelSearchResultsProvider),
       searchController: _searchCtrl,
       activeFilters: _filters,
       sortMode: _sort,
@@ -241,6 +247,8 @@ class _ModelListPanel extends ConsumerWidget {
   final bool isCurated;
   final bool forThisSystem;
   final bool isLoading;
+  final Object? searchError;
+  final VoidCallback onRetrySearch;
   final TextEditingController searchController;
   final Set<String> activeFilters;
   final _SortMode sortMode;
@@ -256,6 +264,8 @@ class _ModelListPanel extends ConsumerWidget {
     required this.isCurated,
     this.forThisSystem = false,
     required this.isLoading,
+    required this.searchError,
+    required this.onRetrySearch,
     required this.searchController,
     required this.activeFilters,
     required this.sortMode,
@@ -404,6 +414,17 @@ class _ModelListPanel extends ConsumerWidget {
         Expanded(
           child: isLoading
               ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+              : searchError != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: ErrorRetryLine(
+                          error: searchError!,
+                          onRetry: onRetrySearch,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    )
               : items.isEmpty
                   ? Center(
                       child: Padding(

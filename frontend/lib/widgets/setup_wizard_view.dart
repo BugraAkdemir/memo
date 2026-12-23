@@ -8,6 +8,7 @@ import '../core/notification_service.dart';
 import '../core/platform_capabilities.dart';
 import '../core/theme.dart';
 import '../models/curated_models.dart';
+import '../models/local_model.dart';
 import '../models/persona_presets.dart';
 import '../providers/auth_gate_provider.dart';
 import '../providers/chat_provider.dart';
@@ -272,10 +273,12 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
       await _downloadCurated(recommendedMemoryModel);
       if (!mounted) return;
       await _waitForDownloadsIdle([recommendedMemoryModel]);
+      // Gone from the list means finished or cancelled: only the file says which.
+      final models = await ref.read(apiClientProvider).listLocalModels();
       if (mounted) {
         setState(() {
           _memoryModelDownloading = false;
-          _hasEmbeddingModel = true;
+          _hasEmbeddingModel = models.any((m) => m.isEmbedding);
         });
       }
     } catch (e) {
@@ -286,6 +289,16 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
         });
       }
     }
+  }
+
+  /// The row of the running memory-model download, null while there is none.
+  DownloadProgress? _memoryModelProgress() {
+    if (!_memoryModelDownloading) return null;
+    final downloads = ref.watch(downloadProgressProvider).valueOrNull ?? const [];
+    for (final d in downloads) {
+      if (d.running && d.repoId == recommendedMemoryModel.repoId) return d;
+    }
+    return null;
   }
 
   Future<void> _downloadCurated(CuratedModel model) async {
@@ -314,9 +327,8 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
           .where((p) => repoIds.contains(p.repoId))
           .toList();
       for (final p in relevant) {
-        if (p.active && p.error != null && p.error!.isNotEmpty) {
-          throw Exception(p.error);
-        }
+        // Already a sentence in the interface language.
+        if (p.failed) throw WordedException(p.error!);
       }
       if (relevant.every((p) => !p.active)) return;
       await Future.delayed(const Duration(seconds: 1));
@@ -338,6 +350,15 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
         } catch (e) {
           // The first message starts it as well.
           debugPrint('setup: could not start the local model: $e');
+        }
+      }
+      if (!_hasEmbeddingModel && !_memoryModelDownloading) {
+        // The memory step was left without a model: that is the answer. Without
+        // this Memo would fetch it in the background all the same.
+        try {
+          await ref.read(apiClientProvider).stopEmbeddingModel();
+        } catch (e) {
+          debugPrint('setup: could not save that memory has no model: $e');
         }
       }
       await ref.read(setupCompleteProvider.notifier).completeSetup();
@@ -578,6 +599,7 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
                 color: c,
                 hasModel: _hasEmbeddingModel,
                 downloading: _memoryModelDownloading,
+                progress: _memoryModelProgress(),
                 error: _memoryModelDownloadError,
                 onDownloadRecommended: _downloadMemoryModel,
                 onOpenStore: _openStore,

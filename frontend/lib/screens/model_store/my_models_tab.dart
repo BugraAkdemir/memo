@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
 
 import '../../core/l10n.dart';
 import '../../core/theme.dart';
@@ -73,12 +72,17 @@ class MyModelsTab extends ConsumerWidget {
     final messenger = ScaffoldMessenger.of(context);
     final path = await showServerFileBrowserDialog(context, mode: ServerBrowseMode.file);
     if (path == null) return;
-    messenger.showSnackBar(SnackBar(content: Text(L10n.t('importing_model'))));
     try {
-      await ref.read(apiClientProvider).importModel(path);
+      final api = ref.read(apiClientProvider);
+      await api.importModel(path);
       ref.invalidate(localModelsProvider);
-      messenger
-          .showSnackBar(SnackBar(content: Text(L10n.t('import_success'))));
+      ref.invalidate(downloadProgressProvider);
+      // On the same disk it is there at once; from another one it is copied, and
+      // the row above the list shows how far that is.
+      final copying =
+          (await api.getDownloadProgress()).any((d) => d.isImport && d.running);
+      messenger.showSnackBar(SnackBar(
+          content: Text(L10n.t(copying ? 'importing_model' : 'import_success'))));
     } catch (e) {
       messenger.showSnackBar(SnackBar(
           content:
@@ -149,13 +153,14 @@ class _LocalModelCard extends ConsumerWidget {
     final c = MemoTheme.of(context);
     final status = ref.watch(modelStatusProvider).valueOrNull;
     final embStatus = ref.watch(embeddingStatusProvider).valueOrNull;
-    final running = (status?.running == true &&
-            p.basename(status?.modelPath ?? '') == model.filename) ||
-        (embStatus?.running == true &&
-            p.basename(embStatus?.modelPath ?? '') == model.filename);
+    // The whole path: a name can carry the folder it has in its repository, and
+    // two repositories can use the same name.
+    final running =
+        (status?.running == true && status?.modelPath == model.path) ||
+            (embStatus?.running == true && embStatus?.modelPath == model.path);
     final starting = !model.isEmbedding &&
         (status?.starting ?? '').isNotEmpty &&
-        p.basename(status?.modelPath ?? '') == model.filename;
+        status?.modelPath == model.path;
     final installed =
         ref.watch(llamaInstalledProvider).valueOrNull ?? false;
 
@@ -221,6 +226,12 @@ class _LocalModelCard extends ConsumerWidget {
                               : L10n.t('kind_chat')),
                     ),
                     _Pill(text: model.sizeFormatted),
+                    if (model.missingParts > 0)
+                      _Pill(
+                        text: L10n.t('model_parts_missing',
+                            {'n': '${model.missingParts}'}),
+                        highlight: true,
+                      ),
                     if (model.supportsTools)
                       _Pill(
                         text: L10n.t('tools'),
@@ -284,6 +295,23 @@ class _LocalModelCard extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                       ),
                       child: Text(L10n.t('stop_model'),
+                          style: const TextStyle(fontSize: 12)),
+                    )
+                  : model.missingParts > 0
+                  ? ElevatedButton(
+                      onPressed: model.repoId.isEmpty
+                          ? null
+                          : () => _resumeDownload(
+                                context,
+                                ref,
+                                model.repoId,
+                                model.filename,
+                              ),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                      ),
+                      child: Text(L10n.t('download_the_rest'),
                           style: const TextStyle(fontSize: 12)),
                     )
                   : ElevatedButton(
@@ -367,6 +395,23 @@ class _RunningDot extends StatelessWidget {
   }
 }
 
+/// Starts a download again; the backend continues it where it stopped.
+Future<void> _resumeDownload(
+    BuildContext context, WidgetRef ref, String repoId, String filename,
+    {int expectedSize = 0}) async {
+  final errors = ref.read(errorMessageProvider.notifier);
+  try {
+    await ref
+        .read(apiClientProvider)
+        .downloadModel(repoId, filename, expectedSize: expectedSize);
+  } catch (e) {
+    errors.state =
+        L10n.t('download_failed_e', {'e': FriendlyError.describeGeneric(e)});
+    return;
+  }
+  if (context.mounted) ref.invalidate(downloadProgressProvider);
+}
+
 // ─── Download banner ──────────────────────────────────────────────
 
 /// Stacks one banner per in-flight (or errored) download — several files
@@ -414,19 +459,29 @@ class _DownloadBannerRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = MemoTheme.of(context);
+    final failed = progress.failed;
+    final color = failed ? MemoTheme.red : MemoTheme.accent;
+    final percent = '${progress.percent.toStringAsFixed(0)}%';
 
     return Container(
       padding: const EdgeInsets.fromLTRB(28, 12, 28, 12),
       decoration: BoxDecoration(
-        color: progress.error != null ? Colors.red.shade50 : c.bgPanel,
-        border: Border(bottom: BorderSide(
-            color: progress.error != null ? Colors.red.shade200 : c.borderSoft)),
+        color: failed ? MemoTheme.red.withValues(alpha: 0.08) : c.bgPanel,
+        border: Border(
+          bottom: BorderSide(
+            color: failed ? MemoTheme.red.withValues(alpha: 0.35) : c.borderSoft,
+          ),
+        ),
       ),
       child: Row(
         children: [
-          Icon(Icons.cloud_download_outlined,
-              size: 18,
-              color: progress.error != null ? Colors.red : MemoTheme.accent),
+          Icon(
+            progress.isImport
+                ? Icons.file_copy_outlined
+                : Icons.cloud_download_outlined,
+            size: 18,
+            color: color,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -447,57 +502,69 @@ class _DownloadBannerRow extends ConsumerWidget {
                     ),
                     const SizedBox(width: 12),
                     Text(
-                      progress.error != null
-                          ? 'Failed'
-                          : '${progress.percent.toStringAsFixed(0)}%${progress.speed.isNotEmpty ? ' · ${progress.speed}' : ''}',
+                      failed
+                          ? L10n.t('download_stopped_at', {'percent': percent})
+                          : '$percent${progress.speed.isNotEmpty ? ' · ${progress.speed}' : ''}',
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: progress.error != null
-                              ? Colors.red
-                              : MemoTheme.accent),
+                          color: color),
                     ),
                   ],
                 ),
-                if (progress.error != null)
+                if (failed)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       progress.error!,
                       style: TextStyle(
-                          fontSize: 11,
-                          color: Colors.red.shade700,
-                          height: 1.2),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                          fontSize: 12, color: c.textMain, height: 1.3),
                     ),
                   )
-                else
-                  ...[
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
-                        value: progress.totalBytes > 0
-                            ? progress.percent / 100.0
-                            : null,
-                        minHeight: 4,
-                        backgroundColor: c.bgElement,
-                        valueColor:
-                            AlwaysStoppedAnimation(MemoTheme.accent),
-                      ),
+                else ...[
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: progress.totalBytes > 0
+                          ? progress.percent / 100.0
+                          : null,
+                      minHeight: 4,
+                      backgroundColor: c.bgElement,
+                      valueColor: AlwaysStoppedAnimation(MemoTheme.accent),
                     ),
-                  ],
+                  ),
+                ],
+                // Under the text, not beside it: on a phone there is no room.
+                if (failed && !progress.isImport)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: OutlinedButton.icon(
+                      key: const Key('download_resume'),
+                      onPressed: () => _resumeDownload(
+                        context,
+                        ref,
+                        progress.repoId,
+                        progress.filename,
+                        expectedSize: progress.totalBytes,
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                      label: Text(L10n.t('download_resume')),
+                    ),
+                  ),
               ],
             ),
           ),
           const SizedBox(width: 8),
           IconButton(
-            onPressed: () => ref
-                .read(apiClientProvider)
-                .cancelDownload(progress.repoId, progress.filename),
+            onPressed: () async {
+              await ref
+                  .read(apiClientProvider)
+                  .cancelDownload(progress.repoId, progress.filename);
+              if (context.mounted) ref.invalidate(downloadProgressProvider);
+            },
             icon: const Icon(Icons.close_rounded, size: 18),
-            tooltip: L10n.t('cancel_download_2'),
+            tooltip: L10n.t(failed ? 'download_discard' : 'cancel_download_2'),
             color: c.textDim,
             style: IconButton.styleFrom(
               minimumSize: const Size(32, 32),

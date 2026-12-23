@@ -30,6 +30,8 @@ class FriendlyError {
   static String describe(Object error) {
     if (error is WordedException) return error.message;
     if (error is DioException) {
+      final worded = _wordedText(error);
+      if (worded != null) return worded;
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.receiveTimeout:
@@ -79,6 +81,8 @@ class FriendlyError {
   static String describeGeneric(Object error) {
     if (error is WordedException) return error.message;
     if (error is DioException) {
+      final worded = _wordedText(error);
+      if (worded != null) return worded;
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.receiveTimeout:
@@ -98,6 +102,16 @@ class FriendlyError {
     }
     final stripped = _stripExceptionPrefix(error.toString());
     return _classifyProviderMessage(stripped) ?? stripped;
+  }
+
+  /// The sentence the backend wrote for the person, null when the response does
+  /// not carry one (see [wordedErrorHeader]).
+  static String? _wordedText(DioException error) {
+    final response = error.response;
+    final data = response?.data;
+    if (data is! String || data.trim().isEmpty) return null;
+    if ((response?.headers.value(wordedErrorHeader) ?? '').isEmpty) return null;
+    return data.trim();
   }
 
   /// Recognizes the handful of raw external-provider failure shapes that

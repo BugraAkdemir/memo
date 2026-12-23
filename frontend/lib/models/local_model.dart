@@ -25,6 +25,10 @@ class LocalModel {
   /// The context size the person chose for this model, 0 when Memo picks one.
   final int ctxSize;
 
+  /// How many files of a model in several parts are not on disk; it cannot start
+  /// then.
+  final int missingParts;
+
   const LocalModel({
     required this.repoId,
     required this.filename,
@@ -38,6 +42,7 @@ class LocalModel {
     this.tags = const [],
     this.maxContext = 0,
     this.ctxSize = 0,
+    this.missingParts = 0,
   });
 
   factory LocalModel.fromJson(Map<String, dynamic> json) => LocalModel(
@@ -53,6 +58,7 @@ class LocalModel {
         tags: (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
         maxContext: json['max_context'] as int? ?? 0,
         ctxSize: json['ctx_size'] as int? ?? 0,
+        missingParts: json['missing_parts'] as int? ?? 0,
       );
 
   /// Human-readable file size
@@ -110,15 +116,29 @@ class HFModelResult {
 
 /// GGUF file within a HF repo — mirrors Go `modelstore.GGUFFile`
 class GGUFFile {
+  /// The first file when the model comes in several.
   final String filename;
+
+  /// All files together.
   final int size;
 
-  const GGUFFile({required this.filename, required this.size});
+  /// Number of files, 1 for an ordinary model.
+  final int parts;
+
+  const GGUFFile({required this.filename, required this.size, this.parts = 1});
 
   factory GGUFFile.fromJson(Map<String, dynamic> json) => GGUFFile(
         filename: json['filename'] as String? ?? '',
         size: json['size'] as int? ?? 0,
+        parts: json['parts'] as int? ?? 1,
       );
+
+  /// The vision add-on of a model. It is downloaded together with the model and
+  /// is no choice of its own.
+  bool get isProjector {
+    final name = filename.toLowerCase().split('/').last;
+    return name.contains('mmproj') || name.contains('multimodal');
+  }
 
   String get sizeFormatted {
     if (size >= 1024 * 1024 * 1024) {
@@ -139,7 +159,16 @@ class DownloadProgress {
   final int downloaded;
   final double percent;
   final String speed;
+
+  /// Why it stopped, a sentence in the interface language. [active] stays true.
   final String? error;
+
+  /// A file of the server's own disk that is being copied, not a download.
+  final bool isImport;
+
+  /// Data is arriving, or about to.
+  bool get running => active && !failed;
+  bool get failed => error != null && error!.isNotEmpty;
 
   const DownloadProgress({
     this.active = false,
@@ -150,6 +179,7 @@ class DownloadProgress {
     this.percent = 0,
     this.speed = '',
     this.error,
+    this.isImport = false,
   });
 
   factory DownloadProgress.fromJson(Map<String, dynamic> json) =>
@@ -162,5 +192,6 @@ class DownloadProgress {
         percent: (json['percent'] as num?)?.toDouble() ?? 0,
         speed: json['speed'] as String? ?? '',
         error: json['error'] as String?,
+        isImport: json['kind'] == 'import',
       );
 }

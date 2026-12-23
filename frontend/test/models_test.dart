@@ -773,6 +773,35 @@ void main() {
       final file = GGUFFile.fromJson({'filename': 'm.gguf', 'size': 4000000000});
       expect(file.sizeFormatted, contains('GB'));
     });
+
+    test('the recommended file is a model Memo can really download', () {
+      GGUFFile f(String name, {int parts = 1}) =>
+          GGUFFile(filename: name, size: 1, parts: parts);
+      // The vision add-on is no model.
+      expect(
+        pickRecommendedFile([f('mmproj-F16.gguf'), f('m-Q8_0.gguf')])?.filename,
+        'm-Q8_0.gguf',
+      );
+      // A model in several parts counts like any other.
+      expect(
+        pickRecommendedFile([
+          f('m-Q3_K_M.gguf'),
+          f('m-Q4_K_M-00001-of-00002.gguf', parts: 2),
+        ])?.parts,
+        2,
+      );
+      // One file wins over several of the same quality.
+      expect(
+        pickRecommendedFile([
+          f('a/m-Q4_K_M-00001-of-00002.gguf', parts: 2),
+          f('m-Q4_K_M.gguf'),
+        ])?.filename,
+        'm-Q4_K_M.gguf',
+      );
+      // An older backend lists the parts one by one; none of them is a model.
+      expect(pickRecommendedFile([f('m-Q4_K_M-00001-of-00002.gguf')]), isNull);
+      expect(pickRecommendedFile([]), isNull);
+    });
   });
 
   group('DownloadProgress', () {
@@ -790,6 +819,15 @@ void main() {
       expect(prog.repoId, 'meta/llama3');
       expect(prog.percent, 50.0);
       expect(prog.speed, '50 MB/s');
+    });
+
+    test('a failed download stays listed but does not run', () {
+      final failed = DownloadProgress.fromJson(
+          {'active': true, 'error': 'No internet', 'kind': 'import'});
+      expect(failed.failed, true);
+      expect(failed.running, false);
+      expect(failed.isImport, true);
+      expect(DownloadProgress.fromJson({'active': true}).running, true);
     });
 
     test('fromJson defaults to inactive', () {

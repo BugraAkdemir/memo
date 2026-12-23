@@ -68,9 +68,8 @@ const curatedModels = <CuratedModel>[
   // ── Qwen / Alibaba — official GGUF releases ──────────────────────
   // Sizes are the single-file Q4_K_M (or, where Qwen publishes only that,
   // Q8_0) from each repo's own file listing, checked 2026-11-10. Qwen 2.5 7B
-  // and 14B were dropped then: their Q4_K_M is split into parts, which
-  // pickRecommendedFile skips, so 7B fell back to a q3 file and 14B had no
-  // downloadable file at all. Qwen 3 4B/8B/14B replace them.
+  // and 14B were dropped then: their Q4_K_M is split into parts, which Memo
+  // could not download yet. Qwen 3 4B/8B/14B replace them.
   CuratedModel(
     repoId: 'Qwen/Qwen3-14B-GGUF',
     name: 'Qwen 3 14B',
@@ -314,17 +313,23 @@ QuantInfo quantInfo(String filename) {
 }
 
 /// Picks the best default GGUF from a repo's file list: prefer the balanced
-/// Q4_K_M, otherwise the highest-priority quant. Skips multi-part split files
-/// (those are left to advanced users). Returns null if no single-file GGUF.
+/// Q4_K_M, otherwise the highest-priority quant, and one file over several of the
+/// same quant. Returns null when there is no model file.
 GGUFFile? pickRecommendedFile(List<GGUFFile> files) {
-  final ggufs = files
-      .where((f) => f.filename.toLowerCase().endsWith('.gguf'))
-      .where((f) => !RegExp(r'-\d{5}-of-\d{5}').hasMatch(f.filename.toLowerCase()))
-      .toList();
-  if (ggufs.isEmpty) return null;
-  for (final f in ggufs) {
-    if (f.filename.toLowerCase().contains('q4_k_m')) return f;
+  GGUFFile? best;
+  for (final f in files) {
+    if (!f.filename.toLowerCase().endsWith('.gguf') || f.isProjector) continue;
+    // A single part of a model: a backend that knows about parts never lists one.
+    if (f.parts == 1 && _splitPart.hasMatch(f.filename.toLowerCase())) continue;
+    if (best == null) {
+      best = f;
+      continue;
+    }
+    final better =
+        quantInfo(f.filename).priority - quantInfo(best.filename).priority;
+    if (better > 0 || (better == 0 && f.parts < best.parts)) best = f;
   }
-  ggufs.sort((a, b) => quantInfo(b.filename).priority.compareTo(quantInfo(a.filename).priority));
-  return ggufs.first;
+  return best;
 }
+
+final _splitPart = RegExp(r'-\d{5}-of-\d{5}\.gguf$');

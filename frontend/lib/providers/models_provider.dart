@@ -166,7 +166,8 @@ final downloadProgressProvider =
     }
     try {
       final progress = await api.getDownloadProgress();
-      active = progress.any((p) => p.active);
+      // A failed one stays listed for as long as nobody deals with it.
+      active = progress.any((p) => p.running);
       yield progress;
     } catch (e) {
       debugPrint('models: downloadProgress error: ${FriendlyError.describeGeneric(e)}');

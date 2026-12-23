@@ -611,6 +611,14 @@ class L10n {
     // Edit / Delete message
     'edit_message': 'Mesajı Düzenle',
     'edit_message_hint': 'Mesajı düzenleyin...',
+    'edit_message_send': 'Kaydet ve gönder',
+    'edit_message_only_save': 'Yalnız kaydet',
+    'edit_message_removes': 'Gönderirsen bu mesajdan sonraki her şey silinir (\${n} mesaj) ve Memo yeniden cevap yazar.',
+    'message_actions': 'Mesaj seçenekleri',
+    'ask_again': 'Tekrar dene',
+    'ask_again_hint': 'Tekrar dene: bu cevap silinir, yerine yenisi yazılır',
+    'ask_again_changed': 'Bu sohbet başka bir yerde değişmiş. Son hâli yüklendi; tekrar dene.',
+    'ask_again_failed': 'Tekrar sorulamadı: \${e}',
     'delete_message': 'Mesajı Sil',
     'delete_message_confirm':
         'Bu mesaj silinecek. Devam etmek istiyor musunuz?',
@@ -3960,6 +3968,14 @@ class L10n {
 
     'edit_message': 'Edit Message',
     'edit_message_hint': 'Edit your message...',
+    'edit_message_send': 'Save and send',
+    'edit_message_only_save': 'Only save',
+    'edit_message_removes': 'If you send it, everything after this message is removed (messages: \${n}) and Memo answers again.',
+    'message_actions': 'Message options',
+    'ask_again': 'Try again',
+    'ask_again_hint': 'Try again: this answer is removed and a new one takes its place',
+    'ask_again_changed': 'This chat was changed somewhere else. Its latest version is loaded; try again.',
+    'ask_again_failed': 'It could not be asked again: \${e}',
     'delete_message': 'Delete Message',
     'delete_message_confirm': 'This message will be deleted. Continue?',
 

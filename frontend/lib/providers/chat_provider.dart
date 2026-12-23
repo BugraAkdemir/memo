@@ -1092,6 +1092,76 @@ class MessagesNotifier extends AsyncNotifier<List<ChatMessage>> {
     }
   }
 
+  /// Where the message at [index] on this screen is in the server's chat, or null
+  /// when the server does not have it (Incognito, /remember).
+  int? savedIndexOf(int index) => _savedIndex(index);
+
+  bool _askingAgain = false;
+
+  /// Asks a question again: the one at [index], or the one that the answer at
+  /// [index] belongs to, with [newText] in place of its text when it was edited.
+  /// The question and everything after it are removed first; its picture or
+  /// document goes out with it once more. What could not be sent goes back into
+  /// the composer.
+  Future<void> askAgain(int index, {String? newText}) async {
+    if (_askingAgain || ref.read(chatBusyProvider) || ref.read(incognitoProvider)) return;
+    final shown = state.valueOrNull ?? const <ChatMessage>[];
+    if (index < 0 || index >= shown.length || _chatId.isEmpty) return;
+    var asked = index;
+    while (asked >= 0 && (!shown[asked].isUser || shown[asked].localOnly)) {
+      asked--;
+    }
+    if (asked < 0) return;
+    final question = shown[asked];
+    final text = (newText ?? question.content).trim();
+    final saved = _savedIndex(asked);
+    if (saved == null || (text.isEmpty && !question.hasImage && !question.hasFile)) return;
+
+    _askingAgain = true;
+    final api = ref.read(apiClientProvider);
+    final chatId = _chatId;
+    final myGeneration = _generation;
+    try {
+      final stopping = _stopping;
+      if (stopping != null) await stopping;
+      // Positions may have moved: another device can write in this chat too.
+      final server = await api.getMessages(chatId: chatId);
+      if (_generation != myGeneration || ref.read(chatBusyProvider)) return;
+      if (saved >= server.length ||
+          !server[saved].isUser ||
+          server[saved].content.trim() != question.content.trim()) {
+        state = AsyncData(_withLocal(server));
+        ref.read(errorMessageProvider.notifier).state = L10n.t('ask_again_changed');
+        return;
+      }
+      final attachment = await api.truncateMessages(saved, chatId: chatId);
+      final draft = ComposerDraft(
+        text: text,
+        fileBytes: attachment?.bytes,
+        fileName: attachment?.name,
+      );
+      if (_generation != myGeneration || ref.read(isSendingProvider)) {
+        // Another chat was opened meanwhile: the question waits in its own.
+        ref.read(composerReturnProvider.notifier).state = (chatId, draft);
+        return;
+      }
+      state = AsyncData(
+          [...(state.valueOrNull ?? const <ChatMessage>[]).take(asked)]);
+      final sent = attachment == null
+          ? await sendMessage(text)
+          : await sendFile(text, fileBytes: attachment.bytes, fileName: attachment.name);
+      if (!sent) ref.read(composerReturnProvider.notifier).state = (chatId, draft);
+    } catch (e) {
+      ref.read(errorMessageProvider.notifier).state =
+          L10n.t('ask_again_failed', {'e': FriendlyError.describeGeneric(e)});
+      if (_generation == myGeneration && !ref.read(isSendingProvider)) {
+        await refresh(quiet: true); // what the server has now is what counts
+      }
+    } finally {
+      _askingAgain = false;
+    }
+  }
+
   /// Runs a memory command (/remember, /forget, /insight), which never goes to
   /// the model. Returns whether it worked, or null when [message] is none. The
   /// bubbles it shows exist only here: the server's chat does not have them.
@@ -1917,7 +1987,23 @@ class ComposerDraft {
   const ComposerDraft({this.text = '', this.filePath, this.fileBytes, this.fileName});
 
   bool get isEmpty => text.trim().isEmpty && filePath == null && fileBytes == null;
+
+  /// This draft with [later] after it. There is room for one attachment.
+  ComposerDraft before(ComposerDraft later) {
+    if (later.isEmpty) return this;
+    final file = filePath != null || fileBytes != null ? this : later;
+    return ComposerDraft(
+      text: [text, later.text].where((t) => t.trim().isNotEmpty).join('\n\n'),
+      filePath: file.filePath,
+      fileBytes: file.fileBytes,
+      fileName: file.fileName,
+    );
+  }
 }
+
+/// One-shot: a message that did not get to its chat (the first value) and goes
+/// back into the composer. The input consumes it and clears it back to null.
+final composerReturnProvider = StateProvider<(String, ComposerDraft)?>((ref) => null);
 
 /// The unsent drafts of the chats that are not open, by chat id. Only in memory,
 /// and never one that was written in Incognito.

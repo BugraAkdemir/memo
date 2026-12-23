@@ -200,16 +200,17 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     });
   }
 
-  /// Gives back what could not be sent: to the composer when it is still free,
-  /// else to the chat it was meant for.
+  /// Gives back what could not be sent: to the composer of the chat it was meant
+  /// for, in front of what was typed there meanwhile.
   void _restoreDraft(String chatId, ComposerDraft draft) {
     if (!mounted) return;
     if ((ref.read(activeChatIdProvider).valueOrNull ?? '') == chatId) {
-      if (_draft.isEmpty) _showDraft(draft);
-    } else if (chatId.isNotEmpty && !ref.read(chatDraftsProvider).containsKey(chatId)) {
+      _showDraft(draft.before(_draft));
+    } else if (chatId.isNotEmpty) {
+      final drafts = ref.read(chatDraftsProvider);
       ref.read(chatDraftsProvider.notifier).state = {
-        ...ref.read(chatDraftsProvider),
-        chatId: draft,
+        ...drafts,
+        chatId: draft.before(drafts[chatId] ?? const ComposerDraft()),
       };
     }
   }
@@ -1316,6 +1317,17 @@ class _ChatInputState extends ConsumerState<ChatInput> {
     });
     ref.listen(incognitoProvider, (prev, next) {
       if (prev == true && !next && !_draft.isEmpty) _privateText = _controller.text;
+    });
+
+    // A question that was to be asked again and could not be sent.
+    ref.listen(composerReturnProvider, (_, next) {
+      if (next == null) return;
+      final (chatId, draft) = next;
+      // This runs inside a provider's listener, where no other provider may change.
+      Future.microtask(() {
+        _restoreDraft(chatId, draft);
+        if (mounted) ref.read(composerReturnProvider.notifier).state = null;
+      });
     });
 
     // Starter text pushed from the welcome screen — fill the field and focus.

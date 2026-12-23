@@ -301,6 +301,14 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
               final task = taskChatId.isEmpty
                   ? null
                   : ref.watch(chatTaskForProvider(taskChatId));
+              // Asking again rewrites the chat: not while something is running in
+              // it, and not where another program keeps the conversation.
+              final canAskAgain = !ref.watch(chatBusyProvider) &&
+                  !isCLIChat &&
+                  !ref.watch(incognitoProvider) &&
+                  task?.running != true &&
+                  task?.awaitingPlan != true &&
+                  !ref.watch(whatsAppChatModeProvider);
               return ChatMessageList(
                 modelRoute: ref.watch(streamingModelRouteProvider),
                 messages: messages,
@@ -324,6 +332,14 @@ class _ChatContentState extends ConsumerState<_ChatContent> {
                 onDelete: (index) {
                   ref.read(messagesProvider.notifier).deleteMessage(index);
                 },
+                onAskAgain: canAskAgain
+                    ? (index) => ref.read(messagesProvider.notifier).askAgain(index)
+                    : null,
+                onEditAndSend: canAskAgain
+                    ? (index, text) => ref
+                        .read(messagesProvider.notifier)
+                        .askAgain(index, newText: text)
+                    : null,
               );
             },
           ),

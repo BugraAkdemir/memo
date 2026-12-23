@@ -46,7 +46,7 @@
 - Right-aligned, accentMuted bg (6% gold)
 - Image preview (if hasImage): Image.file, 480px max, rounded
 - Markdown content (MarkdownBody)
-- Timestamp (always visible)
+- Timestamp (always visible) and a "…" button with the message menu: copy, edit, delete. Editing a question offers "Save and send" (asks it again, everything after it is removed) and "Only save"
 
 **Assistant bubble:**
 - Left-aligned, avatar (M logo)
@@ -54,7 +54,7 @@
 - Thinking toggle (collapsible section)
 - Agent event cards (streaming tool calls)
 - Markdown content
-- Timestamp + copy button (on hover)
+- Action row: copy, try again (newest answer only, also a failed or stopped one), the "…" menu, timestamp. Always visible on touch devices and on the newest answer, elsewhere under the pointer or when the keyboard is on it; its place is reserved, so the text never moves. Tokens, duration and speed are in the menu and in the timestamp's tooltip. No "try again" in Claude Code/Codex chats, in Incognito and while the chat is busy
 
 **Streaming bubble:**
 - Real-time content from streamingContentProvider
@@ -367,7 +367,7 @@ Five sections switched with a pill bar, each pill carrying a live count (v4.6.0)
 - Disabled: 30% opacity
 
 ### Interactions:
-- Right-click/long-press → context menu (edit, delete, copy)
+- Right-click/long-press → context menu (copy, try again, edit, delete)
 - Hover → bgHover bg, reveal actions
 - Scroll → thin custom scrollbar
 - Errors → floating snackbar (dark bg, white text)

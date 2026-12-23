@@ -809,6 +809,25 @@ class MemoApiClient {
     });
   }
 
+  /// Removes the person's message at [index] of [chatId] and everything after
+  /// it, so that it can be asked again. Returns the picture or document it came
+  /// with (of a document: its text), or null.
+  Future<RepeatAttachment?> truncateMessages(int index, {required String chatId}) async {
+    final res = await _dio.post(
+      '/api/messages/truncate',
+      data: {'chat_id': chatId, 'index': index},
+    );
+    final data = res.data;
+    final attachment = data is Map ? data['attachment'] : null;
+    if (attachment is! Map || attachment['name'] is! String || attachment['data'] is! String) {
+      return null;
+    }
+    return RepeatAttachment(
+      name: attachment['name'] as String,
+      bytes: base64Decode(attachment['data'] as String),
+    );
+  }
+
   /// Appends role/content to [chatId]'s history (without one, the active
   /// session's) and persists it — no LLM turn involved. Live Mode's transcript display is the one
   /// caller today (live_realtime_session_provider.dart): messagesProvider.

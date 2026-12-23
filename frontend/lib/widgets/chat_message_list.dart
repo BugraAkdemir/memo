@@ -15,6 +15,7 @@ import 'agent/agent_timeline.dart';
 import 'agent/task_activity_block.dart';
 import 'chat_image.dart';
 import 'code_block.dart';
+import 'message_actions.dart';
 import 'message_frame.dart';
 import 'stream_progress.dart';
 import '../models/stream_timing.dart';
@@ -220,6 +221,13 @@ class ChatMessageList extends StatefulWidget {
   final void Function(int index, String newContent)? onEdit;
   final void Function(int index)? onDelete;
 
+  /// "Try again" on the newest message. Null while that is not possible: the chat
+  /// is busy, or a program of its own answers it.
+  final void Function(int index)? onAskAgain;
+
+  /// Asks an edited question again. Everything after it is removed.
+  final void Function(int index, String newContent)? onEditAndSend;
+
   /// The chat these messages belong to: another one opens at its end.
   final String chatId;
 
@@ -248,6 +256,8 @@ class ChatMessageList extends StatefulWidget {
     this.chatId = '',
     this.onEdit,
     this.onDelete,
+    this.onAskAgain,
+    this.onEditAndSend,
     this.taskActivity,
     this.streamTiming,
     this.modelRoute,
@@ -323,10 +333,17 @@ class _ChatMessageListState extends State<ChatMessageList> {
       _toEnd(animate: false);
       return;
     }
-    // Their own new message is always shown, wherever they had scrolled to.
-    if (widget.messages.length > oldWidget.messages.length &&
-        !_opening &&
-        widget.messages.skip(oldWidget.messages.length).any((m) => m.isUser)) {
+    // Their own new message is always shown, wherever they had scrolled to. A
+    // question that is asked again takes the place of what was there.
+    final last = widget.messages.lastOrNull;
+    final lastBefore = oldWidget.messages.lastOrNull;
+    if (!_opening &&
+        (widget.messages.skip(oldWidget.messages.length).any((m) => m.isUser) ||
+            (last != null &&
+                last.isUser &&
+                (lastBefore == null ||
+                    !lastBefore.isUser ||
+                    lastBefore.content != last.content)))) {
       _toEnd();
       return;
     }
@@ -433,6 +450,12 @@ class _ChatMessageListState extends State<ChatMessageList> {
               apiBaseUrl: widget.apiBaseUrl,
               onEdit: widget.onEdit,
               onDelete: widget.onDelete,
+              onAskAgain: widget.onAskAgain,
+              onEditAndSend: widget.onEditAndSend,
+              isLast: !hasStreaming &&
+                  !showTyping &&
+                  index == widget.messages.length - 1,
+              later: widget.messages.length - 1 - index,
             ),
           );
         }
@@ -547,6 +570,14 @@ class _MessageBubble extends StatefulWidget {
   final String apiBaseUrl;
   final void Function(int index, String newContent)? onEdit;
   final void Function(int index)? onDelete;
+  final void Function(int index)? onAskAgain;
+  final void Function(int index, String newContent)? onEditAndSend;
+
+  /// The newest message of the chat, and nothing is being written after it.
+  final bool isLast;
+
+  /// How many messages come after this one.
+  final int later;
 
   const _MessageBubble({
     super.key,
@@ -555,6 +586,10 @@ class _MessageBubble extends StatefulWidget {
     required this.apiBaseUrl,
     this.onEdit,
     this.onDelete,
+    this.onAskAgain,
+    this.onEditAndSend,
+    this.isLast = false,
+    this.later = 0,
   });
 
   @override
@@ -563,65 +598,104 @@ class _MessageBubble extends StatefulWidget {
 
 class _MessageBubbleState extends State<_MessageBubble> {
   bool _hovering = false;
+
+  /// The keyboard is on one of the actions of this message.
+  bool _focused = false;
   bool _thinkingExpanded = false;
   Offset _tapPosition = Offset.zero;
 
-  void _showContextMenu() {
-    final renderObject = context.findRenderObject();
-    if (renderObject == null || renderObject is! RenderBox) return;
-    final position = renderObject.localToGlobal(_tapPosition);
-    showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(
-        position.dx,
-        position.dy,
-        position.dx + 1,
-        position.dy + 1,
+  /// The newest answer can be asked for again, and a question that got none.
+  bool get _canAskAgain =>
+      widget.onAskAgain != null && widget.isLast && !widget.message.localOnly;
+
+  String get _stats => [
+        if (widget.message.tokens > 0)
+          L10n.t('msg_stats_tokens', {'n': '${widget.message.tokens}'}),
+        if (widget.message.durationSecs > 0)
+          L10n.t('msg_stats_duration', {
+            's': widget.message.durationSecs.toStringAsFixed(1),
+          }),
+        if (widget.message.tokensPerSecond > 0)
+          L10n.t('msg_stats_tps', {
+            'tps': widget.message.tokensPerSecond.toStringAsFixed(2),
+          }),
+      ].join(' · ');
+
+  Future<void> _copy() async {
+    final ok = await copyToClipboard(widget.message.content);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(L10n.t(ok ? 'copied' : 'copy_failed')),
+        duration: const Duration(seconds: 1),
       ),
-      items: [
-        PopupMenuItem(value: 'edit', child: Text(L10n.t('edit'))),
-        PopupMenuItem(value: 'delete', child: Text(L10n.t('delete'))),
-      ],
-    ).then((value) {
-      if (value == 'edit') {
-        _showEditDialog();
-      } else if (value == 'delete') {
-        _showDeleteConfirm();
-      }
-    });
+    );
+  }
+
+  Future<void> _showMenuAt(Offset position) async {
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (overlay is! RenderBox) return;
+    final at = overlay.globalToLocal(position);
+    final stats = widget.message.isUser ? '' : _stats;
+    PopupMenuItem<String> item(String value, IconData icon, String key) => PopupMenuItem(
+          value: value,
+          child: Row(
+            children: [
+              Icon(icon, size: 16, color: MemoTheme.of(context).textMuted),
+              const SizedBox(width: 10),
+              Flexible(child: Text(L10n.t(key))),
+            ],
+          ),
+        );
+    final items = <PopupMenuEntry<String>>[
+      if (widget.message.content.isNotEmpty) item('copy', Icons.copy, 'copy'),
+      if (_canAskAgain) item('again', Icons.refresh, 'ask_again'),
+      if (widget.onEdit != null) item('edit', Icons.edit_outlined, 'edit'),
+      if (widget.onDelete != null) item('delete', Icons.delete_outline, 'delete'),
+      if (stats.isNotEmpty)
+        PopupMenuItem(
+          enabled: false,
+          height: 32,
+          child: Text(stats, style: const TextStyle(fontSize: 11)),
+        ),
+    ];
+    if (items.isEmpty) return;
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size),
+      items: items,
+    );
+    if (!mounted) return;
+    switch (picked) {
+      case 'copy':
+        await _copy();
+      case 'again':
+        widget.onAskAgain?.call(widget.index);
+      case 'edit':
+        await _showEditDialog();
+      case 'delete':
+        await _showDeleteConfirm();
+    }
   }
 
   Future<void> _showEditDialog() async {
-    final controller = TextEditingController(text: widget.message.content);
-    final result = await showDialog<String>(
+    // The message may be gone from the screen when the dialog closes.
+    final index = widget.index;
+    final save = widget.onEdit;
+    final send = widget.onEditAndSend;
+    final result = await showDialog<EditedMessage>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(L10n.t('edit_message')),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            hintText: L10n.t('edit_message_hint'),
-            border: OutlineInputBorder(),
-          ),
-          minLines: 3,
-          maxLines: 10,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(L10n.t('cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(L10n.t('save')),
-          ),
-        ],
+      builder: (_) => EditMessageDialog(
+        text: widget.message.content,
+        canSend: send != null && widget.message.isUser && !widget.message.localOnly,
+        removes: widget.later,
       ),
     );
-    controller.dispose();
-    if (result != null && result.isNotEmpty) {
-      widget.onEdit?.call(widget.index, result);
+    if (result == null || result.text.isEmpty) return;
+    if (result.send) {
+      send?.call(index, result.text);
+    } else {
+      save?.call(index, result.text);
     }
   }
 
@@ -664,14 +738,9 @@ class _MessageBubbleState extends State<_MessageBubble> {
         onEnter: (_) => setState(() => _hovering = true),
         onExit: (_) => setState(() => _hovering = false),
         child: GestureDetector(
-          onSecondaryTapDown: (details) {
-            setState(() => _tapPosition = details.localPosition);
-          },
-          onSecondaryTap: _showContextMenu,
-          onLongPress: () {
-            setState(() => _tapPosition = Offset.zero);
-            _showContextMenu();
-          },
+          onSecondaryTapDown: (details) => _tapPosition = details.globalPosition,
+          onSecondaryTap: () => _showMenuAt(_tapPosition),
+          onLongPressStart: (details) => _showMenuAt(details.globalPosition),
           child: message,
         ),
       ),
@@ -725,63 +794,79 @@ class _MessageBubbleState extends State<_MessageBubble> {
               apiBaseUrl: widget.apiBaseUrl,
               isUser: isUser,
             ),
-          if (_hovering || (isUser && showTime)) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
+          const SizedBox(height: 4),
+          _actions(context, isUser: isUser, showTime: showTime, color: dim),
+        ],
+      ),
+    );
+  }
+
+  /// The quiet row under a message. It always takes its place, so that the text
+  /// does not move when it appears: under the pointer, for the keyboard, on the
+  /// newest message and on touch devices all the time.
+  Widget _actions(
+    BuildContext context, {
+    required bool isUser,
+    required bool showTime,
+    required Color color,
+  }) {
+    final visible =
+        _hovering || _focused || widget.isLast || isTouchDevice(context);
+    final sent = DateTime.tryParse(widget.message.sentAt) == null
+        ? ''
+        : L10n.t('message_sent_at', {'time': widget.message.sentAt});
+    final time = Tooltip(
+      message: [sent, if (!isUser) _stats].where((s) => s.isNotEmpty).join('\n'),
+      child: Text(
+        widget.message.timestamp,
+        style: TextStyle(fontSize: 10, color: color),
+      ),
+    );
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) => setState(() => _focused = focused),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (showTime && isUser)
+            Padding(padding: const EdgeInsets.only(right: 4), child: time),
+          Opacity(
+            opacity: visible ? 1 : 0,
+            alwaysIncludeSemantics: true,
+            child: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (showTime)
-                  Tooltip(
-                    message: DateTime.tryParse(widget.message.sentAt) == null
-                        ? ''
-                        : L10n.t('message_sent_at', {'time': widget.message.sentAt}),
-                    child: Text(
-                      widget.message.timestamp,
-                      style: TextStyle(fontSize: 10, color: dim),
-                    ),
+                if (!isUser && widget.message.content.isNotEmpty)
+                  MessageActionButton(
+                    key: const Key('message_copy'),
+                    icon: const Icon(Icons.copy),
+                    tooltip: L10n.t('copy'),
+                    color: color,
+                    onTap: (_) => _copy(),
+                  ),
+                if (_canAskAgain)
+                  MessageActionButton(
+                    key: const Key('message_ask_again'),
+                    icon: const Icon(Icons.refresh),
+                    tooltip: L10n.t(isUser ? 'ask_again' : 'ask_again_hint'),
+                    color: color,
+                    onTap: (_) => widget.onAskAgain?.call(widget.index),
                   ),
                 if (!isUser && widget.message.memoryUsed > 0)
                   _MemoryUsedIndicator(count: widget.message.memoryUsed),
-                if (!isUser && widget.message.tokens > 0)
-                  _MessageStatChip(
-                    icon: Icons.abc_outlined,
-                    label: L10n.t('msg_stats_tokens', {
-                      'n': '${widget.message.tokens}',
-                    }),
-                  ),
-                if (!isUser && widget.message.durationSecs > 0)
-                  _MessageStatChip(
-                    icon: Icons.schedule,
-                    label: L10n.t('msg_stats_duration', {
-                      's': widget.message.durationSecs.toStringAsFixed(1),
-                    }),
-                  ),
-                if (!isUser && widget.message.tokensPerSecond > 0)
-                  _MessageStatChip(
-                    icon: Icons.speed,
-                    label: L10n.t('msg_stats_tps', {
-                      'tps': widget.message.tokensPerSecond.toStringAsFixed(2),
-                    }),
-                  ),
-                if (_hovering && !isUser)
-                  GestureDetector(
-                    onTap: () async {
-                      final ok = await copyToClipboard(widget.message.content);
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(L10n.t(ok ? 'copied' : 'copy_failed')),
-                          duration: const Duration(seconds: 1),
-                        ),
-                      );
-                    },
-                    child: Icon(Icons.copy, size: 12, color: dim),
-                  ),
+                MessageActionButton(
+                  key: const Key('message_more'),
+                  icon: const Icon(Icons.more_horiz),
+                  tooltip: L10n.t('message_actions'),
+                  color: color,
+                  onTap: _showMenuAt,
+                ),
+                if (showTime && !isUser)
+                  Padding(padding: const EdgeInsets.only(left: 6), child: time),
               ],
             ),
-          ],
+          ),
         ],
       ),
     );
@@ -1135,26 +1220,6 @@ class _MemoryUsedIndicator extends StatelessWidget {
           Text('$count', style: TextStyle(fontSize: 10, color: color)),
         ],
       ),
-    );
-  }
-}
-
-class _MessageStatChip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _MessageStatChip({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = MemoTheme.of(context).textDim;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 12, color: color),
-        const SizedBox(width: 3),
-        Text(label, style: TextStyle(fontSize: 10, color: color)),
-      ],
     );
   }
 }

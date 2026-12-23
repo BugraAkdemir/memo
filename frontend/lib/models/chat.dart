@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Chat message model — mirrors Go `sessions.ChatMessage`
 class ChatMessage {
   final String role;
@@ -123,6 +125,14 @@ class ChatMessage {
   }
 
   bool get hasThinking => thinking != null && thinking!.isNotEmpty;
+}
+
+/// The picture or document of a question that is asked again.
+class RepeatAttachment {
+  final String name;
+  final Uint8List bytes;
+
+  const RepeatAttachment({required this.name, required this.bytes});
 }
 
 /// Generation metrics attached to the terminal SSE chunk (mirrors Go `api.MessageStats`).

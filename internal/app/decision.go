@@ -26,7 +26,7 @@ func (a *App) decisionSettings() config.LearningConfig {
 
 // The selected provider is called directly: the chat provider, fallback chain,
 // tools and global agent switch are never changed by a classification call.
-// Two limits on purpose. The chat path has a user waiting and a slow model only
+// Different limits on purpose. The chat path has a user waiting and a slow model only
 // means "keep the old behaviour", so it stays short. Background mail review is
 // fail-closed (no answer holds the mail), and on a shared slow provider the 5 s
 // limit was cancelled by the proxy under concurrent load and held ordinary mail
@@ -34,7 +34,12 @@ func (a *App) decisionSettings() config.LearningConfig {
 var (
 	decisionCallTimeout = 5 * time.Second
 	mailScorerTimeout   = 15 * time.Second
+	decisionJobTimeout  = 2 * time.Minute // a whole job, see askDecisionModel
 )
+
+// decisionInputMax bounds what one call sends, by runes so multilingual text
+// remains valid.
+const decisionInputMax = 8000
 
 func (a *App) callDecisionModel(ctx context.Context, system, user string, maxTokens int) (string, error) {
 	return a.callDecisionModelWithin(ctx, decisionCallTimeout, system, user, maxTokens)
@@ -55,9 +60,7 @@ func (a *App) callDecisionModelWithin(ctx context.Context, timeout time.Duration
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	// Bound classification input by runes so multilingual text remains valid.
-	input := []rune(user)
-	if len(input) > 8000 {
+	if len([]rune(user)) > decisionInputMax {
 		return "", fmt.Errorf("decision input too long")
 	}
 	start := time.Now()
@@ -72,6 +75,23 @@ func (a *App) callDecisionModelWithin(ctx context.Context, timeout time.Duration
 		a.recordCallLLMUsage(ctx, start, cfg.DecisionProvider, cfg.DecisionModel, categoryLearning, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, usageCacheTokens(resp.Usage))
 	}
 	return strings.TrimSpace(resp.Content), nil
+}
+
+// askDecisionModel gives a whole job (finding a plan, facts about the person, a
+// suggestion) to the decision model when one is chosen. Nothing stands in for it:
+// what the person and others wrote was meant for this model, so when it does not
+// answer the job is left undone. That is why it gets the time of a full answer,
+// and why a long text is cut here instead of refused.
+func (a *App) askDecisionModel(ctx context.Context, system, user string) (reply string, chosen bool, err error) {
+	cfg := a.decisionSettings()
+	if !cfg.DecisionEnabled || cfg.DecisionModel == "" {
+		return "", false, nil
+	}
+	if r := []rune(user); len(r) > decisionInputMax {
+		user = string(r[:decisionInputMax])
+	}
+	reply, err = a.callDecisionModelWithin(ctx, decisionJobTimeout, system, user, 512)
+	return reply, true, err
 }
 
 // A failure or ambiguous answer preserves the original behavior. Only an

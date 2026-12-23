@@ -88,6 +88,15 @@ func (a *App) transcribeViaLiveModeEngine(ctx context.Context, engine livemode.E
 	return p.Transcribe(ctx, audioData)
 }
 
+// voiceStaysWith reports whether engine is the one service the person chose for
+// their voice: Live Mode is on and the engine is set up. The page shows no other
+// speech provider then, so when this one does not answer nothing that is said or
+// read out goes to another they once added; only this computer stands in.
+func (a *App) voiceStaysWith(engine livemode.EngineType) bool {
+	_, err := a.getLiveModeEngineConfig(engine)
+	return err == nil && a.GetLiveModeConfig().Enabled
+}
+
 func (a *App) getLiveModeEngineConfig(engine livemode.EngineType) (livemode.EngineConfig, error) {
 	a.liveModeMu.RLock()
 	cfgMgr := a.liveModeEngineCfgMgr

@@ -2,12 +2,15 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"memo/internal/config"
 	"memo/internal/livemode"
+	"memo/internal/stt"
 	"memo/internal/tts"
 )
 
@@ -107,6 +110,56 @@ func TestTranscribeAudio_LiveModeEngineFailureFallsBackToWhisper(t *testing.T) {
 	_, err := a.TranscribeAudio([]byte("audio"))
 	if err == nil {
 		t.Fatal("expected an error: Live Mode engine unconfigured, whisper server not started")
+	}
+}
+
+// The person chose one service for their voice. When it does not answer, neither
+// what they say nor the answer that is read out goes to another speech provider
+// they once added, which the page does not even show then.
+func TestLiveModeEngine_NoOtherServiceStandsInForIt(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusBadGateway)
+	}))
+	defer down.Close()
+	engine := livemode.EngineConfig{Type: livemode.EngineCustom, BaseURL: down.URL, Voice: "v", Enabled: true}
+
+	for _, tc := range []struct {
+		name          string
+		on, setUp     bool
+		wantOtherUsed bool
+	}{
+		{"chosen", true, true, false},
+		{"Live Mode is off", false, true, true},
+		{"not set up yet", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var other atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				other.Add(1)
+				w.Write([]byte(`{"text":"merhaba"}`))
+			}))
+			defer srv.Close()
+			a := newAppWithLiveModeEngine(t, engine)
+			if !tc.setUp {
+				a.liveModeEngineCfgMgr = livemode.NewConfigManager("", nil)
+			}
+			a.cfg.LiveMode.Enabled = tc.on
+			a.sttRouter = stt.NewRouter([]stt.ProviderConfig{{Type: stt.ProviderCustom, Name: "other", BaseURL: srv.URL, Enabled: true}})
+			a.ttsRouter = tts.NewRouter([]tts.ProviderConfig{{Type: tts.ProviderCustom, Name: "other", BaseURL: srv.URL, Voice: "v", Enabled: true}})
+
+			_, heardErr := a.TranscribeAudio([]byte("audio"))
+			_, spokenErr := a.SynthesizeSpeech("merhaba")
+			if got := other.Load() == 2; got != tc.wantOtherUsed || (other.Load() > 0) != tc.wantOtherUsed {
+				t.Errorf("the other service was asked %d times, want it used = %v", other.Load(), tc.wantOtherUsed)
+			}
+			if (heardErr == nil) != tc.wantOtherUsed || (spokenErr == nil) != tc.wantOtherUsed {
+				t.Errorf("errors = %v and %v, want them = %v", heardErr, spokenErr, !tc.wantOtherUsed)
+			}
+			var worded *WordedError
+			if heardErr != nil && (!errors.As(heardErr, &worded) || worded.ErrorCode() != "speech_provider_failed") {
+				t.Errorf("err = %v, want the sentence about the provider", heardErr)
+			}
+		})
 	}
 }
 

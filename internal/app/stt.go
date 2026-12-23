@@ -211,10 +211,13 @@ func (a *App) StopRecordingAndTranscribe() (string, error) {
 // docs/plans/PLAN_live_mode_v2.md's Phase 5), the speech-to-text providers the
 // person added (stt_providers.go), and the local whisper server. Each one that
 // fails hands over to the next, the way SynthesizeSpeech does for the other
-// direction. Voice messages from WhatsApp and Telegram do not come through here:
-// they stay on the local engine (transcribeExternalVoice).
+// direction, except that nothing but this computer stands in for the engine the
+// person chose in Live Mode (voiceStaysWith). Voice messages from WhatsApp and
+// Telegram do not come through here: they stay on the local engine
+// (transcribeExternalVoice).
 func (a *App) TranscribeAudio(audioData []byte) (string, error) {
 	a.noteFeature("voice")
+	var providerErr error
 	engine := livemode.EngineType(a.GetLiveModeConfig().ActiveEngine)
 	switch engine {
 	case livemode.EngineElevenLabs, livemode.EngineCustom:
@@ -224,11 +227,13 @@ func (a *App) TranscribeAudio(audioData []byte) (string, error) {
 		if err == nil {
 			return text, nil
 		}
-		logx.Printf("STT: Live Mode engine failed, falling back to the providers/whisper.cpp: %v", err)
+		logx.Printf("STT: Live Mode engine failed: %v", err)
+		if a.voiceStaysWith(engine) {
+			providerErr = err
+		}
 	}
 
-	var providerErr error
-	if a.HasSTTProvider() {
+	if providerErr == nil && a.HasSTTProvider() {
 		a.sttRouterMu.RLock()
 		router := a.sttRouter
 		a.sttRouterMu.RUnlock()

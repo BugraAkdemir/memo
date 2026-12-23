@@ -269,8 +269,9 @@ const (
 // stated casually has no way to stand out from routine chit-chat under pure
 // retrieval ranking.
 //
-// With a configured decision model, extraction uses that provider/model directly.
-// Otherwise (or after a decision-provider failure) it routes through callLLM
+// With a configured decision model, extraction uses that provider/model directly
+// and nothing else when it fails: what the person said does not go to a provider
+// they did not choose for it. Otherwise it routes through callLLM
 // (Orchestra → external provider → local model, same
 // priority chain as regular chat) rather than reaching into a.providerRouter
 // directly — this exact shortcut was already found and fixed once in this
@@ -323,15 +324,12 @@ func (a *App) extractAndPinFacts(ctx context.Context, chatID, userMsg string, tu
 		api.NewTextMessage("system", factExtractionSystemPrompt),
 		api.NewTextMessage("user", input),
 	}
-	var reply2 string
-	if a.decisionSettings().DecisionEnabled {
-		var err error
-		reply2, err = a.callDecisionModel(bgCtx, factExtractionSystemPrompt, input, 512)
-		if err != nil {
-			logx.Printf("MEMORY: decision extraction unavailable: %v", err)
-			reply2 = a.callLLM(bgCtx, msgs, categoryFactExtraction)
-		}
-	} else {
+	reply2, chosen, err := a.askDecisionModel(bgCtx, factExtractionSystemPrompt, input)
+	if err != nil {
+		logx.Printf("MEMORY: decision extraction unavailable: %v", err)
+		return bgCtx.Err() == nil || ctx.Err() != nil
+	}
+	if !chosen {
 		reply2 = a.callLLM(bgCtx, msgs, categoryFactExtraction)
 	}
 	if isLLMErrorReply(reply2) {

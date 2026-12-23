@@ -15,6 +15,12 @@ releases still provide. Both Podfiles therefore point at these local podspecs:
 - `onnxruntime-objc.podspec.json` — a stand-in that satisfies `vad`'s `= 1.22.0` pin
   and only pulls in `onnxruntime-c` (the Objective-C wrapper is not used).
 
+ONNX Runtime is a static library and `vad` looks it up by name in the running program.
+No code refers to it since the wrapper is gone, so the linker would leave it out and
+Live Mode could not listen. `user_target_xcconfig` in `onnxruntime-c.podspec.json` names
+its entry point (`-u _OrtGetApiBase`), and both build workflows check the finished
+program for it.
+
 1.24.2 needs macOS 14.0, so Memo's macOS minimum is 14.0 since 5.2.0 (iOS stays 15.1).
 
 Remove this override when `vad` moves to an ONNX Runtime whose archive is downloadable.

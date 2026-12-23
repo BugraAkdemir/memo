@@ -74,7 +74,12 @@ jobs:
       # One backend for both kinds of Mac. The app window was always universal,
       # but the backend was built for the runner's own processor only, so on an
       # Intel Mac Memo opened and nothing answered behind it.
+      #
+      # Without a target the compiler takes the runner's own macOS as the oldest one
+      # it has to run on; the window asks for 14.0.
       - name: Build Go backend (Apple silicon + Intel)
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
         run: |
           S="build_output/stage/${{ env.APP_NAME }}"
           mkdir -p "$S" build_output/arch
@@ -88,6 +93,7 @@ jobs:
           for f in memo-backend memo-updater; do
             lipo -create -output "$S/$f" "build_output/arch/$f-arm64" "build_output/arch/$f-amd64"
             lipo -archs "$S/$f"
+            vtool -show-build "$S/$f" | grep -E "architecture|minos"
           done
 
       - name: Build Flutter frontend
@@ -97,6 +103,22 @@ jobs:
           CODE_SIGNING_REQUIRED: "NO"
           CODE_SIGNING_ALLOWED: "NO"
         working-directory: frontend
+
+      # Live Mode's listening looks ONNX Runtime up by name in the running program.
+      # Nothing else refers to it, so a linker can leave it out without an error
+      # (frontend/apple-pods/README.md).
+      - name: Check that the app holds its speech library
+        run: |
+          set -euo pipefail
+          app=$(find frontend/build/macos/Build/Products/Release -maxdepth 1 -name "*.app" | head -n1)
+          exe="$app/Contents/MacOS/$(defaults read "$PWD/$app/Contents/Info" CFBundleExecutable)"
+          for arch in arm64 x86_64; do
+            exports=$(xcrun dyld_info -arch "$arch" -exports "$exe")
+            case "$exports" in
+              *_OrtGetApiBase*) echo "$arch: found" ;;
+              *) echo "::error::$exe has no OrtGetApiBase for $arch: Live Mode could not listen"; exit 1 ;;
+            esac
+          done
 
       # llama.cpp and sqlite-vec come from their pinned official releases, checked
       # by SHA-256 (nothing binary lives in git). The check that follows starts the

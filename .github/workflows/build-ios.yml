@@ -70,6 +70,21 @@ jobs:
         run: flutter build ios --release --no-codesign --build-name=${{ steps.ver.outputs.name }} --build-number=${{ steps.ver.outputs.code }}
         working-directory: frontend
 
+      # Live Mode's listening looks ONNX Runtime up by name in the running program.
+      # Nothing else refers to it, so a linker can leave it out without an error
+      # (frontend/apple-pods/README.md).
+      - name: Check that the app holds its speech library
+        run: |
+          set -euo pipefail
+          exe=frontend/build/ios/iphoneos/Runner.app/Runner
+          for arch in arm64; do
+            exports=$(xcrun dyld_info -arch "$arch" -exports "$exe")
+            case "$exports" in
+              *_OrtGetApiBase*) echo "$arch: found" ;;
+              *) echo "::error::$exe has no OrtGetApiBase for $arch: Live Mode could not listen"; exit 1 ;;
+            esac
+          done
+
       # An .ipa is just a zip with the .app under Payload/. `flutter build
       # ipa` would need signing to export, so it's assembled by hand.
       - name: Package unsigned IPA

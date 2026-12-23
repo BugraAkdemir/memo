@@ -29,6 +29,10 @@
   ],
   "description": "A pod for the ONNX Runtime C/C++ library.",
   "libraries": "c++",
+  "user_target_xcconfig": {
+    "OTHER_LDFLAGS": "-Wl,-u,_OrtGetApiBase",
+    "STRIP_STYLE": "non-global"
+  },
   "pod_target_xcconfig": {
     "OTHER_CPLUSPLUSFLAGS": "-fvisibility=hidden -fvisibility-inlines-hidden"
   }

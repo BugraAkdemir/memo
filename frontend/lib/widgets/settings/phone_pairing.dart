@@ -32,12 +32,17 @@ class PhonePairingButton extends ConsumerStatefulWidget {
 class _PhonePairingButtonState extends ConsumerState<PhonePairingButton> {
   bool _busy = false;
 
+  /// Sign-in is switched off: whoever reaches Memo is in.
+  bool get _noSignIn => widget.status['auth_mode'] == 'none';
+
   Future<bool> _askToOpenNetwork() async {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(L10n.t('phone_pair_ask_title')),
-        content: Text(L10n.t('phone_pair_ask_body')),
+        content: Text(L10n.t(_noSignIn
+            ? 'phone_pair_ask_body_no_signin'
+            : 'phone_pair_ask_body')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -92,6 +97,7 @@ class _PhonePairingButtonState extends ConsumerState<PhonePairingButton> {
           builder: (_) => PhonePairingDialog(
             addresses: addresses,
             token: token,
+            noSignIn: _noSignIn,
             staysOpen: staysOpen,
           ),
         );
@@ -136,11 +142,15 @@ class PhonePairingDialog extends StatefulWidget {
     super.key,
     required this.addresses,
     required this.token,
+    this.noSignIn = false,
     this.staysOpen = false,
   });
 
   final List<String> addresses;
   final String token;
+
+  /// Nobody has to sign in on this server.
+  final bool noSignIn;
 
   /// Say that Memo now stays open to the network.
   final bool staysOpen;
@@ -226,9 +236,11 @@ class _PhonePairingDialogState extends State<PhonePairingDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                L10n.t(widget.token.isEmpty
-                    ? 'phone_pair_password_note'
-                    : 'phone_pair_secret_note'),
+                L10n.t(widget.noSignIn
+                    ? 'remote_signin_none'
+                    : widget.token.isEmpty
+                        ? 'phone_pair_password_note'
+                        : 'phone_pair_secret_note'),
                 style: hint,
               ),
               const SizedBox(height: 8),

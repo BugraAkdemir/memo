@@ -482,9 +482,9 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 			volatileCtx += a.subAgentStatusBlock(chatID)
 		}
 	}
-	effectiveUserMsg := userMsg
+	effectiveUserMsg := withDocumentText(ctx, userMsg)
 	if volatileCtx != "" {
-		effectiveUserMsg = userMsg + volatileCtx
+		effectiveUserMsg += volatileCtx
 	}
 
 	systemTokens := truncate.EstimateTokens(systemPrompt)

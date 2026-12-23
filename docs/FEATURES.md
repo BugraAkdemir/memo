@@ -301,7 +301,7 @@ Multiple AI models collaborate as a team:
 - **Base64 Processing**: Local, secure image encoding.
 
 ### File Contextualization
-- **Document Indexing**: Attach code files (.go, .js, .py) or documents (.md, .txt) to give the AI massive instant context for a specific task.
+- **Documents in a chat**: Attach a PDF, a Word file (.docx), or any text or code file (.md, .txt, .csv, .json, .go, .py …). Memo reads its text, the file stays available for the next questions of that chat, and it is deleted with the chat. When a document is longer than the model can take at once, the chat says how much of it was read. A scanned PDF has no text: attach its pages as pictures.
 
 ### Local STT (Speech-to-Text)
 - **Offline Transcription**: Record voice messages directly in the app.

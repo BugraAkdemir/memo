@@ -778,12 +778,23 @@ func (s *Server) handleSendFile(w http.ResponseWriter, r *http.Request) {
 	// Read into memory: a picture is handed over from there and never written to
 	// the OS temp directory in the clear (see handleSendFileStream).
 	content, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
-	if err != nil || len(content) > maxUploadBytes {
+	if err != nil {
 		http.Error(w, "copy error", http.StatusInternalServerError)
+		return
+	}
+	if len(content) > maxUploadBytes {
+		http.Error(w, "the file is larger than 50 MB", http.StatusRequestEntityTooLarge)
 		return
 	}
 	isImage := detectIsImageBytes(content, header.Filename)
 
+	if sender, ok := s.bridge.(attachmentSender); ok {
+		chatID := r.FormValue("chat_id")
+		ctx, _, finish := s.beginChatTurn(r, chatID)
+		defer finish()
+		writeJSON(w, map[string]string{"reply": collectChatReply(sender.SendAttachmentStream(ctx, chatID, msg, header.Filename, content, isImage))})
+		return
+	}
 	if isImage {
 		if ds, ok := s.bridge.(imageDataStreamSender); ok {
 			ctx, _, finish := s.beginChatTurn(r, "")

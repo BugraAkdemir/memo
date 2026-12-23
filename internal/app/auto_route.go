@@ -263,7 +263,7 @@ func (a *App) prepareAutoRoute(ctx context.Context, chatID, user string, vision,
 			return ctx, nil
 		}
 	}
-	need := truncate.EstimateTokens(user) + a.agentToolTokens(chatID) + 4096
+	need := truncate.EstimateTokens(user) + truncate.EstimateTokens(documentFromCtx(ctx)) + a.agentToolTokens(chatID) + 4096
 	if sm := a.getSessionManager(); sm != nil {
 		for _, m := range sm.GetActiveMessagesForSession(chatID) {
 			need += truncate.EstimateTokens(m.Content)

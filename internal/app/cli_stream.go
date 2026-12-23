@@ -222,6 +222,11 @@ func (a *App) CancelCLIJob(chatID string) bool {
 // used to wait for a reader that never came back, and the chat stayed locked
 // ("a CLI job is already running") until Memo was restarted.
 func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) <-chan api.StreamChunk {
+	return a.sendCLITurn(ctx, chatID, userMsg, nil)
+}
+
+// sendCLITurn is SendCLIMessageStream for a message that may come with a file.
+func (a *App) sendCLITurn(ctx context.Context, chatID, userMsg string, file *cliUpload) <-chan api.StreamChunk {
 	sm := a.getSessionManager()
 	if sm == nil || !sm.SessionExists(chatID) {
 		return errStreamChunk(fmt.Sprintf(a.t("sohbet bulunamadı: %s", "chat not found: %s"), chatID))
@@ -252,7 +257,17 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 	// cancel/dismiss could race ahead of it, and a chat re-fetched from disk
 	// (leaving and returning to it) must always show the message the user
 	// actually sent, not just the reply.
-	sm.AddMessageToSession(chatID, "user", userMsg, "", "")
+	prompt, fileDone := userMsg, func() {}
+	if file == nil {
+		sm.AddMessageToSession(chatID, "user", userMsg, "", "")
+	} else {
+		var err error
+		if prompt, fileDone, err = file.place(sm, chatID, userMsg); err != nil {
+			cancel()
+			a.finishCLIJob(chatID)
+			return errStreamChunk(a.t("⚠️ Dosya kaydedilemedi: ", "⚠️ The file could not be saved: ") + err.Error())
+		}
+	}
 
 	outCh := make(chan api.StreamChunk, 128)
 	send := func(chunk api.StreamChunk) {
@@ -271,6 +286,7 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 		defer close(outCh)
 		defer a.finishCLIJob(chatID)
 		defer cancel()
+		defer fileDone()
 		defer recoverStreamPanic(cliCtx, outCh, "SendCLIMessageStream")
 
 		p, err := a.resolveCLIProvider(cliType)
@@ -281,7 +297,7 @@ func (a *App) SendCLIMessageStream(ctx context.Context, chatID, userMsg string) 
 		}
 
 		req := provider.ChatRequest{
-			Messages:        []provider.Message{provider.TextMessage("user", userMsg)},
+			Messages:        []provider.Message{provider.TextMessage("user", prompt)},
 			ResumeSessionID: sm.GetCLISessionID(chatID, cliType),
 			WorkDir:         sm.GetCLIWorkdir(chatID),
 			Model:           sm.GetCLIModel(chatID),

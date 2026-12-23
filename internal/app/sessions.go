@@ -136,7 +136,12 @@ func (a *App) DeleteChat(id string) error {
 	// An agent must not go on changing files for a chat nobody can open any more.
 	a.StopChatTurn(id)
 	a.clearWorkingSet(id)
-	return sm.DeleteChat(id)
+	msgs := sm.GetActiveMessagesForSession(id)
+	if err := sm.DeleteChat(id); err != nil {
+		return err
+	}
+	a.removeAttachments(msgs)
+	return nil
 }
 
 // RenameChat changes the title of a session.
@@ -182,7 +187,14 @@ func (a *App) DeleteMessageInChat(chatID string, index int) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
-	return sm.DeleteMessageInSession(chatID, index)
+	msgs := sm.GetActiveMessagesForSession(chatID)
+	if err := sm.DeleteMessageInSession(chatID, index); err != nil {
+		return err
+	}
+	if index < len(msgs) {
+		a.removeAttachments(msgs[index : index+1])
+	}
+	return nil
 }
 
 // DeleteMessage removes a message from the active session.
@@ -191,7 +203,7 @@ func (a *App) DeleteMessage(index int) error {
 	if sm == nil {
 		return fmt.Errorf("no session manager")
 	}
-	return sm.DeleteMessage(index)
+	return a.DeleteMessageInChat(sm.GetActiveID(), index)
 }
 
 // AppendMessage appends role/content to the active session's history and
@@ -407,7 +419,9 @@ func (a *App) generateChatTitleForSession(sessionID string) string {
 func (a *App) ClearHistory() {
 	sm := a.getSessionManager()
 	if sm != nil {
-		sm.DeleteChat(sm.GetActiveID())
+		if err := a.DeleteChat(sm.GetActiveID()); err != nil {
+			logx.Printf("clear history: %v", err)
+		}
 	}
 }
 

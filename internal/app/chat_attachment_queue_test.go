@@ -134,7 +134,7 @@ func TestStreamingAttachmentCapturesChatBeforeWaiting(t *testing.T) {
 			if len(saved) != 2 || saved[0].Role != "user" || saved[0].Content != "question" || saved[1].Content != a.stopMarker() {
 				t.Fatalf("stopped upload left %+v", saved)
 			}
-			if saved[0].ImagePath == "" && saved[0].FilePath == "" {
+			if saved[0].ImagePath == "" && saved[0].FileName != "document.txt" {
 				t.Error("the attachment is gone")
 			}
 			if len(sm.GetActiveMessagesForSession(other)) != 0 {

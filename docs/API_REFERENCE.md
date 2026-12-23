@@ -21,7 +21,8 @@ This list below is not exhaustive — there are 180+ registered endpoints as of 
 | :--- | :--- | :--- |
 | `POST` | `/api/send` | Send a standard JSON message (non-streaming). Optional `chat_id` |
 | `POST` | `/api/send/stream` | SSE streaming response. Body: `message`, optional `chat_id`, optional `options` `{auto_permission, web_tools}` — this client's own settings for this one request (they never change a backend-wide flag; absent = follow the backend) |
-| `POST` | `/api/send_file` | File/image message (Multipart) |
+| `POST` | `/api/send_file` | File/image message (Multipart: `file`, `message`, optional `chat_id`), max. 50 MB. Pictures go to the model as pictures; PDF, .docx and text files are read for their text, anything else is refused with a message. In a Claude Code/Codex chat the file is handed to that CLI |
+| `POST` | `/api/send_file/stream` | The same as an SSE stream (what the app uses) |
 | `GET` | `/api/chats` | List all sessions |
 | `POST` | `/api/chats/new` | Create new session |
 | `POST` | `/api/chats/switch` | Switch active session |

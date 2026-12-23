@@ -301,7 +301,7 @@ Birden fazla yapay zeka modeli bir takım olarak işbirliği yapar:
 - **Base64 İşleme**: Yerel, güvenli görsel encoding.
 
 ### Dosya Bağlamlaştırma
-- **Belge İndeksleme**: Belirli bir görev için yapay zekaya anında devasa bağlam vermek üzere kod dosyaları (.go, .js, .py) ya da belgeler (.md, .txt) ekleyin.
+- **Sohbette belgeler**: PDF, Word (.docx) ya da herhangi bir metin/kod dosyası (.md, .txt, .csv, .json, .go, .py …) ekleyin. Memo metnini okur, dosya o sohbetin sonraki sorularında da elinin altında kalır ve sohbetle birlikte silinir. Belge modelin bir seferde alabileceğinden uzunsa sohbet ne kadarının okunduğunu söyler. Taranmış PDF'te metin yoktur: sayfaları resim olarak ekleyin.
 
 ### Yerel STT (Konuşma-Metin)
 - **Çevrimdışı Transkripsiyon**: Uygulama içinde doğrudan sesli mesaj kaydedin.

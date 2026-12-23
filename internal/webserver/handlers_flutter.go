@@ -283,6 +283,13 @@ type imageDataStreamSender interface {
 	SendMessageWithImageDataStream(ctx context.Context, userMsg, name string, data []byte) <-chan api.StreamChunk
 }
 
+// attachmentSender is implemented by bridges that take any upload from memory, for
+// a chat named by the client (App does). Without a chat id a picture sent in one
+// chat ended up in whichever chat another device had opened last.
+type attachmentSender interface {
+	SendAttachmentStream(ctx context.Context, chatID, userMsg, name string, data []byte, picture bool) <-chan api.StreamChunk
+}
+
 func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || s.fullBridge == nil {
 		http.Error(w, "not available", http.StatusMethodNotAllowed)
@@ -296,6 +303,7 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg := r.FormValue("message")
+	chatID := r.FormValue("chat_id") // optional, as in /api/send/stream
 
 	file, header, err := r.FormFile("file")
 	if err != nil {
@@ -308,8 +316,12 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	// there (below) and never written to the OS temp directory in the clear; only
 	// other files, which the bridge reads from a path, get a temp file.
 	content, err := io.ReadAll(io.LimitReader(file, maxUploadBytes+1))
-	if err != nil || len(content) > maxUploadBytes {
+	if err != nil {
 		http.Error(w, "copy error", http.StatusInternalServerError)
+		return
+	}
+	if len(content) > maxUploadBytes {
+		http.Error(w, "the file is larger than 50 MB", http.StatusRequestEntityTooLarge)
 		return
 	}
 
@@ -320,8 +332,9 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 	// regardless of its actual content.
 	isImage := detectIsImageBytes(content, header.Filename)
 
+	sender, takesUploads := s.fullBridge.(attachmentSender)
 	imageSender, canSendInMemory := s.fullBridge.(imageDataStreamSender)
-	inMemory := isImage && canSendInMemory
+	inMemory := takesUploads || isImage && canSendInMemory
 
 	tmpFilePath := ""
 	if !inMemory {
@@ -351,10 +364,16 @@ func (s *Server) handleSendFileStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, _, finish := s.beginChatTurn(r, "")
+	// A long document takes a while to read: the client knows by now that its
+	// upload has arrived.
+	flusher.Flush()
+
+	ctx, _, finish := s.beginChatTurn(r, chatID)
 	ctx = agent.WithPermissionWait(ctx, chatPermissionWait)
 	var ch <-chan api.StreamChunk
-	if inMemory {
+	if takesUploads {
+		ch = sender.SendAttachmentStream(ctx, chatID, msg, header.Filename, content, isImage)
+	} else if inMemory {
 		ch = imageSender.SendMessageWithImageDataStream(ctx, msg, header.Filename, content)
 	} else if isImage {
 		ch = s.fullBridge.SendMessageWithImageStream(ctx, msg, tmpFilePath)

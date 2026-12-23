@@ -9,6 +9,7 @@ import (
 	"math"
 	"memo/internal/logx"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 
 	"memo/internal/autonomy"
 	"memo/internal/database"
+	"memo/internal/memory/memcmd"
 	"memo/internal/models"
 	"memo/internal/truncate"
 )
@@ -581,13 +583,14 @@ func (s *Store) migrateEmbeddingsToVec(ctx context.Context) error {
 const chunkMaxTokens = 300
 const chunkOverlapTokens = 50
 
-// duplicateInteractionSimilarity is the cosine-similarity floor above which
-// a new conversation turn is treated as a near-repeat of an existing one
-// (e.g. another "selam" exchange) and skipped instead of inserted, so
-// trivial repeated turns don't pile up and crowd out genuinely distinct
-// memories during retrieval. Chosen empirically; revisit if real usage shows
-// it merging turns that are actually distinct, or failing to catch repeats.
-const duplicateInteractionSimilarity = 0.92
+// duplicateInteractionSimilarity is the cosine an existing turn needs before
+// a new one can be a repeat of it (e.g. another "selam" exchange), so
+// repeated turns don't pile up and crowd out genuinely distinct memories
+// during retrieval. It is only the first gate: "my rent is 8000" is as close
+// to "my rent is 5000" as a repeat is, so the words must be the same too
+// (sameWords). Below 1 because the vector covers the reply as well, which
+// is worded differently each time.
+const duplicateInteractionSimilarity = 0.84
 
 // capForEmbedding returns text truncated to a single safe-sized piece for
 // one s.embed call, reusing splitLongWord's conservative byte-per-token
@@ -652,10 +655,14 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 	// duplicates of each other would silently drop pieces of a single long
 	// message instead of catching a genuinely repeated short turn.
 	if totalChunks == 1 && source == "conversation" {
-		if dupUUID, err := s.findDuplicateInteraction(ctx, embedding, ProjectScope(projectID)); err != nil {
+		if dupUUID, err := s.findDuplicateInteraction(ctx, embedding, userChunk, ProjectScope(projectID)); err != nil {
 			logx.Printf("memory: duplicate check failed, saving anyway: %v", err)
 		} else if dupUUID != "" {
-			logx.Printf("MEMORY SAVE SKIPPED: near-duplicate of %s (similarity >= %.2f)", dupUUID, duplicateInteractionSimilarity)
+			// Said again: the memory is as recent as the last time it was said.
+			if err := s.touch(ctx, dupUUID); err != nil {
+				logx.Printf("memory: refreshing %s: %v", dupUUID, err)
+			}
+			logx.Printf("MEMORY SAVE SKIPPED: a repeat of %s", dupUUID)
 			return nil
 		}
 	}
@@ -732,14 +739,30 @@ func (s *Store) saveChunk(ctx context.Context, projectID, userChunk, assistantMs
 	return err
 }
 
+// touch gives a row the current time.
+func (s *Store) touch(ctx context.Context, uuid string) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE memories SET timestamp = ? WHERE uuid = ?", time.Now().UTC().Format(time.RFC3339), uuid)
+		return err
+	})
+}
+
+// sameWords reports whether two texts say the same thing word for word;
+// only case, spacing and punctuation may differ.
+func sameWords(a, b string) bool {
+	return slices.Equal(memcmd.Words(a), memcmd.Words(b))
+}
+
 // findDuplicateInteraction looks for an existing conversation-sourced memory
-// whose embedding is a near-duplicate of embedding (see
-// duplicateInteractionSimilarity), returning its UUID if found. Pinned/
+// that is a repeat of this turn — a near-identical embedding (see
+// duplicateInteractionSimilarity) and the same words from the user —
+// returning its UUID if found. A turn that differs in one word is a new
+// statement, possibly the correction of the old one, and must be kept. Pinned/
 // explicit facts (source == "explicit", written by SaveExplicit) are never
 // treated as a duplicate target here — SaveExplicit has its own insert path
 // entirely and is never skipped or merged by this check, only ordinary chat
 // turns saved via SaveInteraction are.
-func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float32, sc Scope) (string, error) {
+func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float32, userMsg string, sc Scope) (string, error) {
 	// A repeated question is only a duplicate inside its own pool: the same
 	// words asked in another project (or in a general chat) must still be kept.
 	searchFn := s.goSearch
@@ -751,7 +774,7 @@ func (s *Store) findDuplicateInteraction(ctx context.Context, embedding []float3
 		return "", err
 	}
 	for _, c := range candidates {
-		if c.Source == "conversation" {
+		if c.Source == "conversation" && sameWords(c.UserMsg, userMsg) {
 			return c.ID, nil
 		}
 	}
@@ -1274,8 +1297,11 @@ func (s *Store) vecSearch(ctx context.Context, queryEmbedding []float32, topK in
 			continue
 		}
 
-		sim := float32(1.0 - math.Max(0, math.Min(distance, 2))/2)
-		if sim < minSimilarity {
+		// vec0's cosine distance is 1 - cosine. Return the plain cosine, the
+		// scale goSearch uses: a threshold must mean the same whichever of
+		// the two ran.
+		sim := float32(1.0 - math.Max(0, math.Min(distance, 2)))
+		if minSimilarity > 0 && sim < minSimilarity {
 			continue
 		}
 
@@ -1368,7 +1394,7 @@ func (s *Store) goSearch(ctx context.Context, queryEmbedding []float32, topK int
 		}
 
 		sim := cosineSimilarityFast(queryEmbedding, queryNorm, vec, vectorNorm(vec))
-		if sim < minSimilarity {
+		if minSimilarity > 0 && sim < minSimilarity {
 			continue
 		}
 

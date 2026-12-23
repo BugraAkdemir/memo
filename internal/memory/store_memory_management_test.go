@@ -147,10 +147,6 @@ func TestListConversationMemories_ExcludesPinnedFacts(t *testing.T) {
 	if err := store.SaveExplicit(ctx, AllProjects, "User's dog is named Zeytin", ""); err != nil {
 		t.Fatalf("SaveExplicit() error = %v", err)
 	}
-	// Each topic must land in a different testEmbedding() bucket — same-
-	// bucket content is silently deduped by findDuplicateInteraction (near-
-	// duplicate guard), which would undercount this test's seed data
-	// rather than exercise ListConversationMemories itself.
 	topics := []string{"coffee beans", "mountain hiking", "a test query"}
 	for i, topic := range topics {
 		if err := store.SaveInteraction(ctx, AllProjects, topic, "reply about "+topic); err != nil {

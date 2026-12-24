@@ -316,6 +316,9 @@ func (s *Server) startInternal(binaryPath, modelPath string, ctxSize, port, gpuL
 		if rpc == nil && actualGPU > 0 {
 			args = append(args, flashAttnArgs(bin)...)
 		}
+		if rpc == nil {
+			args = append(args, frugalArgs(bin)...)
+		}
 	}
 
 	args = append(args, hostOnlyArgs(bin, mode, embedding, actualGPU, rpc != nil)...)

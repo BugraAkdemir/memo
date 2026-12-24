@@ -1,14 +1,14 @@
 # Handoff — güncel durum
 
-> Eski ayrıntılar: `handoff-archive.md`; yalnız hedefli ara. 23 Aralık sıkıştırmasından önceki "Açık işler" metninin tamamı da orada.
+> Eski ayrıntılar: `handoff-archive.md`; yalnız hedefli ara.
 
 ## Açık işler
 
 **5.3.0 yayımlandı — 24 Aralık**
-- Etiket `v5.3.0` → `c9f4adba`; altı derleme yeşil, dört platformun imzalı dosyaları doğrulandı, duyuru 02:56'da (`version` deposu `fdb6f1d`). CLIProxy v8.1.36 paketin içinde ama ayrı bileşen olarak yayımlanmadı; duyurudaki `cliproxy` bilerek v8.0.79.
-- 5.3.1 için `main`'de: listeye yazılan mesajın yanıtında yalnız yanıt (`54172a9b`), bekleyen liste nedenini sözle söyler (`cd5d9703`), giden sağlayıcı listeyi hemen bitirir (`d6a4630a`).
+- Etiket `v5.3.0` → `c9f4adba`; altı derleme yeşil, imzalı dosyalar doğrulandı, duyuru 02:56'da. CLIProxy v8.1.36 paketin içinde ama ayrı bileşen olarak yayımlanmadı; duyurudaki `cliproxy` bilerek v8.0.79 (ne uygulama ne kurulum betiği geriye düşürür, denendi).
+- 5.3.1 için `main`'de: listeye yazılan mesajın yanıtında yalnız yanıt (`54172a9b`), bekleyen liste nedenini sözle söyler (`cd5d9703`), giden sağlayıcı listeyi hemen bitirir (`d6a4630a`); CI yeşil (51468420586). Notuna yaz: adı yanlış ya da kapalı sağlayıcı isteyen liste artık başlamaz (5.3.0'da da böyle, notta yok).
 - **Depo geçmişi yeniden yazıldı** (kişisel veri ve eski ikili dosyalar çıktı, 502 → 55 MB; `main` ve 33 tag zorla itildi). Eski klonlar, Pi'deki dahil, **yeniden klonlanmalı ve asla itilmemeli**. Arşivdeki 24 Aralık öncesi commit numaraları eski geçmişe ait: eşleme `~/Documents/memo-yedek/commit-map.txt`, eski geçmişin tamamı yanındaki `.bundle` (silme).
-- GitHub'ın 24 PR ref'i ve 2 fork eski geçmişi hâlâ tutuyor; yalnız GitHub desteği silebilir. Eski geçmişteki anahtarların iptali kullanıcıda (Google istemci sırrı, Drive jetonları, ngrok jetonu, uzaktan erişim jetonu, Tailscale makine anahtarı).
+- GitHub'ın 24 PR ref'i ve 2 fork eski geçmişi hâlâ tutuyor; yalnız GitHub desteği silebilir. Eski geçmişteki anahtarların iptali kullanıcıda (Google istemci sırrı, Drive jetonları, ngrok jetonu, uzaktan erişim jetonu, Tailscale makine anahtarı, `providers.json` API anahtarları). İnceleme raporları: `~/Documents/memo-yedek/inceleme-5.3.0/`.
 - `required_update` 5.3.0 için açılmaz: macOS 13 kullanıcısı ve servis olarak çalışan sunucu kilitlenir.
 - Kullanıcının elinde: gerçek cihaz kabulü, npm `memo-mcp` yayını, NLnet başvurusu (**son gün 3 Ocak 2027**, metni kendisi yazmalı), FUTO postası, Lemonade başvurusu.
 
@@ -17,17 +17,19 @@
 - Orchestra rolü olan Claude Code/Codex, "Yalnızca bu bilgisayarda" açılınca o çağrı bitene kadar durmaz. Eski Gizli Mod resimleri ve eski loglar yerinde kalır.
 - `r2-memo-push/upload-memo.sh` ÇALIŞTIRMA: dosyaları eski, R2'yi geri alır; yayını yalnız CI yapar.
 - Linux x64 paketinde kullanılmayan `binaries/linux/cpu-arm64` var (70 MB), çıkarılabilir.
+- Ubuntu **Server**'da `libgomp1` yok, yerel motor açılmaz (5.2.0'da da öyle). Memo'nun "motoru yeniden kur" cümlesi (`local_model.go`, `ReasonLibraryMissing`) işe yaramaz; doğrusu `sudo apt install libgomp1` (denendi), `get-memo-server.sh` da söylemeli.
+- Seçili karar modeli yanıt vermezse iş atlanır, yalnız log söyler. Yerel motor çökerse "local" liste beş dakika bekleyip biter.
 - `memory.db` kaybolur ama notlar kalırsa not senkronu notları boşaltır (`internal/memory/mdmirror/sync.go`): düzeltilmeli.
-- Ağ: açıkken IPv6'yı da dinler (yönlendiriciye güvenir); aç/kapat ~3 sn; `--lan` sunucu, geri yüklenen yedekteki "Kapalı" girişi yalnız log uyarısıyla devralır; açık sunucuda bütün cihaz anahtarları silinirse geriye kurulum kodu / `memo remote add-device` kalır; aynı anda iki ngrok başlatma adresi gizleyebilir.
+- Ağ: açıkken IPv6'yı da dinler; aç/kapat ~3 sn; `--lan` sunucu, geri yüklenen yedekteki "Kapalı" girişi yalnız log uyarısıyla devralır; açık sunucuda bütün cihaz anahtarları silinirse geriye kurulum kodu / `memo remote add-device` kalır; aynı anda iki ngrok başlatma adresi gizleyebilir.
 - Servis olarak "Şimdi güncelle" masaüstü penceresini kapatır; `--auto-shutdown` ile açılan Memo, ajan bağlıyken kapanmaz.
-- Arayüz: 360 px + %130 yazıda bazı satırlar kesik (Öğrenme, GPU, Yedek, giriş düğmeleri); telefonda tablolar kelimeleri bölüyor (`tableColumnWidth`, sınırlı `IntrinsicColumnWidth`); sohbet adı yazılırken liste sırası değişirse yazılan ad gider (`chat_sidebar.dart:340`, `findChildIndexCallback`); tarayıcı sürümü yazı tipi/emoji için hâlâ fonts.gstatic.com'a gider (motor artık içinde, internetsiz açılır).
+- Arayüz: 360 px + %130 yazıda bazı satırlar kesik (Öğrenme, GPU, Yedek, giriş düğmeleri); telefonda tablolar kelimeleri bölüyor (`tableColumnWidth`, sınırlı `IntrinsicColumnWidth`); sohbet adı yazılırken liste sırası değişirse yazılan ad gider (`chat_sidebar.dart:340`, `findChildIndexCallback`); tarayıcı sürümü yazı tipi/emoji için hâlâ fonts.gstatic.com'a gider.
 - Çok dilli embedding modeli ve sorgu/belge öneki (`min_similarity` 0,25 tahmin); uzak MCP, ICS aboneliği, uygulama kilidi, Google Live/OpenAI Realtime'ın Windows ve Mac sesi, tarayıcıda ses.
 - CLI ajanların ve kabuk komutlarının değiştirdiği dosyalar "Değişen dosyalar"da yok; geri alma geçmişi klasör başına 100 MB / 200 kayıt.
 - Orchestra varsayılan OpenAI/Gemini/Grok model kimlikleri eski. Telegram/WhatsApp görev komutları yalnız Türkçe. Inno Setup sürümü iş akışında sabit değil.
-- Motorların kurulumda indirilmesi (`docs/plans/PLAN_engine_on_demand.md`): Adım 1 bitti, kalanı yapılmadı. Mac'te llama.cpp'nin resmî Metal'li derlemesi kullanılıyor (karar 8'in tersi).
+- Motorların kurulumda indirilmesi (`docs/plans/PLAN_engine_on_demand.md`): Adım 1 bitti, kalanı yapılmadı. Mac'te llama.cpp'nin resmî Metal'li derlemesi kullanılıyor.
 
 **Cihazda denenmedi (5.3.0)**
-- Mac/iPhone'da ses (onnxruntime düzeltmesi yalnız derlemede doğrulandı), Intel Mac, macOS 14; Memo açıkken Windows Kurulum; gerçek AppImage; systemd ile ve Mac/Windows'ta kendi kendine güncelleme (Linux masaüstünde yayımlanmış dosyalarla denendi); telefon eşleştirme + yeniden başlatma; Gizli Mod'da canlı ses.
+- Mac/iPhone'da ses (onnxruntime düzeltmesi yalnız derlemede doğrulandı), Intel Mac, macOS 14; Memo açıkken Windows Kurulum; systemd ile ve Mac/Windows'ta kendi kendine güncelleme (Linux masaüstünde yayımlanmış dosyalarla denendi); telefon eşleştirme + yeniden başlatma; Gizli Mod'da canlı ses.
 - Pencerenin öne gelmesi ve izin bildirimi (Win/Linux/Mac/telefon), Windows komut kuralları (cmd.exe), Mac başlatıcısı ve `~/Applications`, Docker/CasaOS ARM.
 - MCP: Cursor, VS Code, Gemini CLI, opencode, Zed, Antigravity ayarları belgelerden yazıldı, canlı denenmedi.
 - Telegram kodla bağlama, WhatsApp duraklat/çıkış/QR yenileme, Yandex/iCloud/şirket Gönderilenler klasörü, gerçek Drive yedek/geri yükleme.
@@ -46,7 +48,7 @@
 
 **Küçük işler**
 - `#77`–`#82`, `#85` `upstream-notice` ve #42–47 issue'larını kapatmak kullanıcı onayı ister. En az bir issue `good first issue` etiketi taşımalı.
-- Kararsız testler: Tailscale Rebinds, livemode SendAudioRoutesToCurrentInner, BootstrapTokenAuth temp, DDG captcha, webchat PressingItAgain, köprünün yeniden başlatma testleri, `TestSubscriptions_LoginToChat` (üç paket yan yana koşarken bir kez).
+- Kararsız testler: Tailscale Rebinds, livemode SendAudioRoutesToCurrentInner, BootstrapTokenAuth temp, DDG captcha, webchat PressingItAgain, köprünün yeniden başlatma testleri, `TestSubscriptions_LoginToChat`.
 - Obsidian klasörleri (`obsidian-doc*`) 5.3.0'a göre güncellenmedi.
 - Demo #73/#74/#75, demo mailleri ve masaüstü fotoğraflarını onaysız temizleme.
 
@@ -65,8 +67,8 @@
 ---
 
 # Son oturum — 24 Aralık — 5.3.0: son incelemenin düzeltmeleri ve yayın
-- **Ne:** 23 Aralık'taki son incelemenin bulguları (yükseltme, birleştirme, güvenlik) ile yeni iki tarama (sürüm notundaki iddialar, arayüz) düzeltildi (~70 commit). Kullanıcı bu oturumda alt ajanlara ve yerel teste izin verdi, "soru sorma, yayımla" dedi.
-- **En ağırları:** log'da mesaj/arama metni vardı; "Yalnızca bu bilgisayarda" çalışan CLI ajanını ve MCP'yi durdurmuyordu; izinsiz aile hesabı sahibin rutinini ve hafızasını kullanabiliyordu; servis altında "Şimdi güncelle" Memo'yu kapalı bırakıyordu; Mac/iPhone'da ses kütüphanesi paketlenmiyordu (`87fbfd2a`); telefonda mail adresi alanı ve "Modellerim" sekmesi erişilmezdi; tarayıcı sürümü internetsiz beyaz kalıyordu; mail + yalnız yerel modelle kurulum kilitleniyordu; silinen bilgi eski sohbetlerden geri geliyordu; eşitleme sürerken hafıza notuna yazılan kayboluyordu; yalnız web izni olan ajan Memo'nun kendi adresini açıp takvimi okuyabiliyordu.
+- **Ne:** 23 Aralık incelemesinin ve iki yeni taramanın (sürüm notu iddiaları, arayüz) bulguları düzeltildi (~70 commit). Kullanıcı bu oturumda alt ajanlara ve yerel teste izin verdi, "soru sorma, yayımla" dedi.
+- **En ağırları** (tamamı sürüm notunda): log'da mesaj metni vardı; "Yalnızca bu bilgisayarda" CLI ajanını ve MCP'yi durdurmuyordu; izinsiz aile hesabı sahibin rutinini ve hafızasını kullanabiliyordu; servis altında "Şimdi güncelle" Memo'yu kapalı bırakıyordu; Mac/iPhone'da ses kütüphanesi paketlenmiyordu (`87fbfd2a`); eşitleme sürerken nota yazılan kayboluyordu; web izni olan ajan Memo'nun kendi adresinden takvimi okuyabiliyordu.
 - **Kurallar (test tutuyor):** dolu düğmede yazı `MemoTheme.of(context).textInverse` (`palettes_contrast_test`); `flutter build web` hep `--no-web-resources-cdn` ile (`webapp_build_test.go`); log'a kullanıcı metni yazılmaz (`log_privacy_test.go`).
-- **Doğrulama:** Etiketlenen commit'te GitHub CI yeşil (51463809730). Yerelde `f7fa314c`: 80 Go paketi, 1612 Flutter testi. Yayımlanan Linux paketi boş ortamda penceresiyle açıldı; yayımlanmış 5.2.0, gerçek imzalı dosyalarla "Şimdi güncelle"den 19 saniyede 5.3.0'a geçti, hafıza ve takvim yerindeydi.
-- **Yerelde test:** bu bilgisayarda Go ve Flutter kurulu (Flutter 3.44.6, CI 3.50.4). İki koşu yan yana belleği dolduruyor; Go `-p 2`, Flutter `-j 3` ile tamamı ~10 dk.
+- **Doğrulama:** Etiketlenen commit'te GitHub CI yeşil (51463809730). Yerelde `f7fa314c`: 80 Go paketi, 1612 Flutter testi. Yayımlanan Linux paketi boş ortamda penceresiyle açıldı; yayımlanmış 5.2.0, gerçek imzalı dosyalarla "Şimdi güncelle"den 19 saniyede 5.3.0'a geçti, hafıza ve takvim yerindeydi. Temiz Ubuntu 24.04 kabında `get-memo.sh` hem sıfırdan hem çalışan Memo'nun üstüne kurdu (veri kaldı), kurulan pencere ve AppImage açıldı.
+- **Yerelde test:** Go ve Flutter bu bilgisayarda kurulu (3.44.6; CI 3.50.4). İki koşu yan yana belleği dolduruyor; Go `-p 2`, Flutter `-j 3` ~10 dk.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"memo/internal/bysystem"
 	"memo/internal/components"
 	"memo/internal/config"
 	"memo/internal/llama"
@@ -383,8 +384,12 @@ func (s *Server) GetStatus() ServerStatus {
 }
 
 func (s *Server) pingPort() bool {
+	address := fmt.Sprintf("http://127.0.0.1:%d/", s.port)
+	if bysystem.CheckServer(address) != nil {
+		return false
+	}
 	client := &http.Client{Timeout: 500 * time.Millisecond}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", s.port))
+	resp, err := client.Get(address)
 	if err != nil {
 		return false
 	}
@@ -410,6 +415,9 @@ func (s *Server) Transcribe(ctx context.Context, audioData []byte) (string, erro
 	writer.Close()
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/inference", port)
+	if err := bysystem.CheckServer(url); err != nil {
+		return "", fmt.Errorf("whisper: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 	if err != nil {
 		return "", fmt.Errorf("whisper: request: %w", err)

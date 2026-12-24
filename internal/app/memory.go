@@ -14,6 +14,7 @@ import (
 
 	"memo/internal/agent/tools"
 	"memo/internal/api"
+	"memo/internal/bysystem"
 	"memo/internal/config"
 	"memo/internal/memory"
 	"memo/internal/memory/mdmirror"
@@ -33,7 +34,7 @@ func isEmbeddingBackendDown(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, memory.ErrNoEmbeddingModel) {
+	if errors.Is(err, memory.ErrNoEmbeddingModel) || errors.Is(err, bysystem.ErrAnotherPerson) {
 		return true
 	}
 	msg := err.Error()

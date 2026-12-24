@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"memo/internal/bysystem"
 	"memo/internal/localonly"
 	"memo/internal/logx"
 	"mime/multipart"
@@ -70,8 +71,14 @@ func (c *Client) SetModel(model string) {
 func (c *Client) BaseURL() string { return c.baseURL }
 
 // allowed returns an error while "Only on this computer" is on and this client
-// points at another computer (api.base_url can be set to one).
-func (c *Client) allowed() error { return localonly.Check(c.baseURL, c.baseURL) }
+// points at another computer (api.base_url can be set to one), and when the server
+// there is somebody else's.
+func (c *Client) allowed() error {
+	if err := localonly.Check(c.baseURL, c.baseURL); err != nil {
+		return err
+	}
+	return bysystem.CheckServer(c.baseURL)
+}
 
 func (c *Client) setAuth(req *http.Request) {
 	if c.apiKey != "" {

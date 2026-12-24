@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"memo/internal/bysystem"
 	"memo/internal/components"
 	"memo/internal/config"
 	"memo/internal/gguf"
@@ -609,8 +610,12 @@ func (s *Server) GetStatus() ServerStatus {
 
 // pingPort does a quick HTTP check on /v1/models to see if a server is live.
 func (s *Server) pingPort() bool {
+	address := fmt.Sprintf("http://127.0.0.1:%d/v1/models", s.port)
+	if bysystem.CheckServer(address) != nil {
+		return false
+	}
 	client := &http.Client{Timeout: 500 * time.Millisecond}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/v1/models", s.port))
+	resp, err := client.Get(address)
 	if err != nil {
 		return false
 	}

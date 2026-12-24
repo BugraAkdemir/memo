@@ -128,7 +128,7 @@ func ChangeDirectoryPreview(argsJSON json.RawMessage, basePath string) (string, 
 	}
 	target, err := resolveChangeDirectoryTarget(args.Path, basePath)
 	if err == nil {
-		return fmt.Sprintf("Change working directory to: %s", target), nil
+		return fmt.Sprintf(T("Memo artık şu klasörde çalışacak: %s", "Memo will work in this folder from now on: %s"), target), nil
 	}
 	if args.CreateIfMissing {
 		fullPath, pathErr := expandChangeDirectoryPath(args.Path, basePath)
@@ -138,7 +138,7 @@ func ChangeDirectoryPreview(argsJSON json.RawMessage, basePath string) (string, 
 		if denyErr := checkNotHardDenylistedRoot(fullPath); denyErr != nil {
 			return "", denyErr
 		}
-		return fmt.Sprintf("Create and switch working directory to: %s", fullPath), nil
+		return fmt.Sprintf(T("Klasör oluşturulacak, Memo artık orada çalışacak: %s", "Creates this folder, and Memo works in it from now on: %s"), fullPath), nil
 	}
 	return "", err
 }

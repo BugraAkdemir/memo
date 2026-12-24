@@ -241,7 +241,7 @@ func TestChangeDirectory_CreateIfMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ChangeDirectoryPreview() error = %v", err)
 	}
-	if !strings.Contains(preview, "Create and switch working directory to:") {
+	if !strings.Contains(preview, "Creates this folder") {
 		t.Errorf("unexpected preview %q", preview)
 	}
 	if _, err := ChangeDirectory(ctx, args, base, nil); err != nil {

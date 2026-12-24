@@ -157,7 +157,8 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
     });
     _stopPolling();
     final dio = Dio(BaseOptions(baseUrl: _baseUrl, connectTimeout: const Duration(seconds: 2)));
-    _dio = dio..interceptors.add(LocalKeyInterceptor(dio));
+    addLocalKey(dio);
+    _dio = dio;
     unawaited(_poll());
     _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
     await windowManager.show();

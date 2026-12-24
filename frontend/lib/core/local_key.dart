@@ -24,8 +24,14 @@ Map<String, String> localKeyHeaders(String url) {
 WebSocketChannel connectWithLocalKey(Uri uri) =>
     platform.connectWebSocket(uri, localKeyHeaders(uri.toString()));
 
-class LocalKeyInterceptor extends Interceptor {
-  LocalKeyInterceptor(this._dio);
+/// Lets a client show the key, if it talks to this computer. To any other its requests
+/// stay as they are.
+void addLocalKey(Dio dio) {
+  if (isThisDeviceUrl(dio.options.baseUrl)) dio.interceptors.add(_LocalKeyInterceptor(dio));
+}
+
+class _LocalKeyInterceptor extends Interceptor {
+  _LocalKeyInterceptor(this._dio);
 
   final Dio _dio;
   static const _askedAgain = 'local_key_asked_again';

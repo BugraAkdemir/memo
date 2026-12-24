@@ -5,6 +5,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/clipboard_copy.dart';
+import '../core/local_key.dart';
 import '../core/theme.dart';
 import '../models/chat.dart';
 import '../models/agent.dart';
@@ -12,6 +13,7 @@ import '../models/agent_timeline.dart';
 import '../models/task_list.dart';
 import '../core/l10n.dart';
 import '../core/mention_style.dart';
+import '../utils/shared_file.dart';
 import 'agent/agent_timeline.dart';
 import 'agent/changes_card.dart';
 import 'agent/task_activity_block.dart';
@@ -29,11 +31,13 @@ import '../models/stream_timing.dart';
 // leaves that to whoever already knows: the client itself, via apiBaseUrl.
 // Anything not starting with "/" is treated as already-absolute (a normal
 // external link) and launched as-is.
-Future<void> _openChatLink(String apiBaseUrl, String href) async {
-  final uri = href.startsWith('/')
-      ? Uri.parse('$apiBaseUrl$href')
-      : Uri.parse(href);
-  await launchUrl(uri, mode: LaunchMode.externalApplication);
+Future<void> _openChatLink(BuildContext context, String apiBaseUrl, String href) async {
+  final ofMemo = href.startsWith('/');
+  final url = ofMemo ? '$apiBaseUrl$href' : href;
+  if (ofMemo && localKeyHeaders(url).isNotEmpty) {
+    return saveSharedFile(context, href);
+  }
+  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 }
 
 /// Style sheets of the active look, by text colour. Building one for every
@@ -141,7 +145,7 @@ class _MessageMarkdown extends StatelessWidget {
       builders: {'pre': CodeBlockBuilder()},
       onTapLink: (text, href, title) {
         if (href != null && !(isUser && isMentionLink(href))) {
-          _openChatLink(apiBaseUrl, href);
+          _openChatLink(context, apiBaseUrl, href);
         }
       },
     );

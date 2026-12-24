@@ -36,6 +36,14 @@ class _Memo {
       socket.add('hello');
       return socket.close();
     }
+    if (r.uri.path.startsWith('/api/files/outbox/')) {
+      // As Go writes it; Dart's server takes only ASCII in a header.
+      final socket = await r.response.detachSocket(writeHeaders: false);
+      socket.add(utf8.encode('HTTP/1.1 200 OK\r\ncontent-length: 3\r\n'
+          r'content-disposition: attachment; filename="Ağustos \"son\".pdf"' '\r\n\r\n'));
+      socket.add([1, 2, 3]);
+      return socket.close();
+    }
     final body = await utf8.decoder.bind(r).join();
     r.response.headers.contentType = ContentType.json;
     r.response.write(jsonEncode({'got': body}));
@@ -97,6 +105,15 @@ void main() {
     expect(memo.asked, hasLength(2));
   });
 
+  test('a file that Memo hands over in a chat is fetched with the key', () async {
+    final (name, bytes) = await MemoApiClient(baseUrl: memo.url).downloadSharedFile('/api/files/outbox/abc');
+    expect(name, 'Ağustos "son".pdf');
+    expect(bytes, [1, 2, 3]);
+    expect(memo.asked, ['GET /api/files/outbox/abc Bearer ${memo.key}']);
+    expect(sharedFileName('attachment; filename="rapor.pdf"'), 'rapor.pdf');
+    expect(sharedFileName('inline'), '');
+  });
+
   test('the live conversation shows the key too', () async {
     final channel = connectWithLocalKey(
         Uri.parse('${memo.url.replaceFirst('http', 'ws')}/api/livemode/session'));
@@ -113,6 +130,9 @@ void main() {
     }
     inFile = '';
     expect(localKeyHeaders('http://127.0.0.1:8090'), isEmpty);
+    // A client of another computer has no part of this, not even a delay.
+    expect(MemoApiClient(baseUrl: 'http://192.168.1.5:8090').dio.interceptors.length,
+        Dio().interceptors.length);
   });
 
   test('the file with the key', () {

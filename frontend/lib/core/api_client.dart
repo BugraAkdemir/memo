@@ -167,6 +167,16 @@ class AccountPermissions {
       };
 }
 
+/// The name in `attachment; filename="…"` as internal/webserver writes it: quoted by Go,
+/// in UTF-8. A header arrives here as Latin-1.
+@visibleForTesting
+String sharedFileName(String disposition) {
+  final quoted = RegExp(r'filename="((?:[^"\\]|\\.)*)"').firstMatch(disposition)?.group(1) ?? '';
+  final name = quoted.replaceAllMapped(RegExp(r'\\(.)'), (m) => m[1]!);
+  if (name.runes.any((r) => r > 0xff)) return name;
+  return utf8.decode(latin1.encode(name), allowMalformed: true);
+}
+
 /// Memo Go backend REST API client.
 /// Connects to headless Go server on localhost (plain HTTP, no TLS).
 class MemoApiClient {
@@ -217,7 +227,7 @@ class MemoApiClient {
         headers: {'Content-Type': 'application/json'},
       ),
     );
-    _dio.interceptors.add(LocalKeyInterceptor(_dio));
+    addLocalKey(_dio);
     if (savedRemoteToken != null && savedRemoteToken.isNotEmpty) {
       _dio.options.headers['X-Memo-Token'] = savedRemoteToken;
     }
@@ -4306,6 +4316,15 @@ class MemoApiClient {
       options: Options(responseType: ResponseType.bytes),
     );
     return Uint8List.fromList(_guard<List<int>>(res.data));
+  }
+
+  /// A file that Memo hands over in a chat (internal/app/sendfile.go), with its name.
+  Future<(String, Uint8List)> downloadSharedFile(String path) async {
+    final res = await _dio.get(path, options: Options(responseType: ResponseType.bytes));
+    return (
+      sharedFileName(res.headers.value('content-disposition') ?? ''),
+      Uint8List.fromList(_guard<List<int>>(res.data)),
+    );
   }
 
   Future<List<MailMessageSummary>> searchMail(

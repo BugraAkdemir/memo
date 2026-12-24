@@ -66,7 +66,15 @@
 
 ---
 
-# Son oturum — 24 Aralık — 5.3.0: son incelemenin düzeltmeleri ve yayın
+# Son oturum — 24 Aralık — işletim sistemi içinde Memo
+- **Ne:** Ayrı bir kopyada yapılan iş `main`'e ileri sarma ile alındı: `7276219c` üstündeki commit'ler. Memo bir işletim sisteminin parçası olarak çalışabiliyor (sistem araçları, kurulum sırasında giriş, dış ajanlara MCP ile açılma). Ayrıntı commit mesajlarında.
+- **Gerçek modelle denenince çıkanlar düzeltildi:** `/var/home` altındaki ev klasörü sistem klasörü sayılıyordu; 14 aracın izin penceresinde adı yoktu; bekleyen soru, başka sohbet çalışınca durumdan kayboluyordu.
+- **Doğrulama:** Yerelde Go paketleri ve 1639 Flutter testi. Uzak CI bu commit'lerde **çalışmadı**.
+- **GitHub'a itilmedi, bilerek:** depo herkese açık ve `main`'e push beta derlemelerini yayımlar. Kullanıcı açıkça onaylamadan itme.
+
+---
+
+# Önceki oturum — 24 Aralık — 5.3.0: son incelemenin düzeltmeleri ve yayın
 - **Ne:** 23 Aralık incelemesinin ve iki yeni taramanın (sürüm notu iddiaları, arayüz) bulguları düzeltildi (~70 commit). Kullanıcı bu oturumda alt ajanlara ve yerel teste izin verdi, "soru sorma, yayımla" dedi.
 - **En ağırları** (tamamı sürüm notunda): log'da mesaj metni vardı; "Yalnızca bu bilgisayarda" CLI ajanını ve MCP'yi durdurmuyordu; izinsiz aile hesabı sahibin rutinini ve hafızasını kullanabiliyordu; servis altında "Şimdi güncelle" Memo'yu kapalı bırakıyordu; Mac/iPhone'da ses kütüphanesi paketlenmiyordu (`87fbfd2a`); eşitleme sürerken nota yazılan kayboluyordu; web izni olan ajan Memo'nun kendi adresinden takvimi okuyabiliyordu.
 - **Kurallar (test tutuyor):** dolu düğmede yazı `MemoTheme.of(context).textInverse` (`palettes_contrast_test`); `flutter build web` hep `--no-web-resources-cdn` ile (`webapp_build_test.go`); log'a kullanıcı metni yazılmaz (`log_privacy_test.go`).

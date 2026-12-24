@@ -557,7 +557,7 @@ func validatePath(targetPath, basePath string) (string, error) {
 		// itself retrying) had nothing to correct toward and would often
 		// blindly retry with a different tool/path instead of the one path
 		// that was actually allowed.
-		if protected, ok := isUnderProtectedSystemPath(realPath, defaultProtectedPaths()); ok {
+		if protected, ok := isUnderProtectedSystemPath(realPath, defaultProtectedPaths()); ok && protected != "/home/" {
 			return "", fmt.Errorf("access denied: %q is within a protected system directory (%s) — only files inside %s are accessible.%s", targetPath, protected, basePath, OutsideSandboxHint)
 		}
 		return "", fmt.Errorf("%q is outside the project directory — only files inside %s are accessible.%s", targetPath, basePath, OutsideSandboxHint)
@@ -578,6 +578,10 @@ func isUnderProtectedSystemPath(realPath string, protectedPaths []string) (strin
 	cmpPath := realPath
 	if runtime.GOOS == "windows" {
 		cmpPath = strings.ToLower(realPath)
+	} else if rest, ok := strings.CutPrefix(cmpPath, "/var/home/"); ok {
+		// Image based systems (Fedora Silverblue, Hale) keep the home folders
+		// there and make /home a link: they are nobody's system data.
+		cmpPath = "/home/" + rest
 	}
 	for _, protected := range protectedPaths {
 		needle := protected

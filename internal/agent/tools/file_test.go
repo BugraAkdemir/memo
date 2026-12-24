@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -259,4 +260,25 @@ func firstLine(s string) string {
 		return s[:i]
 	}
 	return s
+}
+
+// On an image based system /home is a link to /var/home. The folders there are
+// the person's, not the system's: no "protected system directory", and
+// self_clone may write there as it may below /home.
+func TestHomeBelowVarIsAHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no /var/home there")
+	}
+	if p, ok := isUnderProtectedSystemPath("/var/home/deniz/Belgeler", selfCloneProtectedPaths()); ok {
+		t.Errorf("self_clone takes a home folder for %s", p)
+	}
+	for _, path := range []string{"/var/homework", "/var/home", "/var/lib/x"} {
+		if p, ok := isUnderProtectedSystemPath(path, selfCloneProtectedPaths()); !ok || p != "/var/" {
+			t.Errorf("%s is not protected any more", path)
+		}
+	}
+	_, err := validatePath("/var/home/deniz/Belgeler/liste.txt", t.TempDir())
+	if err == nil || strings.Contains(err.Error(), "protected system") || !strings.Contains(err.Error(), "change_directory") {
+		t.Errorf("a file in another folder of the person: %v", err)
+	}
 }

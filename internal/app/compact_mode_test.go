@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -200,6 +201,38 @@ func TestBuildMessagesForSession_LargeWindowAgentTurnUsesOnDemandWhenEnabledAndF
 	a.ctxState.mu.Unlock()
 	if fullSnap.compact || fullSnap.tools != full {
 		t.Errorf("32k window with OnDemandTools=false: compact=%v tools=%d, want false and %d", fullSnap.compact, fullSnap.tools, full)
+	}
+}
+
+// The assistant of the system has the tools for the computer at hand; a small window
+// has no room for all of them and still loads them.
+func TestCompactToolsFor_ToolsForTheComputerAreThereAtOnce(t *testing.T) {
+	t.Setenv("KORTEKS_OS_MODE", "1")
+	a, _, chatID := newCompactTestApp(t)
+	a.cfg.AgentMode.OnDemandTools = true
+	a.agentEnabled = true
+	a.agentExecutor = agent.NewExecutor(t.TempDir(), nil, nil, nil)
+	offered := func(window int) (names []string, load string) {
+		ctx := localRouteCtx(window)
+		defs := a.compactToolsFor(ctx, chatID).Filter(a.agentToolDefs(ctx, chatID), nil)
+		for _, d := range defs {
+			names = append(names, d.Function.Name)
+		}
+		t.Logf("window %d: %d tools, ~%d tokens", window, len(defs), agent.DefinitionTokens(defs))
+		return names, defs[0].Function.Description
+	}
+	large, loadLarge := offered(32768)
+	small, loadSmall := offered(8192)
+	for _, tool := range agent.OSToolNames {
+		if !slices.Contains(large, tool) {
+			t.Errorf("%s has to be loaded first", tool)
+		}
+		if slices.Contains(small, tool) {
+			t.Errorf("%s takes the room of a small window", tool)
+		}
+	}
+	if strings.Contains(loadLarge, "os_apps") || !strings.Contains(loadSmall, "os_apps") {
+		t.Errorf("load_tools says:\n%s\n%s", loadLarge, loadSmall)
 	}
 }
 

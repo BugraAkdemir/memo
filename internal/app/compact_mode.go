@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 
@@ -129,8 +130,14 @@ func (a *App) compactToolsFor(ctx context.Context, chatID string) *agent.Compact
 		return nil
 	}
 	pinned := agent.NormalHybridCoreTools
-	if codeModeActive(ctx) || a.resolveCodeMode(chatID) {
+	switch {
+	case codeModeActive(ctx) || a.resolveCodeMode(chatID):
 		pinned = agent.CodeHybridCoreTools
+	case agent.OSMode():
+		// What people ask the assistant of their computer for is mostly the computer.
+		// Having to load those tools first costs a request more every time, and small
+		// models answered with small talk instead of loading them.
+		pinned = slices.Concat(pinned, agent.OSToolNames)
 	}
 	return agent.NewOnDemandTools(a.compactGroups.get(chatID), pinned, func(g string) {
 		a.compactGroups.add(chatID, g)

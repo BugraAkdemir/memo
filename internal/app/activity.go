@@ -45,9 +45,12 @@ var activityDoneTimeout = 2500 * time.Millisecond // var, not const: shortened i
 var activitySpeakingTimeout = 4 * time.Second // var, not const: shortened in tests
 
 type activityTracker struct {
-	mu      sync.Mutex
-	status  models.ActivityStatus
-	turns   int           // chat turns under way
+	mu     sync.Mutex
+	status models.ActivityStatus
+	turns  int // chat turns under way
+	// asked holds the steps that wait for the person, by their id: a chat that
+	// works on in the meantime must not make the question disappear.
+	asked   map[string]models.ActivityStatus
 	gen     uint64        // invalidates a stale auto-idle timer race
 	changed chan struct{} // closed and replaced when status changes
 }
@@ -72,6 +75,33 @@ func (t *activityTracker) setLocked(st models.ActivityStatus) {
 	t.gen++
 	close(t.changed)
 	t.changed = make(chan struct{})
+}
+
+// noteQuestion remembers a step that waits for the person, and forgets it with
+// the next thing that step says.
+func (t *activityTracker) noteQuestion(step *agent.Step, st models.ActivityStatus) {
+	if step == nil || step.ID == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.asked, step.ID)
+	if step.State == agent.StepWaiting {
+		if t.asked == nil {
+			t.asked = map[string]models.ActivityStatus{}
+		}
+		st.State = models.ActivityWaiting
+		t.asked[step.ID] = st
+	}
+}
+
+// restLocked is what there is to show inside a turn when nothing else goes on.
+// The caller holds mu.
+func (t *activityTracker) restLocked() models.ActivityStatus {
+	for _, st := range t.asked {
+		return st
+	}
+	return models.ActivityStatus{State: models.ActivityThinking}
 }
 
 func setActivity(state models.ActivityState, toolName string) {
@@ -102,16 +132,16 @@ func setActivityStatus(st models.ActivityStatus) {
 		if t.gen != gen {
 			return
 		}
-		next := models.ActivityIdle
+		next := models.ActivityStatus{State: models.ActivityIdle}
 		if t.turns > 0 {
 			// Silence inside a turn is a slow model or a slow tool, not the end:
 			// the turn says itself when it is over (beginTurn).
 			if st.State != models.ActivityDone && st.State != models.ActivitySpeaking {
 				return
 			}
-			next = models.ActivityThinking
+			next = t.restLocked()
 		}
-		t.setLocked(models.ActivityStatus{State: next})
+		t.setLocked(next)
 	})
 }
 
@@ -127,11 +157,16 @@ func beginTurn() (end func()) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		t.turns--
+		if t.turns == 0 {
+			clear(t.asked)
+		}
 		switch t.status.State {
 		case models.ActivityIdle, models.ActivityDone, models.ActivitySpeaking:
 		default:
 			if t.turns == 0 {
 				t.setLocked(models.ActivityStatus{State: models.ActivityIdle})
+			} else if len(t.asked) > 0 {
+				t.setLocked(t.restLocked())
 			}
 		}
 	})
@@ -147,6 +182,7 @@ func wireGlobalActivityHook() {
 	agent.GlobalActivityHook = func(ev agent.AgentEvent) {
 		st := models.ActivityStatus{ToolName: ev.ToolName, Action: agent.SystemAction(ev.ToolName, ev.Args)}
 		waiting := ev.Step != nil && ev.Step.State == agent.StepWaiting
+		globalActivity.noteQuestion(ev.Step, st)
 		switch ev.Type {
 		case agent.EventToolExecuting, agent.EventPermissionRequest:
 			switch {

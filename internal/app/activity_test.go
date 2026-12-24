@@ -19,6 +19,7 @@ func resetActivity(t *testing.T) *App {
 	t.Helper()
 	globalActivity.mu.Lock()
 	globalActivity.turns = 0
+	clear(globalActivity.asked)
 	globalActivity.setLocked(models.ActivityStatus{State: models.ActivityIdle})
 	globalActivity.mu.Unlock()
 	lastLiveModeSpeaking.Store(0)
@@ -242,6 +243,48 @@ func TestActivity_WaitingForThePerson(t *testing.T) {
 	hook(agent.AgentEvent{Type: agent.EventToolResult, ToolName: "sys_systemd_manage", Step: &agent.Step{State: agent.StepWaiting}})
 	if got := a.GetActivityStatus().State; got != models.ActivityWaiting {
 		t.Errorf("asked on the approval screen: %q, want waiting", got)
+	}
+}
+
+// Two chats: one asks, the other comes and goes. The question is still there.
+func TestActivity_AQuestionOutlivesAnotherTurn(t *testing.T) {
+	a := resetActivity(t)
+	original := activityDoneTimeout
+	activityDoneTimeout = 10 * time.Millisecond
+	defer func() { activityDoneTimeout = original }()
+	state := func() models.ActivityState { return a.GetActivityStatus().State }
+	ask := func(s agent.StepState) agent.AgentEvent {
+		return agent.AgentEvent{Type: agent.EventToolExecuting, ToolName: "run_command", Step: &agent.Step{ID: "q", State: s}}
+	}
+
+	endFirst := beginTurn()
+	agent.GlobalActivityHook(ask(agent.StepWaiting))
+	endSecond := beginTurn()
+	if got := state(); got != models.ActivityThinking {
+		t.Errorf("the second turn works: %q", got)
+	}
+	endSecond() // it failed, without a last answer
+	if got := a.GetActivityStatus(); got.State != models.ActivityWaiting || got.ToolName != "run_command" {
+		t.Errorf("after a failed second turn: %+v, want the question", got)
+	}
+
+	endThird := beginTurn()
+	agent.GlobalActivityHook(agent.AgentEvent{Type: agent.EventFinalResponse})
+	endThird()
+	time.Sleep(40 * time.Millisecond)
+	if got := state(); got != models.ActivityWaiting {
+		t.Errorf("after a finished third turn: %q, want waiting", got)
+	}
+
+	agent.GlobalActivityHook(ask(agent.StepWorking))
+	agent.GlobalActivityHook(agent.AgentEvent{Type: agent.EventFinalResponse})
+	time.Sleep(40 * time.Millisecond)
+	if got := state(); got != models.ActivityThinking {
+		t.Errorf("answered: %q, want thinking until the turn ends", got)
+	}
+	endFirst()
+	if got := state(); got != models.ActivityIdle {
+		t.Errorf("at the end: %q, want idle", got)
 	}
 }
 

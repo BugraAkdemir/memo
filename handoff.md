@@ -4,9 +4,12 @@
 
 ## Açık işler
 
+**5.3.1 yayımlandı, duyurulmadı — 25 Aralık**
+- Etiket `v5.3.1` → `50823be2`; altı derleme yeşil (iOS ilk denemede boş Mac bulamadı, yeniden başlatılınca geçti), imzalı dosyalar üç platformda doğrulandı. `version.json` hâlâ 5.3.0: kurulu Memo'lar yeni sürümü ancak o değişince görür. Duyuru kullanıcının kararı.
+
 **5.3.0 yayımlandı — 24 Aralık**
 - Etiket `v5.3.0` → `c9f4adba`; altı derleme yeşil, imzalı dosyalar doğrulandı, duyuru 02:56'da. CLIProxy v8.1.36 paketin içinde ama ayrı bileşen olarak yayımlanmadı; duyurudaki `cliproxy` bilerek v8.0.79 (ne uygulama ne kurulum betiği geriye düşürür, denendi).
-- 5.3.1 için `main`'de: listeye yazılan mesajın yanıtında yalnız yanıt (`54172a9b`), bekleyen liste nedenini sözle söyler (`cd5d9703`), giden sağlayıcı listeyi hemen bitirir (`d6a4630a`); CI yeşil (51468420586). Notuna yaz: adı yanlış ya da kapalı sağlayıcı isteyen liste artık başlamaz (5.3.0'da da böyle, notta yok).
+- 5.3.1'de gelenler: listeye yazılan mesajın yanıtında yalnız yanıt (`54172a9b`), bekleyen liste nedenini sözle söyler (`cd5d9703`), giden sağlayıcı listeyi hemen bitirir (`d6a4630a`).
 - **Depo geçmişi yeniden yazıldı** (kişisel veri ve eski ikili dosyalar çıktı, 502 → 55 MB; `main` ve 33 tag zorla itildi). Eski klonlar, Pi'deki dahil, **yeniden klonlanmalı ve asla itilmemeli**. Arşivdeki 24 Aralık öncesi commit numaraları eski geçmişe ait: eşleme `~/Documents/memo-yedek/commit-map.txt`, eski geçmişin tamamı yanındaki `.bundle` (silme).
 - GitHub'ın 24 PR ref'i ve 2 fork eski geçmişi hâlâ tutuyor; yalnız GitHub desteği silebilir. Eski geçmişteki anahtarların iptali kullanıcıda (Google istemci sırrı, Drive jetonları, ngrok jetonu, uzaktan erişim jetonu, Tailscale makine anahtarı, `providers.json` API anahtarları). İnceleme raporları: `~/Documents/memo-yedek/inceleme-5.3.0/`.
 - `required_update` 5.3.0 için açılmaz: macOS 13 kullanıcısı ve servis olarak çalışan sunucu kilitlenir.

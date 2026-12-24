@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.3.0 yayında** (24 Aralık 2026). [Sürüm notlarını](versinNote/tr/v5.3.0.md) oku ya da [yeniliklere](#yenilikler) geç.
+> **v5.3.1 yayında** (25 Aralık 2026), görev listeleri için küçük bir onarım. [Sürüm notlarını](versinNote/tr/v5.3.1.md) oku ya da [5.3'ün yeniliklerine](#yenilikler) geç.
 
 ---
 
@@ -535,7 +535,7 @@ flowchart TB
 | ✨ [Özellik kataloğu](docs/tr/FEATURES.md) · [Arayüz özellikleri](docs/UI_FEATURES.md) | 🔌 [API referansı](docs/tr/API_REFERENCE.md) |
 | ✉️ [Mail ve Dijital İkiz](docs/DIGITAL_TWIN_AND_MAIL.md) · [Kurulum sihirbazı](docs/SETUP_WIZARD.md) | 🔒 [Mail güvenliği](docs/MAIL_SECURITY.md) · [Telemetri](docs/TELEMETRY.md) |
 | 📁 [Proje klasörleri](docs/tr/PROJECT_FOLDER.md) · [Alt ajanlar](docs/CHAT_SUBAGENTS.md) · [MCP sunucusu](docs/tr/MCP.md) · [Hafıza notları](docs/tr/MEMORY_NOTES.md) | 🔄 [Otomatik güncelleme](docs/tr/AUTO_UPDATE.md) · [Kendi sunucunda barındırma](docs/tr/SELF_HOSTED.md) |
-| 🛣 [Yol haritası](docs/tr/ROADMAP.md) · [Bilinen sorunlar](docs/tr/BILINEN_SORUNLAR.md) | 🎨 [Tasarım sistemi](frontend/DESIGN.md) · [Sürüm notları](versinNote/tr/v5.3.0.md) |
+| 🛣 [Yol haritası](docs/tr/ROADMAP.md) · [Bilinen sorunlar](docs/tr/BILINEN_SORUNLAR.md) | 🎨 [Tasarım sistemi](frontend/DESIGN.md) · [Sürüm notları](versinNote/tr/v5.3.1.md) |
 
 Gezilebilir bir bilgi tabanı mı istiyorsun? **`obsidian-doc/Memo`** (Türkçe) ya da **`obsidian-doc-en/Memo`** (English) klasörünü bir [Obsidian](https://obsidian.md) kasası olarak aç. Tam kılavuz: [memocpp.com/tr/guide](https://memocpp.com/tr/guide).
 

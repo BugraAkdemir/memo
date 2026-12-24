@@ -48,7 +48,7 @@
 </div>
 
 > [!NOTE]
-> **v5.3.0 is out** (December 24, 2026). Read the [release notes](versinNote/v5.3.0.md) or jump to [what's new](#whats-new-in-v53).
+> **v5.3.1 is out** (December 25, 2026), a small repair for task lists. Read the [release notes](versinNote/v5.3.1.md) or jump to [what's new in 5.3](#whats-new-in-v53).
 
 ---
 
@@ -525,7 +525,7 @@ flowchart TB
 | ✨ [Features catalog](docs/FEATURES.md) · [UI features](docs/UI_FEATURES.md) | 🔌 [API reference](docs/API_REFERENCE.md) |
 | ✉️ [Mail & Digital Twin](docs/DIGITAL_TWIN_AND_MAIL.md) · [Setup wizard](docs/SETUP_WIZARD.md) | 🔒 [Mail security](docs/MAIL_SECURITY.md) · [Telemetry](docs/TELEMETRY.md) |
 | 📁 [Project folders](docs/PROJECT_FOLDER.md) · [Sub-agents](docs/CHAT_SUBAGENTS.md) · [MCP server](docs/MCP.md) · [Memory notes](docs/MEMORY_NOTES.md) | 🔄 [Auto-update](docs/AUTO_UPDATE.md) · [Self-hosting](docs/SELF_HOSTED.md) |
-| 🛣 [Roadmap](docs/ROADMAP.md) · [Known issues](docs/KNOWN_ISSUES.md) | 🎨 [Design system](frontend/DESIGN.md) · [Release notes](versinNote/v5.3.0.md) |
+| 🛣 [Roadmap](docs/ROADMAP.md) · [Known issues](docs/KNOWN_ISSUES.md) | 🎨 [Design system](frontend/DESIGN.md) · [Release notes](versinNote/v5.3.1.md) |
 
 Prefer a browsable knowledge base? Open **`obsidian-doc-en/Memo`** (English) or **`obsidian-doc/Memo`** (Türkçe) as an [Obsidian](https://obsidian.md) vault. Full guide: [memocpp.com/guide](https://memocpp.com/guide).
 

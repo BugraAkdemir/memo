@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"memo/internal/bysystem"
+	"memo/internal/localkey"
 )
 
 // The window starts with the address of this person's Memo and the chat the
@@ -52,5 +53,29 @@ func TestBecomeWindow(t *testing.T) {
 	}
 	if code := runGUICommand([]string{"--unknown"}); code != 2 {
 		t.Errorf("unknown flag: exit %d", code)
+	}
+}
+
+// However a Memo of the system was started, it asks for its key. Any other one does
+// that only when it is told where to put it.
+func TestLocalKeyFile(t *testing.T) {
+	installed := bysystem.Installed
+	t.Cleanup(func() { bysystem.Installed = installed })
+	session := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", session)
+	for _, c := range []struct {
+		system      bool
+		named, want string
+	}{
+		{false, "", ""},
+		{false, "/somewhere/token", "/somewhere/token"},
+		{true, "", filepath.Join(session, "memo", "token")},
+		{true, "/somewhere/token", "/somewhere/token"},
+	} {
+		bysystem.Installed = func() bool { return c.system }
+		t.Setenv(localkey.EnvFile, c.named)
+		if got := localKeyFile(); got != c.want {
+			t.Errorf("of the system %v, named %q: %q, want %q", c.system, c.named, got, c.want)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"memo/internal/bysystem"
+	"memo/internal/localkey"
 	"memo/internal/replcli"
 )
 
@@ -23,6 +24,16 @@ func startBackend(port int) (int, error) {
 	}
 	port = bysystem.FreePort()
 	return port, spawnDetachedBackend(port)
+}
+
+// localKeyFile is where this backend writes the key to its address, "" when it asks
+// for none. A Memo that came with the system asks for one however it was started:
+// by its service, by hand, or for a terminal where there is no such service.
+func localKeyFile() string {
+	if bysystem.Installed() {
+		return localkey.File()
+	}
+	return os.Getenv(localkey.EnvFile)
 }
 
 // runGUICommand is `memo gui [--chat ID]`. A desktop with its own way to talk to

@@ -290,7 +290,7 @@ func main() {
 			}
 
 			// Without its key Memo would answer nobody, so this is fatal.
-			if file := os.Getenv(localkey.EnvFile); file != "" {
+			if file := localKeyFile(); file != "" {
 				key, err := localkey.Create(file)
 				if err != nil {
 					fatalExit("the key to Memo's address: %v", err)

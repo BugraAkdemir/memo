@@ -39,13 +39,20 @@ func mcpConnectWithRoots(t *testing.T, url, token string, roots ...string) *mcp.
 	return cs
 }
 
+// mcpCall tries again while the memory is still being opened: that happens in
+// the background at the start, and the answer tells an agent to do the same.
 func mcpCall(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (string, bool) {
 	t.Helper()
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		text := res.Content[0].(*mcp.TextContent).Text
+		if !strings.Contains(text, "memory is not ready yet") || time.Now().After(deadline) {
+			return text, res.IsError
+		}
 	}
-	return res.Content[0].(*mcp.TextContent).Text, res.IsError
 }
 
 func (h *Harness) createMCPClient(t *testing.T, body map[string]any) string {

@@ -349,6 +349,29 @@ func TestStopLocalModel_EndsALoadAndIsRemembered(t *testing.T) {
 	}
 }
 
+// The effort chosen for the model on this computer holds for a turn with tools too:
+// before, the model thought first however the menu of the chat was set.
+func TestLocalModel_EffortReachesATurnWithTools(t *testing.T) {
+	a, dir := newLocalModelApp(t)
+	if err := a.StartLocalModel(addModel(t, dir, "chat.gguf"), 0, 0, -1); err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.Llama.EffortLevel = "none"
+	if _, _, effort, err := a.resolveAgentProvider(); err != nil || effort != "none" {
+		t.Errorf("effort = %q, %v", effort, err)
+	}
+	addModel(t, dir, "other.gguf")
+	candidates := a.autoRouteCandidates(t.Context())
+	if len(candidates) != 2 {
+		t.Fatalf("candidates = %+v", candidates)
+	}
+	for _, c := range candidates {
+		if c.cfg.EffortLevel != "none" {
+			t.Errorf("%s: effort = %q", c.cfg.Model, c.cfg.EffortLevel)
+		}
+	}
+}
+
 func TestAutoStartLocalModel(t *testing.T) {
 	a, dir := newLocalModelApp(t)
 	chat := addModel(t, dir, "chat.gguf")

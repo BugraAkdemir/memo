@@ -183,7 +183,7 @@ func (a *App) autoRouteCandidates(ctx context.Context) []routeCandidate {
 	if a.llamaServer != nil && a.llamaServer.IsRunning() {
 		status := a.llamaServer.GetStatus()
 		loaded = status.ModelPath
-		cfg := provider.ProviderConfig{Type: provider.ProviderLlamaCPP, Name: "local", Model: status.ModelName, Enabled: true, BaseURL: a.llamaServer.GetBaseURL(), ContextTokens: a.localContextWindow()}
+		cfg := provider.ProviderConfig{Type: provider.ProviderLlamaCPP, Name: "local", Model: status.ModelName, Enabled: true, BaseURL: a.llamaServer.GetBaseURL(), ContextTokens: a.localContextWindow(), EffortLevel: localCfg.EffortLevel}
 		out = append(out, routeCandidate{cfg: cfg, window: cfg.ContextTokens})
 	}
 	if a.modelStore != nil {
@@ -210,7 +210,7 @@ func (a *App) autoRouteCandidates(ctx context.Context) []routeCandidate {
 				window = m.MaxContext
 			}
 			v := m.SupportsTools
-			out = append(out, routeCandidate{cfg: provider.ProviderConfig{Type: provider.ProviderLlamaCPP, Name: "local", Model: m.Filename, Enabled: true, ContextTokens: window}, window: window, code: m.SupportsCode, vision: m.SupportsVision, tools: &v, localPath: m.Path})
+			out = append(out, routeCandidate{cfg: provider.ProviderConfig{Type: provider.ProviderLlamaCPP, Name: "local", Model: m.Filename, Enabled: true, ContextTokens: window, EffortLevel: localCfg.EffortLevel}, window: window, code: m.SupportsCode, vision: m.SupportsVision, tools: &v, localPath: m.Path})
 		}
 	}
 	return out

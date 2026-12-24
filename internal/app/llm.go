@@ -264,9 +264,8 @@ func (a *App) ensureProviderRouter() (router *provider.Router, activeName string
 }
 
 // resolveAgentProvider returns the provider router, model name, and
-// resolved EffortLevel (see activeProviderEffortLevel's doc comment; empty
-// for the local llama.cpp fallback, which has no such stored setting) the
-// agent pipeline should use.
+// resolved EffortLevel (see activeProviderEffortLevel's doc comment; the local
+// model has its own in the settings of the engine) the agent pipeline should use.
 func (a *App) resolveAgentProvider() (*provider.Router, string, string, error) {
 	providerRouter, activeName, providerCfgMgr := a.ensureProviderRouter()
 
@@ -324,7 +323,10 @@ func (a *App) resolveAgentProvider() (*provider.Router, string, string, error) {
 			// already budgets against for the *non*-agent chat path.
 			ContextTokens: a.llamaServer.CtxSize(),
 		}
-		return provider.NewRouter([]provider.ProviderConfig{cfg}), modelName, "", nil
+		a.cfgMu.RLock()
+		effortLevel := a.cfg.Llama.EffortLevel
+		a.cfgMu.RUnlock()
+		return provider.NewRouter([]provider.ProviderConfig{cfg}), modelName, effortLevel, nil
 	}
 
 	return nil, "", "", errors.New(a.t("Agent modu için bir API sağlayıcısı seçin ya da yerel bir model başlatın (Modeller bölümünden).", "Select an API provider for Agent mode or start a local model (from the Models section)."))

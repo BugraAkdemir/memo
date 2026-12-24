@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import '../core/l10n.dart';
+
 /// Chat message model — mirrors Go `sessions.ChatMessage`
 class ChatMessage {
   final String role;
@@ -183,6 +185,14 @@ class StreamChunk {
       );
 }
 
+/// Memo's own names for a chat without a title are stored in English; the person
+/// reads them in the language of the interface.
+String _chatTitle(Object? stored) => switch (stored) {
+      null || 'New Chat' => L10n.t('new_chat'),
+      'Agent Chat' => L10n.t('agent_chat'),
+      final title => title is String ? title : '',
+    };
+
 /// Chat session info — mirrors Go `sessions.SessionInfo`
 class ChatSession {
   final String id;
@@ -209,7 +219,7 @@ class ChatSession {
 
   factory ChatSession.fromJson(Map<String, dynamic> json) => ChatSession(
         id: json['id'] as String? ?? '',
-        title: json['title'] as String? ?? 'New Chat',
+        title: _chatTitle(json['title']),
         createdAt: json['created_at'] as String? ?? '',
         updatedAt: json['updated_at'] as String? ?? '',
         msgCount: json['msg_count'] as int? ?? 0,
@@ -239,7 +249,7 @@ class ChatSearchHit {
 
   factory ChatSearchHit.fromJson(Map<String, dynamic> json) => ChatSearchHit(
         chatId: json['chat_id'] as String? ?? '',
-        title: json['title'] as String? ?? '',
+        title: _chatTitle(json['title'] ?? ''),
         updatedAt: json['updated_at'] as String? ?? '',
         messageIndex: (json['message_index'] as num?)?.toInt() ?? 0,
         snippet: json['snippet'] as String? ?? '',

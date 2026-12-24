@@ -229,6 +229,17 @@ void main() {
       expect(session.msgCount, 0);
       expect(session.isAgentChat, false);
     });
+
+    test('a chat without a title is named in the language of the interface', () {
+      final before = L10n.locale;
+      addTearDown(() => L10n.setLocale(before));
+      L10n.setLocale(MemoLocale.tr);
+      String titleOf(String stored) => ChatSession.fromJson({'id': 'x', 'title': stored}).title;
+      expect(titleOf('New Chat'), 'Yeni Sohbet');
+      expect(titleOf('Agent Chat'), 'Ajan Sohbeti');
+      expect(titleOf('Yazıcı'), 'Yazıcı');
+      expect(ChatSearchHit.fromJson({'title': 'New Chat'}).title, 'Yeni Sohbet');
+    });
   });
 
   group('AgentEvent', () {

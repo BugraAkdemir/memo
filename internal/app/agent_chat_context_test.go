@@ -113,3 +113,30 @@ func TestAgentPrompts_OnHale(t *testing.T) {
 		t.Errorf("the rules of the system cost ~%d tokens, too much for a small window", n)
 	}
 }
+
+// An ordinary chat of the system's assistant is about the computer, not about
+// programming; a chat with a project folder keeps the rules for that.
+func TestSendMessage_OnHale_AsksAboutTheComputer(t *testing.T) {
+	t.Setenv("KORTEKS_OS_MODE", "1")
+	const coding = "Kodlama Ajanı"
+	reqs := &capturedRequests{}
+	a := newSendMessageTestApp(t, reqs)
+	if err := a.SetAgentEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	a.SendMessage("Bluetooth hizmetini yeniden başlat")
+	if !reqs.containsAny("This computer runs Hale") || reqs.containsAny(coding) || !reqs.containsAny("get_calendar_events") {
+		t.Errorf("an ordinary chat got the wrong rules: %s", reqs)
+	}
+	general, own := truncate.EstimateTokens(buildAgentSystemPrompt()), truncate.EstimateTokens(systemAgentPrompt())
+	t.Logf("general rules ~%d tokens, rules of the system ~%d", general, own)
+	if own > general/2 {
+		t.Errorf("the rules of the system cost ~%d tokens, the general ones ~%d", own, general)
+	}
+
+	a.sessions.NewAgentChat(t.TempDir())
+	a.SendMessage("Testleri çalıştır")
+	if !reqs.containsAny(coding) {
+		t.Error("a chat with a project folder lost the rules for work on code")
+	}
+}

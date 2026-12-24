@@ -413,6 +413,8 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 						messages[i].Content = content + buildCodeAgentSystemPrompt()
 					case agent.OSMode() && a.compactTurnWindow(ctx) > 0:
 						messages[i].Content = content + "\n\n" + osPrompt
+					case a.aboutTheComputer(ctx, sessionID):
+						messages[i].Content = content + systemAgentPrompt()
 					default:
 						messages[i].Content = content + buildAgentSystemPrompt()
 					}

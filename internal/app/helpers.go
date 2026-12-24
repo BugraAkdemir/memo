@@ -435,6 +435,9 @@ func (a *App) buildMessagesForSession(ctx context.Context, chatID, userMsg strin
 				systemPrompt += skillPrompt
 				skillTokens = truncate.EstimateTokens(skillPrompt)
 			}
+			if localPrompt {
+				systemPrompt += a.foldedAgentRules(ctx, chatID)
+			}
 		}
 	}
 

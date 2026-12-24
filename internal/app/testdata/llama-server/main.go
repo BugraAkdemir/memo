@@ -4,11 +4,15 @@
 //	*damaged*  prints llama.cpp's complaint about a cut-off file and exits
 //	*slow*     is not ready until <model>.ready exists
 //	anything else is ready at once
+//
+// It writes its starts to <model>.starts and the questions it is asked to
+// <model>.requests, one a line.
 package main
 
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -56,7 +60,12 @@ func main() {
 		var req struct {
 			Stream bool `json:"stream"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &req)
+		if f, err := os.OpenFile(model+".requests", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			_, _ = f.Write(append(raw, '\n'))
+			f.Close()
+		}
 		text, _ := json.Marshal("answer from " + name)
 		if !req.Stream {
 			fmt.Fprintf(w, `{"choices":[{"message":{"role":"assistant","content":%s},"finish_reason":"stop"}]}`, text)

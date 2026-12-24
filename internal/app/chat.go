@@ -11,7 +11,6 @@ import (
 	"memo/internal/agent"
 	"memo/internal/agent/tools"
 	"memo/internal/api"
-	"memo/internal/identity"
 	"memo/internal/memory"
 	moodpkg "memo/internal/mood"
 	"memo/internal/taskloop"
@@ -404,23 +403,10 @@ func (a *App) routeStreamInner(ctx context.Context, messages []api.Message, user
 		if !named {
 			ctx = a.withDecisionReview(ctx, userMsg)
 		}
-		onDemand := a.onDemandToolsActive(ctx) && a.compactTurnWindow(ctx) == 0
 		for i, msg := range messages {
 			if msg.Role == "system" {
 				if content, ok := msg.Content.(string); ok {
-					switch {
-					case code:
-						messages[i].Content = content + buildCodeAgentSystemPrompt()
-					case agent.OSMode() && a.compactTurnWindow(ctx) > 0:
-						messages[i].Content = content + "\n\n" + osPrompt
-					case a.aboutTheComputer(ctx, sessionID):
-						messages[i].Content = content + systemAgentPrompt()
-					default:
-						messages[i].Content = content + buildAgentSystemPrompt()
-					}
-					if onDemand {
-						messages[i].Content = messages[i].Content.(string) + "\n" + identity.HybridAgentRule
-					}
+					messages[i].Content = content + a.agentRules(ctx, sessionID)
 				}
 				break
 			}

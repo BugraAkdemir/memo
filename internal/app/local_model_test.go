@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -12,10 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"memo/internal/agent"
 	"memo/internal/config"
+	"memo/internal/identity"
 	"memo/internal/llama"
 	"memo/internal/modelstore"
 	"memo/internal/provider"
+	"memo/internal/sessions"
 )
 
 // newLocalModelApp is an App with a real child process in place of llama-server
@@ -369,6 +373,65 @@ func TestLocalModel_EffortReachesATurnWithTools(t *testing.T) {
 		if c.cfg.EffortLevel != "none" {
 			t.Errorf("%s: effort = %q", c.cfg.Model, c.cfg.EffortLevel)
 		}
+	}
+}
+
+// A model on this computer hears the rules of the system as well. Its system prompt
+// is a part of the first message, and there the rules got lost: it asked for
+// permission in the chat instead of calling the tool.
+func TestLocalModel_OnHale_HearsTheRulesOfTheSystem(t *testing.T) {
+	const rules, coding = "This computer runs Hale", "Kodlama Ajanı"
+	for name, ctxSize := range map[string]int{"small window": 8192, "large window": 16384} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("KORTEKS_OS_MODE", "1")
+			a, dir := newLocalModelApp(t)
+			sm, err := sessions.NewManager(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.sessions, a.agentExecutor = sm, agent.NewExecutor(t.TempDir(), nil, nil, nil)
+			a.webSearchExecutor, a.events = agent.NewWebSearchExecutor(a.agentExecutor), &eventRing{}
+			drainBackground(t, a)
+			a.identity = identity.New("", "Memo", "casual", "", false)
+			model := addModel(t, dir, "chat.gguf")
+			if err := a.StartLocalModel(model, ctxSize, 0, -1); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.SetAgentEnabled(true); err != nil {
+				t.Fatal(err)
+			}
+			for _, question := range []string{"Bluetooth hizmetini yeniden başlat", "Şimdi de sesi aç"} {
+				a.SendMessage(question)
+			}
+			raw, err := os.ReadFile(model + ".requests")
+			if err != nil {
+				t.Fatal(err)
+			}
+			asked := 0
+			for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+				if !strings.Contains(line, `"tools"`) {
+					continue // a title for the chat
+				}
+				asked++
+				if n := strings.Count(line, rules); n != 1 || strings.Contains(line, coding) {
+					t.Errorf("request %d holds the rules of the system %d times, want once and not the general ones: %.300s", asked, n, line)
+				}
+			}
+			if asked < 2 {
+				t.Errorf("the engine was asked %d times with tools, want 2", asked)
+			}
+
+			chat := sm.GetActiveID()
+			if msgs := a.buildMessagesForSession(context.WithValue(t.Context(), ownRulesKey{}, true), chat, "Merhaba", nil, nil); strings.Contains(fmt.Sprint(msgs), rules) {
+				t.Error("the WhatsApp assistant has rules of its own")
+			}
+			if err := a.SetAgentEnabled(false); err != nil {
+				t.Fatal(err)
+			}
+			if msgs := a.buildMessagesForSession(t.Context(), chat, "Merhaba", nil, nil); strings.Contains(fmt.Sprint(msgs), rules) {
+				t.Error("rules for tools although there are none")
+			}
+		})
 	}
 }
 

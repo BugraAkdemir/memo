@@ -973,7 +973,7 @@ func (a *App) WhatsAppChatStream(ctx context.Context, userMsg string) <-chan api
 			}
 		}
 
-		messages := a.buildMessages(ctx, userMsg, nil)
+		messages := a.buildMessages(context.WithValue(ctx, ownRulesKey{}, true), userMsg, nil)
 
 		if sm != nil && waSessionID != "" {
 			sm.AddMessageToSession(waSessionID, "user", userMsg, "", "")

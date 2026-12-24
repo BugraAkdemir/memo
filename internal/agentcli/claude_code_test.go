@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,9 @@ func TestParseStreamJSONLine_InvalidJSON(t *testing.T) {
 }
 
 func TestNewClaudeCodeCLI_Defaults(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // whether this computer has Claude Code does not matter here
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
 	c, err := NewClaudeCodeCLI(provider.ProviderConfig{Type: provider.ProviderClaudeCodeCLI})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -85,6 +89,29 @@ func TestNewClaudeCodeCLI_Defaults(t *testing.T) {
 	}
 	if c.Name() != provider.ProviderClaudeCodeCLI {
 		t.Errorf("Name() = %q", c.Name())
+	}
+}
+
+func TestNewClaudeCodeCLI_FindsItInTheHomeFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the installer uses another place on Windows")
+	}
+	home := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", home)
+	want := filepath.Join(home, ".local", "bin", "claude")
+	if err := os.MkdirAll(filepath.Dir(want), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(want, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewClaudeCodeCLI(provider.ProviderConfig{Type: provider.ProviderClaudeCodeCLI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.binaryPath != want {
+		t.Errorf("binaryPath = %q, want %q", c.binaryPath, want)
 	}
 }
 

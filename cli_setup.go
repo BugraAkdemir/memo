@@ -14,16 +14,18 @@ import (
 	"memo/internal/app"
 	"memo/internal/bysystem"
 	"memo/internal/replcli"
+	"memo/internal/signin"
 )
 
-// maxSetupInput is far more than a key and three names need.
-const maxSetupInput = 64 << 10
+// maxSetupInput is far more than a key, a sign-in and a few names need.
+const maxSetupInput = 128 << 10
 
 // runSetupCommand implements `memo setup`, which an operating system that brings
 // Memo runs before Memo's first start (/usr/lib/memo/setup is a link to it):
 //
-//	setup          reads {"mode","provider","api_key","model"} on stdin and saves it
+//	setup          reads {"mode","provider","api_key","model","service","agents"} on stdin and saves it
 //	setup check    tries the same input and saves nothing
+//	setup login    signs in with a second device while installing (internal/signin)
 //	setup status   says whether Memo is set up, and how
 //
 // The answer is one JSON object on stdout. The key comes in on stdin only, because
@@ -35,8 +37,16 @@ func runSetupCommand(args []string) int {
 	if len(args) > 0 {
 		verb = args[0]
 	}
+	if verb == "login" {
+		path, err := app.SetupFilePath()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		return signin.Main(args[1:], path, os.Stdout)
+	}
 	if len(args) > 1 || verb != "" && verb != "check" && verb != "status" {
-		fmt.Fprintln(os.Stderr, "usage: setup [check|status]  < {\"mode\",\"provider\",\"api_key\",\"model\"}")
+		fmt.Fprintln(os.Stderr, "usage: setup [check|status|login --service ID --state DIR]  < {\"mode\",\"provider\",\"api_key\",\"model\",\"service\",\"agents\"}")
 		return 2
 	}
 	path, err := app.SetupFilePath()
@@ -79,7 +89,7 @@ func readSetupChoice(in io.Reader) (choice app.SetupChoice, err error) {
 	case len(raw) > maxSetupInput:
 		return choice, errors.New("the input is too long")
 	case json.Unmarshal(raw, &choice) != nil:
-		return choice, errors.New("the input is not a JSON object with the texts mode, provider, api_key and model")
+		return choice, errors.New("the input is not a JSON object with the texts mode, provider, api_key, model and service, and the list agents")
 	}
 	return choice, nil
 }

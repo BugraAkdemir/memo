@@ -114,8 +114,9 @@ const Service = "memo.service"
 const Window = "com.memo.memo_flutter"
 
 // OpenWindow shows the window. It becomes a program of its own like any other the
-// person starts, so it stays when the service ends. token brings it to the front.
-func OpenWindow(token string) error {
+// person starts, so it stays when the service ends. token brings it to the front, and
+// what says which part of it to show, in the words of `memo gui`.
+func OpenWindow(token string, what ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -127,7 +128,8 @@ func OpenWindow(token string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "systemd-run", append(args, "--", exe, "gui")...).CombinedOutput()
+	args = append(append(args, "--", exe, "gui"), what...)
+	out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("systemd-run: %w %s", err, strings.TrimSpace(string(out)))
 	}

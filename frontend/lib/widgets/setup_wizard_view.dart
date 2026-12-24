@@ -538,14 +538,22 @@ class _SetupWizardScreenState extends ConsumerState<_SetupWizardScreen> {
   /// account is connected.
   List<SetupStepId> _stepsFor(SetupSnapshot s) => [
     for (final id in visibleSteps(s))
-      if (_implemented.contains(id)) id,
+      if (_implemented.contains(id) && id != _asked) id,
   ];
 
+  /// The page whose questions the setup of the system has already asked.
+  final SetupStepId? _asked = partOfSystem
+      ? SetupStepId.languageTheme
+      : null;
+  late final SetupStepId _first = _asked == null
+      ? SetupStepId.languageTheme
+      : SetupStepId.model;
+
   /// Steps the user has opened.
-  final Set<SetupStepId> _visited = {SetupStepId.languageTheme};
+  late final Set<SetupStepId> _visited = {_first};
 
   /// The open step. Not a page number: pages come and go with a mail account.
-  SetupStepId _step = SetupStepId.languageTheme;
+  late SetupStepId _step = _first;
 
   /// The way to a model the person picked, see [_connectionFor].
   String? _pickedConnection;

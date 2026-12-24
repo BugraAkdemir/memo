@@ -13,20 +13,27 @@ import (
 	"strings"
 	"sync"
 
+	"memo/internal/cliproxy"
 	"memo/internal/config"
 	"memo/internal/llama"
 	"memo/internal/provider"
+	"memo/internal/signin"
 	"memo/internal/webserver"
 )
 
 // SetupChoice is what a person answered in the setup of an operating system that
 // brings Memo: how Memo should think. It arrives before Memo's first start.
 type SetupChoice struct {
-	Mode     string `json:"mode"`     // free, key, local or later
+	Mode     string `json:"mode"`     // free, key, subscription, local, agents or later
 	Provider string `json:"provider"` // key: which vendor; "" = told by the key
 	APIKey   string `json:"api_key"`
 	Model    string `json:"model"`    // key: a model of the vendor; local: an id in the catalogue; "" = Memo picks one
+	Service  string `json:"service"`  // subscription: which one, an id in the catalogue
 	Language string `json:"language"` // tr or en; "" = that of the system
+	// Agents of other makers to have beside Memo, whatever the mode.
+	Agents []string `json:"agents"`
+	// State is what `setup login` left when the person signed in while installing.
+	State *signin.State `json:"state"`
 }
 
 // SetupResult is the answer to SetUp and CheckSetup. It never holds the key.
@@ -37,6 +44,7 @@ type SetupResult struct {
 	Provider   string        `json:"provider,omitempty"`
 	Model      string        `json:"model,omitempty"`
 	KeyChecked bool          `json:"key_checked"`
+	Pending    string        `json:"pending,omitempty"` // "sign_in": after the first login
 	Problem    *SetupProblem `json:"problem,omitempty"`
 }
 
@@ -65,7 +73,23 @@ type SetupCatalogue struct {
 		KeyPrefixes []string              `json:"key_prefixes"`
 		Model       string                `json:"model"` // to start with, while the vendor has it
 	} `json:"providers"`
-	Models []SetupModel `json:"models"`
+	Models   []SetupModel `json:"models"`
+	Services []struct {
+		ID    string `json:"id"`
+		Agent string `json:"agent"` // the maker's own program, where the subscription works in no other
+		// DuringInstall: the service can be signed in to with a second device.
+		DuringInstall bool `json:"during_install"`
+	} `json:"services"`
+	Agents []SetupAgent `json:"agents"`
+}
+
+// SetupAgent is an agent of another maker that the person can have fetched.
+type SetupAgent struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Source string `json:"source"` // the maker's own installer
+	// Command starts it in a terminal.
+	Command string `json:"command"`
 }
 
 // SetupModel is a model that can run on this computer.
@@ -95,6 +119,9 @@ type firstSetup struct {
 	res      SetupResult
 	provider *provider.ProviderConfig
 	model    *chosenModel
+	service  *chosenService
+	signedIn *signin.State
+	agents   []string
 }
 
 // CheckSetup tries a choice without saving anything.
@@ -106,10 +133,14 @@ func CheckSetup(ctx context.Context, c SetupCatalogue, choice SetupChoice) Setup
 // a running Memo keeps its own copy of the settings and would write them back.
 func SetUp(ctx context.Context, c SetupCatalogue, choice SetupChoice) SetupResult {
 	s := prepareSetup(ctx, c, choice)
-	if !s.res.OK || s.res.Mode == "later" {
+	if !s.res.OK {
 		return s.res
 	}
-	if err := s.save(setupLanguage(choice.Language)); err != nil {
+	err := s.saveAgents()
+	if err == nil && s.res.Mode != "later" {
+		err = s.save(setupLanguage(choice.Language))
+	}
+	if err != nil {
 		return SetupResult{Mode: s.res.Mode, Problem: &SetupProblem{Code: "not_saved",
 			TR: "Ayarlar kaydedilemedi: " + err.Error(), EN: "The settings could not be saved: " + err.Error()}}
 	}
@@ -118,16 +149,23 @@ func SetUp(ctx context.Context, c SetupCatalogue, choice SetupChoice) SetupResul
 
 func prepareSetup(ctx context.Context, c SetupCatalogue, choice SetupChoice) firstSetup {
 	s := firstSetup{res: SetupResult{OK: true, Mode: choice.Mode}}
-	var err error
-	switch choice.Mode {
-	case "later":
+	err := s.prepareAgents(c, choice.Agents)
+	switch {
+	case err != nil:
+	case choice.Mode == "later":
 		return s
-	case "free":
+	case choice.Mode == "free":
 		s.provider = &provider.ProviderConfig{Type: c.Free.Provider, Name: c.Free.Name, Model: c.Free.Model, ContextTokens: c.Free.ContextTokens}
 		err = s.provider.Validate()
-	case "key":
+	case choice.Mode == "key":
 		err = s.prepareKey(ctx, c, choice)
-	case "local":
+	case choice.Mode == "subscription":
+		err = s.prepareSubscription(c, choice.Service, choice.State)
+	case choice.Mode == "agents":
+		if len(s.agents) == 0 {
+			err = &SetupProblem{"agent_missing", "Memo'yu kullanacak aracı seç.", "Choose the agent that will use Memo."}
+		}
+	case choice.Mode == "local":
 		err = s.prepareLocal(c, choice.Model)
 	default:
 		err = &SetupProblem{"unknown_mode", "Bu seçenek tanınmadı.", "This choice is not known."}
@@ -139,7 +177,7 @@ func prepareSetup(ctx context.Context, c SetupCatalogue, choice SetupChoice) fir
 		}
 		return s
 	}
-	s.res.Configured = true
+	s.res.Configured = s.res.Mode != "agents" // Memo itself answers nothing then
 	if s.provider != nil {
 		s.res.Provider, s.res.Model = string(s.provider.Type), s.provider.Model
 	}
@@ -261,6 +299,23 @@ func (s *firstSetup) save(language string) error {
 		// everything Memo has learned about the person does not go there by itself.
 		cfg.Memory.DreamEnabled = false
 	}
+	if s.service != nil {
+		if err := s.service.save(); err != nil {
+			return err
+		}
+		if s.signedIn != nil {
+			if err := cliproxy.New(config.DataPath("cliproxy")).AddCredential(s.signedIn.File, s.signedIn.Credential); err != nil {
+				return err
+			}
+		}
+		cfg.ActiveProvider = ""
+	}
+	if s.res.Mode == "agents" {
+		cfg.ActiveProvider, cfg.MCP.Enabled = "", true
+		if err := noteAgentsOnly(); err != nil {
+			return err
+		}
+	}
 	if s.model != nil {
 		if err := s.model.save(); err != nil {
 			return err
@@ -279,6 +334,9 @@ func (s *firstSetup) save(language string) error {
 	cfg.Onboarding.Completed = true // nothing left to ask: no setup in the window
 	return config.Save(cfg)
 }
+
+// SystemLanguage is tr or en, "" when the system does not say.
+func SystemLanguage() string { return setupLanguage("") }
 
 // setupLanguage is the language Memo starts in: the one asked for, or the
 // system's.
@@ -336,6 +394,15 @@ func SetupStatus(c SetupCatalogue) SetupResult {
 	case len(enabled) > 0:
 		return res.with(c, enabled[0])
 	default:
+		if chosen, ok := readChosenService(); ok {
+			if !hasCredential(chosen.Service) {
+				res.Pending = pendingSignIn
+			}
+			return res.subscription(chosen.Service)
+		}
+		if isRegularFile(agentsOnlyFile()) {
+			res.Mode = "agents"
+		}
 		res.Configured = false
 	}
 	return res
@@ -344,6 +411,9 @@ func SetupStatus(c SetupCatalogue) SetupResult {
 // with fills in the provider that answers.
 func (r SetupResult) with(c SetupCatalogue, p provider.ProviderConfig) SetupResult {
 	r.Mode, r.Provider, r.Model = "key", string(p.Type), p.Model
+	if service := serviceOf(p); service != "" {
+		return r.subscription(service)
+	}
 	if p.Type == c.Free.Provider && p.Model == c.Free.Model && p.APIKey == "" {
 		r.Mode = "free"
 	}

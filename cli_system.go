@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"memo/internal/bysystem"
@@ -36,13 +38,27 @@ func localKeyFile() string {
 	return os.Getenv(localkey.EnvFile)
 }
 
-// runGUICommand is `memo gui [--chat ID]`. A desktop with its own way to talk to
-// Memo opens the chat it wrote in with that.
+// guiPages are the places of the window that `memo gui --page` knows
+// (frontend/lib/core/desktop_link.dart).
+var guiPages = []string{"subscriptions"}
+
+// runGUICommand is `memo gui [--chat ID | --page NAME]`. A desktop with its own way to
+// talk to Memo opens the chat it wrote in with that.
 func runGUICommand(args []string) int {
 	fs := flag.NewFlagSet("gui", flag.ContinueOnError)
 	chat := fs.String("chat", "", "The chat to show, instead of a new one")
+	page := fs.String("page", "", "The page to show: "+strings.Join(guiPages, ", "))
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *page != "" {
+		if *chat != "" || !slices.Contains(guiPages, *page) {
+			fs.Usage()
+			return 2
+		}
+		// It goes the way of a chat, also to a window that is open already. The ids of
+		// chats have no colon.
+		*chat = "page:" + *page
 	}
 	silenceLogs()
 	return runGUI(*chat)

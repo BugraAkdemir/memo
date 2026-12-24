@@ -15,6 +15,12 @@ void main() {
     expect(takeChatAtStart(), isEmpty);
   });
 
+  test('a page is told from a chat', () {
+    readDesktopArguments(['--chat=page:subscriptions']);
+    expect(desktopPage(takeChatAtStart()), 'subscriptions');
+    expect(desktopPage('a-1'), isNull);
+  });
+
   group('while the window is open', () {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;

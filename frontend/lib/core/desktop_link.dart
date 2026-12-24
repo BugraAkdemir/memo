@@ -27,6 +27,12 @@ String takeChatAtStart() {
   return id;
 }
 
+const _page = 'page:';
+
+/// The page that [id] names, null when it is a chat (`memo gui --page NAME`).
+String? desktopPage(String id) =>
+    id.startsWith(_page) ? id.substring(_page.length) : null;
+
 /// [open] is called with every chat the desktop wants to see while the window is
 /// open. Null when nobody listens any more.
 void onChatFromDesktop(Future<void> Function(String id)? open) {

@@ -40,6 +40,7 @@ import '../providers/agent_provider.dart';
 import '../providers/mail_provider.dart';
 import '../utils/tool_names.dart';
 import '../widgets/command_palette.dart';
+import '../widgets/model_sources_card.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/memo_mascot.dart';
 import '../widgets/pause_strip.dart';
@@ -203,6 +204,8 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// Shows a chat the desktop asked for, where the person already wrote with Memo.
   /// The first-run overview would cover it, so it is over.
   Future<void> _openChat(String id) async {
+    final page = desktopPage(id);
+    if (page != null) return _openPage(page);
     setState(() => _showLaunchpad = _showTour = false);
     _handleTabChange(0);
     if (!ref.read(launchpadSeenProvider)) {
@@ -217,6 +220,22 @@ class _AppShellState extends ConsumerState<AppShell> {
       debugPrint('app_shell: could not open the chat of the desktop: '
           '${FriendlyError.describeGeneric(e)}');
     }
+  }
+
+  /// Shows a page the desktop asked for. The first login leads there when somebody
+  /// chose a subscription in the setup of the system: closing it puts the sign-in off.
+  Future<void> _openPage(String page) async {
+    setState(() => _showLaunchpad = _showTour = false);
+    if (!ref.read(launchpadSeenProvider)) {
+      unawaited(ref.read(launchpadSeenProvider.notifier).markSeen());
+    }
+    if (page != 'subscriptions') return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => SettingsDialog(
+        initialTab: SettingsDialog.tabOf(ModelSource.subscription),
+      ),
+    );
   }
 
   /// Every cold start opens a brand-new, empty chat instead of silently

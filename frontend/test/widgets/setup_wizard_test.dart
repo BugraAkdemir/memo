@@ -279,6 +279,8 @@ void main() {
 
     await pumpMobileWizard(tester, api: _Api());
     expect(find.byKey(const Key('setup_next')), findsOneWidget);
+    // The installer asked for the language and the look.
+    expect(find.text(L10n.t('setup_step_language_theme')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

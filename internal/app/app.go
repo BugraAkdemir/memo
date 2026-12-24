@@ -850,6 +850,7 @@ func (a *App) Startup(ctx context.Context) {
 	// bundled CLIProxyAPI sidecar up in the background and (re)register its
 	// provider with the sidecar's current port/key. Never blocks startup.
 	goRecover("startSubscriptions", a.startSubscriptions)
+	goRecover("leadToSignIn", a.leadToSignIn)
 	tools.Configurator = a
 	tools.Routines = routineToolAdapter{a}
 	tools.FileSender = fileToolAdapter{a}

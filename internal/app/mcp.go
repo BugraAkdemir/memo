@@ -320,7 +320,16 @@ func (a *App) GetMCPStatus() (enabled bool, clients []config.MCPClient, groups [
 		}
 		clients[i].LastUsedAt = a.mcpUsed.last(clients[i].ID)
 	}
-	return a.cfg.MCP.Enabled, clients, mcpserver.KnownGroups()
+	return a.cfg.MCP.Enabled, clients, mcpGroups()
+}
+
+// mcpGroups are the groups that mean something on this computer.
+func mcpGroups() []string {
+	groups := mcpserver.KnownGroups()
+	if !agent.OSMode() {
+		groups = slices.DeleteFunc(groups, func(g string) bool { return g == mcpserver.GroupSystem })
+	}
+	return groups
 }
 
 // SetMCPEnabled turns the MCP server on or off and persists the choice.

@@ -85,6 +85,9 @@ type BridgeConfig struct {
 	Ensure func(ctx context.Context) error
 	// OnSession, if set, runs after every newly opened session.
 	OnSession func(ctx context.Context)
+	// RunSystem carries out a call for the computer itself (GroupSystem). It is
+	// asked here, in the agent's own process, so that the agent is who asks.
+	RunSystem func(ctx context.Context, c SystemCall) (string, error)
 	// Version is reported to the agent when it has to be answered before
 	// Memo is up.
 	Version string
@@ -201,6 +204,7 @@ type bridgeCall struct {
 	sentOn  *bridgeSession // set once Memo has accepted the request
 	attempt int            // goes up whenever somebody else takes the call over
 	repeats int
+	stop    context.CancelFunc // set while the bridge itself carries the call out
 }
 
 // bridgeAsk is a request Memo sent to the agent (roots, elicitation). The
@@ -478,6 +482,9 @@ func (b *bridge) notifyMemo(req *jsonrpc.Request) {
 func (b *bridge) cancelCall(req *jsonrpc.Request) {
 	if id, ok := cancelledID(req.Params); ok {
 		b.mu.Lock()
+		if call := b.calls[id]; call != nil && call.stop != nil {
+			call.stop()
+		}
 		delete(b.calls, id)
 		b.mu.Unlock()
 	}
@@ -743,6 +750,14 @@ func (b *bridge) answered(resp *jsonrpc.Response) {
 		call.attempt++
 		b.mu.Unlock()
 		b.interrupted(call)
+		return
+	}
+	if sc, ok := systemCall(call.req, resp); ok && b.cfg.RunSystem != nil {
+		// Memo is done with it: a lost session must not end or repeat it.
+		call.sentOn = nil
+		call.attempt++
+		b.mu.Unlock()
+		go b.runSystemCall(call, sc)
 		return
 	}
 	delete(b.calls, resp.ID)

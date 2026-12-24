@@ -18,6 +18,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"memo/internal/agent"
 	"memo/internal/bysystem"
 	"memo/internal/logx"
 	"memo/internal/mcpinstall"
@@ -80,6 +81,8 @@ func runMCPCommand(args []string) int {
 		return mcpSetup(*port, *yes, os.Stdin, os.Stdout)
 	case "doctor":
 		return mcpDoctorCmd(*port)
+	case "follow":
+		return mcpFollowCmd(*port)
 	case "install", "uninstall":
 		if verb == "install" && len(positional) == 0 {
 			fmt.Fprintf(os.Stderr, "kullanım / usage: memo mcp install <%s>... [--groups ...] [--memory general|all] [--no-skill]\n", strings.Join(mcpinstall.Names(), "|"))
@@ -188,7 +191,7 @@ func printMCPUsage() {
       stdio MCP köprüsü; ajanın başlattığı komut / stdio bridge an agent spawns
       token: --token veya / or MEMO_MCP_TOKEN
   memo mcp status | enable | disable [--port 8090]
-  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings] [--memory general|all]
+  memo mcp client create <name> [--groups web,memory,calendar,skills,memory_write,dev,mail,messages,contacts,media,ask,actions,settings,system] [--memory general|all]
       --memory: Memo projesi dışındaki hafıza / memory outside Memo projects
       hafızaya hiç erişmesin / no memory at all: --groups web,calendar,skills
   memo mcp client list
@@ -205,6 +208,8 @@ func printMCPUsage() {
       bağlı ajanda yeniden çalıştırmak bağlantıyı onarır / run it again to repair a connection
   memo mcp uninstall [agent...]
       yalnız install'un yazdıklarını geri alır / undoes only what install wrote
+  memo mcp follow
+      kurulumda seçilen ajanları indirir, yeni gelenleri bir kez bağlar / fetches the agents chosen in the setup, connects each new one once
   memo mcp approvals | approve <id> | deny <id>
       actions grubundaki çağrılar için onay / approve calls from the actions group
 `)
@@ -277,11 +282,15 @@ func mcpServeCmd(port int, token string, autoStart bool) int {
 	workdir, _ := os.Getwd()
 	exe, _ := os.Executable()
 	starter := newBridgeStarter(client, port, autoStart, exe)
+	system := agent.NewSystemToolFor("")
 	cfg := mcpserver.BridgeConfig{
 		Remote:    mcpserver.RemoteTransport(endpoint, token, workdir),
 		Ensure:    starter.ensure,
 		OnSession: attached.refresh,
 		Version:   strings.TrimSpace(versionFile),
+		RunSystem: func(ctx context.Context, c mcpserver.SystemCall) (string, error) {
+			return system.Run(ctx, c.Client, c.Tool, c.Args)
+		},
 	}
 	if !starter.autoStart {
 		cfg.LookAgain = 3 * time.Second

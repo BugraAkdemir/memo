@@ -209,6 +209,10 @@ func NewServer(b Backend, c Client) *mcp.Server {
 			// the whole server down.
 			continue
 		}
+		if isSystemTool(name) {
+			srv.AddTool(systemTool(spec), withCurrentRights(b, c, name, systemHandler(name)))
+			continue
+		}
 		srv.AddTool(registryTool(spec), withCurrentRights(b, c, spec.Name, func(b Backend, c Client) mcp.ToolHandler {
 			return toolHandler(b, c, spec.Name)
 		}))

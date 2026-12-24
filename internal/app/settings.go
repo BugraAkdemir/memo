@@ -177,9 +177,14 @@ func (a *App) GetMoodScore() float64 {
 	return a.mood.Score()
 }
 
+// connectionCheckLimit keeps GET /api/status quick. That call is also how everybody
+// asks whether Memo is there, and they wait 300 ms: with the 3 seconds this had, a
+// program that holds the model server's port and never answers kept Memo from starting.
+const connectionCheckLimit = 200 * time.Millisecond
+
 // CheckConnection tests connectivity to the configured LLM endpoint.
 func (a *App) CheckConnection() ConnectionStatus {
-	tctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	tctx, cancel := context.WithTimeout(context.Background(), connectionCheckLimit)
 	defer cancel()
 	a.clientMu.RLock()
 	checkClient := a.client

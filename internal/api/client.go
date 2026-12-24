@@ -290,6 +290,9 @@ func (c *Client) TranscribeAudio(ctx context.Context, audioData []byte, filename
 }
 
 func (c *Client) CheckConnection(ctx context.Context) ([]ModelInfo, error) {
+	if err := c.allowed(); err != nil {
+		return nil, err
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 

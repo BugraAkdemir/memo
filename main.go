@@ -289,14 +289,11 @@ func main() {
 				os.Exit(1)
 			}
 
-			// Without its key Memo would answer nobody, so this is fatal.
-			if file := localKeyFile(); file != "" {
-				key, err := localkey.Create(file)
-				if err != nil {
-					fatalExit("the key to Memo's address: %v", err)
-				}
-				defer os.Remove(file)
-				a.RequireLocalKey(key)
+			// Asked for from the first request on, published once the address is ours.
+			localKey, keyFile := "", localKeyFile()
+			if keyFile != "" {
+				localKey = localkey.New()
+				a.RequireLocalKey(localKey)
 			}
 
 			// Start the REST API server for Flutter frontend (plain HTTP, no TLS)
@@ -324,6 +321,13 @@ func main() {
 				alreadyRunning = true
 			} else {
 				defer a.Shutdown(ctx)
+				if keyFile != "" {
+					withdraw, err := localkey.Publish(keyFile, localKey)
+					if err != nil { // Memo would answer nobody
+						fatalExit("the key to Memo's address: %v", err)
+					}
+					defer withdraw()
+				}
 				if !waitForBackend(client, 10*time.Second) {
 					fatalExit("backend %d portunda ayağa kalkmadı", *port)
 				}

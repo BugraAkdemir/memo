@@ -14,13 +14,13 @@ import (
 	"testing"
 )
 
-func TestCreate_NewKeyForThePersonOnly(t *testing.T) {
+func TestPublish_NewKeyForThePersonOnly(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "memo", "token")
 	t.Setenv(EnvFile, file)
 	before := ""
 	for range 3 {
-		key, err := Create(file)
-		if err != nil {
+		key := New()
+		if _, err := Publish(file, key); err != nil {
 			t.Fatal(err)
 		}
 		raw, err := os.ReadFile(file)
@@ -45,9 +45,31 @@ func TestCreate_NewKeyForThePersonOnly(t *testing.T) {
 	if left, _ := os.ReadDir(filepath.Dir(file)); len(left) != 1 {
 		t.Errorf("left behind: %v", left)
 	}
-	if _, err := Create(filepath.Join(file, "below a file")); err == nil {
+	if _, err := Publish(filepath.Join(file, "below a file"), New()); err == nil {
 		t.Error("a key that cannot be written must be an error")
 	}
+}
+
+// A Memo that ends takes its own key back, not the one of a Memo that came after it.
+func TestPublish_TakesBackItsOwn(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "token")
+	t.Setenv(EnvFile, file)
+	first, err := Publish(file, New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := New()
+	second, err := Publish(file, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first(); Read() != later {
+		t.Error("the key of the later Memo is gone")
+	}
+	if second(); Read() != "" {
+		t.Error("the key is still there")
+	}
+	second() // nothing there any more
 }
 
 func TestRead_WhereTheKeyIs(t *testing.T) {
@@ -57,8 +79,8 @@ func TestRead_WhereTheKeyIs(t *testing.T) {
 	if got := Read(); got != "" {
 		t.Errorf("without a file: %q", got)
 	}
-	key, err := Create(filepath.Join(dir, "memo", "token"))
-	if err != nil || Read() != key {
+	key := New()
+	if _, err := Publish(filepath.Join(dir, "memo", "token"), key); err != nil || Read() != key {
 		t.Errorf("beside the address: %q (%v)", Read(), err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "")
@@ -112,10 +134,14 @@ func TestTake(t *testing.T) {
 func TestTransport(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	t.Setenv(EnvFile, file)
-	valid, err := Create(file)
-	if err != nil {
-		t.Fatal(err)
+	valid := ""
+	startAnew := func() {
+		valid = New()
+		if _, err := Publish(file, valid); err != nil {
+			t.Error(err)
+		}
 	}
+	startAnew()
 	asked, body := 0, ""
 	beforeAnswer := func() {}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +187,7 @@ func TestTransport(t *testing.T) {
 	// Memo starts anew while a request is under way.
 	beforeAnswer = func() {
 		if asked == 1 {
-			valid, _ = Create(file)
+			startAnew()
 		}
 	}
 	body = ""
@@ -179,7 +205,7 @@ func TestTransport(t *testing.T) {
 func TestTransport_KeepsTheKeyHere(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	t.Setenv(EnvFile, file)
-	if _, err := Create(file); err != nil {
+	if _, err := Publish(file, New()); err != nil {
 		t.Fatal(err)
 	}
 	for url, want := range map[string]bool{

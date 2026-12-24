@@ -47,21 +47,25 @@ func File() string {
 	return ""
 }
 
-// Create writes a new key to file, for the person's eyes only. A reader finds the
-// key before or this one, never half of it.
-func Create(file string) (key string, err error) {
+// New makes a key. Every start of Memo has another one.
+func New() string {
 	raw := make([]byte, size)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	key = hex.EncodeToString(raw)
+	_, _ = rand.Read(raw) // never fails
+	return hex.EncodeToString(raw)
+}
+
+// Publish writes key to file, for the person's eyes only. A reader finds the key
+// before or this one, never half of it. Call it when the address is really this
+// Memo's: one that lost the race for it must not replace the key of the other. The
+// returned function takes the key back when Memo ends.
+func Publish(file, key string) (withdraw func(), err error) {
 	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+		return nil, err
 	}
 	f, err := os.CreateTemp(dir, ".token-*") // 0600
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer os.Remove(f.Name()) // after the rename there is nothing under that name
 	_, err = f.WriteString(key)
@@ -72,9 +76,13 @@ func Create(file string) (key string, err error) {
 		err = os.Rename(f.Name(), file)
 	}
 	if err != nil {
-		return "", fmt.Errorf("write %s: %w", file, err)
+		return nil, fmt.Errorf("write %s: %w", file, err)
 	}
-	return key, nil
+	return func() {
+		if now, err := os.ReadFile(file); err == nil && string(now) == key {
+			_ = os.Remove(file)
+		}
+	}, nil
 }
 
 // Read returns the key in File, "" when there is none.

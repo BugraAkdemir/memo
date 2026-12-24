@@ -64,6 +64,8 @@ type Server struct {
 	stopCleaner chan struct{}
 	devices     otherDevices
 	listener    net.Listener
+	localKey    string   // see RequireLocalKey
+	patterns    []string // what the server answers to
 }
 
 func New(bridge AppBridge) *Server {
@@ -105,7 +107,7 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 		return fmt.Errorf("server already running on port %d", s.port)
 	}
 
-	mux := http.NewServeMux()
+	mux := &recordingMux{ServeMux: http.NewServeMux()}
 
 	// route registers handler at pattern (e.g. "/api/foo") and, if pattern
 	// starts with "/api/", also under an "/api/v1/" alias (e.g.
@@ -650,7 +652,8 @@ func (s *Server) StartHTTPWithAddr(port int, addr string) error {
 		close(s.stopCleaner)
 	}
 	s.stopCleaner = make(chan struct{})
-	handler := limitBodyMiddleware(rateLimitMiddleware(s.stopCleaner, corsMiddleware(s.remoteAuthMiddleware(mux))), 50<<20) // 50 MB body limit
+	s.patterns = mux.patterns
+	handler := s.localKeyMiddleware(limitBodyMiddleware(rateLimitMiddleware(s.stopCleaner, s.corsMiddleware(s.remoteAuthMiddleware(mux))), 50<<20)) // 50 MB body limit
 	s.srv = &http.Server{
 		Addr:    fmt.Sprintf("%s:%d", addr, port),
 		Handler: handler,
@@ -1318,7 +1321,22 @@ func isLoopbackOrigin(origin string) bool {
 	}
 }
 
-func corsMiddleware(next http.Handler) http.Handler {
+// recordingMux remembers what was registered, so that a test can ask everything.
+type recordingMux struct {
+	*http.ServeMux
+	patterns []string
+}
+
+func (m *recordingMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+	m.Handle(pattern, http.HandlerFunc(handler))
+}
+
+func (m *recordingMux) Handle(pattern string, handler http.Handler) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.Handle(pattern, handler)
+}
+
+func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		// Allow loopback origins (localhost/127.0.0.1/::1 — the desktop app
@@ -1333,7 +1351,10 @@ func corsMiddleware(next http.Handler) http.Handler {
 		// page's Origin is set by the browser to the attacker's own origin,
 		// which can never equal the Host of a request aimed at Memo — so
 		// arbitrary websites stay blocked, exactly as before.
-		allow := isLoopbackOrigin(origin) || isSameHostOrigin(origin, r.Host)
+		//
+		// Where Memo has a key (local_key.go), whoever listens at some port of
+		// this computer is a stranger, and only Memo's own pages are answered.
+		allow := isLoopbackOrigin(origin) && s.localKey == "" || isSameHostOrigin(origin, r.Host)
 		if allow {
 			if origin == "" {
 				origin = "http://localhost"
@@ -1421,7 +1442,7 @@ func isLoopbackListen(addr string) bool {
 //     "token"): fails closed.
 func remoteAuthOK(listenAddr, mode string, r *http.Request, verifyDevice, validateSession func(string) bool) bool {
 	if isLoopbackListen(listenAddr) && !isForwardedRequest(r) && namesThisComputer(r.Host) && !fromAnotherPerson(r) {
-		return true
+		return true // where Memo has a key, localKeyMiddleware has seen it
 	}
 	if mode == "none" {
 		return true
@@ -1474,7 +1495,7 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 		}
 		// Before everything that needs no credential: the login, the first
 		// setup, the /v1 gateway, and whatever this computer may do.
-		if fromForeignPage(r) {
+		if s.fromForeignPage(r) {
 			http.Error(w, "forbidden: this request comes from another website (behind your own proxy, let it pass the Host header on)", http.StatusForbidden)
 			return
 		}
@@ -1516,7 +1537,7 @@ func (s *Server) remoteAuthMiddleware(next http.Handler) http.Handler {
 		listenAddr := s.listenAddr
 		s.mu.Unlock()
 		mode := s.authModeFor(r)
-		if !remoteAuthOK(listenAddr, mode, r, s.fullBridge.VerifyRemoteDeviceToken, s.fullBridge.ValidateRemoteSession) {
+		if s.strangerHere(r) || !remoteAuthOK(listenAddr, mode, r, s.fullBridge.VerifyRemoteDeviceToken, s.fullBridge.ValidateRemoteSession) {
 			http.Error(w, "unauthorized: missing or invalid credential", http.StatusUnauthorized)
 			return
 		}

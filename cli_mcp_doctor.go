@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"memo/internal/localkey"
 	"memo/internal/replcli"
 )
 
@@ -138,7 +139,7 @@ func tokenWorks(ctx context.Context, port int, token string) bool {
 		return false
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := (&http.Client{Transport: localkey.Transport{}}).Do(req)
 	if err != nil {
 		return false
 	}

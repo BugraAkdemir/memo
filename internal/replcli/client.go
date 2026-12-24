@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"memo/internal/api"
+	"memo/internal/localkey"
 	"memo/internal/logx"
 )
 
@@ -33,11 +34,12 @@ type Client struct {
 }
 
 func NewClient(baseURL string) *Client {
+	withKey := localkey.Transport{} // where the Memo of this computer asks for one
 	return &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
-		httpClient: &http.Client{Timeout: 10 * time.Second},
-		streamHTTP: &http.Client{}, // caller controls duration via ctx
-		longOpHTTP: &http.Client{}, // caller controls duration via ctx
+		httpClient: &http.Client{Transport: withKey, Timeout: 10 * time.Second},
+		streamHTTP: &http.Client{Transport: withKey}, // caller controls duration via ctx
+		longOpHTTP: &http.Client{Transport: withKey}, // caller controls duration via ctx
 	}
 }
 

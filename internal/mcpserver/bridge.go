@@ -20,6 +20,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"memo/internal/localkey"
 )
 
 // WorkdirHeader carries the working directory of the agent behind a stdio
@@ -55,7 +57,7 @@ func RemoteTransport(endpoint, token, workdir string) mcp.Transport {
 		// A new connection for every request: on a kept one that a stopped
 		// backend has just closed, "sent" and "not sent" look the same, and
 		// Bridge would have to treat the call as possibly carried out.
-		HTTPClient: &http.Client{Transport: bearerTransport{token, workdir, &http.Transport{DisableKeepAlives: true}}},
+		HTTPClient: &http.Client{Transport: bearerTransport{token, workdir, localkey.Transport{Base: &http.Transport{DisableKeepAlives: true}}}},
 	}
 }
 

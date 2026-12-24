@@ -266,6 +266,9 @@ func (s *Server) handleRemoteDeviceByID(w http.ResponseWriter, r *http.Request) 
 // auth mode required a credential this request didn't have — this check
 // only ever runs on requests that already passed that gate.
 func (s *Server) callerIsAdmin(r *http.Request) bool {
+	if s.strangerHere(r) {
+		return false
+	}
 	if s.fullBridge == nil {
 		return true
 	}
@@ -306,6 +309,9 @@ func (s *Server) isLocalOwner(r *http.Request) bool {
 // completely unaffected; only a recognized "user"-role session whose
 // account has this specific box unchecked is ever turned away.
 func (s *Server) callerHasPermission(r *http.Request, check func(config.AccountPermissions) bool) bool {
+	if s.strangerHere(r) {
+		return false
+	}
 	if s.fullBridge == nil {
 		return true
 	}
@@ -548,10 +554,11 @@ func isOwnIP(ip net.IP) bool {
 // browser names the page in Origin whenever a request could change something;
 // programs send none. Without this check any page could have started the agent or
 // deleted chats: a plain form post needs no permission from Memo first. Relayed
-// requests are left to the login, because a proxy may have renamed the host.
-func fromForeignPage(r *http.Request) bool {
+// requests are left to the login, because a proxy may have renamed the host. A page
+// of this computer counts as Memo's own, except where Memo has a key.
+func (s *Server) fromForeignPage(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
-	if origin == "" || isForwardedRequest(r) || isLoopbackOrigin(origin) {
+	if origin == "" || isForwardedRequest(r) || s.localKey == "" && isLoopbackOrigin(origin) {
 		return false
 	}
 	u, err := url.Parse(origin)

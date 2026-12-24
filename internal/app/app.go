@@ -404,6 +404,7 @@ type App struct {
 	// the current data (PullSync).
 	restoreWithoutCopy atomic.Bool
 
+	localKey            string // see RequireLocalKey
 	remoteAccessEnabled bool
 	ngrokServer         *ngrok.Manager
 	tailscaleTunnel     remoteTunnel
@@ -1013,6 +1014,10 @@ func (a *App) Startup(ctx context.Context) {
 	logx.Info("Memo ready")
 }
 
+// RequireLocalKey makes the web server ask the programs on this computer for key
+// (package localkey). Call it before StartWebServerHTTP.
+func (a *App) RequireLocalKey(key string) { a.localKey = key }
+
 // StartWebServerHTTP starts a plain HTTP API server for the Flutter desktop frontend.
 // Returns an error if the port is already in use (e.g. another Memo instance is running).
 func (a *App) StartWebServerHTTP(port int) error {
@@ -1021,6 +1026,7 @@ func (a *App) StartWebServerHTTP(port int) error {
 		addr = "0.0.0.0"
 	}
 	ws := webserver.New(a)
+	ws.RequireLocalKey(a.localKey)
 	if err := ws.StartHTTPWithAddr(port, addr); err != nil {
 		return fmt.Errorf("cannot start server on %s:%d: %w", addr, port, err)
 	}

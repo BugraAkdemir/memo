@@ -25,6 +25,7 @@ import (
 	"memo/internal/app"
 	"memo/internal/bysystem"
 	"memo/internal/config"
+	"memo/internal/localkey"
 	"memo/internal/logx"
 	"memo/internal/procjob"
 	"memo/internal/replcli"
@@ -286,6 +287,16 @@ func main() {
 				fmt.Fprintf(os.Stderr, "FATAL: "+format+"\n", args...)
 				a.Shutdown(ctx)
 				os.Exit(1)
+			}
+
+			// Without its key Memo would answer nobody, so this is fatal.
+			if file := os.Getenv(localkey.EnvFile); file != "" {
+				key, err := localkey.Create(file)
+				if err != nil {
+					fatalExit("the key to Memo's address: %v", err)
+				}
+				defer os.Remove(file)
+				a.RequireLocalKey(key)
 			}
 
 			// Start the REST API server for Flutter frontend (plain HTTP, no TLS)

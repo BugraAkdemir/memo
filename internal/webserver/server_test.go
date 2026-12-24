@@ -528,7 +528,7 @@ func TestCorsMiddleware_LoopbackOrigins(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.origin, func(t *testing.T) {
-			handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handler := New(&swarmStubBridge{}).corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			}))
 
@@ -551,7 +551,7 @@ func TestCorsMiddleware_LoopbackOrigins(t *testing.T) {
 }
 
 func TestCorsMiddleware_Methods(t *testing.T) {
-	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New(&swarmStubBridge{}).corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -580,7 +580,7 @@ func TestCorsMiddleware_Methods(t *testing.T) {
 // its Origin is browser-set to the attacker's origin, which cannot equal
 // the Host of a request addressed to Memo.
 func TestCorsMiddleware_SameHostOrigin(t *testing.T) {
-	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New(&swarmStubBridge{}).corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -621,7 +621,7 @@ func TestCorsMiddleware_SameHostOrigin(t *testing.T) {
 // proceed with the actual JSON POST — the login POST from the remote web
 // UI depends on this exact exchange.
 func TestCorsMiddleware_OPTIONSPreflightFromSameHost(t *testing.T) {
-	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := New(&swarmStubBridge{}).corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("next handler must not run for OPTIONS")
 	}))
 

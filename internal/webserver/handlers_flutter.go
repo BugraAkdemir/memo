@@ -90,6 +90,9 @@ func (s *Server) handleSendStream(w http.ResponseWriter, r *http.Request) {
 	ctx, private, finish := s.beginChatTurn(r, req.ChatID)
 	ctx = agent.WithPermissionWait(ctx, chatPermissionWait)
 	if req.Options != nil {
+		if !s.mayDecideForItself(r) {
+			req.Options.AutoPermission = nil
+		}
 		ctx = agent.WithClientOptions(ctx, agent.ClientOptions{
 			AutoPermission: req.Options.AutoPermission,
 			NoWebTools:     req.Options.WebTools != nil && !*req.Options.WebTools,

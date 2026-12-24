@@ -57,6 +57,12 @@ func (b mcpBackend) Authenticate(token string) (mcpserver.Client, bool) {
 	return mcpserver.Client{}, false
 }
 
+// MCPTokenValid lets the web server know the token of a connected agent.
+func (a *App) MCPTokenValid(token string) bool {
+	_, ok := mcpBackend{a}.Authenticate(token)
+	return ok
+}
+
 func (b mcpBackend) ClientByID(id string) (mcpserver.Client, bool) {
 	b.a.cfgMu.RLock()
 	defer b.a.cfgMu.RUnlock()

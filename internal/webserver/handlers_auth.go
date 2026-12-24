@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -513,20 +514,34 @@ func fromThisComputer(r *http.Request) bool {
 }
 
 // namesThisComputer reports whether a Host header can only mean the computer it
-// arrived at: an IP address, a name without a dot such as localhost, or this
-// computer's own name. Anybody can register any other name and point it at
-// 127.0.0.1 after the person has opened a page there (DNS rebinding). The browser
+// arrived at: one of its IP addresses, localhost, or its own name. Any other name
+// can be pointed at 127.0.0.1 after the person has opened a page there (DNS
+// rebinding), a short one such as "login" by whoever runs the network. The browser
 // then takes the page for Memo's own and would let it read every answer.
 func namesThisComputer(host string) bool {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
-	if !strings.Contains(host, ".") || net.ParseIP(host) != nil {
+	if host == "" || strings.EqualFold(host, "localhost") { // a browser always sends a name
 		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return isOwnIP(ip)
 	}
 	own, err := os.Hostname()
 	return err == nil && strings.EqualFold(host, own)
+}
+
+func isOwnIP(ip net.IP) bool {
+	if ip.IsLoopback() {
+		return true
+	}
+	addrs, _ := net.InterfaceAddrs()
+	return slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(ip)
+	})
 }
 
 // fromForeignPage reports whether a web page that is not Memo's own sent r. The

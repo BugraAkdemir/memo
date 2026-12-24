@@ -24,15 +24,22 @@ func TestNamesThisComputer(t *testing.T) {
 		"[::1]":                  true,
 		"localhost:8090":         true,
 		"LOCALHOST.":             true,
-		"192.168.1.5:8090":       true,
-		"nas:8090":               true,
+		"192.0.2.7:8090":         false, // the address of another computer
+		"0.0.0.0:8090":           false,
+		"nas:8090":               false, // whoever runs the network can point it here
+		"login":                  false,
+		"foo.localhost:8090":     false,
 		"evil.example:8090":      false,
 		"evil.example.":          false,
 		"localhost.evil.example": false,
 		"127.0.0.1.evil.example": false,
 	}
 	if own, err := os.Hostname(); err == nil {
-		cases[own+":8090"] = true
+		cases[own+":8090"], cases[strings.ToUpper(own)] = true, true
+		cases[own+"x"], cases["x"+own] = false, false
+	}
+	for _, ip := range lanIPs() {
+		cases[ip+":8090"] = true
 	}
 	for host, want := range cases {
 		if got := namesThisComputer(host); got != want {

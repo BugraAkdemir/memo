@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import 'friendly_error.dart';
 import 'l10n.dart';
+import 'local_key.dart';
 import 'sse_stream.dart';
 import '../models/agent.dart';
 import '../models/answer_memory.dart';
@@ -216,6 +217,7 @@ class MemoApiClient {
         headers: {'Content-Type': 'application/json'},
       ),
     );
+    _dio.interceptors.add(LocalKeyInterceptor(_dio));
     if (savedRemoteToken != null && savedRemoteToken.isNotEmpty) {
       _dio.options.headers['X-Memo-Token'] = savedRemoteToken;
     }

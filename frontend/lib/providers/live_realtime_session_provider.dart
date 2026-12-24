@@ -10,6 +10,7 @@ import '../core/duplex_audio_engine.dart';
 import '../core/friendly_error.dart';
 import '../core/l10n.dart';
 import '../core/live_pcm_player.dart';
+import '../core/local_key.dart';
 import '../models/chat.dart';
 import 'chat_provider.dart';
 
@@ -179,7 +180,7 @@ class LiveRealtimeSessionNotifier extends StateNotifier<LiveRealtimeSessionState
     state = const LiveRealtimeSessionState(status: LiveRealtimeSessionStatus.connecting);
     try {
       final baseUrl = _ref.read(apiClientProvider).baseUrl;
-      final channel = WebSocketChannel.connect(Uri.parse(buildLiveModeSessionWsUrl(baseUrl)));
+      final channel = connectWithLocalKey(Uri.parse(buildLiveModeSessionWsUrl(baseUrl)));
       await channel.ready;
       if (myGeneration != _generation) {
         // A newer connect()/disconnect() already happened while this one

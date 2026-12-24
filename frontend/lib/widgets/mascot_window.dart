@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../core/backend_url.dart';
 import '../core/l10n.dart';
+import '../core/local_key.dart';
 import '../core/mascot_channel.dart';
 import 'memo_mascot.dart';
 
@@ -155,7 +156,8 @@ class _MascotSurfaceState extends State<_MascotSurface> with WindowListener {
       _hovering = false;
     });
     _stopPolling();
-    _dio = Dio(BaseOptions(baseUrl: _baseUrl, connectTimeout: const Duration(seconds: 2)));
+    final dio = Dio(BaseOptions(baseUrl: _baseUrl, connectTimeout: const Duration(seconds: 2)));
+    _dio = dio..interceptors.add(LocalKeyInterceptor(dio));
     unawaited(_poll());
     _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
     await windowManager.show();

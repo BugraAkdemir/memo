@@ -109,6 +109,31 @@ func notify(state string) {
 // Service is the unit the system runs the backend as.
 const Service = "memo.service"
 
+// Window is what the desktop knows Memo's window as: its desktop file, and its name
+// on the message bus while it is open (frontend/linux/CMakeLists.txt).
+const Window = "com.memo.memo_flutter"
+
+// OpenWindow shows the window. It becomes a program of its own like any other the
+// person starts, so it stays when the service ends. token brings it to the front.
+func OpenWindow(token string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	args := []string{"--user", "--quiet", "--collect", "--slice=app.slice",
+		fmt.Sprintf("--unit=app-%s@%d.service", Window, time.Now().UnixNano())}
+	if token != "" {
+		args = append(args, "--setenv=XDG_ACTIVATION_TOKEN="+token)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "systemd-run", append(args, "--", exe, "gui")...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("systemd-run: %w %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // StartService starts the backend as the service of the session and waits until
 // it answers. An error means that this session has no such service.
 func StartService() error {

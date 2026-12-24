@@ -1303,6 +1303,8 @@ class L10n {
     'mcp_group_actions_title': 'Senin adına işlem',
     'mcp_group_actions_desc': 'Mail ve mesaj gönderme, takvime ekleme; her çağrı senin onayını ister.',
     'mcp_group_settings_title': 'Memo ayarları',
+    'mcp_group_system_title': 'Bu bilgisayar',
+    'mcp_group_system_desc': 'Uygulama, servis, geri dönüş noktası ve masaüstü ayarları. Önemli olanlar onay ekranında sana sorulur.',
     'mcp_group_settings_desc': 'Hafıza, web arama gibi özellikleri açıp kapatabilir; güvenlik ayarlarına dokunamaz.',
     'dev_gateway_subtitle':
         'Memo\'yu Claude Code gibi Anthropic uyumlu, veya OpenAI uyumlu herhangi bir araçla kullan — Memo\'daki yerel modeli veya tanımlı sağlayıcılardan birini arkada çalıştırır.',
@@ -1439,7 +1441,12 @@ class L10n {
         "Antigravity, Claude veya Codex hesabınla giriş yap; o hesabın bütün modelleri sohbetteki model seçicide, /model komutunda ve yerel :8090/v1 geçidinde kullanılabilir olur. İşi Memo'nun içinde gelen CLIProxyAPI yapar; internetten bir şey indirilmez.",
     'subs_risk_note':
         'Bu hesaplar üçüncü taraf bir istemci üzerinden kullanılır; sağlayıcılar buna izin vermeyebilir ve hesabını kısıtlayabilir. Kendi sorumluluğunda kullan.',
-    'subs_not_bundled': "Bu sürüm CLIProxyAPI'yi içermiyor.",
+    'subs_desc_system':
+        "Zaten ödediğin bir aboneliği Memo'da kullan. Giriş sayfası tarayıcıda açılır; istersen bunu sonraya bırakabilirsin, burada bekler.",
+    'subs_not_bundled': 'Bu Memo sürümü aboneliklerle çalışamıyor: bunun için gereken program içinde yok.',
+    'subs_unverified': 'Aboneliklerle çalışan program değişmiş ya da bozulmuş; bu yüzden başlatılmadı.',
+    'subs_own_program': "Claude Code ile çalışır: Anthropic'in kendi programına giriş yaparsın, yanıtları da o verir.",
+    'subs_own_program_ready': 'Başka bir model seçmediysen yeni sohbetleri Claude Code yanıtlar. Var olan bir sohbette model seçiciden seçebilirsin.',
     'subs_sidecar_version': 'CLIProxyAPI {version}',
     'subs_running': 'çalışıyor',
     'subs_stopped': 'durdu',
@@ -5437,6 +5444,8 @@ class L10n {
     'mcp_group_actions_title': 'Acting for you',
     'mcp_group_actions_desc': 'Send mail and messages, add calendar events; every call asks for your approval.',
     'mcp_group_settings_title': 'Memo settings',
+    'mcp_group_system_title': 'This computer',
+    'mcp_group_system_desc': 'Apps, services, restore points and desktop settings. The approval screen asks you about what matters.',
     'mcp_group_settings_desc': 'Can switch features like memory and web search on or off; never security settings.',
     'dev_gateway_subtitle':
         'Use Memo with an Anthropic-compatible tool like Claude Code, or any OpenAI-compatible one — it runs whichever local model or configured provider you pick behind the scenes.',
@@ -5573,7 +5582,12 @@ class L10n {
         "Sign in with an Antigravity, Claude or Codex account and every model that account offers becomes available in the chat's model selector, the /model command and the local :8090/v1 gateway. CLIProxyAPI, which ships inside Memo, does the work; nothing is downloaded from the internet.",
     'subs_risk_note':
         "These accounts are used through a third-party client. The providers may not allow that and could restrict your account. Use at your own risk.",
-    'subs_not_bundled': 'This build does not include CLIProxyAPI.',
+    'subs_desc_system':
+        'Use a subscription you already pay for in Memo. The sign-in page opens in the browser; you can put it off, it waits here.',
+    'subs_not_bundled': 'This version of Memo cannot use subscriptions: the program for it is not included.',
+    'subs_unverified': 'The program that works with subscriptions was changed or damaged, so it was not started.',
+    'subs_own_program': "Works with Claude Code: you sign in to Anthropic's own program, and it gives the answers.",
+    'subs_own_program_ready': 'Claude Code answers new chats unless you chose another model. In an existing chat you can pick it in the model selector.',
     'subs_sidecar_version': 'CLIProxyAPI {version}',
     'subs_running': 'running',
     'subs_stopped': 'stopped',

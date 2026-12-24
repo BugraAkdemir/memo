@@ -11,6 +11,11 @@ type SubscriptionsState struct {
 	Version string `json:"version,omitempty"`
 	// Problem says why the sidecar is unusable ("" when it is fine).
 	Problem string `json:"problem,omitempty"`
+	// ProblemCode is the same for a program: not_bundled or unverified.
+	ProblemCode string `json:"problem_code,omitempty"`
+	// ThroughOwnProgram are the providers that answer through their maker's own
+	// program, one chat at a time. They have no models in Models.
+	ThroughOwnProgram []string `json:"through_own_program,omitempty"`
 	// Running is true while the sidecar process is alive.
 	Running bool `json:"running"`
 	// Providers is every login the sidecar can perform, in UI order.

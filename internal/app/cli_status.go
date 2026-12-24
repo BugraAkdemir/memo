@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"memo/internal/agentcli"
 	"memo/internal/provider"
 )
 
@@ -48,15 +49,15 @@ func (a *App) GetCLIStatus(cliType string) interface{} {
 		return CLIStatus{}
 	}
 
-	path, err := exec.LookPath(bin)
-	if err != nil {
+	path, ok := agentcli.Find(bin)
+	if !ok {
 		return CLIStatus{BinaryName: bin}
 	}
 	st := CLIStatus{Installed: true, Path: path, BinaryName: bin}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, bin, "--version").Output(); err == nil {
+	if out, err := exec.CommandContext(ctx, path, "--version").Output(); err == nil {
 		st.Version = strings.TrimSpace(string(out))
 	}
 	return st

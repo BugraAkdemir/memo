@@ -511,6 +511,11 @@ func (a *App) SendMessageStreamTo(ctx context.Context, chatID, userMsg string) <
 		close(errCh)
 		return errCh
 	}
+	if sm.GetCLIProvider(chatID) != "" && !isPrivateTurn(ctx) {
+		// A client that does not know about such chats, like the desktop, still gets
+		// the answer of the program that this chat is with.
+		return a.SendCLIMessageStream(ctx, chatID, userMsg)
+	}
 	if ch := a.handleSkillCommand(ctx, chatID, userMsg); ch != nil {
 		return ch
 	}

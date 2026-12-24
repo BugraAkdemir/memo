@@ -23,7 +23,7 @@ func (a *App) NewChat() string {
 	if sm == nil {
 		return ""
 	}
-	return sm.NewChat()
+	return a.answerWithClaudeCode(sm.NewChat())
 }
 
 // NewOrReuseEmptyChat is the desktop "+ New Chat" button: it goes back to an
@@ -33,7 +33,7 @@ func (a *App) NewOrReuseEmptyChat() string {
 	if sm == nil {
 		return ""
 	}
-	return sm.NewOrReuseEmptyChat()
+	return a.answerWithClaudeCode(sm.NewOrReuseEmptyChat())
 }
 
 // NewChatNoActivate creates a chat without switching the globally active one,
@@ -43,7 +43,7 @@ func (a *App) NewChatNoActivate() string {
 	if sm == nil {
 		return ""
 	}
-	return sm.NewBackgroundChat("New Chat")
+	return a.answerWithClaudeCode(sm.NewBackgroundChat("New Chat"))
 }
 
 // NewAgentChat creates a new agent chat session tied to a project path.

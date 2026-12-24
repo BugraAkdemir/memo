@@ -415,6 +415,8 @@ type App struct {
 	// because a tunnel was switched on, so stopping that tunnel closes it again.
 	tunnelOpenedLAN bool
 
+	// claudeCode is Claude Code itself, for a Claude subscription (subs_claude.go).
+	claudeCode claudeCodeAccount
 	// subs is the CLIProxyAPI sidecar manager (see subs.go), created lazily.
 	subs                *cliproxy.Manager
 	subsMu              sync.Mutex

@@ -180,7 +180,7 @@ func (a *App) SubscriptionsState(ctx context.Context) models.SubscriptionsState 
 	st := models.SubscriptionsState{Providers: cliproxy.Providers}
 
 	if _, ver, err := m.Binary(); err != nil {
-		st.Problem = a.subsProblemText(err)
+		st.Problem, st.ProblemCode = a.subsProblemText(err), subsProblemCode(err)
 	} else {
 		st.Bundled, st.Version = true, ver
 	}
@@ -225,6 +225,9 @@ func (a *App) SubscriptionsState(ctx context.Context) models.SubscriptionsState 
 	}
 	ls := m.LoginStatus()
 	st.Login = models.SubscriptionLogin{Provider: ls.Provider, Running: ls.Running, URL: ls.URL, Done: ls.Done, Error: ls.Error, NeedsPaste: ls.NeedsPaste}
+	if claudeCodeOnly() {
+		return a.withClaudeCode(ctx, st)
+	}
 	return st
 }
 
@@ -240,17 +243,29 @@ func (a *App) subsQuotas(ctx context.Context, haveModels bool, maxWait time.Dura
 	return a.subsManager().QuotaSnapshot(ctx, maxWait)
 }
 
+// subsProblemCode lets the window say it in its own language, which can be another
+// than the one that Memo writes in before the setup is finished.
+func subsProblemCode(err error) string {
+	switch {
+	case errors.Is(err, cliproxy.ErrNotBundled):
+		return "not_bundled"
+	case errors.Is(err, cliproxy.ErrUnverified):
+		return "unverified"
+	}
+	return ""
+}
+
 func (a *App) subsProblemText(err error) string {
 	switch {
 	case errors.Is(err, cliproxy.ErrNotBundled):
 		return a.t(
-			"Bu sürüm CLIProxyAPI'yi içermiyor (binaries/<işletim sistemi>/cliproxy bulunamadı).",
-			"This build does not include CLIProxyAPI (binaries/<os>/cliproxy not found).",
+			"Bu Memo sürümü aboneliklerle çalışamıyor: bunun için gereken program içinde yok.",
+			"This version of Memo cannot use subscriptions: the program for it is not included.",
 		)
 	case errors.Is(err, cliproxy.ErrUnverified):
 		return a.t(
-			"Paketlenmiş CLIProxyAPI sağlama toplamı doğrulamasından geçemedi; çalıştırılmadı.",
-			"The bundled CLIProxyAPI failed its checksum and was not run.",
+			"Aboneliklerle çalışan program değişmiş ya da bozulmuş; bu yüzden başlatılmadı.",
+			"The program that works with subscriptions was changed or damaged, so it was not started.",
 		)
 	}
 	return err.Error()
@@ -261,6 +276,9 @@ func (a *App) subsProblemText(err error) string {
 // completes, the sidecar is started and the Subscriptions provider registered
 // in the background; the UI polls SubscriptionsState for that.
 func (a *App) StartSubscriptionLogin(provider string) (string, error) {
+	if provider == cliproxy.ProviderClaude && claudeCodeOnly() {
+		return a.startClaudeLogin()
+	}
 	m := a.subsManager()
 	ctx, cancel := context.WithTimeout(a.lifecycle(), 40*time.Second)
 	defer cancel()
@@ -301,7 +319,10 @@ func (a *App) awaitSubscriptionLogin(provider string) {
 }
 
 // CancelSubscriptionLogin abandons a sign-in in flight.
-func (a *App) CancelSubscriptionLogin() { a.subsManager().CancelLogin() }
+func (a *App) CancelSubscriptionLogin() {
+	a.claudeCode.cancel()
+	a.subsManager().CancelLogin()
+}
 
 // SubmitSubscriptionCallback hands the sidecar the callback URL a browser on
 // another machine could not deliver — the sign-in's code + state, copied from
@@ -313,6 +334,9 @@ func (a *App) SubmitSubscriptionCallback(callbackURL string) error {
 // LogoutSubscription removes a vendor's stored credential. With no account left
 // the sidecar and its provider entry go too.
 func (a *App) LogoutSubscription(provider string) error {
+	if provider == cliproxy.ProviderClaude && claudeCodeOnly() {
+		return a.logoutClaude()
+	}
 	m := a.subsManager()
 	if err := m.Logout(provider); err != nil {
 		return err

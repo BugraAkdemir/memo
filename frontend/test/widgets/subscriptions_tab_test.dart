@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/core/system_install.dart';
 import 'package:memo_flutter/models/provider_models.dart';
 import 'package:memo_flutter/models/subscriptions.dart';
 import 'package:memo_flutter/providers/chat_provider.dart' show apiClientProvider;
@@ -333,5 +334,30 @@ void main() {
     expect(find.text(L10n.t('subs_models_ended')), findsOneWidget);
     expect(find.text(L10n.t('subs_models_none')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a build without the program says so in the language of the window', (tester) async {
+    debugPartOfSystem = true;
+    addTearDown(() => debugPartOfSystem = null);
+    const state = SubscriptionsState(problem: 'raw words of the backend', problemCode: 'not_bundled');
+    await _pump(tester, state, locale: MemoLocale.tr);
+    expect(find.textContaining('Bu Memo sürümü aboneliklerle çalışamıyor'), findsOneWidget);
+    expect(find.textContaining('raw words'), findsNothing);
+    expect(find.textContaining('CLIProxyAPI'), findsNothing);
+  });
+
+  testWidgets('Claude works through its own program and waits for no models', (tester) async {
+    await _pump(
+      tester,
+      const SubscriptionsState(
+        bundled: true,
+        running: true,
+        providers: ['claude', 'codex'],
+        throughOwnProgram: ['claude'],
+        accounts: [SubscriptionAccount(provider: 'claude', email: 'me@example.com')],
+      ),
+    );
+    expect(find.textContaining('Claude Code answers new chats'), findsOneWidget);
+    // A timer that went on asking for models would fail this test at its end.
   });
 }

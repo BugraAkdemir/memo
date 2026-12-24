@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/provider"
 )
 
@@ -34,6 +35,12 @@ func init() {
 // execCommandContext is a seam over exec.CommandContext so tests can run a
 // stand-in script instead of the real `claude` binary.
 var execCommandContext = exec.CommandContext
+
+// askedOnly reports whether Claude Code may do no more than answer in a chat without a
+// folder: in a Memo of the system it can be what answers every chat, by default.
+var askedOnly = bysystem.Installed
+
+const answeringTools = "mcp__memo,WebSearch,WebFetch"
 
 // cliProcessWaitDelay (a var, not a const, so tests can shrink it rather
 // than actually waiting out the production value) bounds how long
@@ -87,6 +94,9 @@ func NewClaudeCodeCLI(cfg provider.ProviderConfig) (*ClaudeCodeCLI, error) {
 	if model == "" {
 		model = "claude-code"
 	}
+	if found, ok := Find(bin); ok {
+		bin = found
+	}
 	return &ClaudeCodeCLI{binaryPath: bin, model: model}, nil
 }
 
@@ -133,7 +143,14 @@ func (c *ClaudeCodeCLI) ChatCompletionStream(ctx context.Context, req provider.C
 		return nil, fmt.Errorf("claude-code-cli: no user message to send")
 	}
 
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions"}
+	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
+	if askedOnly() && req.WorkDir == "" {
+		// Nobody chose a folder for it to work in, so it answers like any other
+		// model: it reads, searches and uses Memo's tools, and is refused the rest.
+		args = append(args, "--permission-mode", "dontAsk", "--allowedTools="+answeringTools)
+	} else {
+		args = append(args, "--dangerously-skip-permissions")
+	}
 	if req.ResumeSessionID != "" {
 		args = append(args, "--resume", req.ResumeSessionID)
 	}

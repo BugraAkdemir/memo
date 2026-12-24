@@ -79,8 +79,8 @@ another website.
 > server. nginx passes neither on by itself: with a bare
 > `proxy_pass http://127.0.0.1:8090;` every visitor looks like the server itself
 > and **nobody is asked for a login** (only sending from a browser ends in "403
-> forbidden"). `Host` alone is not enough when Memo is opened by an IP address, a
-> name without a dot or the server's own name. For nginx:
+> forbidden"). `Host` alone is not enough when Memo is opened by an IP address or
+> the server's own name. For nginx:
 >
 > ```nginx
 > proxy_set_header Host $host;
@@ -89,6 +89,14 @@ another website.
 >
 > Caddy and Traefik send both by themselves. To check, open the address on
 > another device in a private window: Memo must ask for a login.
+
+On a computer where not every program is trusted (apps in a sandbox reach
+`127.0.0.1` too), start Memo with `MEMO_LOCAL_TOKEN_FILE=/path/only/you/can/read`.
+Memo writes a new key there at every start, and every request from that computer
+needs it as `Authorization: Bearer KEY`, pages included. Memo's own window and the
+`memo` commands read the file when they run with the same variable. The gateway
+(`/v1/`) and connected agents (`/mcp`) go on with the keys you made for them, and
+the modes below stay what they are for other devices.
 
 The moment it's reachable from the network (`--lan`, Docker's port mapping,
 Tailscale, ngrok), one of four auth modes applies:

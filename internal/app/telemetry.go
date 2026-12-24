@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/components"
 	"memo/internal/config"
 	"memo/internal/llama"
@@ -120,7 +121,13 @@ func subscriptionVendor(model string) string {
 
 // initTelemetry installs the telemetry manager and starts its background cycle.
 // It runs after initStats (the usage store) and never blocks startup.
+//
+// A Memo that is a part of the operating system has no summary at all, not even a
+// switch or a random id: such a system does not report how it is used.
 func (a *App) initTelemetry() {
+	if bysystem.Installed() {
+		return
+	}
 	statePath := config.DataPath("telemetry_state.json")
 	_, statErr := os.Stat(statePath)
 	brandNew := errors.Is(statErr, os.ErrNotExist) && a.GetUsageStats(0).TotalRequests == 0

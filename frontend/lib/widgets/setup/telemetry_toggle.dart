@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n.dart';
+import '../../core/system_install.dart';
 import '../../core/theme.dart';
 import '../../providers/telemetry_provider.dart';
 import '../telemetry_details.dart';
@@ -14,12 +15,14 @@ import 'setup_widgets.dart';
 /// The setup wizard's switch for the anonymous daily summary: on by default in
 /// an official build, switched off right here or later in Settings › Privacy.
 /// Hidden while the backend cannot be asked (null status) - a switch that cannot
-/// save would lie about its state.
+/// save would lie about its state - and in a Memo that the operating system
+/// brought, which has no summary.
 class SetupTelemetryToggle extends ConsumerWidget {
   const SetupTelemetryToggle({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (partOfSystem) return const SizedBox.shrink();
     final tel = ref.watch(telemetryStatusProvider).valueOrNull;
     if (tel == null) return const SizedBox.shrink();
     final c = MemoTheme.of(context);

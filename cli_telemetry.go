@@ -21,6 +21,10 @@ import (
 // Same shape as `memo agent` / `memo remote`. Nothing is ever sent without an
 // explicit `on`.
 func runTelemetryCommand(args []string) int {
+	if bysystem.Installed() {
+		fmt.Println("Sistemle gelen Memo, nasıl kullanıldığını saymaz ve kimseye göndermez / a Memo that came with the system neither counts nor sends how it is used.")
+		return 0
+	}
 	if len(args) < 1 {
 		printTelemetryUsage()
 		return 1

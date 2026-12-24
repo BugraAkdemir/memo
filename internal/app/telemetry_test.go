@@ -9,12 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"memo/internal/bysystem"
 	"memo/internal/config"
 	"memo/internal/identity"
 	"memo/internal/provider"
@@ -40,6 +42,24 @@ func newTelemetryApp(t *testing.T) *App {
 	cfg.WhatsApp.Enabled = false
 	cfg.LiveMode.Enabled = false
 	return &App{statsStore: st, providerCfgMgr: cfgMgr, cfg: cfg, identity: identity.New("Test", "Memo", "casual", "", false), version: "5.0.0"}
+}
+
+// Nothing about the use of a computer whose system brought Memo is counted, kept
+// or sent, and nobody can switch it on.
+func TestTelemetry_NoneInAMemoOfTheSystem(t *testing.T) {
+	installed := bysystem.Installed
+	t.Cleanup(func() { bysystem.Installed = installed })
+	bysystem.Installed = func() bool { return true }
+	t.Setenv("MEMO_DATA_DIR", t.TempDir())
+
+	a := newTelemetryApp(t)
+	a.initTelemetry()
+	if a.telemetry != nil || a.TelemetryStatus().Enabled || a.SetTelemetryConsent(true) == nil {
+		t.Errorf("the summary can be used: %+v", a.TelemetryStatus())
+	}
+	if _, err := os.Stat(config.DataPath("telemetry_state.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a random id was made: %v", err)
+	}
 }
 
 func TestTelemetrySources_ProviderOfSendsTheTypeNeverThePersonsName(t *testing.T) {

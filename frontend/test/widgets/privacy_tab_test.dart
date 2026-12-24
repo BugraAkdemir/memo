@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:memo_flutter/core/api_client.dart';
 import 'package:memo_flutter/core/l10n.dart';
+import 'package:memo_flutter/core/system_install.dart';
 import 'package:memo_flutter/providers/auth_gate_provider.dart';
 import 'package:memo_flutter/providers/chat_provider.dart';
 import 'package:memo_flutter/providers/settings_provider.dart';
@@ -218,6 +219,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
     expect(find.text(L10n.t('privacy_status_unknown')), findsNothing);
+  });
+
+  testWidgets('A Memo of the operating system neither asks nor offers to share', (
+    tester,
+  ) async {
+    debugPartOfSystem = true;
+    addTearDown(() => debugPartOfSystem = null);
+    final backend = _FakeTelemetryBackend();
+    await pumpApp(
+      tester,
+      backend,
+      const Column(children: [SetupTelemetryToggle(), Expanded(child: PrivacyTab())]),
+    );
+    expect(find.text(L10n.t('tab_privacy')), findsOneWidget);
+    expect(find.byKey(const Key('telemetrySharingToggle')), findsNothing);
+    expect(find.text(L10n.t('setup_pref_telemetry_title')), findsNothing);
+    expect(find.text(L10n.t('telemetry_env_off')), findsNothing);
+    expect(backend.requests.where((r) => r.contains('/telemetry/')), isEmpty);
   });
 
   testWidgets('Privacy tab: a source build starts with the switch off', (

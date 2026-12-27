@@ -1,3 +1,11 @@
+# 24 Aralık — işletim sistemi içinde Memo
+- **Ne:** Ayrı bir kopyada yapılan iş `main`'e ileri sarma ile alındı: `7276219c` üstündeki commit'ler. Memo bir işletim sisteminin parçası olarak çalışabiliyor (sistem araçları, kurulum sırasında giriş, dış ajanlara MCP ile açılma). Ayrıntı commit mesajlarında.
+- **Gerçek modelle denenince çıkanlar düzeltildi:** `/var/home` altındaki ev klasörü sistem klasörü sayılıyordu; 14 aracın izin penceresinde adı yoktu; bekleyen soru, başka sohbet çalışınca durumdan kayboluyordu.
+- **Doğrulama:** Yerelde Go paketleri ve 1639 Flutter testi. Uzak CI bu commit'lerde **çalışmadı**.
+- **GitHub'a itilmedi, bilerek:** depo herkese açık ve `main`'e push beta derlemelerini yayımlar. Kullanıcı açıkça onaylamadan itme.
+
+---
+
 # 23 Aralık — 5.3.0: her özelliğe yeniden bakış
 - **Ne:** 12 alan ve 4 kullanıcı gözüyle yapılan taramada ~190 kanıtlı bulgu çıktı; ayrı dallarda düzeltildi, gözden geçirildi ve `release/5.3.0`'da birleştirildi. Kullanıcıya görünen liste `versinNote/v5.3.0.md` ve `versinNote/tr/v5.3.0.md`.
 - **En ağırları:** durdur düğmesi Claude Code/Codex'i durdurmuyordu; uzaktan erişimi kapatmak Tailscale tünelini açık bırakıyordu; web sunucusu yeniden başlayınca kendini kapalı sanıp ağdan çekilemiyordu; Gizli Mod yanıtı kaydedilebiliyordu; Dream ve /forget anı yok edebiliyordu; "yerel" seçiliyken metin buluta gidiyordu; başkasının mesajı takvimi değiştiriyordu; Mac'te yerel model hiç çalışmıyordu; ARM'a x86 motoru iniyordu.

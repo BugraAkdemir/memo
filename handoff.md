@@ -4,8 +4,12 @@
 
 ## Açık işler
 
-**5.3.1 yayımlandı, duyurulmadı — 25 Aralık**
-- Etiket `v5.3.1` → `50823be2`; altı derleme yeşil (iOS ilk denemede boş Mac bulamadı, yeniden başlatılınca geçti), imzalı dosyalar üç platformda doğrulandı. `version.json` hâlâ 5.3.0: kurulu Memo'lar yeni sürümü ancak o değişince görür. Duyuru kullanıcının kararı.
+**5.3.2 yayımlandı ve duyuruldu — 27 Aralık**
+- Etiket `v5.3.2` → `50a68fdb`; altı derleme ve `main` CI yeşil (Linux `52127539268`, macOS `52127539214`, Windows `52127539073`, Docker `52127539141`, Android `52127539072`, iOS `52127539079`, CI `52127539155`). 7 R2 dosyası tazelendi, `scripts/verify_update_manifest.sh` üç imzalı manifesti doğruladı. Beacon `version.json` → `V5.3.2` (`BugraAkdemir/version` `45c09c3`); `components` bilerek aynı (`cliproxy` `v8.0.79`).
+- Öne çıkanlar: Claude abonelikleri her kurulumda doğrudan CLIProxyAPI üzerinden (`7b234a42`, `subs_claude.go` kaldırıldı), işletim sistemi modu iyileştirmeleri, sohbet/izin/yerel model düzeltmeleri ve daha önce duyurulmamış `5.3.1` görev listesi onarımları.
+
+**5.3.1 yayımlandı (5.3.2 içinde duyuruldu) — 25 Aralık**
+- Etiket `v5.3.1` → `50823be2`; altı derleme yeşil, imzalı dosyalar doğrulandı. Ayrı duyurulmadı, `v5.3.2` ile birlikte beacon'a girdi.
 
 **5.3.0 yayımlandı — 24 Aralık**
 - Etiket `v5.3.0` → `c9f4adba`; altı derleme yeşil, imzalı dosyalar doğrulandı, duyuru 02:56'da. CLIProxy v8.1.36 paketin içinde ama ayrı bileşen olarak yayımlanmadı; duyurudaki `cliproxy` bilerek v8.0.79 (ne uygulama ne kurulum betiği geriye düşürür, denendi).
@@ -69,11 +73,10 @@
 
 ---
 
-# Son oturum — 24 Aralık — işletim sistemi içinde Memo
-- **Ne:** Ayrı bir kopyada yapılan iş `main`'e ileri sarma ile alındı: `7276219c` üstündeki commit'ler. Memo bir işletim sisteminin parçası olarak çalışabiliyor (sistem araçları, kurulum sırasında giriş, dış ajanlara MCP ile açılma). Ayrıntı commit mesajlarında.
-- **Gerçek modelle denenince çıkanlar düzeltildi:** `/var/home` altındaki ev klasörü sistem klasörü sayılıyordu; 14 aracın izin penceresinde adı yoktu; bekleyen soru, başka sohbet çalışınca durumdan kayboluyordu.
-- **Doğrulama:** Yerelde Go paketleri ve 1639 Flutter testi. Uzak CI bu commit'lerde **çalışmadı**.
-- **GitHub'a itilmedi, bilerek:** depo herkese açık ve `main`'e push beta derlemelerini yayımlar. Kullanıcı açıkça onaylamadan itme.
+# Son oturum — 27 Aralık — Claude abonelikleri CLIProxyAPI'ye döndürüldü ve v5.3.2 yayımlandı
+- **Ne:** `67f51fd2`/`fb736cda` ile sistem kurulumunda (`bysystem.Installed()`) eklenen Claude Code CLI zorlaması (`subs_claude.go`, `throughOwnProgram`, `subs_own_program*`) kaldırıldı (`7b234a42`); bağımsız Claude Code CLI sağlayıcısı, `ProblemCode`, `agentcli.Find`, `askedOnly` ve genel `GetCLIProvider` yönlendirmesi korundu. Ardından `v5.3.2` sürümü yükseltildi (`0ec42044`), EN/TR notları yazıldı (`50a68fdb`), etiketlenip yayımlandı ve `version.json` beacon'ı `V5.3.2`'ye alındı (`BugraAkdemir/version` `45c09c3`).
+- **Doğrulama:** `7b234a42`: Go build/vet, `cliproxy`/`models` `-race`, hedefli abonelik/kurulum testleri, `flutter analyze lib/` (0 yeni uyarı/hata), `subscriptions_tab_test.dart` (12/12), L10n grep temiz. Uzak: `v5.3.2` altı platform derlemesi ve `main` CI yeşil; `scripts/verify_update_manifest.sh` 3/3 OK.
+- **Not:** Yerelde `:8090` dolu olduğu için `TestSetRemoteAccess_OpenAlready/Tailscale_since_the_start` bağımsız olarak düştü; yeni düzeltmeyi kullanmak için yerel Memo yeniden derlenip başlatılmalı.
 
 ---
 

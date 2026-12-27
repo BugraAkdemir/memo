@@ -225,9 +225,6 @@ func (a *App) SubscriptionsState(ctx context.Context) models.SubscriptionsState 
 	}
 	ls := m.LoginStatus()
 	st.Login = models.SubscriptionLogin{Provider: ls.Provider, Running: ls.Running, URL: ls.URL, Done: ls.Done, Error: ls.Error, NeedsPaste: ls.NeedsPaste}
-	if claudeCodeOnly() {
-		return a.withClaudeCode(ctx, st)
-	}
 	return st
 }
 
@@ -276,9 +273,6 @@ func (a *App) subsProblemText(err error) string {
 // completes, the sidecar is started and the Subscriptions provider registered
 // in the background; the UI polls SubscriptionsState for that.
 func (a *App) StartSubscriptionLogin(provider string) (string, error) {
-	if provider == cliproxy.ProviderClaude && claudeCodeOnly() {
-		return a.startClaudeLogin()
-	}
 	m := a.subsManager()
 	ctx, cancel := context.WithTimeout(a.lifecycle(), 40*time.Second)
 	defer cancel()
@@ -319,10 +313,7 @@ func (a *App) awaitSubscriptionLogin(provider string) {
 }
 
 // CancelSubscriptionLogin abandons a sign-in in flight.
-func (a *App) CancelSubscriptionLogin() {
-	a.claudeCode.cancel()
-	a.subsManager().CancelLogin()
-}
+func (a *App) CancelSubscriptionLogin() { a.subsManager().CancelLogin() }
 
 // SubmitSubscriptionCallback hands the sidecar the callback URL a browser on
 // another machine could not deliver — the sign-in's code + state, copied from
@@ -334,9 +325,6 @@ func (a *App) SubmitSubscriptionCallback(callbackURL string) error {
 // LogoutSubscription removes a vendor's stored credential. With no account left
 // the sidecar and its provider entry go too.
 func (a *App) LogoutSubscription(provider string) error {
-	if provider == cliproxy.ProviderClaude && claudeCodeOnly() {
-		return a.logoutClaude()
-	}
 	m := a.subsManager()
 	if err := m.Logout(provider); err != nil {
 		return err

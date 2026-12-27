@@ -78,10 +78,7 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
   /// models arrive, then refresh the selectors that cached the empty answer.
   void _watchForModels(SubscriptionsState st) {
     final hasActiveAccount = st.accounts.any(
-      (a) =>
-          !a.entitlementEnded &&
-          !a.disabled &&
-          !st.throughOwnProgram.contains(a.provider),
+      (a) => !a.entitlementEnded && !a.disabled,
     );
     final waiting = st.bundled && hasActiveAccount && st.models.isEmpty;
     if (!waiting || _modelsPoll != null) return;
@@ -309,7 +306,7 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
   Widget _body(BuildContext context, SubscriptionsState st) {
     final theme = MemoTheme.of(context);
     if (!st.bundled) {
-      final missing = _Panel(
+      return _Panel(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -338,17 +335,6 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
             ),
           ],
         ),
-      );
-      if (st.throughOwnProgram.isEmpty) return missing;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final provider in st.throughOwnProgram) ...[
-            _providerCard(context, st, provider),
-            const SizedBox(height: 12),
-          ],
-          missing,
-        ],
       );
     }
 
@@ -469,13 +455,6 @@ class _SubscriptionsTabState extends ConsumerState<SubscriptionsTab> {
                 ),
             ],
           ),
-          if (st.throughOwnProgram.contains(provider)) ...[
-            const SizedBox(height: 10),
-            Text(
-              L10n.t(signedIn ? 'subs_own_program_ready' : 'subs_own_program'),
-              style: TextStyle(fontSize: 12, height: 1.4, color: theme.textDim),
-            ),
-          ],
           if (ended && !waiting) ...[
             const SizedBox(height: 10),
             Wrap(

@@ -70,10 +70,6 @@ class SubscriptionsState {
 
   /// The same as [problem] for a program: not_bundled or unverified.
   final String problemCode;
-
-  /// Providers that answer through their maker's own program, chat by chat. They
-  /// have no models in [models].
-  final List<String> throughOwnProgram;
   final bool running;
   final List<String> providers;
   final List<SubscriptionAccount> accounts;
@@ -86,7 +82,6 @@ class SubscriptionsState {
     this.version = '',
     this.problem = '',
     this.problemCode = '',
-    this.throughOwnProgram = const [],
     this.running = false,
     this.providers = const [],
     this.accounts = const [],
@@ -103,13 +98,11 @@ class SubscriptionsState {
 
     final rawProviders = json['providers'];
     final login = json['login'];
-    final own = json['through_own_program'];
     return SubscriptionsState(
       bundled: json['bundled'] as bool? ?? false,
       version: json['version'] as String? ?? '',
       problem: json['problem'] as String? ?? '',
       problemCode: json['problem_code'] as String? ?? '',
-      throughOwnProgram: own is List ? own.whereType<String>().toList() : const [],
       running: json['running'] as bool? ?? false,
       providers: rawProviders is List ? rawProviders.whereType<String>().toList() : const [],
       accounts: list('accounts', SubscriptionAccount.fromJson),

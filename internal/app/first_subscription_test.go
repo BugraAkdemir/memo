@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
+	"memo/internal/cliproxy"
 	"memo/internal/config"
 	"memo/internal/provider"
 	"memo/internal/signin"
@@ -97,85 +97,35 @@ func TestSetUp_AgentsOnly(t *testing.T) {
 	}
 }
 
-// pretendClaude is Claude Code as far as signing in goes.
-func pretendClaude(t *testing.T) *App {
-	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("MEMO_DATA_DIR", filepath.Join(home, "data"))
-	t.Setenv("PATH", "/usr/bin:/bin")
-	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
+func TestServiceOf_ClaudeUsesSubscriptionsProvider(t *testing.T) {
+	subscriptionHome(t)
+	if err := os.MkdirAll(config.ConfigDir(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	script := `#!/bin/sh
-case "$1 $2" in
-"auth status") [ -f ~/in ] && echo '{"loggedIn":true,"email":"deniz@example.org"}' && exit 0; echo '{"loggedIn":false}'; exit 1 ;;
-"auth login") xdg-open 'https://claude.example/authorize?x=1'; touch ~/in ;;
-"auth logout") rm -f ~/in ;;
-*) echo '{"type":"assistant","message":{"content":[{"type":"text","text":"'"$*"'"}]}}'; echo '{"type":"result","session_id":"s","result":"ok"}' ;;
-esac
-`
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+	c := chosenService{Service: cliproxy.ProviderClaude, Shown: true}
+	if err := c.save(); err != nil {
 		t.Fatal(err)
 	}
-	only, open := claudeCodeOnly, openClaudePage
-	claudeCodeOnly, openClaudePage = func() bool { return true }, func(string) error { return nil }
-	t.Cleanup(func() { claudeCodeOnly, openClaudePage = only, open })
+	subs := provider.ProviderConfig{Type: provider.ProviderCustom, Name: subsProviderName, Enabled: true}
+	if got := serviceOf(subs); got != cliproxy.ProviderClaude {
+		t.Errorf("serviceOf(Subscriptions) = %q, want %q", got, cliproxy.ProviderClaude)
+	}
+	cli := provider.ProviderConfig{Type: provider.ProviderClaudeCodeCLI, Name: "Claude Code", Enabled: true}
+	if got := serviceOf(cli); got != "" {
+		t.Errorf("serviceOf(ClaudeCodeCLI) = %q, want empty", got)
+	}
+}
+
+func TestSignedIn_ClaudeChecksCliproxyAccounts(t *testing.T) {
+	subscriptionHome(t)
 	a, _ := newTestAppForCLI(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	a.lifecycleCtx = ctx
-	return a
-}
-
-func TestClaude_SignsInToClaudeCodeItself(t *testing.T) {
-	a := pretendClaude(t)
-	url, err := a.StartSubscriptionLogin("claude")
-	if err != nil || url != "https://claude.example/authorize?x=1" {
-		t.Fatalf("page = %q, %v", url, err)
+	if a.signedIn(cliproxy.ProviderClaude) {
+		t.Fatal("signedIn(claude) = true before adding a cliproxy credential")
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for a.answerWithClaudeCode(a.sessions.NewChat()); len(a.providerCfgMgr.GetEnabled()) == 0; time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("Claude Code was not added")
-		}
-	}
-	st := a.SubscriptionsState(context.Background())
-	if len(st.Accounts) != 1 || st.Accounts[0].Email != "deniz@example.org" {
-		t.Errorf("accounts = %+v", st.Accounts)
-	}
-	if a.cfg.ActiveProvider != "" {
-		t.Error("Memo's own questions would go to Claude Code")
-	}
-	chat := a.NewChatNoActivate()
-	if got := a.GetChatCLIProvider(chat); got != string(provider.ProviderClaudeCodeCLI) {
-		t.Errorf("a new chat is answered by %q", got)
-	}
-	answer := ""
-	for chunk := range a.SendMessageStreamTo(context.Background(), chat, "hello") {
-		answer += chunk.Content + chunk.Error
-	}
-	if !strings.Contains(answer, "hello") {
-		t.Errorf("the desktop's way of asking got %q", answer)
-	}
-	if err := a.LogoutSubscription("claude"); err != nil {
+	if err := a.subsManager().AddCredential("claude-deniz@example.org.json", []byte(`{"type":"claude","email":"deniz@example.org"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(a.providerCfgMgr.GetEnabled()); n != 0 || a.signedIn("claude") {
-		t.Errorf("still there after signing out: %d", n)
-	}
-}
-
-func TestClaude_IsFetchedFirstWhenMissing(t *testing.T) {
-	a := pretendClaude(t)
-	if err := os.Rename(filepath.Join(os.Getenv("HOME"), ".local"), filepath.Join(os.Getenv("HOME"), "away")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.StartSubscriptionLogin("claude"); err == nil || !strings.Contains(err.Error(), "being fetched") {
-		t.Errorf("error = %v", err)
-	}
-	if got := agentsToFetch(t); len(got) != 1 || got[0] != "claude-code" {
-		t.Errorf("to fetch = %v", got)
+	if !a.signedIn(cliproxy.ProviderClaude) {
+		t.Fatal("signedIn(claude) = false after adding a cliproxy credential")
 	}
 }

@@ -123,14 +123,11 @@ func hasCredential(service string) bool {
 // serviceOf is the service of the setup's list behind a provider, "" when the
 // provider is no subscription.
 func serviceOf(p provider.ProviderConfig) string {
-	switch {
-	case isSubsMarker(p):
-		if c, ok := readChosenService(); ok && c.Service != cliproxy.ProviderClaude {
+	if isSubsMarker(p) {
+		if c, ok := readChosenService(); ok {
 			return c.Service
 		}
 		return cliproxy.ProviderCodex
-	case p.Type == provider.ProviderClaudeCodeCLI:
-		return cliproxy.ProviderClaude
 	}
 	return ""
 }
@@ -140,11 +137,6 @@ var openSignInPage = func() error { return bysystem.OpenWindow("", "--page", "su
 // leadToSignIn opens the sign-in page for a person who chose a subscription and has
 // not seen the page yet.
 func (a *App) leadToSignIn() {
-	if claudeCodeOnly() && a.claudeCode.account(a.lifecycle()).SignedIn {
-		if c, ok := readChosenService(); ok && c.Service == cliproxy.ProviderClaude {
-			a.useClaudeCode()
-		}
-	}
 	c, ok := readChosenService()
 	if !ok || c.Shown || !bysystem.Installed() || a.signedIn(c.Service) {
 		return
@@ -162,9 +154,6 @@ func (a *App) leadToSignIn() {
 }
 
 func (a *App) signedIn(service string) bool {
-	if service == cliproxy.ProviderClaude {
-		return a.claudeCode.account(a.lifecycle()).SignedIn
-	}
 	for _, ac := range a.subsManager().Accounts() {
 		if cmp.Or(ac.Provider, service) == service {
 			return true

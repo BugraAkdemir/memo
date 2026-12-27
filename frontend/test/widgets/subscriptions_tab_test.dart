@@ -345,19 +345,4 @@ void main() {
     expect(find.textContaining('raw words'), findsNothing);
     expect(find.textContaining('CLIProxyAPI'), findsNothing);
   });
-
-  testWidgets('Claude works through its own program and waits for no models', (tester) async {
-    await _pump(
-      tester,
-      const SubscriptionsState(
-        bundled: true,
-        running: true,
-        providers: ['claude', 'codex'],
-        throughOwnProgram: ['claude'],
-        accounts: [SubscriptionAccount(provider: 'claude', email: 'me@example.com')],
-      ),
-    );
-    expect(find.textContaining('Claude Code answers new chats'), findsOneWidget);
-    // A timer that went on asking for models would fail this test at its end.
-  });
 }
